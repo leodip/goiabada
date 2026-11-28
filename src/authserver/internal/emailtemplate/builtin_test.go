@@ -421,9 +421,11 @@ func holdsDevanagari(s string) bool {
 }
 
 // hindiFullStop answers the first full stop in s that ends a Hindi sentence, with the word before
-// it, or "" when there is none: one directly after a Devanagari letter or mark, or one that ends s,
-// a paragraph or a line of Hindi text, whatever stands before it, past any closing bracket, quote
-// or bold marker. A full stop inside an address, a file name or a number is not one.
+// it, or "" when there is none: one directly after a Devanagari letter or mark, one that ends s, a
+// paragraph or a line of Hindi text, whatever stands before it, past any closing bracket, quote or
+// bold marker, or one followed by white space inside a line of Hindi text, after a kept English
+// term or a placeholder. A full stop inside an address, a file name or a number is not one, and
+// nor is one after a number, as a numbered list item's is ("1. ").
 func hindiFullStop(s string) string {
 	var previous rune
 	for i, r := range s {
@@ -442,7 +444,22 @@ func hindiFullStop(s string) string {
 			return lastWord(end)
 		}
 	}
+	for _, line := range strings.Split(s, "\n") {
+		if !holdsDevanagari(line) {
+			continue
+		}
+		for i := 0; i+1 < len(line); i++ {
+			if line[i] == '.' && (line[i+1] == ' ' || line[i+1] == '\t') && !isNumber(lastWord(line[:i])) {
+				return lastWord(line[:i+1])
+			}
+		}
+	}
 	return ""
+}
+
+// isNumber reports whether s is a number written in Western digits alone.
+func isNumber(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // lastWord is the last word of s, from the white space before it.
@@ -454,12 +471,13 @@ func TestHindiFullStop(t *testing.T) {
 	for _, v := range []string{"आपका पासवर्ड बदल दिया गया है.", "नीचे दिए गए लिंक पर क्लिक करें. फिर पासवर्ड चुनें।",
 		"**अगर यह बदलाव आपने नहीं किया है, तो एडमिन से संपर्क करें.**", "यह लिंक {{expiry}} में समाप्त हो जाएगा.",
 		"{{app_name}} पर खाता बनाया गया.\n\nधन्यवाद,\n{{app_name}}", "लिंक कॉपी करें:\n{{link}}.", "कोड दर्ज करें: {{link}}.",
-		"नमस्ते {{name}},\n\nखाता मिटा दिया गया है.)"} {
+		"नमस्ते {{name}},\n\nखाता मिटा दिया गया है.)", "कोड {{code}}. इसे दर्ज करें।", "ईमेल ana@example.com. फिर पासवर्ड चुनें।"} {
 		assert.NotEmptyf(t, hindiFullStop(v), "%q breaks the rule", v)
 	}
 	for _, v := range []string{"आपका पासवर्ड बदल दिया गया है।", "नमस्ते {{name}},", "धन्यवाद,\n{{app_name}}", "{{link}}",
 		"ईमेल पता ana@example.com पर भेजा गया है।", "फ़ाइल logo.png", "संस्करण 1.2.3 है।", "Hello Ana.",
-		"**अगर यह बदलाव आपने नहीं किया है, तो एडमिन से संपर्क करें।**", "यह लिंक {{expiry}} में समाप्त हो जाएगा।"} {
+		"**अगर यह बदलाव आपने नहीं किया है, तो एडमिन से संपर्क करें।**", "यह लिंक {{expiry}} में समाप्त हो जाएगा।",
+		"1. लिंक खोलें।\n2. पासवर्ड चुनें।", "Hello Ana. Welcome.\nखाता बनाया गया है।"} {
 		assert.Emptyf(t, hindiFullStop(v), "%q keeps the rule", v)
 	}
 }

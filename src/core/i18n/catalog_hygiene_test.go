@@ -461,9 +461,11 @@ func holdsDevanagari(s string) bool {
 }
 
 // hindiFullStop answers the first full stop in s that ends a Hindi sentence, with what stands
-// before it, or "" when there is none: one directly after a Devanagari letter or mark, or one that
+// before it, or "" when there is none: one directly after a Devanagari letter or mark, one that
 // ends s, a paragraph or a line of Hindi text, whatever stands before it, past any closing bracket,
-// quote or bold marker. A full stop inside an address, a file name or a number is not one.
+// quote or bold marker, or one followed by white space inside a line of Hindi text, after a kept
+// English term or a placeholder. A full stop inside an address, a file name or a number is not
+// one, and nor is one after a number, as a numbered list item's is ("1. ").
 func hindiFullStop(s string) string {
 	var previous rune
 	for i, r := range s {
@@ -482,7 +484,22 @@ func hindiFullStop(s string) string {
 			return lastWord(end)
 		}
 	}
+	for _, line := range strings.Split(s, "\n") {
+		if !holdsDevanagari(line) {
+			continue
+		}
+		for i := 0; i+1 < len(line); i++ {
+			if line[i] == '.' && (line[i+1] == ' ' || line[i+1] == '\t') && !isNumber(lastWord(line[:i])) {
+				return lastWord(line[:i+1])
+			}
+		}
+	}
 	return ""
+}
+
+// isNumber reports whether s is a number written in Western digits alone.
+func isNumber(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // lastWord is the last word of s, from the white space before it.
@@ -493,12 +510,14 @@ func lastWord(s string) string {
 func TestHindiFullStop(t *testing.T) {
 	for _, v := range []string{"पासवर्ड बदल दिया गया है.", "कोड दर्ज करें. फिर जारी रखें।", "सभी access token अमान्य हो जाएंगे.",
 		"इस client को {{.client}} से हटाया गया.", "यह {{.client}} का है.", "सेव हो गया.)", "**ध्यान दें.**", "पहला पैराग्राफ़ client.\n\nदूसरा।",
-		"लिंक खोलें: https://acme.example/x.", "क्या.?", "नाम दर्ज करें। फिर client."} {
+		"लिंक खोलें: https://acme.example/x.", "क्या.?", "नाम दर्ज करें। फिर client.", "यह client. फिर जारी रखें।",
+		"यह {{.client}}. फिर जारी रखें।", "पता ana@example.com है, यह access token.\tफिर जारी रखें।"} {
 		assert.NotEmptyf(t, hindiFullStop(v), "%q breaks the rule", v)
 	}
 	for _, v := range []string{"पासवर्ड बदल दिया गया है।", "ईमेल पता: ana@example.com", "फ़ाइल logo.png अपलोड करें।", "WCAG 2.2 का स्तर AA",
 		"संस्करण 1.2.3 है।", "https://acme.example/.well-known/openid-configuration देखें।", "Sign in.", "{{.items}} और {{.last}}",
-		"सभी access token अमान्य हो जाएंगे।", "इंतज़ार करें…", "क्या इस client को मिटाना है?", "धन्यवाद,\n{{app_name}}"} {
+		"सभी access token अमान्य हो जाएंगे।", "इंतज़ार करें…", "क्या इस client को मिटाना है?", "धन्यवाद,\n{{app_name}}",
+		"1. लिंक खोलें।\n2. पासवर्ड चुनें।", "सूची के लिए - या 1. से शुरू होने वाली पंक्तियां।", "Sign in. Then continue.\nयह client है।"} {
 		assert.Emptyf(t, hindiFullStop(v), "%q keeps the rule", v)
 	}
 }

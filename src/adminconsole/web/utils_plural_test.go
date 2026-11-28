@@ -180,9 +180,10 @@ func TestUtilsJS_PluralCategoryFollowsThePagesCatalogTag(t *testing.T) {
 		category(tag("zh-Hans"), "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
 		category(tag("ar"), "zero", "one", "two", "few", "few", "few", "many", "many", "many", "many", "many", "many", "other", "other", "other"),
 		category(tag("pl-PL"), "many", "one", "few", "few", "few", "many", "many", "many", "many", "many", "few", "many", "many", "many", "few"),
-		// Zero takes the one form in French and Portuguese (Brazil).
+		// Zero takes the one form in French, Portuguese (Brazil) and Hindi.
 		category(tag("fr"), "one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
 		category(tag("pt-BR"), "one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
+		category(tag("hi"), "one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
 		category(tag("en"), english...),
 		category(nil, english...),
 		category(tag(""), english...),
