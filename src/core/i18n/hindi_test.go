@@ -136,3 +136,35 @@ func TestHindi_CountedPhrasesReadTheOneFormAtZeroAndOne(t *testing.T) {
 		})
 	}
 }
+
+// The brand editor's refusals name the choices as its form draws them: the background image's
+// refusal says समाएं, the contain option's label, not a transliteration of "contain", and the
+// corners' refusal names the three corner labels.
+func TestHindi_BrandRefusalsNameTheDisplayedChoices(t *testing.T) {
+	ctx := WithLocale(context.Background(), true, "hi-IN", "en")
+	for _, tc := range []struct {
+		code, refusal string
+		labelKeys     []string
+		labels        []string
+	}{
+		{
+			ErrCodeBrandBackgroundFitInvalid, "बैकग्राउंड इमेज के लिए कवर, समाएं या टाइल चुनें।",
+			[]string{"adminconsole.admin_branding.background_fit.cover", "adminconsole.admin_branding.background_fit.contain", "adminconsole.admin_branding.background_fit.tile"},
+			[]string{"कवर", "समाएं", "टाइल"},
+		},
+		{
+			ErrCodeBrandCornersInvalid, "चौकोर, गोल या पिल कोने चुनें।",
+			[]string{"adminconsole.admin_branding.corners.square", "adminconsole.admin_branding.corners.rounded", "adminconsole.admin_branding.corners.pill"},
+			[]string{"चौकोर", "गोल", "पिल"},
+		},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			refusal := NewLocalizedError(tc.code, nil).Localize(ctx)
+			assert.Equal(t, tc.refusal, refusal)
+			for i, key := range tc.labelKeys {
+				assert.Equal(t, tc.labels[i], T(ctx, key))
+				assert.Contains(t, refusal, tc.labels[i])
+			}
+		})
+	}
+}

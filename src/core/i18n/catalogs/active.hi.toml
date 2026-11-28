@@ -2306,7 +2306,7 @@
 "handler.brand.default_delete_not_allowed" = "डिफ़ॉल्ट ब्रांड मिटाया नहीं जा सकता। पहले किसी दूसरे ब्रांड को डिफ़ॉल्ट बनाएं।"
 "handler.brand.corners_invalid" = "चौकोर, गोल या पिल कोने चुनें।"
 "handler.brand.font_invalid" = "सिस्टम फ़ॉन्ट फ़ैमिली में से कोई एक या अपलोड किया गया फ़ॉन्ट चुनें।"
-"handler.brand.background_fit_invalid" = "बैकग्राउंड इमेज के लिए कवर, कंटेन या टाइल चुनें।"
+"handler.brand.background_fit_invalid" = "बैकग्राउंड इमेज के लिए कवर, समाएं या टाइल चुनें।"
 "handler.brand.uploaded_font_regular_required" = "अपलोड किया गया फ़ॉन्ट इस्तेमाल करने के लिए रेगुलर फ़ॉन्ट फ़ाइल अपलोड करें।"
 "handler.brand.logo_asset_invalid" = "यह लोगो सेव किया गया लोगो नहीं है। उसे फिर से अपलोड करें।"
 "handler.brand.dark_logo_asset_invalid" = "यह डार्क लोगो सेव किया गया लोगो नहीं है। उसे फिर से अपलोड करें।"
