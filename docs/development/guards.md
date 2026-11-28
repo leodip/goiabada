@@ -80,6 +80,26 @@ only the layouts and only the literal `lang="en"`, leaving `form_post.html` and
 `settings_unavailable.html` unguarded. Its rule tests cover a template refused for each rule, one
 admitted, and the walks that reach nothing.
 
+## Physical-side guard
+
+The auth server and admin console unit tiers each run `TestMainCSS_NamesNoPhysicalSide`, holding
+the server's generated `main.css` to logical sides through `core/guard.AssertNoPhysicalSides`
+(#936). `main.css` is what a browser loads, `ui.css` and every utility a template or a script names,
+so one reading of its declarations holds all three and keeps no list of utility names. Nested rules
+are resolved as a browser resolves them, and each selector of a list is read on its own. A
+declaration is physical when its property or its value names left or right, outside strings and
+`url()`; when it is a four-value box shorthand (`margin`, `padding`, `inset`, `scroll-margin`,
+`scroll-padding`, `border-width`, `border-color`, `border-style`) whose right and left differ, or a
+`border-radius` that is not symmetric; and when it translates sideways (`translateX`,
+`translate`, `translate3d`, the `translate` property and Tailwind's `--tw-translate-x`). Other
+custom properties are not read. One is allowed in a rule scoped to `[dir="ltr"]` or `[dir="rtl"]`
+when the rule scoped to the other direction, in the same at-rules, declares the same property, or
+when the caller's list names its selector and property with a reason: today the spinner's
+transparent arc, which turns. An entry with no reason, or one no rule declares, is reported. The
+message names the selector and the property; the template that names a utility is one search away.
+Its rule tests cover a stylesheet naming a side in each form, one written logically and in pairs,
+the list, and a stylesheet it cannot read or that declares nothing.
+
 ## Styling contract guard
 
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,

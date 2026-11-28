@@ -75,7 +75,7 @@
       </li>
       <li>
         <p>{{ T $.ctx "adminconsole.account.otp.step2" }}</p>
-        <img class="auth-qr ml-0" src="data:image/png;base64,{{ .base64Image }}" alt="{{ T $.ctx "adminconsole.account.otp.qr_alt" }}">
+        <img class="auth-qr ms-0" src="data:image/png;base64,{{ .base64Image }}" alt="{{ T $.ctx "adminconsole.account.otp.qr_alt" }}">
         <p class="mt-4 text-sm text-ink-muted">{{ T $.ctx "adminconsole.account.otp.scan_alternative" }}</p>
         <div class="secret-key-row max-w-lg">
           <code class="secret-key" id="otp-secret">{{ .secretKey }}</code>

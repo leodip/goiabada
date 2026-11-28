@@ -56,6 +56,20 @@ func TestPages_NameOnlyClassesMainCSSDraws(t *testing.T) {
 	guard.AssertClassesAreDrawn(t, css, nil, templateFS)
 }
 
+// TestMainCSS_NamesNoPhysicalSide holds the served main.css, ui.css and every utility a template or
+// a script names, to logical sides, through core/guard.AssertNoPhysicalSides, so a page mirrors in a
+// right-to-left language: a side with no logical form inside the browser floor is written as a rule
+// for each direction (#936).
+func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
+	css, err := staticFS.ReadFile("static/main.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.AssertNoPhysicalSides(t, css, []guard.PhysicalSide{
+		{Selector: ".spinner", Property: "border-right-color", Reason: "the spinner's transparent arc turns, so it stands on no side"},
+	})
+}
+
 // TestTemplates_KeepTheStylingContract holds this server's end-user pages to the styling contract,
 // core/stylingcontract's lists for the admin console, through core/guard.AssertStylingContract:
 // every Account page and card names its data-page value and carries it on <body>, every listed

@@ -25,9 +25,9 @@
       <tr>
         <td class="cell-wrap">
           <a class="text-link" href="/admin/clients/{{ .ID }}/settings">{{ .ClientIdentifier }}</a>
-          {{ if .IsSystemLevelClient }}<span class="tag tag-note ml-1">{{ T $.ctx "adminconsole.admin_clients.list.system_tag" }}</span>{{ end }}
-          {{ if not .Enabled }}<span class="tag tag-caution ml-1">{{ T $.ctx "adminconsole.admin_clients.list.disabled" }}</span>{{ end }}
-          {{ if .CreatedViaDCR }}<span class="tag ml-1">{{ T $.ctx "adminconsole.admin_clients.list.self_registered" }}</span>{{ end }}
+          {{ if .IsSystemLevelClient }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.list.system_tag" }}</span>{{ end }}
+          {{ if not .Enabled }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.admin_clients.list.disabled" }}</span>{{ end }}
+          {{ if .CreatedViaDCR }}<span class="tag ms-1">{{ T $.ctx "adminconsole.admin_clients.list.self_registered" }}</span>{{ end }}
           {{ if .Description }}<span class="cell-secondary">{{ .Description }}</span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}">

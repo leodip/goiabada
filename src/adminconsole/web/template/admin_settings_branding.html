@@ -39,8 +39,8 @@
       <tr>
         <td class="cell-wrap">
           <a class="text-link" href="/admin/settings/branding/{{ .ID }}/edit">{{ .Name }}</a>
-          {{ if .IsDefault }}<span class="tag tag-note ml-1">{{ T $.ctx "adminconsole.admin_branding.list.default_tag" }}</span>{{ end }}
-          {{ if .WarningsMarker }}<span class="tag tag-caution ml-1">{{ .WarningsMarker }}</span>{{ end }}
+          {{ if .IsDefault }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_branding.list.default_tag" }}</span>{{ end }}
+          {{ if .WarningsMarker }}<span class="tag tag-caution ms-1">{{ .WarningsMarker }}</span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_branding.list.col_appearance" }}">{{ .AppearanceName }}</td>
         <td data-label="{{ T $.ctx "adminconsole.admin_branding.list.col_theme" }}"><span class="brand-list-theme">{{ with .Colors }}<span class="brand-list-swatch" aria-hidden="true">{{ template "brand_swatch" .Light }}{{ template "brand_swatch" .Dark }}</span>{{ end }}{{ .ThemeName }}</span></td>

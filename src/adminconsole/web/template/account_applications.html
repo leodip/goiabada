@@ -35,7 +35,7 @@
       <tr>
         <td class="cell-wrap">
           <span class="font-semibold">{{ .ClientName }}</span>
-          {{ if .ClientNameUnverified }}<span class="tag tag-caution ml-1">{{ T $.ctx "adminconsole.account.applications.unverified_tag" }}</span>
+          {{ if .ClientNameUnverified }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.account.applications.unverified_tag" }}</span>
           <span class="cell-secondary">{{ T $.ctx "adminconsole.account.applications.unverified_note" }}</span>
           {{ else if .ClientDescription }}<span class="cell-secondary">{{ .ClientDescription }}</span>{{ end }}
         </td>

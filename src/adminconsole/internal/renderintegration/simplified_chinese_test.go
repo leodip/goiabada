@@ -171,7 +171,7 @@ func TestSimplifiedChinese_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"2对颜色低于对比度最低要求",
 		"11对颜色低于对比度最低要求",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

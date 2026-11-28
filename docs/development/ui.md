@@ -235,6 +235,22 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   other, every built-in language included, so today's documents all carry `dir="ltr"`. A page is
   drawn right to left in a test with `i18n.WithRightToLeftStandIn` (see the
   [test guide](testing.md)).
+- **Sides**: a page mirrors in a right-to-left language, so `ui.css` and the templates name the
+  start and end of a line, never its left or right (#936): `margin-inline-start`,
+  `padding-inline`, `inset-inline-end`, `border-inline-start`, `text-align: start`, and the
+  utilities `ms-*`, `ps-*`, `pe-*` and `text-end` rather than `ml-*`, `pl-*`, `pr-*` and
+  `text-right`. A four-value box shorthand whose right and left differ is written as its block and
+  inline halves (`padding-block: 0.5rem; padding-inline: 1.25rem 0.75rem`). A side with no logical
+  form inside the browser floor (`background-position`, a `translateX`, `float`) is a pair of
+  rules, one under `:where([dir="ltr"])` and one under `:where([dir="rtl"])`, declaring the same
+  property: the select's chevron, the switch's thumb, the console's closed drawer and the brand
+  preview's legends are written so. `:where()` keeps the rule's specificity what it was, so a
+  later rule, the forced-colors block or a brand's custom CSS still overrides it; the pair follows
+  the page's `dir`, not an element's own, since `:dir()` is outside the floor. The console's shell
+  follows from these: the sidebar and its drawer stand at the start, the header's end controls and
+  the user menu's panel at the end, and the current page's marker on each link's start side.
+  `TestMainCSS_NamesNoPhysicalSide` holds each server's served `main.css` to it (see the
+  [guards guide](guards.md#physical-side-guard)).
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
@@ -448,7 +464,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   auth server, a form (`auth_pwd.html`): the title, an `auth-lead` saying what the page asks when
   the title does not, the notice at the top of the form, the fields, and one `button-block` primary
   button; a page that reports (`auth_error.html`): an `auth-status` with a `status-icon` in the
-  outcome's tone, the title and the icon centered, the message left-aligned, an address it names in
+  outcome's tone, the title and the icon centered, the message start-aligned, an address it names in
   an `auth-address`, and at most one action, a `button-block`. A list whose rows a person ends or
   revokes (`account_user_sessions.html`): each row's button asks in a `confirm` dialog with the
   row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes

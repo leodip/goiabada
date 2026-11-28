@@ -37,7 +37,7 @@
         </td>
         <td class="cell-wrap sm:min-w-40" data-label="{{ T $.ctx "adminconsole.admin_clients.usersessions.col_device" }}" title="{{ .UserAgent }}">
           {{ $device }}
-          {{ if .IsCurrent }}<span class="tag tag-note ml-1">{{ T $.ctx "adminconsole.admin_clients.usersessions.current_label" }}</span>{{ end }}
+          {{ if .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.usersessions.current_label" }}</span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.usersessions.col_clients" }}">
           <ul class="grid gap-1 font-mono text-[0.8125rem] sm:whitespace-nowrap">

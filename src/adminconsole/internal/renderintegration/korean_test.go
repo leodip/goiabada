@@ -176,7 +176,7 @@ func TestKorean_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"대비 최소 기준 미달 2쌍",
 		"대비 최소 기준 미달 11쌍",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

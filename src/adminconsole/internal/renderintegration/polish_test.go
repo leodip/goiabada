@@ -159,7 +159,7 @@ func TestPolish_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"5 par poniżej minimalnego kontrastu",
 		"22 pary poniżej minimalnego kontrastu",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

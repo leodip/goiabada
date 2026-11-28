@@ -182,7 +182,7 @@ func TestHindi_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"2 जोड़ियां न्यूनतम कंट्रास्ट से कम",
 		"11 जोड़ियां न्यूनतम कंट्रास्ट से कम",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

@@ -63,8 +63,8 @@ func TestRender_AdminSettingsBrandingListMarksTheDefault(t *testing.T) {
 	assert.Contains(t, out, ">Ameixa</span></td>")
 
 	// The default is marked, once, and is the one brand with no Delete.
-	assert.Equal(t, 1, strings.Count(out, `<span class="tag tag-note ml-1">Padrão</span>`))
-	assert.Regexp(t, `branding/5/edit">Default</a>\s*<span class="tag tag-note ml-1">Padrão</span>`, out)
+	assert.Equal(t, 1, strings.Count(out, `<span class="tag tag-note ms-1">Padrão</span>`))
+	assert.Regexp(t, `branding/5/edit">Default</a>\s*<span class="tag tag-note ms-1">Padrão</span>`, out)
 	assert.Contains(t, out, `href="/admin/settings/branding/4/delete"`)
 	assert.NotContains(t, out, `href="/admin/settings/branding/5/delete"`)
 }

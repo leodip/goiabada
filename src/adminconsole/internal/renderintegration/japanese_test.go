@@ -158,7 +158,7 @@ func TestJapanese_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"2 組がコントラストの最小値未満",
 		"11 組がコントラストの最小値未満",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

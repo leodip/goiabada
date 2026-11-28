@@ -167,7 +167,7 @@ func TestRussian_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"22 пары ниже минимального контраста",
 		"25 пар ниже минимального контраста",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

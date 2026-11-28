@@ -665,7 +665,7 @@ func TestRender_AccountPagesNameApplicationsAsTheConsentScreenDid(t *testing.T) 
 	assert.Contains(t, consents, `<span class="font-semibold">Customer portal</span>`)
 	assert.Contains(t, consents, `<span class="cell-secondary">Orders and invoices</span>`)
 	assert.Contains(t, consents, `<span class="font-semibold">Payroll Portal</span>`+"\n"+
-		`          <span class="tag tag-caution ml-1">Não verificado</span>`)
+		`          <span class="tag tag-caution ms-1">Não verificado</span>`)
 	assert.Contains(t, consents, `<span class="cell-secondary">Este aplicativo se registrou sozinho e não foi verificado.</span>`)
 	assert.NotContains(t, consents, "dcr_a3f9")
 	assert.Equal(t, 1, strings.Count(consents, "Não verificado"), "only the unverified name is marked")
@@ -677,7 +677,7 @@ func TestRender_AccountPagesNameApplicationsAsTheConsentScreenDid(t *testing.T) 
 			ClientNames: []render.ClientName{{Name: "Customer portal"}, {Name: "Payroll Portal", Unverified: true}},
 		}},
 	})
-	assert.Contains(t, sessions, `<li>Customer portal</li><li>Payroll Portal<span class="tag tag-caution ml-1">Não verificado</span></li>`)
+	assert.Contains(t, sessions, `<li>Customer portal</li><li>Payroll Portal<span class="tag tag-caution ms-1">Não verificado</span></li>`)
 	assert.NotContains(t, sessions, "dcr_a3f9")
 }
 

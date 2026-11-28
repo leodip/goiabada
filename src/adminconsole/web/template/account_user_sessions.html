@@ -38,11 +38,11 @@
       <tr>
         <td class="cell-wrap" title="{{ .UserAgent }}">
           {{ $device }}
-          {{ if .IsCurrent }}<span class="tag tag-note ml-1">{{ T $.ctx "adminconsole.account.sessions.current_label" }}</span>{{ end }}
+          {{ if .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.account.sessions.current_label" }}</span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.account.sessions.col_clients" }}">
           <ul class="grid gap-1">
-            {{ range .ClientNames }}<li>{{ .Name }}{{ if .Unverified }}<span class="tag tag-caution ml-1">{{ T $.ctx "adminconsole.account.sessions.unverified_tag" }}</span>{{ end }}</li>{{ end }}
+            {{ range .ClientNames }}<li>{{ .Name }}{{ if .Unverified }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.account.sessions.unverified_tag" }}</span>{{ end }}</li>{{ end }}
           </ul>
         </td>
         <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.account.sessions.col_ip" }}">{{ .IPAddress }}</td>

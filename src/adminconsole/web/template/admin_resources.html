@@ -24,7 +24,7 @@
       <tr>
         <td class="cell-wrap">
           <a class="text-link font-mono text-sm" href="/admin/resources/{{ .ID }}/settings">{{ .ResourceIdentifier }}</a>
-          {{ if .IsSystemLevelResource }}<span class="tag tag-note ml-1">{{ T $.ctx "adminconsole.admin_resources.list.system_tag" }}</span>{{ end }}
+          {{ if .IsSystemLevelResource }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_resources.list.system_tag" }}</span>{{ end }}
           {{ if .Description }}<span class="cell-secondary">{{ .Description }}</span>{{ end }}
         </td>
         <td class="cell-actions">
