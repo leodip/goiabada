@@ -400,3 +400,28 @@ test("Chinese choice labels a phone once split inside a word fit it or break bet
   const insideWords = lines.slice(1).filter((line, i) => (/\p{Script=Han}$/u.test(lines[i]) && /^\p{Script=Han}/u.test(line)) || (/[A-Za-z]$/.test(lines[i]) && /^[A-Za-z]/.test(line)));
   expect(insideWords, lines.join(" / ")).toEqual([]);
 });
+
+// Korean is spaced into words, but a browser may break a Korean line between any two syllables, so
+// at a phone width the audit log settings' choice read "데이터베이스에 감사 이벤 / 트 저장" and the
+// page's lead "감사 이벤트를 기록할 위치와 데이터베 / 이스에 보관할 기간을 설정합니다.". On a Korean
+// page every text breaks at a space alone (#664 decision 7), a label and a paragraph alike.
+test("Korean text a phone once split inside a word breaks only at spaces", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`${env.adminUrl}/admin/settings/audit-logs?ui_locales=ko`);
+  // Held at 320 px usable: a classic scrollbar, where the browser draws one, narrows the page and
+  // moves the breaks.
+  const scrollbar = await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth);
+  if (scrollbar > 0) await page.setViewportSize({ width: 320 + scrollbar, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(320);
+  for (const [label, text] of [
+    [page.locator('label[for="auditLogsInDatabaseEnabled"] .choice-label'), "데이터베이스에 감사 이벤트 저장"],
+    [page.locator(".page-lead"), "감사 이벤트를 기록할 위치와 데이터베이스에 보관할 기간을 설정합니다."],
+  ] as const) {
+    await expect(label).toHaveText(text);
+    // Still too long for one line, so the check reads where it breaks: each line a run of whole
+    // words, which joined by a space give the text back.
+    const lines = await drawnLines(label);
+    expect(lines.length, lines.join(" / ")).toBeGreaterThan(1);
+    expect(lines.join(" "), lines.join(" / ")).toBe(text);
+  }
+});

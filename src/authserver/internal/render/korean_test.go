@@ -204,3 +204,44 @@ func TestKorean_EveryEmailButTheTestEmailClosesWithThanks(t *testing.T) {
 		})
 	}
 }
+
+// The email layout writes every style inline, so the declaration that breaks a Korean line at a
+// space alone is written on the cell that holds the body, for a Korean email alone: a recipient
+// reading ko, ko-KR or ko-KP, and the email template editor's preview of the Korean text, whatever
+// the administrator reads. An email in any other language carries no word-break at all, since
+// keep-all would stop a Japanese or Chinese line from breaking anywhere; the cell keeps the
+// overflow-wrap it has today, in every language (#664 decision 7).
+func TestKorean_AKoreanEmailsBodyBreaksAtSpaces(t *testing.T) {
+	bodyCell := func(t *testing.T, html string) map[string]string {
+		t.Helper()
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+		require.NoError(t, err)
+		cell := doc.Find("main").Parent()
+		require.Equal(t, "td", goquery.NodeName(cell), "the body is held by a cell")
+		return styleOf(cell)
+	}
+
+	for _, locale := range []string{"ko", "ko-KR", "ko-KP", "en", "de", "es", "fr", "id", "it", "ja", "pl", "pt-BR", "ru", "zh-Hans", "sv"} {
+		t.Run(locale, func(t *testing.T) {
+			style := bodyCell(t, renderDefinition(t, emailtemplate.PasswordResetLink, locale, nil).HTML)
+			want, korean := "", strings.HasPrefix(locale, "ko")
+			if korean {
+				want = "keep-all"
+			}
+			assert.Equal(t, want, style["word-break"])
+			assert.Equal(t, "anywhere", style["overflow-wrap"])
+		})
+	}
+
+	t.Run("the preview of the Korean text", func(t *testing.T) {
+		ctx := i18n.WithLocale(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}), true, "en")
+		req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+		renderer := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL)
+		for lang, want := range map[string]string{"ko": "keep-all", "ja": "", "en": ""} {
+			message, err := renderer.RenderEmailSample(req, emailtemplate.PasswordResetLink, lang,
+				emailtemplate.PasswordResetLink.BuiltIn[lang], definitionValues, nil)
+			require.NoError(t, err)
+			assert.Equal(t, want, bodyCell(t, message.HTML)["word-break"], lang)
+		}
+	})
+}
