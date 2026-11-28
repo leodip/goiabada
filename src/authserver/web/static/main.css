@@ -1219,6 +1219,9 @@
   .skip-link:focus {
     transform: none;
   }
+  :where([dir="rtl"]) .flip-in-rtl {
+    transform: scaleX(-1);
+  }
   .auth-page {
     display: flex;
     min-height: 100vh;

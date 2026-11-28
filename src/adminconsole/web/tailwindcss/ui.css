@@ -1295,6 +1295,15 @@
     transform: none;
   }
 
+  /* An icon that points sideways, a back or next arrow, a row link's chevron or the sign-out arrow,
+     and a theme's picture of a page, mirrored in a right-to-left page, where back is to the right
+     (#936 decision 8). An icon that depicts a thing, such as a check mark or the down chevron, does
+     not carry it. The mirror turns about the icon's own middle, so its box and place stay. */
+
+  :where([dir="rtl"]) .flip-in-rtl {
+    transform: scaleX(-1);
+  }
+
   /* The auth server's pages: one centered card. */
 
   .auth-page {

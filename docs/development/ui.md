@@ -251,6 +251,19 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the user menu's panel at the end, and the current page's marker on each link's start side.
   `TestMainCSS_NamesNoPhysicalSide` holds each server's served `main.css` to it (see the
   [guards guide](guards.md#physical-side-guard)).
+- **Icons and pictures that point**: an icon that points sideways carries `flip-in-rtl`, which
+  `ui.css` mirrors under `:where([dir="rtl"])`, so back points right and next left in a
+  right-to-left page (#936): the back link above a record's title, the pager's previous and next
+  arrows, the chevron at the end of a row link and the sign-out arrow, and `brand_swatch`'s picture
+  of a page, so a theme card shows the page as its reader sees it. An icon that depicts a thing
+  carries none: a check mark, a warning, the down chevron, the spinner, the Rotate keys arrows,
+  which show a turn. The class goes on each icon, not on a place, so a check mark later put in a
+  back link is not flipped. `TestTemplates_IconsThatPointFlipInRightToLeft` holds every back or
+  next chevron and sign-out arrow a template draws to the class, and every other icon but the
+  picture to its absence. A picture keeps its own left and right: the crop dialog's `crop-area`
+  and its left-right slider are `dir="ltr"`, so the cropper draws its frame on the picture and the
+  thumb moved left moves the crop left; its zoom, up-down, width and height sliders, its labels and
+  its buttons follow the page.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
