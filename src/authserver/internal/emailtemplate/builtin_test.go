@@ -78,6 +78,8 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			"Você pode redefinir sua senha clicando no link abaixo:", "O link expira em 5 minutos."},
 		{"ru", "Сброс пароля", "Сбросить пароль", "Здравствуйте, Ana!",
 			"Чтобы сбросить пароль, перейдите по ссылке ниже:", "Срок действия ссылки истечет через 5 минут."},
+		{"ko", "비밀번호 재설정", "비밀번호 재설정", "Ana 님, 안녕하세요.",
+			"아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다.", "이 링크는 5분 후에 만료됩니다."},
 		{"zh-Hans", "重置密码", "重置密码", "Ana，您好：", "您可以点击下面的链接重置密码：", "该链接将在5分钟后过期。"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
@@ -399,6 +401,45 @@ func TestBuiltIns_JapaneseGreetsByNameAndClosesWithTheAppName(t *testing.T) {
 			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
 			if offersName {
 				assert.True(t, strings.HasPrefix(body, "<p>Ana 様</p>\n"), body)
+			}
+		})
+	}
+}
+
+// Every Korean email that offers {{name}} opens with "{{name}} 님, 안녕하세요." alone on its line, 님
+// written apart from the name; the activation and existing-account emails, which open "Hello," in
+// English, open "안녕하세요.", and the welcome and test emails open with their text. Each that closes
+// does so with "감사합니다." on its own line and the app name on the next, in one paragraph; the test
+// email does not close. Each bold sentence is drawn bold, never as asterisks (#664 decision 3).
+func TestBuiltIns_KoreanGreetsByNameAndClosesWithThanks(t *testing.T) {
+	for _, email := range BuiltIns() {
+		t.Run(email.ID, func(t *testing.T) {
+			text, ok := email.BuiltIn["ko"]
+			require.Truef(t, ok, "%s has Korean text", email.ID)
+			offersName := slices.ContainsFunc(email.Placeholders, func(p Placeholder) bool { return p.Name == Name })
+			first, _, _ := strings.Cut(text.Body, "\n")
+			switch {
+			case offersName:
+				assert.Equal(t, "{{name}} 님, 안녕하세요.", first)
+			case email.ID == "activation_link" || email.ID == "registration_existing_account":
+				assert.Equal(t, "안녕하세요.", first)
+			default:
+				assert.NotContains(t, text.Body, "안녕하세요", "the welcome and test emails open with their text")
+			}
+
+			rendered, err := email.Render("ko", text, testValues, testLook)
+			require.NoError(t, err)
+			body := string(rendered.Body)
+			if email.ID == "test" { // which, as in English, does not close
+				assert.NotContains(t, text.Body, "감사합니다.")
+			} else {
+				assert.True(t, strings.HasSuffix(text.Body, "\n\n감사합니다.\n{{app_name}}"), "closes with thanks above the app name: %q", text.Body)
+				assert.True(t, strings.HasSuffix(body, "<p>감사합니다."+signature("ko")+"\n"), body)
+			}
+			assert.NotContains(t, body, "*", "every bold sentence is drawn bold")
+			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
+			if offersName {
+				assert.True(t, strings.HasPrefix(body, "<p>Ana 님, 안녕하세요.</p>\n"), body)
 			}
 		})
 	}
