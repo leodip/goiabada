@@ -124,6 +124,8 @@ func TestHandleAccountPasswordPut_TellsTheUserAfterTheResponse(t *testing.T) {
 		{"a user who chose Japanese, over a German locale", "ja", "de", "ja", "パスワードが変更されました"},
 		{"a Korean user", "", "ko-KR", "ko-KR", "비밀번호가 변경되었습니다"},
 		{"a user who chose Korean, over a German locale", "ko", "de", "ko", "비밀번호가 변경되었습니다"},
+		{"a Hindi (India) user", "", "hi-IN", "hi-IN", "आपका पासवर्ड बदल दिया गया है"},
+		{"a user who chose Hindi, over a German locale", "hi", "de", "hi", "आपका पासवर्ड बदल दिया गया है"},
 		{"a Chinese (China) user", "", "zh-CN", "zh-CN", "您的密码已更改"},
 		{"a Chinese (Singapore) user", "", "zh-SG", "zh-SG", "您的密码已更改"},
 		{"a Chinese (Taiwan) user", "", "zh-TW", "zh-TW", "Your password was changed"},

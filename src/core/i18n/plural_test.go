@@ -29,9 +29,10 @@ func TestPluralCategory_CLDRCardinalRules(t *testing.T) {
 		// And Simplified Chinese.
 		"zh-Hans": {"other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 		"en":      {"other", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
-		// Zero takes the one form in French and Portuguese (Brazil).
+		// Zero takes the one form in French, Portuguese (Brazil) and Hindi.
 		"fr":    {"one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 		"pt-BR": {"one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
+		"hi":    {"one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 	} {
 		for i, count := range pluralCounts {
 			assert.Equalf(t, want[i], PluralCategory(lang, count), "%s, %d", lang, count)

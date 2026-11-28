@@ -7,14 +7,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
 )
 
 // The built-in languages, as the catalogs built into Goiabada are tagged.
-var builtInLanguages = []string{"en", "de", "es", "fr", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+var builtInLanguages = []string{"en", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
 
 func TestLanguages_AreTheBuiltInOnes(t *testing.T) {
 	assert.Equal(t, builtInLanguages, Languages)
@@ -80,6 +83,8 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			"Чтобы сбросить пароль, перейдите по ссылке ниже:", "Срок действия ссылки истечет через 5 минут."},
 		{"ko", "비밀번호 재설정", "비밀번호 재설정", "Ana 님, 안녕하세요.",
 			"아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다.", "이 링크는 5분 후에 만료됩니다."},
+		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",
+			"अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:", "यह लिंक 5 मिनट में समाप्त हो जाएगा।"},
 		{"zh-Hans", "重置密码", "重置密码", "Ana，您好：", "您可以点击下面的链接重置密码：", "该链接将在5分钟后过期。"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
@@ -222,6 +227,18 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 		{"ko", time.Hour, "1시간"},
 		{"ko", 24 * time.Hour, "24시간"},
 		{"ko", 48 * time.Hour, "48시간"},
+		// Hindi writes the unit in the form that stands before a postposition, as its expiry sentences
+		// put one after it ("यह लिंक 1 घंटे में समाप्त हो जाएगा।"), so मिनट and घंटे under one, which
+		// covers 0 and 1, and under other alike, joined to the number with a space (#670 decision 7).
+		{"hi", 5 * time.Minute, "5 मिनट"},
+		{"hi", time.Minute, "1 मिनट"},
+		{"hi", 30 * time.Minute, "30 मिनट"},
+		{"hi", 0, "0 मिनट"},
+		{"hi", 90 * time.Minute, "90 मिनट"},
+		{"hi", time.Hour, "1 घंटे"},
+		{"hi", 2 * time.Hour, "2 घंटे"},
+		{"hi", 24 * time.Hour, "24 घंटे"},
+		{"hi", 48 * time.Hour, "48 घंटे"},
 		// A language with no unit names reads English's, by English's rule, even where its own
 		// rule differs: French Canadian's 0 is one, English's other.
 		{"nl", time.Minute, "1 minute"},
@@ -271,6 +288,9 @@ func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
 		"ja": "ja", "ja-JP": "ja",
 		"zh": "zh-Hans", "zh-CN": "zh-Hans", "zh-SG": "zh-Hans", "zh-Hans": "zh-Hans", "zh-Hans-HK": "zh-Hans",
 		"ko": "ko", "ko-KR": "ko", "ko-KP": "ko",
+		"hi": "hi", "hi-IN": "hi",
+		// Marathi, Gujarati, Sanskrit, Nepali, Bhojpuri and romanized Hindi read English, not Hindi.
+		"mr": "en", "gu": "en", "sa": "en", "ne": "en", "bho": "en", "hi-Latn": "en",
 		// Traditional Chinese reads English, not Japanese or Simplified Chinese.
 		"zh-TW": "en", "zh-HK": "en", "zh-Hant": "en",
 		// A language with no text reads English, never a neighbour the matcher rates close: Galician
@@ -364,6 +384,222 @@ func TestTwoFormParticle(t *testing.T) {
 	}
 }
 
+// Every email's built-in Hindi text keeps the writing rules of #670 in its subject, its body and its
+// button's label, as the Hindi catalog does, one checker per rule: a sentence ends in the danda,
+// never a full stop (decision 3); the text is in NFC, with the anusvara for every nasal, never the
+// chandrabindu or a half nasal before a stop of its own class, Western digits and the ए forms
+// (decision 4); one word per concept, never the names decision 6 rejected; and the word आप never
+// standing alone, so that no verb takes the reader's gender (decision 10).
+func TestBuiltIns_HindiWritingRules(t *testing.T) {
+	for _, email := range BuiltIns() {
+		text, ok := email.BuiltIn["hi"]
+		if !assert.Truef(t, ok, "%s has Hindi text", email.ID) {
+			continue
+		}
+		for part, value := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+			assert.Emptyf(t, hindiFullStop(value), "%s: the Hindi %s says %q; a Hindi sentence ends in the danda (।), never a full stop", email.ID, part, value)
+			assert.Truef(t, inNFC(value), "%s: the Hindi %s says %q, which is not in NFC; a nukta is the letter and its mark", email.ID, part, value)
+			assert.Falsef(t, writesChandrabindu(value), "%s: the Hindi %s says %q; a nasal vowel takes the anusvara (ं), never the chandrabindu (ँ)", email.ID, part, value)
+			assert.Falsef(t, writesDevanagariDigit(value), "%s: the Hindi %s says %q; digits are Western (0 to 9)", email.ID, part, value)
+			assert.Emptyf(t, halfNasalBeforeItsStop.FindString(value), "%s: the Hindi %s says %q; a nasal before a stop of its own class is the anusvara", email.ID, part, value)
+			assert.Emptyf(t, yeSpelling.FindString(value), "%s: the Hindi %s says %q; write गए, गई, लिए, चाहिए, दिए and किए", email.ID, part, value)
+			assert.Emptyf(t, hindiOtherNames.FindString(value), "%s: the Hindi %s says %q; the emails say लॉग इन, खाता, उपयोगकर्ता, एडमिन, पासवर्ड, ईमेल, सेव करें, पुष्टि and ऑथेंटिकेशन", email.ID, part, value)
+			assert.Falsef(t, aapStandsAlone(value), "%s: the Hindi %s says %q; आप never stands alone, so recast the sentence as an instruction, a passive, or with आपने, आपको or आपका", email.ID, part, value)
+		}
+	}
+}
+
+// isDevanagariLetterOrMark reports whether r is a Devanagari letter or a mark on one: a vowel
+// sign, the anusvara, the nukta or the virama, not the danda or a digit.
+func isDevanagariLetterOrMark(r rune) bool {
+	return unicode.Is(unicode.Devanagari, r) && (unicode.IsLetter(r) || unicode.IsMark(r))
+}
+
+// holdsDevanagari reports whether s holds a Devanagari letter, which makes it Hindi text.
+func holdsDevanagari(s string) bool {
+	return strings.ContainsFunc(s, isDevanagariLetterOrMark)
+}
+
+// hindiFullStop answers the first full stop in s that ends a Hindi sentence, with the word before
+// it, or "" when there is none: one directly after a Devanagari letter or mark, one that ends s, a
+// paragraph or a line of Hindi text, whatever stands before it, past any closing bracket, quote or
+// bold marker, or one followed by white space inside a line of Hindi text, after a kept English
+// term or a placeholder. A full stop inside an address, a file name or a number is not one, and
+// nor is one after a number, as a numbered list item's is ("1. ").
+func hindiFullStop(s string) string {
+	var previous rune
+	for i, r := range s {
+		if r == '.' && isDevanagariLetterOrMark(previous) {
+			return lastWord(s[:i+1])
+		}
+		previous = r
+	}
+	segments := append([]string{s}, strings.Split(s, "\n")...)
+	segments = append(segments, strings.Split(s, "\n\n")...)
+	for _, segment := range segments {
+		if !holdsDevanagari(segment) {
+			continue
+		}
+		if end := strings.TrimRight(segment, " \t\n)]\"'”’»*"); strings.HasSuffix(end, ".") {
+			return lastWord(end)
+		}
+	}
+	for _, line := range strings.Split(s, "\n") {
+		if !holdsDevanagari(line) {
+			continue
+		}
+		for i := 0; i+1 < len(line); i++ {
+			if line[i] == '.' && (line[i+1] == ' ' || line[i+1] == '\t') && !isNumber(lastWord(line[:i])) {
+				return lastWord(line[:i+1])
+			}
+		}
+	}
+	return ""
+}
+
+// isNumber reports whether s is a number written in Western digits alone.
+func isNumber(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// lastWord is the last word of s, from the white space before it.
+func lastWord(s string) string {
+	return s[strings.LastIndexAny(s, " \t\n")+1:]
+}
+
+func TestHindiFullStop(t *testing.T) {
+	for _, v := range []string{"आपका पासवर्ड बदल दिया गया है.", "नीचे दिए गए लिंक पर क्लिक करें. फिर पासवर्ड चुनें।",
+		"**अगर यह बदलाव आपने नहीं किया है, तो एडमिन से संपर्क करें.**", "यह लिंक {{expiry}} में समाप्त हो जाएगा.",
+		"{{app_name}} पर खाता बनाया गया.\n\nधन्यवाद,\n{{app_name}}", "लिंक कॉपी करें:\n{{link}}.", "कोड दर्ज करें: {{link}}.",
+		"नमस्ते {{name}},\n\nखाता मिटा दिया गया है.)", "कोड {{code}}. इसे दर्ज करें।", "ईमेल ana@example.com. फिर पासवर्ड चुनें।"} {
+		assert.NotEmptyf(t, hindiFullStop(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"आपका पासवर्ड बदल दिया गया है।", "नमस्ते {{name}},", "धन्यवाद,\n{{app_name}}", "{{link}}",
+		"ईमेल पता ana@example.com पर भेजा गया है।", "फ़ाइल logo.png", "संस्करण 1.2.3 है।", "Hello Ana.",
+		"**अगर यह बदलाव आपने नहीं किया है, तो एडमिन से संपर्क करें।**", "यह लिंक {{expiry}} में समाप्त हो जाएगा।",
+		"1. लिंक खोलें।\n2. पासवर्ड चुनें।", "Hello Ana. Welcome.\nखाता बनाया गया है।"} {
+		assert.Emptyf(t, hindiFullStop(v), "%q keeps the rule", v)
+	}
+}
+
+// inNFC reports whether s is in Unicode's composed form, NFC, which writes a letter with a nukta as
+// the letter and the nukta mark (फ़ as फ and ़), never as one of the precomposed letters U+0958 to
+// U+095F.
+func inNFC(s string) bool {
+	return norm.NFC.IsNormalString(s)
+}
+
+func TestInNFC(t *testing.T) {
+	for _, v := range []string{"फ़ाइल", "ज़रूरी", "टू-फ़ैक्टर", "café"} {
+		assert.Falsef(t, inNFC(v), "%q is not in NFC", v)
+	}
+	for _, v := range []string{"फ़ाइल", "ज़रूरी", "पासवर्ड", "café", "Hello"} {
+		assert.Truef(t, inNFC(v), "%q is in NFC", v)
+	}
+}
+
+// writesChandrabindu reports whether s holds the chandrabindu (ँ), where the emails write the
+// anusvara (ं). The candra of an English vowel (ॅ, ॉ) is another mark.
+func writesChandrabindu(s string) bool {
+	return strings.ContainsRune(s, 'ँ')
+}
+
+func TestWritesChandrabindu(t *testing.T) {
+	for _, v := range []string{"यहाँ क्लिक करें", "हाँ", "नहीँ"} {
+		assert.Truef(t, writesChandrabindu(v), "%q writes the chandrabindu", v)
+	}
+	for _, v := range []string{"यहां क्लिक करें", "हां", "लॉग इन करें", "ऑथेंटिकेटर ऐप"} {
+		assert.Falsef(t, writesChandrabindu(v), "%q does not", v)
+	}
+}
+
+// writesDevanagariDigit reports whether s holds a Devanagari digit (० to ९).
+func writesDevanagariDigit(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= '०' && r <= '९' })
+}
+
+func TestWritesDevanagariDigit(t *testing.T) {
+	for _, v := range []string{"२४ घंटे", "कोड ४८२९१५"} {
+		assert.Truef(t, writesDevanagariDigit(v), "%q writes a Devanagari digit", v)
+	}
+	for _, v := range []string{"24 घंटे", "कोड 482915", "नमस्ते,"} {
+		assert.Falsef(t, writesDevanagariDigit(v), "%q does not", v)
+	}
+}
+
+// halfNasalBeforeItsStop matches a nasal consonant with the virama before a stop of its own class,
+// where the emails write the anusvara: ङ् before क to घ, ञ् before च to झ, ण् before ट to ढ, न्
+// before त to ध and म् before प to भ.
+var halfNasalBeforeItsStop = regexp.MustCompile(`ङ्[कखगघ]|ञ्[चछजझ]|ण्[टठडढ]|न्[तथदध]|म्[पफबभ]`)
+
+func TestHalfNasalBeforeItsStop(t *testing.T) {
+	for _, v := range []string{"सम्पर्क करें", "सम्बन्धित", "अन्त में", "डण्डा", "पङ्क्ति", "चञ्चल"} {
+		assert.NotEmptyf(t, halfNasalBeforeItsStop.FindString(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"संपर्क करें", "संबंधित", "अंत में", "उन्हें", "जन्म", "सम्मान", "अन्य"} {
+		assert.Emptyf(t, halfNasalBeforeItsStop.FindString(v), "%q keeps the rule", v)
+	}
+}
+
+// yeSpelling matches the ये and यी spellings of the verb and postposition forms the emails write
+// with ए and ई: गये, गयी, लिये, चाहिये, दिये and किये.
+var yeSpelling = regexp.MustCompile(`गये|गयी|लिये|चाहिये|दिये|किये`)
+
+func TestYeSpelling(t *testing.T) {
+	for _, v := range []string{"नीचे दिये गये लिंक", "के लिये", "चाहिये", "किये", "बदली गयी"} {
+		assert.NotEmptyf(t, yeSpelling.FindString(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"नीचे दिए गए लिंक", "के लिए", "चाहिए", "किए", "बदली गई", "बदला गया", "दिया", "किया"} {
+		assert.Emptyf(t, yeSpelling.FindString(v), "%q keeps the rule", v)
+	}
+}
+
+// hindiOtherNames matches the names #670 decision 6 rejected for a concept the emails name
+// otherwise, as the Hindi catalog's check does: साइन इन for लॉग इन, लॉगिन, अकाउंट for खाता, यूज़र for
+// उपयोगकर्ता, व्यवस्थापक for एडमिन, कूटशब्द for पासवर्ड, ई-मेल for ईमेल, सहेजें for सेव करें, सत्यापन for
+// पुष्टि and प्रमाणीकरण for ऑथेंटिकेशन. यूज़र is matched with its nukta or without it.
+var hindiOtherNames = regexp.MustCompile(`साइन[ -]?इन|लॉगिन|अकाउंट|यूज\x{093C}?र|व्यवस्थापक|कूटशब्द|ई-मेल|सहेज|सत्याप(?:न|ित)|प्रमाणीकरण`)
+
+func TestHindiOtherNames_MatchesOnlyTheOtherNames(t *testing.T) {
+	for _, v := range []string{"साइन इन करें", "साइन-इन", "लॉगिन", "आपका अकाउंट", "यूज़र", "यूजर", "व्यवस्थापक से संपर्क करें", "कूटशब्द",
+		"ई-मेल पता", "सहेजें", "सत्यापन कोड", "सत्यापित करें", "प्रमाणीकरण"} {
+		assert.NotEmptyf(t, hindiOtherNames.FindString(v), "%q should match", v)
+	}
+	for _, v := range []string{"लॉग इन करें", "आपका खाता", "उपयोगकर्ता", "एडमिन से संपर्क करें", "पासवर्ड", "ईमेल पता", "पुष्टि कोड",
+		"टू-फ़ैक्टर ऑथेंटिकेशन", "ऑथेंटिकेटर ऐप", "सत्य"} {
+		assert.Emptyf(t, hindiOtherNames.FindString(v), "%q should not match", v)
+	}
+}
+
+// aapStandsAlone reports whether s writes the word आप standing alone, with no Devanagari letter or
+// mark joined to it on either side, where a verb after it would take the reader's gender. The joined
+// forms आपका, आपके, आपकी, आपको, आपने, आपसे and आपमें are written as one word, so they pass.
+func aapStandsAlone(s string) bool {
+	const aap = "आप"
+	for i := strings.Index(s, aap); i >= 0; {
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[i+len(aap):])
+		if !isDevanagariLetterOrMark(before) && !isDevanagariLetterOrMark(after) {
+			return true
+		}
+		next := strings.Index(s[i+len(aap):], aap)
+		if next < 0 {
+			break
+		}
+		i += len(aap) + next
+	}
+	return false
+}
+
+func TestAapStandsAlone(t *testing.T) {
+	for _, v := range []string{"आप लॉग इन कर सकते हैं।", "अगर आप यह बदलाव नहीं करना चाहते थे", "आप", "अपने आप", "आपने बदला, आप देखें"} {
+		assert.Truef(t, aapStandsAlone(v), "%q has आप standing alone", v)
+	}
+	for _, v := range []string{"आपने", "आपको", "आपका", "आपके", "आपकी", "आपसे", "आपमें", "आपको एक ईमेल मिलेगा।", "आपने अपना पासवर्ड बदला है।"} {
+		assert.Falsef(t, aapStandsAlone(v), "%q has no आप standing alone", v)
+	}
+}
+
 // signature is how a body in lang signs off: a closing phrase with the app name on the next line, or
 // in Japanese and Simplified Chinese, which close with no phrase (#662 decision 3, #663 decision 5),
 // the app name alone in its paragraph.
@@ -440,6 +676,46 @@ func TestBuiltIns_KoreanGreetsByNameAndClosesWithThanks(t *testing.T) {
 			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
 			if offersName {
 				assert.True(t, strings.HasPrefix(body, "<p>Ana 님, 안녕하세요.</p>\n"), body)
+			}
+		})
+	}
+}
+
+// Every Hindi email that offers {{name}} opens with "नमस्ते {{name}}," alone on its line, with no जी
+// after the name; the activation and existing-account emails, which open "Hello," in English, open
+// "नमस्ते,", and the welcome and test emails open with their text. Each that closes does so with
+// "धन्यवाद," on its own line and the app name on the next, in one paragraph; the test email does not
+// close. Each bold sentence is drawn bold, never as asterisks (#670 decision 6).
+func TestBuiltIns_HindiGreetsByNameAndClosesWithThanks(t *testing.T) {
+	for _, email := range BuiltIns() {
+		t.Run(email.ID, func(t *testing.T) {
+			text, ok := email.BuiltIn["hi"]
+			require.Truef(t, ok, "%s has Hindi text", email.ID)
+			offersName := slices.ContainsFunc(email.Placeholders, func(p Placeholder) bool { return p.Name == Name })
+			first, _, _ := strings.Cut(text.Body, "\n")
+			switch {
+			case offersName:
+				assert.Equal(t, "नमस्ते {{name}},", first)
+			case email.ID == "activation_link" || email.ID == "registration_existing_account":
+				assert.Equal(t, "नमस्ते,", first)
+			default:
+				assert.NotContains(t, text.Body, "नमस्ते", "the welcome and test emails open with their text")
+			}
+			assert.NotContains(t, text.Body, "जी", "no जी follows the name")
+
+			rendered, err := email.Render("hi", text, testValues, testLook)
+			require.NoError(t, err)
+			body := string(rendered.Body)
+			if email.ID == "test" { // which, as in English, does not close
+				assert.NotContains(t, text.Body, "धन्यवाद")
+			} else {
+				assert.True(t, strings.HasSuffix(text.Body, "\n\nधन्यवाद,\n{{app_name}}"), "closes with thanks above the app name: %q", text.Body)
+				assert.True(t, strings.HasSuffix(body, "<p>धन्यवाद,"+signature("hi")+"\n"), body)
+			}
+			assert.NotContains(t, body, "*", "every bold sentence is drawn bold")
+			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
+			if offersName {
+				assert.True(t, strings.HasPrefix(body, "<p>नमस्ते Ana,</p>\n"), body)
 			}
 		})
 	}

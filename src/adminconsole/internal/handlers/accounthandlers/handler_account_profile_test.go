@@ -254,6 +254,7 @@ func TestHandleProfileGet_OffersTheLoadedCatalogsAndAVanishedOneIsAutomatic(t *t
 		{Tag: "de", Name: "German"},
 		{Tag: "es", Name: "Spanish"},
 		{Tag: "fr", Name: "French"},
+		{Tag: "hi", Name: "Hindi"},
 		{Tag: "id", Name: "Indonesian"},
 		{Tag: "it", Name: "Italian"},
 		{Tag: "ja", Name: "Japanese"},

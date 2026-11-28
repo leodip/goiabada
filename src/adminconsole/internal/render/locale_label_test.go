@@ -22,6 +22,8 @@ func TestLocaleLabel(t *testing.T) {
 	assert.Equal(t, "português (Portuguese)", localeLabel("pt", "Portuguese"))
 	assert.Equal(t, "日本語 (Japanese)", localeLabel("ja", "Japanese"))
 	assert.Equal(t, "한국어 (Korean)", localeLabel("ko", "Korean"))
+	assert.Equal(t, "हिन्दी (Hindi)", localeLabel("hi", "Hindi"))
+	assert.Equal(t, "हिन्दी (भारत) (Hindi (India))", localeLabel("hi-IN", "Hindi (India)"))
 	assert.Equal(t, "简体中文 (Chinese (Simplified))", localeLabel("zh-Hans", "Chinese (Simplified)"))
 
 	// Native == English: no redundant "English (English)".

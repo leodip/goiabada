@@ -29,12 +29,16 @@ type expiryNames struct {
 // unit, other: "30 分", "24 時間". So has Simplified Chinese, which joins the number to its unit with
 // no space, as it writes a number with its measure word: "30分钟", "24小时" (#663 decision 4). So has
 // Korean, which joins the number to its unit too, as it writes a number with its counter: "30분",
-// "24시간" (#664 decision 5).
+// "24시간" (#664 decision 5). Hindi's names are in the form that stands before a postposition, as its expiry
+// sentences put one after the unit ("यह लिंक 24 घंटे में समाप्त हो जाएगा।"), so घंटे for one hour as
+// for many and मिनट for every count, under one, which covers 0 and 1, and other alike (#670
+// decision 7).
 var expiryLanguages = map[string]expiryNames{
 	"en":      {" ", map[string]expiryUnit{"one": {"minute", "hour"}, "other": {"minutes", "hours"}}},
 	"de":      {" ", map[string]expiryUnit{"one": {"Minute", "Stunde"}, "other": {"Minuten", "Stunden"}}},
 	"es":      {" ", map[string]expiryUnit{"one": {"minuto", "hora"}, "other": {"minutos", "horas"}}},
 	"fr":      {" ", map[string]expiryUnit{"one": {"minute", "heure"}, "other": {"minutes", "heures"}}},
+	"hi":      {" ", map[string]expiryUnit{"one": {"मिनट", "घंटे"}, "other": {"मिनट", "घंटे"}}},
 	"id":      {" ", map[string]expiryUnit{"other": {"menit", "jam"}}},
 	"it":      {" ", map[string]expiryUnit{"one": {"minuto", "ora"}, "other": {"minuti", "ore"}}},
 	"ja":      {" ", map[string]expiryUnit{"other": {"分", "時間"}}},

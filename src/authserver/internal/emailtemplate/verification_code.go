@@ -63,6 +63,21 @@ Un saludo,
 				"Cordialement,\n" +
 				"{{app_name}}",
 		},
+		"hi": {
+			Subject: "ईमेल पते की पुष्टि - कोड {{code}}",
+			Body: `नमस्ते {{name}},
+
+यह आपके ईमेल पते का पुष्टि कोड है:
+
+{{code}}
+
+यह कोड {{expiry}} में समाप्त हो जाएगा।
+
+अपना कोड यहां दर्ज करें: {{link}}
+
+धन्यवाद,
+{{app_name}}`,
+		},
 		"id": {
 			Subject: "Verifikasi email - kode {{code}}",
 			Body: `Halo {{name}},

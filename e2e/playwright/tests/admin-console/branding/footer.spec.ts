@@ -262,6 +262,7 @@ const otherLanguages = [
   { tag: "ja", label: "プライバシー", notice: "（新しいタブで開きます）" },
   { tag: "zh-Hans", label: "隐私", notice: "（在新标签页中打开）" },
   { tag: "ko", label: "개인정보", notice: "(새 탭에서 열림)" },
+  { tag: "hi", label: "गोपनीयता", notice: "(नए टैब में खुलता है)" },
 ];
 
 test("a footer link's label in each other built-in language is drawn on a page in that language, and the fallback where it has none", async ({

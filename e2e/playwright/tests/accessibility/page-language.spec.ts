@@ -6,8 +6,9 @@
 // no catalog, reads English, and uk then ru reads Russian; Swedish then Japanese reads Japanese.
 // Chinese, as zh, zh-CN or zh-Hans, reads a Simplified Chinese page, marked zh-Hans, and
 // Traditional Chinese (zh-TW), which has no catalog, reads English. Korean, as ko or ko-KR, reads
-// a Korean page, marked ko. The console's country
-// names follow the page too, so an English page asked for in Swedish names Germany in English.
+// a Korean page, marked ko, and Hindi, as hi or hi-IN, a Hindi page, marked hi. The console's
+// country names follow the page too, so an English page asked for in Swedish names Germany in
+// English.
 import { userUrl } from "../../lib/admin-console";
 import { openSignIn, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
@@ -43,6 +44,8 @@ const asked = [
   { uiLocales: "zh-TW", lang: "en" },
   { uiLocales: "ko", lang: "ko" },
   { uiLocales: "ko-KR", lang: "ko" },
+  { uiLocales: "hi", lang: "hi" },
+  { uiLocales: "hi-IN", lang: "hi" },
 ];
 
 for (const { uiLocales, lang } of asked) {
