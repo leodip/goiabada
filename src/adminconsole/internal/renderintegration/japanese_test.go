@@ -84,8 +84,8 @@ func TestJapanese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)
 		sessions = append(sessions, render.SessionInfo{UserSessionID: int64(i + 1), Started: &started, LastAccessed: &last})
 		cells = append(cells,
-			`">`+started.Format("2006/01/02 15:04")+`<span class="cell-secondary">`+tc.started+`</span></td>`,
-			`">`+last.Format("2006/01/02 15:04")+`<span class="cell-secondary">`+tc.last+`</span></td>`)
+			`">`+started.Format("2006/01/02 15:04")+`<span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
+			`">`+last.Format("2006/01/02 15:04")+`<span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
 	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ja", true)

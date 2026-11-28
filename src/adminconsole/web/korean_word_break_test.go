@@ -14,10 +14,12 @@ import (
 // (#664 decision 7): every text of the page, titles, buttons, tabs and labels, and paragraphs, hints
 // and refusals alike, so the rule is the language alone, with no list of elements. It sets nothing
 // else: overflow-wrap: anywhere beside it would break a word wider than its box, and an email
-// address inside a table cell with it. No other rule mentions Korean, and no other rule keeps
-// words whole, so every other language breaks as it does today, the Japanese and Chinese rules
-// included, and Latin text on a Korean page too, which keep-all leaves as it is. ui.css is one file
-// in both servers, so both copies and both generated stylesheets are held to it.
+// address inside a table cell with it. No other rule mentions Korean, and the one other rule that
+// keeps words whole is a relative time's, cell-since, a phrase of a few characters and not a
+// language (relative_time_break_test.go), so every other language breaks as it does today, the
+// Japanese and Chinese rules included, and Latin text on a Korean page too, which keep-all leaves
+// as it is. ui.css is one file in both servers, so both copies and both generated stylesheets are
+// held to it.
 func TestUICSS_KoreanTextBreaksAtSpaces(t *testing.T) {
 	rule := regexp.MustCompile(`([^{}]*)\{([^{}]*)\}`)
 	korean := regexp.MustCompile(`:lang\(ko\b`)
@@ -53,8 +55,8 @@ func TestUICSS_KoreanTextBreaksAtSpaces(t *testing.T) {
 					t.Errorf("%s: %s declares %q, want word-break: keep-all alone", path, selector, got)
 				}
 			}
-			if !slices.Equal(keepAll, []string{":lang(ko)"}) {
-				t.Errorf("%s: the rules that keep words whole are %q, want exactly one, :lang(ko), so text whose own language is Korean breaks at spaces and no other language changes", path, keepAll)
+			if !slices.Equal(keepAll, []string{".cell-since", ":lang(ko)"}) {
+				t.Errorf("%s: the rules that keep words whole are %q, want exactly two, a relative time's .cell-since and :lang(ko), so text whose own language is Korean breaks at spaces and no other language changes", path, keepAll)
 			}
 			if !slices.Equal(namesKorean, []string{":lang(ko)"}) {
 				t.Errorf("%s: the rules that name Korean are %q, want exactly one, :lang(ko)", path, namesKorean)

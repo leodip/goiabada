@@ -1061,6 +1061,15 @@
     color: var(--color-ink-muted);
   }
 
+  /* A relative time, "3 minutes ago", is one phrase, and a line that wraps beside its date, as a
+     stacked sessions card's does, breaks around it and never inside it. The catalogs write the
+     spaces inside it as U+00A0, and keep-all on the span that holds it stops a break between two
+     Chinese, Japanese or Korean characters, where a browser may break without a space:
+     "1 分 / 前", "1分 / 钟前". The space each side of the " · " before it can still break. */
+  .cell-since {
+    word-break: keep-all;
+  }
+
   /* Tabs: links between the sections of one record, one row of underlined tabs while they fit.
      Where they do not, the console's shell script marks the bar data-wrapped and the tabs wrap
      into rows of pills, the current one filled, so the bar never scrolls; without a script they

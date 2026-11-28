@@ -61,8 +61,10 @@ func formatDateTimeIn(layout string, t time.Time) string {
 // catalog, rather than a number with a translated suffix glued to it: the
 // count sits inside the translated string, so word order belongs to the
 // translator and pt-BR gives "há 3 dias" where en gives "3 days ago" (#373).
-// The spaces inside a phrase are no-break spaces in every catalog, so a line
-// that wraps beside a date never breaks inside the phrase.
+// The spaces inside a phrase are no-break spaces in every catalog, and a page
+// draws it in a cell-since span, which keeps Chinese, Japanese and Korean
+// characters together, so a line that wraps beside a date never breaks inside
+// the phrase.
 //
 // now is a parameter rather than time.Now() so the table beside this can pin
 // an instant; the Since template function supplies time.Now().UTC().

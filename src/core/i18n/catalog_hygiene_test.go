@@ -55,8 +55,9 @@ func TestCatalog_NoEmptyValues(t *testing.T) {
 
 // A relative time stands beside a date in a line that wraps on a narrow page, such as a stacked
 // sessions card. Every space inside a "common.since" value is a no-break space (U+00A0), so the
-// line breaks around the phrase and never inside it: "1분 전" does not leave its 전 on the next
-// line, nor "3 minutes ago" its ago.
+// line never breaks at a space inside the phrase: "1분 전" does not leave its 전 on the next line,
+// nor "3 minutes ago" its ago. The console's cell-since rule stops the break a browser may make
+// between two Chinese, Japanese or Korean characters with no space.
 func TestCatalog_RelativeTimesHaveNoBreakingSpace(t *testing.T) {
 	for _, name := range catalogNames(t) {
 		var phrases int

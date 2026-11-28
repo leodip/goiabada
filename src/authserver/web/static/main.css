@@ -1045,6 +1045,9 @@
     display: block;
     color: var(--color-ink-muted);
   }
+  .cell-since {
+    word-break: keep-all;
+  }
   .tab-bar {
     display: flex;
     flex-wrap: wrap;
