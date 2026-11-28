@@ -98,6 +98,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "이메일 주소가 변경되었습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+{{app_name}} 계정의 이메일 주소가 변경되었습니다. 따라서 이 주소로는 비밀번호 재설정 링크를 비롯해 이 계정에 관한 이메일을 더 이상 받지 않습니다.
+
+직접 변경하셨다면 따로 조치하실 필요가 없습니다.
+
+**직접 변경하지 않으셨다면 다른 사람이 비밀번호를 알고 있을 수 있습니다.** 로그인하여 비밀번호를 변경하고 이메일 주소를 원래대로 되돌리거나, 관리자에게 문의하세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "adres" is Polish, not a misspelling of "address"
 		"pl": {
 			Subject: "Zmieniono Twój adres e-mail",

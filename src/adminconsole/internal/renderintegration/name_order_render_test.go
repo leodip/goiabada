@@ -131,6 +131,7 @@ var nameOrders = []struct {
 	labels [][2]string
 }{
 	{"ja-JP", [][2]string{{"familyName", "姓"}, {"givenName", "名"}, {"middleName", "ミドルネーム"}}},
+	{"ko", [][2]string{{"familyName", "성"}, {"givenName", "이름"}, {"middleName", "중간 이름"}}},
 	{"zh-Hans", [][2]string{{"familyName", "姓"}, {"givenName", "名"}, {"middleName", "中间名"}}},
 	{"en", [][2]string{{"givenName", "Given name"}, {"middleName", "Middle name"}, {"familyName", "Family name"}}},
 }

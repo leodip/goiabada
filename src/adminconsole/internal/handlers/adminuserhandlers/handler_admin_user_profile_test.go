@@ -222,6 +222,7 @@ func TestHandleProfileGet_OffersTheLoadedCatalogsAndSelectsTheStoredPageLanguage
 				{Tag: "id", Name: "Indonesian"},
 				{Tag: "it", Name: "Italian"},
 				{Tag: "ja", Name: "Japanese"},
+				{Tag: "ko", Name: "Korean"},
 				{Tag: "pl", Name: "Polish"},
 				{Tag: "pt-BR", Name: "Portuguese (Brazil)"},
 				{Tag: "ru", Name: "Russian"},

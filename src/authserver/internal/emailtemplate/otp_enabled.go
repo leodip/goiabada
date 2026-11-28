@@ -99,6 +99,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "2단계 인증이 설정되었습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+{{app_name}} 계정에 2단계 인증이 설정되었습니다. 이제 2단계 인증을 사용하는 애플리케이션에 로그인할 때 설정된 인증 앱의 코드를 입력해야 합니다. 새 복구 코드 세트도 함께 발급되었으며, 인증 앱을 잃어버렸을 때 이 코드로 로그인할 수 있습니다.
+
+직접 설정하셨다면 따로 조치하실 필요가 없습니다. 복구 코드는 안전한 곳에 보관하세요.
+
+**직접 설정하지 않으셨다면 다른 사람이 비밀번호를 알고 있을 수 있습니다.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검하거나 관리자에게 문의하세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "nowe" is Polish, not a misspelling of "now"
 		"pl": {
 			Subject: "Skonfigurowano uwierzytelnianie dwuskładnikowe",

@@ -49,6 +49,12 @@ Email ini dikirim dari pengaturan email untuk memeriksa bahwa email dapat dikiri
 
 メールを送信できるかを確認するため、メール設定から送信されました。このメールが読めれば、ほかに行うことはありません。`,
 		},
+		"ko": {
+			Subject: "{{app_name}} - 테스트 이메일",
+			Body: `{{app_name}}에서 보낸 테스트 이메일입니다.
+
+이메일을 보낼 수 있는지 점검하려고 이메일 설정에서 보냈습니다. 이 이메일을 읽을 수 있다면 더 할 일은 없습니다.`,
+		},
 		"pl": {
 			Subject: "{{app_name}} – testowa wiadomość e-mail",
 			Body: `To jest testowa wiadomość e-mail z {{app_name}}.

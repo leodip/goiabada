@@ -2,6 +2,7 @@ package emailtemplate
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 )
 
 // The built-in languages, as the catalogs built into Goiabada are tagged.
-var builtInLanguages = []string{"en", "de", "es", "fr", "id", "it", "ja", "pl", "pt-BR", "ru", "zh-Hans"}
+var builtInLanguages = []string{"en", "de", "es", "fr", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
 
 func TestLanguages_AreTheBuiltInOnes(t *testing.T) {
 	assert.Equal(t, builtInLanguages, Languages)
@@ -209,6 +210,16 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 		{"zh-Hans", time.Hour, "1小时"},
 		{"zh-Hans", 24 * time.Hour, "24小时"},
 		{"zh-Hans", 48 * time.Hour, "48小时"},
+		// Korean has one name per unit, other, joined to its number as Korean writes a number with
+		// its counter: "30분", "24시간".
+		{"ko", 5 * time.Minute, "5분"},
+		{"ko", time.Minute, "1분"},
+		{"ko", 30 * time.Minute, "30분"},
+		{"ko", 0, "0분"},
+		{"ko", 90 * time.Minute, "90분"},
+		{"ko", time.Hour, "1시간"},
+		{"ko", 24 * time.Hour, "24시간"},
+		{"ko", 48 * time.Hour, "48시간"},
 		// A language with no unit names reads English's, by English's rule, even where its own
 		// rule differs: French Canadian's 0 is one, English's other.
 		{"nl", time.Minute, "1 minute"},
@@ -223,30 +234,6 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, rendered.Subject)
 			assert.Equal(t, "<p>"+tc.want+"</p>\n", string(rendered.Body))
-		})
-	}
-}
-
-// A language whose entry joins a number to its unit with no space writes them joined, in hours and
-// in minutes, in the subject and the body (#663 decision 4). Korean stands in, as a language that
-// writes "30분" and that no built-in entry names yet.
-func TestRender_TheExpiryJoinedAsTheLanguagesEntrySays(t *testing.T) {
-	expiryLanguages["ko"] = expiryNames{"", map[string]expiryUnit{"other": {"분", "시간"}}}
-	t.Cleanup(func() { delete(expiryLanguages, "ko") })
-	for duration, want := range map[time.Duration]string{
-		5 * time.Minute:  "5분",
-		30 * time.Minute: "30분",
-		90 * time.Minute: "90분",
-		time.Hour:        "1시간",
-		24 * time.Hour:   "24시간",
-	} {
-		t.Run(want, func(t *testing.T) {
-			values := testValues
-			values.Expiry = duration
-			rendered, err := everything.Render("ko", Text{Subject: "{{expiry}}", ButtonLabel: "Go", Body: "{{expiry}}"}, values, testLook)
-			require.NoError(t, err)
-			assert.Equal(t, want, rendered.Subject)
-			assert.Equal(t, "<p>"+want+"</p>\n", string(rendered.Body))
 		})
 	}
 }
@@ -281,8 +268,9 @@ func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
 		"uk": "en", "uk-UA": "en",
 		"ja": "ja", "ja-JP": "ja",
 		"zh": "zh-Hans", "zh-CN": "zh-Hans", "zh-SG": "zh-Hans", "zh-Hans": "zh-Hans", "zh-Hans-HK": "zh-Hans",
-		// Traditional Chinese and Korean read English, not Japanese or Simplified Chinese.
-		"zh-TW": "en", "zh-HK": "en", "zh-Hant": "en", "ko": "en", "ko-KR": "en",
+		"ko": "ko", "ko-KR": "ko", "ko-KP": "ko",
+		// Traditional Chinese reads English, not Japanese or Simplified Chinese.
+		"zh-TW": "en", "zh-HK": "en", "zh-Hant": "en",
 		// A language with no text reads English, never a neighbour the matcher rates close: Galician
 		// and Basque would otherwise read Spanish.
 		"gl": "en", "eu": "en",
@@ -325,6 +313,52 @@ func TestSpellsYo(t *testing.T) {
 	}
 	for _, v := range []string{"Срок истек.", "Еще раз", "Hello"} {
 		assert.Falsef(t, spellsYo(v), "%q does not spell ё", v)
+	}
+}
+
+// Every email's built-in Korean text puts a noun between a placeholder and a particle whose form
+// depends on the sound before it, and never writes both forms ("을(를)"), in its subject, its body
+// and its button's label (#664 decision 4): the email cannot know the last sound of the name,
+// address or app name a placeholder holds.
+func TestBuiltIns_KoreanPutsANounBetweenAPlaceholderAndATwoFormParticle(t *testing.T) {
+	for _, email := range BuiltIns() {
+		text, ok := email.BuiltIn["ko"]
+		if !assert.Truef(t, ok, "%s has Korean text", email.ID) {
+			continue
+		}
+		for part, value := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+			assert.Emptyf(t, twoFormParticle(value), "%s: the Korean %s says %q; a noun stands between a placeholder and its particle, and both forms are never written", email.ID, part, value)
+		}
+	}
+}
+
+// placeholderThenTwoFormParticle matches a placeholder, with any closing quote or bracket after it,
+// followed at once by a particle with two forms: 을/를, 이/가, 은/는, 와/과, 로/으로 and 나/이나, the
+// copula's 이 included.
+var placeholderThenTwoFormParticle = regexp.MustCompile(`{{\s*[A-Za-z_]+\s*}}[’”'")\]]*(?:을|를|이|가|은|는|와|과|으로|로|나)`)
+
+// bothForms matches a particle written in both its forms: 을(를), 이(가), 은(는), 와(과), (으)로 and
+// (이)나, either way round.
+var bothForms = regexp.MustCompile(`[을를이가은는와과]\([을를이가은는와과]\)|\((?:으|이)\)`)
+
+// twoFormParticle answers the first place s writes a two-form particle straight after a
+// placeholder, or both forms of one, or "" when it does neither.
+func twoFormParticle(s string) string {
+	if m := placeholderThenTwoFormParticle.FindString(s); m != "" {
+		return m
+	}
+	return bothForms.FindString(s)
+}
+
+func TestTwoFormParticle(t *testing.T) {
+	for _, v := range []string{"{{name}}을 확인하세요.", "{{app_name}}가 보냈습니다.", "{{name}}는", "{{name}}와 함께",
+		"{{link}}로 이동하세요.", "{{app_name}}으로", "{{name}}이나", "{{name}}이라는", "‘{{app_name}}’을",
+		"{{ name }}을", "계정을(를)", "코드이(가)", "주소(으)로", "앱(이)나"} {
+		assert.NotEmptyf(t, twoFormParticle(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"{{name}} 님, 안녕하세요.", "{{app_name}} 계정을", "{{app_name}}에서 보낸", "{{codes_left}}개 남아",
+		"{{expiry}} 후에 만료됩니다.", "{{app_name}}의", "{{app_name}}도", "코드를 입력하세요: {{link}}", "client를"} {
+		assert.Emptyf(t, twoFormParticle(v), "%q keeps the rule", v)
 	}
 }
 

@@ -107,6 +107,21 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "이메일 주소 확인 - 코드 {{code}}",
+			Body: `{{name}} 님, 안녕하세요.
+
+이메일 주소 확인 코드는 다음과 같습니다.
+
+{{code}}
+
+이 코드는 {{expiry}} 후에 만료됩니다.
+
+여기에서 코드를 입력할 수 있습니다: {{link}}
+
+감사합니다.
+{{app_name}}`,
+		},
 		"pl": {
 			Subject: "Weryfikacja adresu e-mail – kod {{code}}",
 			Body: `Dzień dobry {{name}},
