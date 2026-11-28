@@ -168,6 +168,7 @@ func TestRender_AccountProfile_ThePageLanguageSelect(t *testing.T) {
 		"de||de – Deutsch (German)",
 		"es| selected|es – español (Spanish)",
 		"fr||fr – français (French)",
+		"hi||hi – हिन्दी (Hindi)",
 		"id||id – Indonesia (Indonesian)",
 		"it||it – italiano (Italian)",
 		"ja||ja – 日本語 (Japanese)",

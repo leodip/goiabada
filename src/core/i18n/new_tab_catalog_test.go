@@ -19,6 +19,7 @@ func TestCatalog_NewTabNoticeInEveryBuiltInLanguage(t *testing.T) {
 		"active.id.toml":      "(terbuka di tab baru)",
 		"active.pl.toml":      "(otwiera się w nowej karcie)",
 		"active.ru.toml":      "(открывается в новой вкладке)",
+		"active.hi.toml":      "(नए टैब में खुलता है)",
 		"active.ja.toml":      "（新しいタブで開きます）",
 		"active.ko.toml":      "(새 탭에서 열림)",
 		"active.zh-Hans.toml": "（在新标签页中打开）",

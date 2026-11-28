@@ -52,6 +52,17 @@ Si vous ne vous y attendiez pas, contactez votre administrateur.
 Cordialement,
 {{app_name}}`,
 		},
+		"hi": {
+			Subject: "एक एडमिन ने आपका खाता मिटा दिया है",
+			Body: `नमस्ते {{name}},
+
+एक एडमिन ने आपका {{app_name}} खाता मिटा दिया है। अब इस खाते से लॉग इन नहीं किया जा सकता।
+
+अगर आपको इसकी उम्मीद नहीं थी, तो अपने एडमिन से संपर्क करें।
+
+धन्यवाद,
+{{app_name}}`,
+		},
 		"id": {
 			Subject: "Administrator telah menghapus akun Anda",
 			Body: `Halo {{name}},

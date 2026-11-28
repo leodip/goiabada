@@ -31,6 +31,12 @@ Se envió desde la configuración de correo para comprobar que se pueden enviar 
 			Body: "Ceci est un e-mail de test envoyé par {{app_name}}.\n\n" +
 				"Il a été envoyé depuis les paramètres des e-mails pour vérifier que l’envoi d’e-mails fonctionne. Si vous pouvez le lire, vous n’avez rien d’autre à faire.",
 		},
+		"hi": {
+			Subject: "{{app_name}} - टेस्ट ईमेल",
+			Body: `यह {{app_name}} से भेजा गया एक टेस्ट ईमेल है।
+
+इसे ईमेल सेटिंग से यह जांचने के लिए भेजा गया था कि ईमेल भेजा जा सकता है। अगर आपको यह ईमेल दिख रहा है, तो और कुछ करने की ज़रूरत नहीं है।`,
+		},
 		"id": {
 			Subject: "{{app_name}} - email uji coba",
 			Body: `Ini adalah email uji coba dari {{app_name}}.

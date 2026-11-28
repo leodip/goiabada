@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
 )
 
 // loadCatalogFlat parses an embedded catalog TOML into a flat key->value map,
@@ -136,6 +138,7 @@ var pluralCategories = map[string][]string{
 	"en":      {"one", "other"},
 	"es":      {"one", "other"},
 	"fr":      {"one", "other"},
+	"hi":      {"one", "other"},
 	"id":      {"other"},
 	"it":      {"one", "other"},
 	"ja":      {"other"},
@@ -427,6 +430,197 @@ func TestTwoFormParticle(t *testing.T) {
 	}
 }
 
+// TestCatalog_HindiWritingRules holds the Hindi catalog to the writing rules of #670, one checker
+// per rule: a sentence ends in the danda, never a full stop (decision 3); the text is in NFC, with
+// the anusvara for every nasal, never the chandrabindu or a half nasal before a stop of its own
+// class, Western digits and the ए forms (decision 4); one word per concept, never the names
+// decision 6 rejected; and the word आप never standing alone, so that no verb takes the reader's
+// gender (decision 10). The email package holds the Hindi emails to the same rules.
+func TestCatalog_HindiWritingRules(t *testing.T) {
+	for k, v := range loadCatalogFlat(t, "active.hi.toml") {
+		assert.Emptyf(t, hindiFullStop(v), "active.hi.toml: key %q says %q; a Hindi sentence ends in the danda (।), never a full stop", k, v)
+		assert.Truef(t, inNFC(v), "active.hi.toml: key %q says %q, which is not in NFC; a nukta is the letter and its mark", k, v)
+		assert.Falsef(t, writesChandrabindu(v), "active.hi.toml: key %q says %q; a nasal vowel takes the anusvara (ं), never the chandrabindu (ँ)", k, v)
+		assert.Falsef(t, writesDevanagariDigit(v), "active.hi.toml: key %q says %q; digits are Western (0 to 9)", k, v)
+		assert.Emptyf(t, halfNasalBeforeItsStop.FindString(v), "active.hi.toml: key %q says %q; a nasal before a stop of its own class is the anusvara (संबंध, never सम्बन्ध)", k, v)
+		assert.Emptyf(t, yeSpelling.FindString(v), "active.hi.toml: key %q says %q; write गए, गई, लिए, चाहिए, दिए and किए", k, v)
+		assert.Emptyf(t, hindiOtherNames.FindString(v), "active.hi.toml: key %q says %q; the catalog says लॉग इन, खाता, उपयोगकर्ता, एडमिन, पासवर्ड, ईमेल, सेव करें, पुष्टि and ऑथेंटिकेशन", k, v)
+		assert.Falsef(t, aapStandsAlone(v), "active.hi.toml: key %q says %q; आप never stands alone, so recast the sentence as an instruction, a passive, or with आपने, आपको or आपका", k, v)
+	}
+}
+
+// isDevanagariLetterOrMark reports whether r is a Devanagari letter or a mark on one: a vowel
+// sign, the anusvara, the nukta or the virama, not the danda or a digit.
+func isDevanagariLetterOrMark(r rune) bool {
+	return unicode.Is(unicode.Devanagari, r) && (unicode.IsLetter(r) || unicode.IsMark(r))
+}
+
+// holdsDevanagari reports whether s holds a Devanagari letter, which makes it Hindi text.
+func holdsDevanagari(s string) bool {
+	return strings.ContainsFunc(s, isDevanagariLetterOrMark)
+}
+
+// hindiFullStop answers the first full stop in s that ends a Hindi sentence, with what stands
+// before it, or "" when there is none: one directly after a Devanagari letter or mark, or one that
+// ends s, a paragraph or a line of Hindi text, whatever stands before it, past any closing bracket,
+// quote or bold marker. A full stop inside an address, a file name or a number is not one.
+func hindiFullStop(s string) string {
+	var previous rune
+	for i, r := range s {
+		if r == '.' && isDevanagariLetterOrMark(previous) {
+			return lastWord(s[:i+1])
+		}
+		previous = r
+	}
+	segments := append([]string{s}, strings.Split(s, "\n")...)
+	segments = append(segments, strings.Split(s, "\n\n")...)
+	for _, segment := range segments {
+		if !holdsDevanagari(segment) {
+			continue
+		}
+		if end := strings.TrimRight(segment, " \t\n)]\"'”’»*"); strings.HasSuffix(end, ".") {
+			return lastWord(end)
+		}
+	}
+	return ""
+}
+
+// lastWord is the last word of s, from the white space before it.
+func lastWord(s string) string {
+	return s[strings.LastIndexAny(s, " \t\n")+1:]
+}
+
+func TestHindiFullStop(t *testing.T) {
+	for _, v := range []string{"पासवर्ड बदल दिया गया है.", "कोड दर्ज करें. फिर जारी रखें।", "सभी access token अमान्य हो जाएंगे.",
+		"इस client को {{.client}} से हटाया गया.", "यह {{.client}} का है.", "सेव हो गया.)", "**ध्यान दें.**", "पहला पैराग्राफ़ client.\n\nदूसरा।",
+		"लिंक खोलें: https://acme.example/x.", "क्या.?", "नाम दर्ज करें। फिर client."} {
+		assert.NotEmptyf(t, hindiFullStop(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"पासवर्ड बदल दिया गया है।", "ईमेल पता: ana@example.com", "फ़ाइल logo.png अपलोड करें।", "WCAG 2.2 का स्तर AA",
+		"संस्करण 1.2.3 है।", "https://acme.example/.well-known/openid-configuration देखें।", "Sign in.", "{{.items}} और {{.last}}",
+		"सभी access token अमान्य हो जाएंगे।", "इंतज़ार करें…", "क्या इस client को मिटाना है?", "धन्यवाद,\n{{app_name}}"} {
+		assert.Emptyf(t, hindiFullStop(v), "%q keeps the rule", v)
+	}
+}
+
+// inNFC reports whether s is in Unicode's composed form, NFC, which writes a letter with a nukta as
+// the letter and the nukta mark (फ़ as फ and ़), never as one of the precomposed letters U+0958 to
+// U+095F.
+func inNFC(s string) bool {
+	return norm.NFC.IsNormalString(s)
+}
+
+func TestInNFC(t *testing.T) {
+	for _, v := range []string{"फ़ाइल", "ज़रूरी", "टू-फ़ैक्टर", "café"} {
+		assert.Falsef(t, inNFC(v), "%q is not in NFC", v)
+	}
+	for _, v := range []string{"फ़ाइल", "ज़रूरी", "पासवर्ड", "café", "Sign in"} {
+		assert.Truef(t, inNFC(v), "%q is in NFC", v)
+	}
+}
+
+// writesChandrabindu reports whether s holds the chandrabindu (ँ), where the catalog writes the
+// anusvara (ं). The candra of an English vowel (ॅ, ॉ) is another mark.
+func writesChandrabindu(s string) bool {
+	return strings.ContainsRune(s, 'ँ')
+}
+
+func TestWritesChandrabindu(t *testing.T) {
+	for _, v := range []string{"हटाएँ", "यहाँ", "हाँ", "माँगें"} {
+		assert.Truef(t, writesChandrabindu(v), "%q writes the chandrabindu", v)
+	}
+	for _, v := range []string{"हटाएं", "यहां", "हां", "लॉग इन", "ऑथ सर्वर", "कॅमरा"} {
+		assert.Falsef(t, writesChandrabindu(v), "%q does not", v)
+	}
+}
+
+// writesDevanagariDigit reports whether s holds a Devanagari digit (० to ९).
+func writesDevanagariDigit(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= '०' && r <= '९' })
+}
+
+func TestWritesDevanagariDigit(t *testing.T) {
+	for _, v := range []string{"१० कोड", "२४/१०/२०२६", "०"} {
+		assert.Truef(t, writesDevanagariDigit(v), "%q writes a Devanagari digit", v)
+	}
+	for _, v := range []string{"10 कोड", "24/10/2026 4:05 pm", "पासवर्ड।"} {
+		assert.Falsef(t, writesDevanagariDigit(v), "%q does not", v)
+	}
+}
+
+// halfNasalBeforeItsStop matches a nasal consonant with the virama before a stop of its own class,
+// where the catalog writes the anusvara: ङ् before क to घ, ञ् before च to झ, ण् before ट to ढ, न्
+// before त to ध and म् before प to भ.
+var halfNasalBeforeItsStop = regexp.MustCompile(`ङ्[कखगघ]|ञ्[चछजझ]|ण्[टठडढ]|न्[तथदध]|म्[पफबभ]`)
+
+func TestHalfNasalBeforeItsStop(t *testing.T) {
+	for _, v := range []string{"सेकण्ड", "सम्बन्ध", "टेम्पलेट", "अन्त", "पङ्क्ति", "चञ्चल", "हिन्दी"} {
+		assert.NotEmptyf(t, halfNasalBeforeItsStop.FindString(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"सेकंड", "संबंध", "टेंपलेट", "अंत", "हिंदी", "उन्हें", "जन्म", "सम्मान", "अन्य", "कन्फ़र्म"} {
+		assert.Emptyf(t, halfNasalBeforeItsStop.FindString(v), "%q keeps the rule", v)
+	}
+}
+
+// yeSpelling matches the ये and यी spellings of the verb and postposition forms the catalog writes
+// with ए and ई: गये, गयी, लिये, चाहिये, दिये and किये.
+var yeSpelling = regexp.MustCompile(`गये|गयी|लिये|चाहिये|दिये|किये`)
+
+func TestYeSpelling(t *testing.T) {
+	for _, v := range []string{"बदल दिये गये हैं।", "के लिये", "चाहिये", "किये गये", "भेजी गयी"} {
+		assert.NotEmptyf(t, yeSpelling.FindString(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"बदल दिए गए हैं।", "के लिए", "चाहिए", "किए गए", "भेजी गई", "भेजा गया", "दिया", "किया"} {
+		assert.Emptyf(t, yeSpelling.FindString(v), "%q keeps the rule", v)
+	}
+}
+
+// hindiOtherNames matches the names #670 decision 6 rejected for a concept the catalog names
+// otherwise: साइन इन for लॉग इन, लॉगिन, अकाउंट for खाता, यूज़र for उपयोगकर्ता, व्यवस्थापक for एडमिन,
+// कूटशब्द for पासवर्ड, ई-मेल for ईमेल, सहेजें for सेव करें, सत्यापन for पुष्टि and प्रमाणीकरण for
+// ऑथेंटिकेशन. यूज़र is matched with its nukta or without it.
+var hindiOtherNames = regexp.MustCompile(`साइन[ -]?इन|लॉगिन|अकाउंट|यूज\x{093C}?र|व्यवस्थापक|कूटशब्द|ई-मेल|सहेज|सत्याप(?:न|ित)|प्रमाणीकरण`)
+
+func TestCatalog_HindiOtherNamesMatchesOnlyTheOtherNames(t *testing.T) {
+	for _, v := range []string{"साइन इन करें", "साइन-इन पेज", "लॉगिन", "अपना अकाउंट", "यूज़र", "यूजर नाम", "व्यवस्थापक", "कूटशब्द",
+		"ई-मेल पता", "सहेजें", "सहेजा गया", "सत्यापन कोड", "ईमेल सत्यापित है", "प्रमाणीकरण"} {
+		assert.NotEmptyf(t, hindiOtherNames.FindString(v), "%q should match", v)
+	}
+	for _, v := range []string{"लॉग इन करें", "लॉग आउट", "खाता", "उपयोगकर्ता", "एडमिन कंसोल", "पासवर्ड", "ईमेल पता", "सेव करें",
+		"पुष्टि करें", "पुष्टि कोड", "टू-फ़ैक्टर ऑथेंटिकेशन", "साइनिंग कुंजी", "सत्य"} {
+		assert.Emptyf(t, hindiOtherNames.FindString(v), "%q should not match", v)
+	}
+}
+
+// aapStandsAlone reports whether s writes the word आप standing alone, with no Devanagari letter or
+// mark joined to it on either side, where a verb after it would take the reader's gender. The joined
+// forms आपका, आपके, आपकी, आपको, आपने, आपसे and आपमें are written as one word, so they pass.
+func aapStandsAlone(s string) bool {
+	const aap = "आप"
+	for i := strings.Index(s, aap); i >= 0; {
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[i+len(aap):])
+		if !isDevanagariLetterOrMark(before) && !isDevanagariLetterOrMark(after) {
+			return true
+		}
+		next := strings.Index(s[i+len(aap):], aap)
+		if next < 0 {
+			break
+		}
+		i += len(aap) + next
+	}
+	return false
+}
+
+func TestAapStandsAlone(t *testing.T) {
+	for _, v := range []string{"आप बदल सकते हैं", "क्या आप निश्चित हैं?", "इसे आप।", "अपने आप", "आप", "आपने बदला, आप देखें"} {
+		assert.Truef(t, aapStandsAlone(v), "%q has आप standing alone", v)
+	}
+	for _, v := range []string{"आपने", "आपको", "आपका", "आपके", "आपकी", "आपसे", "आपमें", "इसे यहां बदला जा सकता है।", "आपने अपना पासवर्ड बदला है।"} {
+		assert.Falsef(t, aapStandsAlone(v), "%q has no आप standing alone", v)
+	}
+}
+
 // TestCatalog_PhoneRefusalNamesTheBlankCountryOption holds every catalog's phone refusal to the
 // label of the Country select's blank option on both Phone pages: the refusal tells the reader to
 // choose that option to remove the number, so a label the select does not show sends them looking
@@ -476,6 +670,7 @@ func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 		"active.en.toml":      "given_first",
 		"active.es.toml":      "given_first",
 		"active.fr.toml":      "given_first",
+		"active.hi.toml":      "given_first",
 		"active.id.toml":      "given_first",
 		"active.it.toml":      "given_first",
 		"active.ja.toml":      "family_first",
