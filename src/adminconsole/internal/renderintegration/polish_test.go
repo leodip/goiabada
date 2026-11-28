@@ -71,17 +71,17 @@ func TestPolish_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		count         int
 		started, last string
 	}{
-		{1, "1 godzinę temu", "1 minutę temu"},
-		{2, "2 godziny temu", "2 minuty temu"},
-		{5, "5 godzin temu", "5 minut temu"},
-		{22, "22 godziny temu", "22 minuty temu"},
+		{1, "1\u00a0godzinę\u00a0temu", "1\u00a0minutę\u00a0temu"},
+		{2, "2\u00a0godziny\u00a0temu", "2\u00a0minuty\u00a0temu"},
+		{5, "5\u00a0godzin\u00a0temu", "5\u00a0minut\u00a0temu"},
+		{22, "22\u00a0godziny\u00a0temu", "22\u00a0minuty\u00a0temu"},
 	} {
 		started := now.Add(-time.Duration(tc.count)*time.Hour - 30*time.Minute)
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)
 		sessions = append(sessions, render.SessionInfo{UserSessionID: int64(i + 1), Started: &started, LastAccessed: &last})
 		cells = append(cells,
-			`">`+started.Format("02.01.2006 15:04")+`<span class="cell-secondary">`+tc.started+`</span></td>`,
-			`">`+last.Format("02.01.2006 15:04")+`<span class="cell-secondary">`+tc.last+`</span></td>`)
+			`">`+started.Format("02.01.2006 15:04")+`<span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
+			`">`+last.Format("02.01.2006 15:04")+`<span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
 	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "pl", true)

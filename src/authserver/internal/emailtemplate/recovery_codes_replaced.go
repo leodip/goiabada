@@ -98,6 +98,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "복구 코드가 교체되었습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+계정 설정에서 {{app_name}} 계정의 새 복구 코드 세트가 만들어졌습니다. 이전 복구 코드는 사용 여부와 관계없이 더 이상 사용할 수 없습니다.
+
+직접 만드셨다면 따로 조치하실 필요가 없습니다. 새 코드는 안전한 곳에 보관하세요.
+
+**직접 만들지 않으셨다면 다른 사람이 비밀번호를 알고 있을 수 있습니다.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 계정 설정에서 새 복구 코드 세트를 받거나 관리자에게 문의하세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "nowe" is Polish, not a misspelling of "now"
 		"pl": {
 			Subject: "Zastąpiono Twoje kody odzyskiwania",

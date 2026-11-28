@@ -100,6 +100,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "관리자가 2단계 인증을 해제했습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+관리자가 {{app_name}} 계정의 2단계 인증을 해제했습니다. 이제 인증 앱과 복구 코드로는 로그인할 수 없습니다.
+
+직접 요청하셨다면 따로 조치하실 필요가 없습니다. 계정 설정에서 새 인증 앱을 설정할 수 있습니다.
+
+**예상하지 못한 일이라면 관리자에게 문의하세요.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검할 수도 있습니다.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "nowe" is Polish, not a misspelling of "now"
 		"pl": {
 			Subject: "Administrator wyłączył Twoje uwierzytelnianie dwuskładnikowe",

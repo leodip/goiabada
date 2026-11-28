@@ -79,25 +79,26 @@
 # clock (12- or 24-hour); keep the reference numbers exactly — 01 month,
 # 02 day, 2006 year, 03 or 15 hour, 04 minute — or no date will format. Each
 # "since" value carries the whole phrase, so the count sits where the language
-# puts it.
+# puts it. Write a space inside a "since" value as a no-break space (U+00A0),
+# so the phrase stays on one line.
 "common.datetime.layout" = "02.01.2006 15:04"
-"common.since.just_now" = "przed chwilą"
-"common.since.second.one" = "{{.count}} sekundę temu"
-"common.since.second.few" = "{{.count}} sekundy temu"
-"common.since.second.many" = "{{.count}} sekund temu"
-"common.since.second.other" = "{{.count}} sekundy temu"
-"common.since.minute.one" = "{{.count}} minutę temu"
-"common.since.minute.few" = "{{.count}} minuty temu"
-"common.since.minute.many" = "{{.count}} minut temu"
-"common.since.minute.other" = "{{.count}} minuty temu"
-"common.since.hour.one" = "{{.count}} godzinę temu"
-"common.since.hour.few" = "{{.count}} godziny temu"
-"common.since.hour.many" = "{{.count}} godzin temu"
-"common.since.hour.other" = "{{.count}} godziny temu"
-"common.since.day.one" = "{{.count}} dzień temu"
-"common.since.day.few" = "{{.count}} dni temu"
-"common.since.day.many" = "{{.count}} dni temu"
-"common.since.day.other" = "{{.count}} dnia temu"
+"common.since.just_now" = "przed chwilą"
+"common.since.second.one" = "{{.count}} sekundę temu"
+"common.since.second.few" = "{{.count}} sekundy temu"
+"common.since.second.many" = "{{.count}} sekund temu"
+"common.since.second.other" = "{{.count}} sekundy temu"
+"common.since.minute.one" = "{{.count}} minutę temu"
+"common.since.minute.few" = "{{.count}} minuty temu"
+"common.since.minute.many" = "{{.count}} minut temu"
+"common.since.minute.other" = "{{.count}} minuty temu"
+"common.since.hour.one" = "{{.count}} godzinę temu"
+"common.since.hour.few" = "{{.count}} godziny temu"
+"common.since.hour.many" = "{{.count}} godzin temu"
+"common.since.hour.other" = "{{.count}} godziny temu"
+"common.since.day.one" = "{{.count}} dzień temu"
+"common.since.day.few" = "{{.count}} dni temu"
+"common.since.day.many" = "{{.count}} dni temu"
+"common.since.day.other" = "{{.count}} dnia temu"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 

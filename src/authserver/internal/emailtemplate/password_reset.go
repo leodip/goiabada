@@ -98,6 +98,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "비밀번호가 재설정되었습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+이 이메일 주소로 보낸 링크를 통해 {{app_name}} 계정의 비밀번호가 재설정되었습니다.
+
+직접 재설정하셨다면 따로 조치하실 필요가 없습니다.
+
+**직접 재설정하지 않으셨다면 다른 사람이 이메일을 읽고 계정을 사용할 수 있는 상황일 수 있습니다.** 이메일 계정을 안전하게 보호한 다음, 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정하고 로그인하여 2단계 인증 설정을 점검하거나, 관리자에게 문의하세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "adres" and "nowe" are Polish, not a misspelling of "address" and "now"
 		"pl": {
 			Subject: "Zresetowano Twoje hasło",

@@ -108,17 +108,27 @@ func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, la
 	}
 	var buf bytes.Buffer
 	err = frameSet.templ.ExecuteTemplate(&buf, filepath.Base(emailLayout), map[string]interface{}{
-		"ctx":          ctx,
-		"appName":      settings.AppName,
-		"emailLang":    lang,
-		"emailFrame":   frame,
-		"emailSubject": rendered.Subject,
-		"emailBody":    rendered.Body,
+		"ctx":             ctx,
+		"appName":         settings.AppName,
+		"emailLang":       lang,
+		"emailKeepsWords": keepsWordsWhole(lang),
+		"emailFrame":      frame,
+		"emailSubject":    rendered.Subject,
+		"emailBody":       rendered.Body,
 	})
 	if err != nil {
 		return emailtemplate.Message{}, errs.Wrap(err, "unable to execute the email layout")
 	}
 	return emailtemplate.Message{Subject: rendered.Subject, HTML: buf.String()}, nil
+}
+
+// keepsWordsWhole answers whether text in lang, one of the built-in emails' languages, breaks a
+// line at a space alone, which the email layout writes on the body's cell as word-break: keep-all:
+// Korean, which is spaced into words that a client would otherwise break between any two
+// syllables (#664 decision 7). Japanese and Chinese are not spaced, so keep-all would stop their
+// lines from breaking anywhere, and every other language breaks at spaces already.
+func keepsWordsWhole(lang string) bool {
+	return lang == "ko"
 }
 
 // emailFrameSet is the email layout with emailContent filling its blocks, parsed the first time an

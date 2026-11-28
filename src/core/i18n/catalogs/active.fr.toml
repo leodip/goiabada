@@ -63,17 +63,18 @@
 # clock (12- or 24-hour); keep the reference numbers exactly — 01 month,
 # 02 day, 2006 year, 03 or 15 hour, 04 minute — or no date will format. Each
 # "since" value carries the whole phrase, so the count sits where the language
-# puts it.
+# puts it. Write a space inside a "since" value as a no-break space (U+00A0),
+# so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
-"common.since.just_now" = "à l’instant"
-"common.since.second.one" = "il y a {{.count}} seconde"
-"common.since.second.other" = "il y a {{.count}} secondes"
-"common.since.minute.one" = "il y a {{.count}} minute"
-"common.since.minute.other" = "il y a {{.count}} minutes"
-"common.since.hour.one" = "il y a {{.count}} heure"
-"common.since.hour.other" = "il y a {{.count}} heures"
-"common.since.day.one" = "il y a {{.count}} jour"
-"common.since.day.other" = "il y a {{.count}} jours"
+"common.since.just_now" = "à l’instant"
+"common.since.second.one" = "il y a {{.count}} seconde"
+"common.since.second.other" = "il y a {{.count}} secondes"
+"common.since.minute.one" = "il y a {{.count}} minute"
+"common.since.minute.other" = "il y a {{.count}} minutes"
+"common.since.hour.one" = "il y a {{.count}} heure"
+"common.since.hour.other" = "il y a {{.count}} heures"
+"common.since.day.one" = "il y a {{.count}} jour"
+"common.since.day.other" = "il y a {{.count}} jours"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 

@@ -1061,6 +1061,15 @@
     color: var(--color-ink-muted);
   }
 
+  /* A relative time, "3 minutes ago", is one phrase, and a line that wraps beside its date, as a
+     stacked sessions card's does, breaks around it and never inside it. The catalogs write the
+     spaces inside it as U+00A0, and keep-all on the span that holds it stops a break between two
+     Chinese, Japanese or Korean characters, where a browser may break without a space:
+     "1 分 / 前", "1分 / 钟前". The space each side of the " · " before it can still break. */
+  .cell-since {
+    word-break: keep-all;
+  }
+
   /* Tabs: links between the sections of one record, one row of underlined tabs while they fit.
      Where they do not, the console's shell script marks the bar data-wrapped and the tabs wrap
      into rows of pills, the current one filled, so the bar never scrolls; without a script they
@@ -2754,8 +2763,8 @@
      field labels, menu entries and table headers. Paragraphs, hints and refusals are left to break
      as they do today, since phrase breaking makes a long text ragged. The rule asks for the label's
      own language, so a label marked as another language keeps its own breaks. A browser that does
-     not know the value ignores it; Chinese has the rule below, and Korean needs one of its own,
-     since the value covers Japanese alone. */
+     not know the value ignores it; Chinese and Korean have rules of their own below, since the
+     value covers Japanese alone. */
   :where(
       .page-title,
       .panel-title,
@@ -2805,6 +2814,17 @@
       .data-table th
     ):lang(zh) {
     text-wrap-style: pretty;
+  }
+
+  /* Korean is spaced into words, but a browser may break a Korean line between any two syllables,
+     so at a phone width a label reads "감사 이벤 / 트 기록" and a hint "영 / 문 대문자". On text
+     whose own language is Korean, keep-all breaks a line at a space alone (#664 decision 7): every
+     text of the page, titles, buttons, tabs and labels, and paragraphs, hints and refusals alike,
+     since breaking at spaces is how Korean is set, and Latin text breaks as it does today. No
+     overflow-wrap is set beside it: a single word wider than its box overflows, as a long German
+     word does, where its box does not already let it break. Every other language is untouched. */
+  :lang(ko) {
+    word-break: keep-all;
   }
 
   /* Windows high-contrast mode, and any other forced palette: draw with the system's colors where

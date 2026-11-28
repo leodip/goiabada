@@ -397,8 +397,8 @@ func TestRender_SessionPagesLocalizeTheTimestampCells(t *testing.T) {
 	const layout = "02/01/2006 15:04"
 	// Each page's cells are a list's, labelled for the stacked cards, the phrase beneath the
 	// instant.
-	startedCell := `">` + started.Format(layout) + `<span class="cell-secondary">há 3 dias</span></td>`
-	lastAccessedCell := `">` + lastAccessed.Format(layout) + `<span class="cell-secondary">há 5 minutos</span></td>`
+	startedCell := `">` + started.Format(layout) + "<span class=\"cell-secondary cell-since\">há\u00a03\u00a0dias</span></td>"
+	lastAccessedCell := `">` + lastAccessed.Format(layout) + "<span class=\"cell-secondary cell-since\">há\u00a05\u00a0minutos</span></td>"
 
 	for _, tc := range []struct {
 		name string
@@ -465,7 +465,7 @@ func TestRender_SessionPagesRenderAMissingInstantAsBlank(t *testing.T) {
 		}},
 	})
 
-	assert.Regexp(t, `<td(?: [a-z:-]+="[^"]*")*><span class="cell-secondary"></span></td>`, out,
+	assert.Regexp(t, `<td(?: [a-z:-]+="[^"]*")*><span class="cell-secondary cell-since"></span></td>`, out,
 		"a nil instant must render an empty cell")
 	assert.NotContains(t, out, "0001", "year 1 is what a zero instant renders as")
 }

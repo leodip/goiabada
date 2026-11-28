@@ -66,6 +66,7 @@ func TestRender_AdminUserProfile_ThePageLanguageSelect(t *testing.T) {
 		"id||id – Indonesia (Indonesian)",
 		"it||it – italiano (Italian)",
 		"ja||ja – 日本語 (Japanese)",
+		"ko||ko – 한국어 (Korean)",
 		"pl||pl – polski (Polish)",
 		"pt-BR||pt-BR – português (Brasil) (Portuguese (Brazil))",
 		"ru||ru – русский (Russian)",

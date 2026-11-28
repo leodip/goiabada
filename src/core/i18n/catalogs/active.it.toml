@@ -67,17 +67,18 @@
 # clock (12- or 24-hour); keep the reference numbers exactly — 01 month,
 # 02 day, 2006 year, 03 or 15 hour, 04 minute — or no date will format. Each
 # "since" value carries the whole phrase, so the count sits where the language
-# puts it.
+# puts it. Write a space inside a "since" value as a no-break space (U+00A0),
+# so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
-"common.since.just_now" = "proprio ora"
-"common.since.second.one" = "{{.count}} secondo fa"
-"common.since.second.other" = "{{.count}} secondi fa"
-"common.since.minute.one" = "{{.count}} minuto fa"
-"common.since.minute.other" = "{{.count}} minuti fa"
-"common.since.hour.one" = "{{.count}} ora fa"
-"common.since.hour.other" = "{{.count}} ore fa"
-"common.since.day.one" = "{{.count}} giorno fa"
-"common.since.day.other" = "{{.count}} giorni fa"
+"common.since.just_now" = "proprio ora"
+"common.since.second.one" = "{{.count}} secondo fa"
+"common.since.second.other" = "{{.count}} secondi fa"
+"common.since.minute.one" = "{{.count}} minuto fa"
+"common.since.minute.other" = "{{.count}} minuti fa"
+"common.since.hour.one" = "{{.count}} ora fa"
+"common.since.hour.other" = "{{.count}} ore fa"
+"common.since.day.one" = "{{.count}} giorno fa"
+"common.since.day.other" = "{{.count}} giorni fa"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 

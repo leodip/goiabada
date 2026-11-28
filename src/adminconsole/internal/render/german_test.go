@@ -17,17 +17,17 @@ func TestGerman_DatesAndRelativeTimes(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{-time.Minute, "gerade eben"},
-		{0, "gerade eben"},
-		{time.Second / 2, "gerade eben"},
-		{time.Second, "vor 1 Sekunde"},
-		{2 * time.Second, "vor 2 Sekunden"},
-		{time.Minute, "vor 1 Minute"},
-		{2 * time.Minute, "vor 2 Minuten"},
-		{time.Hour, "vor 1 Stunde"},
-		{2 * time.Hour, "vor 2 Stunden"},
-		{24 * time.Hour, "vor 1 Tag"},
-		{48 * time.Hour, "vor 2 Tagen"},
+		{-time.Minute, "gerade\u00a0eben"},
+		{0, "gerade\u00a0eben"},
+		{time.Second / 2, "gerade\u00a0eben"},
+		{time.Second, "vor\u00a01\u00a0Sekunde"},
+		{2 * time.Second, "vor\u00a02\u00a0Sekunden"},
+		{time.Minute, "vor\u00a01\u00a0Minute"},
+		{2 * time.Minute, "vor\u00a02\u00a0Minuten"},
+		{time.Hour, "vor\u00a01\u00a0Stunde"},
+		{2 * time.Hour, "vor\u00a02\u00a0Stunden"},
+		{24 * time.Hour, "vor\u00a01\u00a0Tag"},
+		{48 * time.Hour, "vor\u00a02\u00a0Tagen"},
 	} {
 		t.Run(tc.age.String(), func(t *testing.T) {
 			then := now.Add(-tc.age)

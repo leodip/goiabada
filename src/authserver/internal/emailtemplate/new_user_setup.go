@@ -127,6 +127,24 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject:     "{{app_name}} - 새 계정의 비밀번호를 만드세요",
+			ButtonLabel: "비밀번호 만들기",
+			Body: `{{name}} 님, 안녕하세요.
+
+아래 링크를 클릭하여 비밀번호를 만들 수 있습니다.
+
+{{button}}
+
+{{link}}
+
+링크를 클릭할 수 없다면 링크를 복사하여 웹 브라우저의 주소 표시줄에 붙여 넣으세요.
+
+**이 링크는 {{expiry}} 동안 유효합니다. 링크가 만료되었다면 관리자에게 문의하세요. 관리자가 비밀번호를 설정하거나, 로그인 페이지에서 새 링크를 요청할 수 있게 해 드립니다.**
+
+감사합니다.
+{{app_name}}`,
+		},
 		"pl": {
 			Subject:     "{{app_name}} – utwórz hasło do nowego konta",
 			ButtonLabel: "Utwórz hasło",

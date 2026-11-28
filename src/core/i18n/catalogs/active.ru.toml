@@ -86,25 +86,26 @@
 # clock (12- or 24-hour); keep the reference numbers exactly — 01 month,
 # 02 day, 2006 year, 03 or 15 hour, 04 minute — or no date will format. Each
 # "since" value carries the whole phrase, so the count sits where the language
-# puts it.
+# puts it. Write a space inside a "since" value as a no-break space (U+00A0),
+# so the phrase stays on one line.
 "common.datetime.layout" = "02.01.2006 15:04"
-"common.since.just_now" = "только что"
-"common.since.second.one" = "{{.count}} секунду назад"
-"common.since.second.few" = "{{.count}} секунды назад"
-"common.since.second.many" = "{{.count}} секунд назад"
-"common.since.second.other" = "{{.count}} секунды назад"
-"common.since.minute.one" = "{{.count}} минуту назад"
-"common.since.minute.few" = "{{.count}} минуты назад"
-"common.since.minute.many" = "{{.count}} минут назад"
-"common.since.minute.other" = "{{.count}} минуты назад"
-"common.since.hour.one" = "{{.count}} час назад"
-"common.since.hour.few" = "{{.count}} часа назад"
-"common.since.hour.many" = "{{.count}} часов назад"
-"common.since.hour.other" = "{{.count}} часа назад"
-"common.since.day.one" = "{{.count}} день назад"
-"common.since.day.few" = "{{.count}} дня назад"
-"common.since.day.many" = "{{.count}} дней назад"
-"common.since.day.other" = "{{.count}} дня назад"
+"common.since.just_now" = "только что"
+"common.since.second.one" = "{{.count}} секунду назад"
+"common.since.second.few" = "{{.count}} секунды назад"
+"common.since.second.many" = "{{.count}} секунд назад"
+"common.since.second.other" = "{{.count}} секунды назад"
+"common.since.minute.one" = "{{.count}} минуту назад"
+"common.since.minute.few" = "{{.count}} минуты назад"
+"common.since.minute.many" = "{{.count}} минут назад"
+"common.since.minute.other" = "{{.count}} минуты назад"
+"common.since.hour.one" = "{{.count}} час назад"
+"common.since.hour.few" = "{{.count}} часа назад"
+"common.since.hour.many" = "{{.count}} часов назад"
+"common.since.hour.other" = "{{.count}} часа назад"
+"common.since.day.one" = "{{.count}} день назад"
+"common.since.day.few" = "{{.count}} дня назад"
+"common.since.day.many" = "{{.count}} дней назад"
+"common.since.day.other" = "{{.count}} дня назад"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 

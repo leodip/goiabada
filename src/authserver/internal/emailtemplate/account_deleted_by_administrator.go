@@ -85,6 +85,17 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "관리자가 계정을 삭제했습니다",
+			Body: `{{name}} 님, 안녕하세요.
+
+관리자가 {{app_name}} 계정을 삭제했습니다. 이제 이 계정으로 로그인할 수 없습니다.
+
+예상하지 못한 일이라면 관리자에게 문의하세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		"pl": {
 			Subject: "Administrator usunął Twoje konto",
 			Body: `Dzień dobry {{name}},

@@ -76,16 +76,16 @@ func TestJapanese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		count         int
 		started, last string
 	}{
-		{1, "1 日前", "1 分前"},
-		{2, "2 日前", "2 分前"},
-		{11, "11 日前", "11 分前"},
+		{1, "1\u00a0日前", "1\u00a0分前"},
+		{2, "2\u00a0日前", "2\u00a0分前"},
+		{11, "11\u00a0日前", "11\u00a0分前"},
 	} {
 		started := now.Add(-time.Duration(tc.count)*24*time.Hour - 12*time.Hour)
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)
 		sessions = append(sessions, render.SessionInfo{UserSessionID: int64(i + 1), Started: &started, LastAccessed: &last})
 		cells = append(cells,
-			`">`+started.Format("2006/01/02 15:04")+`<span class="cell-secondary">`+tc.started+`</span></td>`,
-			`">`+last.Format("2006/01/02 15:04")+`<span class="cell-secondary">`+tc.last+`</span></td>`)
+			`">`+started.Format("2006/01/02 15:04")+`<span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
+			`">`+last.Format("2006/01/02 15:04")+`<span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
 	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ja", true)

@@ -174,6 +174,8 @@ func TestUtilsJS_PluralCategoryFollowsThePagesCatalogTag(t *testing.T) {
 		category(tag("ru"), "many", "one", "few", "few", "few", "many", "many", "many", "many", "one", "few", "many", "many", "one", "few"),
 		// Japanese has one category, other, for every count.
 		category(tag("ja"), "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
+		// And so has Korean.
+		category(tag("ko"), "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
 		// And so has Simplified Chinese.
 		category(tag("zh-Hans"), "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"),
 		category(tag("ar"), "zero", "one", "two", "few", "few", "few", "many", "many", "many", "many", "many", "many", "other", "other", "other"),
@@ -234,7 +236,7 @@ func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
 		}
 	}
 	queries := []string{"zzz", "lisb", "europe", "o", "isle", "area"}
-	langs := []string{"en", "fr", "pt-BR", "es", "it", "de", "id", "pl", "ru", "ja", "zh-Hans"}
+	langs := []string{"en", "fr", "pt-BR", "es", "it", "de", "id", "pl", "ru", "ja", "ko", "zh-Hans"}
 	strings := map[string]map[string]string{}
 	for _, lang := range langs {
 		strings[lang] = comboboxStrings(lang)
@@ -253,6 +255,7 @@ func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
 		status("pl", "0 wyników", "1 wynik", "2 wyniki", "4 wyniki", "5 wyników", "22 wyniki"),
 		status("ru", "0 совпадений", "1 совпадение", "2 совпадения", "4 совпадения", "5 совпадений", "22 совпадения"),
 		status("ja", "0 件の一致", "1 件の一致", "2 件の一致", "4 件の一致", "5 件の一致", "22 件の一致"),
+		status("ko", "일치하는 항목 0개", "일치하는 항목 1개", "일치하는 항목 2개", "일치하는 항목 4개", "일치하는 항목 5개", "일치하는 항목 22개"),
 		status("zh-Hans", "0个匹配项", "1个匹配项", "2个匹配项", "4个匹配项", "5个匹配项", "22个匹配项"),
 	})
 }

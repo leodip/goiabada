@@ -126,6 +126,24 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject:     "계정을 활성화하세요",
+			ButtonLabel: "계정 활성화",
+			Body: `안녕하세요.
+
+{{app_name}} 계정 만들기를 완료하려면 아래 링크를 클릭하고 비밀번호를 설정하세요.
+
+{{button}}
+
+{{link}}
+
+이 링크는 {{expiry}} 후에 만료됩니다. 링크를 클릭할 수 없다면 링크를 복사하여 웹 브라우저의 주소 표시줄에 붙여 넣으세요.
+
+계정을 만들려고 하지 않으셨다면 이 이메일을 무시하세요. 링크를 사용하지 않으면 계정은 만들어지지 않습니다.
+
+감사합니다.
+{{app_name}}`,
+		},
 		"pl": {
 			Subject:     "Aktywuj konto",
 			ButtonLabel: "Aktywuj konto",

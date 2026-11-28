@@ -19,17 +19,17 @@ func TestIndonesian_DatesAndRelativeTimes(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{-time.Minute, "baru saja"},
-		{0, "baru saja"},
-		{time.Second / 2, "baru saja"},
-		{time.Second, "1 detik yang lalu"},
-		{2 * time.Second, "2 detik yang lalu"},
-		{time.Minute, "1 menit yang lalu"},
-		{2 * time.Minute, "2 menit yang lalu"},
-		{time.Hour, "1 jam yang lalu"},
-		{2 * time.Hour, "2 jam yang lalu"},
-		{24 * time.Hour, "1 hari yang lalu"},
-		{48 * time.Hour, "2 hari yang lalu"},
+		{-time.Minute, "baru\u00a0saja"},
+		{0, "baru\u00a0saja"},
+		{time.Second / 2, "baru\u00a0saja"},
+		{time.Second, "1\u00a0detik\u00a0yang\u00a0lalu"},
+		{2 * time.Second, "2\u00a0detik\u00a0yang\u00a0lalu"},
+		{time.Minute, "1\u00a0menit\u00a0yang\u00a0lalu"},
+		{2 * time.Minute, "2\u00a0menit\u00a0yang\u00a0lalu"},
+		{time.Hour, "1\u00a0jam\u00a0yang\u00a0lalu"},
+		{2 * time.Hour, "2\u00a0jam\u00a0yang\u00a0lalu"},
+		{24 * time.Hour, "1\u00a0hari\u00a0yang\u00a0lalu"},
+		{48 * time.Hour, "2\u00a0hari\u00a0yang\u00a0lalu"},
 	} {
 		t.Run(tc.age.String(), func(t *testing.T) {
 			then := now.Add(-tc.age)

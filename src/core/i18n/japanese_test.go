@@ -10,8 +10,7 @@ import (
 )
 
 // A request asking for Japanese, through ui_locales or the browser's Accept-Language, reads the
-// pages and the refusals in Japanese, and so does one listing Japanese after Swedish or Korean
-// (#662).
+// pages and the refusals in Japanese, and so does one listing Japanese after Swedish (#662).
 func TestJapanese_RequestPreferencesAndRefusals(t *testing.T) {
 	for _, tc := range []struct{ target, accept string }{
 		{"/auth/pwd?ui_locales=ja", "en"},
@@ -20,7 +19,6 @@ func TestJapanese_RequestPreferencesAndRefusals(t *testing.T) {
 		{"/auth/pwd", "ja-JP"},
 		{"/auth/pwd", "ja-JP,ja;q=0.9,en;q=0.8"},
 		{"/auth/pwd", "sv-SE,ja;q=0.9"},
-		{"/auth/pwd", "ko-KR,ja;q=0.9"},
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := httptest.NewRequest("GET", tc.target, nil)
@@ -37,10 +35,9 @@ func TestJapanese_RequestPreferencesAndRefusals(t *testing.T) {
 	}
 }
 
-// A request asking for Traditional Chinese or Korean alone reads English: Japanese is not a stand-in
-// for them.
-func TestJapanese_TraditionalChineseOrKoreanAloneReadEnglish(t *testing.T) {
-	for _, accept := range []string{"zh-TW", "zh-Hant", "ko", "ko-KR"} {
+// A request asking for Traditional Chinese alone reads English: Japanese is not a stand-in for it.
+func TestJapanese_TraditionalChineseAloneReadsEnglish(t *testing.T) {
+	for _, accept := range []string{"zh-TW", "zh-Hant"} {
 		t.Run(accept, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/auth/pwd", nil)
 			req.Header.Set("Accept-Language", accept)

@@ -95,6 +95,19 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject: "이미 계정이 있습니다",
+			Body: `안녕하세요.
+
+본인 또는 다른 누군가가 이 이메일 주소로 새 {{app_name}} 계정을 만들려고 했습니다. 이 주소에는 이미 계정이 있으므로 새 계정은 만들어지지 않았습니다.
+
+본인이라면 기존 계정으로 로그인하세요. 비밀번호가 기억나지 않으면 여기에서 재설정할 수 있습니다: {{link}}
+
+본인이 아니라면 이 이메일을 무시하셔도 됩니다. 계정은 변경되지 않았습니다.
+
+감사합니다.
+{{app_name}}`,
+		},
 		//nolint:misspell // the pl text: "nowe" is Polish, not a misspelling of "now"
 		"pl": {
 			Subject: "Masz już konto",

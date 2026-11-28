@@ -114,6 +114,22 @@ Un saluto,
 
 {{app_name}}`,
 		},
+		"ko": {
+			Subject:     "환영합니다!",
+			ButtonLabel: "로그인",
+			Body: `축하합니다! 계정이 만들어졌습니다.
+
+아래 링크를 클릭하여 로그인할 수 있습니다.
+
+{{button}}
+
+{{link}}
+
+링크를 클릭할 수 없다면 링크를 복사하여 웹 브라우저의 주소 표시줄에 붙여 넣으세요.
+
+감사합니다.
+{{app_name}}`,
+		},
 		"pl": {
 			Subject:     "Witamy!",
 			ButtonLabel: "Zaloguj się",

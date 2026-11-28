@@ -20,6 +20,7 @@ func TestCatalog_NewTabNoticeInEveryBuiltInLanguage(t *testing.T) {
 		"active.pl.toml":      "(otwiera się w nowej karcie)",
 		"active.ru.toml":      "(открывается в новой вкладке)",
 		"active.ja.toml":      "（新しいタブで開きます）",
+		"active.ko.toml":      "(새 탭에서 열림)",
 		"active.zh-Hans.toml": "（在新标签页中打开）",
 	}
 	assert.ElementsMatch(t, catalogNames(t), keysOf(want), "every built-in catalog has its expected text")

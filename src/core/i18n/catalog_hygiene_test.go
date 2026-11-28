@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,39 @@ func TestCatalog_NoEmptyValues(t *testing.T) {
 		for k, v := range loadCatalogFlat(t, name) {
 			assert.NotEmptyf(t, v, "%s: key %q has an empty value; the UI would show nothing where its text belongs", name, k)
 		}
+	}
+}
+
+// A relative time stands beside a date in a line that wraps on a narrow page, such as a stacked
+// sessions card. Every space inside a "common.since" value is a no-break space (U+00A0), so the
+// line never breaks at a space inside the phrase: "1분 전" does not leave its 전 on the next line,
+// nor "3 minutes ago" its ago. The console's cell-since rule stops the break a browser may make
+// between two Chinese, Japanese or Korean characters with no space.
+func TestCatalog_RelativeTimesHaveNoBreakingSpace(t *testing.T) {
+	for _, name := range catalogNames(t) {
+		var phrases int
+		for k, v := range loadCatalogFlat(t, name) {
+			if !strings.HasPrefix(k, "common.since.") {
+				continue
+			}
+			phrases++
+			assert.Falsef(t, hasBreakingSpace(v), "%s: key %q is %q; write each space in a relative time as U+00A0, so the phrase stays on one line", name, k, v)
+		}
+		assert.NotZerof(t, phrases, "%s has no common.since key, so this check held nothing", name)
+	}
+}
+
+// hasBreakingSpace reports whether s has white space other than U+00A0 NO-BREAK SPACE.
+func hasBreakingSpace(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) && r != '\u00a0' })
+}
+
+func TestHasBreakingSpace(t *testing.T) {
+	for _, s := range []string{"3 minutes ago", "il y a\u00a03 minutes", "1분 전", "1\u3000分前", "just\tnow"} {
+		assert.Truef(t, hasBreakingSpace(s), "%q", s)
+	}
+	for _, s := range []string{"3\u00a0minutes\u00a0ago", "1분\u00a0전", "刚刚", ""} {
+		assert.Falsef(t, hasBreakingSpace(s), "%q", s)
 	}
 }
 
@@ -105,6 +139,7 @@ var pluralCategories = map[string][]string{
 	"id":      {"other"},
 	"it":      {"one", "other"},
 	"ja":      {"other"},
+	"ko":      {"other"},
 	"pl":      {"one", "few", "many", "other"},
 	"ru":      {"one", "few", "many", "other"},
 	"pt-BR":   {"one", "other"},
@@ -350,6 +385,48 @@ func TestSpellsYo(t *testing.T) {
 	}
 }
 
+// TestCatalog_KoreanPutsANounBetweenAPlaceholderAndATwoFormParticle holds the Korean catalog to
+// decision 4 of #664: Korean chooses 을/를, 이/가, 은/는, 와/과, (으)로 and (이)나 by the last sound of
+// the word before, which the catalog cannot know for a placeholder that holds a name, a label or an
+// address, so a noun saying what it holds stands between them, and the both-forms spelling
+// ("을(를)") is never written. It reads the Go placeholders ({{.client}}) and the console script's
+// ({{count}}) alike.
+func TestCatalog_KoreanPutsANounBetweenAPlaceholderAndATwoFormParticle(t *testing.T) {
+	for k, v := range loadCatalogFlat(t, "active.ko.toml") {
+		assert.Emptyf(t, twoFormParticle(v), "active.ko.toml: key %q says %q; a noun stands between a placeholder and its particle, and both forms are never written", k, v)
+	}
+}
+
+// placeholderThenTwoFormParticle matches a placeholder, Go's or the script's, with any closing quote
+// or bracket after it, followed at once by a particle with two forms: 을/를, 이/가, 은/는, 와/과,
+// 로/으로 and 나/이나, the copula's 이 included.
+var placeholderThenTwoFormParticle = regexp.MustCompile(`{{\s*\.?[A-Za-z_][A-Za-z0-9_]*\s*}}[’”'")\]]*(?:을|를|이|가|은|는|와|과|으로|로|나)`)
+
+// bothForms matches a particle written in both its forms: 을(를), 이(가), 은(는), 와(과), (으)로 and
+// (이)나, either way round.
+var bothForms = regexp.MustCompile(`[을를이가은는와과]\([을를이가은는와과]\)|\((?:으|이)\)`)
+
+// twoFormParticle answers the first place s writes a two-form particle straight after a
+// placeholder, or both forms of one, or "" when it does neither.
+func twoFormParticle(s string) string {
+	if m := placeholderThenTwoFormParticle.FindString(s); m != "" {
+		return m
+	}
+	return bothForms.FindString(s)
+}
+
+func TestTwoFormParticle(t *testing.T) {
+	for _, v := range []string{"{{.client}}을 삭제하시겠습니까?", "{{.name}}가 있습니다.", "{{.group}}는", "{{.a}}와 {{.b}}",
+		"{{.url}}로 이동합니다.", "{{.name}}으로", "{{.name}}이나", "{{.name}}이라는", "‘{{.label}}’을", "{{ .name }}을",
+		"{{count}}이", "{{detail}}를", "계정을(를)", "코드이(가)", "주소(으)로", "앱(이)나", "값은(는)"} {
+		assert.NotEmptyf(t, twoFormParticle(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"{{.client}} 애플리케이션의 연결을 해제하시겠습니까?", "{{.user}} 님을", "{{.group}}에서", "{{.count}}개가",
+		"{{.min}}자 이상", "{{count}}개 일치", "{{.email}} 주소로", "{{.name}}의", "client를 삭제하시겠습니까?", "{{.items}} 및 {{.last}}"} {
+		assert.Emptyf(t, twoFormParticle(v), "%q keeps the rule", v)
+	}
+}
+
 // TestCatalog_PhoneRefusalNamesTheBlankCountryOption holds every catalog's phone refusal to the
 // label of the Country select's blank option on both Phone pages: the refusal tells the reader to
 // choose that option to remove the number, so a label the select does not show sends them looking
@@ -390,8 +467,8 @@ func TestCatalog_RussianOtherNamesMatchesOnlyTheOtherNames(t *testing.T) {
 
 // TestCatalog_NameOrderIsOneTheFormsKnow holds each catalog's name order, the format that says which
 // name the console's three name forms ask for first, to one of the two values the forms draw:
-// family name first in Japanese and Simplified Chinese, given name first in every other built-in
-// language (#662 decision 11, #663 decision 2). Any other value would draw the forms given name first
+// family name first in Japanese, Korean and Simplified Chinese, given name first in every other
+// built-in language (#662 decision 11, #663 decision 2, #664 decision 2). Any other value would draw the forms given name first
 // while the catalog meant otherwise.
 func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 	want := map[string]string{
@@ -402,6 +479,7 @@ func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 		"active.id.toml":      "given_first",
 		"active.it.toml":      "given_first",
 		"active.ja.toml":      "family_first",
+		"active.ko.toml":      "family_first",
 		"active.pl.toml":      "given_first",
 		"active.pt-BR.toml":   "given_first",
 		"active.ru.toml":      "given_first",
