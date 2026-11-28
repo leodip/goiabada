@@ -22,10 +22,10 @@ import (
 )
 
 // The three console forms that ask for a name draw the family name first, then the given name, then
-// the middle name, on a Japanese or Simplified Chinese page, and the given, middle and family names
-// in that order on every other; the order drawn is the tab order, and a refused name is the field
+// the middle name, on a Japanese, Korean or Simplified Chinese page, and the given, middle and family
+// names in that order on every other; the order drawn is the tab order, and a refused name is the field
 // that takes the focus whichever order it is drawn in. The fields keep their names, so what is
-// posted does not change (#662 decision 11, #663 decision 2).
+// posted does not change (#662 decision 11, #663 decision 2, #664 decision 2).
 
 // nameFormAPI is the auth server as the three name forms reach it: the user named 山田 太郎 as
 // stored, and every save refused with the refusal of one name field.
