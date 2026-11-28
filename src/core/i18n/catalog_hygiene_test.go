@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,38 @@ func TestCatalog_NoEmptyValues(t *testing.T) {
 		for k, v := range loadCatalogFlat(t, name) {
 			assert.NotEmptyf(t, v, "%s: key %q has an empty value; the UI would show nothing where its text belongs", name, k)
 		}
+	}
+}
+
+// A relative time stands beside a date in a line that wraps on a narrow page, such as a stacked
+// sessions card. Every space inside a "common.since" value is a no-break space (U+00A0), so the
+// line breaks around the phrase and never inside it: "1분 전" does not leave its 전 on the next
+// line, nor "3 minutes ago" its ago.
+func TestCatalog_RelativeTimesHaveNoBreakingSpace(t *testing.T) {
+	for _, name := range catalogNames(t) {
+		var phrases int
+		for k, v := range loadCatalogFlat(t, name) {
+			if !strings.HasPrefix(k, "common.since.") {
+				continue
+			}
+			phrases++
+			assert.Falsef(t, hasBreakingSpace(v), "%s: key %q is %q; write each space in a relative time as U+00A0, so the phrase stays on one line", name, k, v)
+		}
+		assert.NotZerof(t, phrases, "%s has no common.since key, so this check held nothing", name)
+	}
+}
+
+// hasBreakingSpace reports whether s has white space other than U+00A0 NO-BREAK SPACE.
+func hasBreakingSpace(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) && r != '\u00a0' })
+}
+
+func TestHasBreakingSpace(t *testing.T) {
+	for _, s := range []string{"3 minutes ago", "il y a\u00a03 minutes", "1분 전", "1\u3000分前", "just\tnow"} {
+		assert.Truef(t, hasBreakingSpace(s), "%q", s)
+	}
+	for _, s := range []string{"3\u00a0minutes\u00a0ago", "1분\u00a0전", "刚刚", ""} {
+		assert.Falsef(t, hasBreakingSpace(s), "%q", s)
 	}
 }
 

@@ -44,11 +44,11 @@ func TestSpanish_DatesAndRelativeTimes(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{0, "ahora mismo"},
-		{time.Second, "hace 1 segundo"}, {2 * time.Second, "hace 2 segundos"},
-		{time.Minute, "hace 1 minuto"}, {2 * time.Minute, "hace 2 minutos"},
-		{time.Hour, "hace 1 hora"}, {2 * time.Hour, "hace 2 horas"},
-		{24 * time.Hour, "hace 1 día"}, {48 * time.Hour, "hace 2 días"},
+		{0, "ahora\u00a0mismo"},
+		{time.Second, "hace\u00a01\u00a0segundo"}, {2 * time.Second, "hace\u00a02\u00a0segundos"},
+		{time.Minute, "hace\u00a01\u00a0minuto"}, {2 * time.Minute, "hace\u00a02\u00a0minutos"},
+		{time.Hour, "hace\u00a01\u00a0hora"}, {2 * time.Hour, "hace\u00a02\u00a0horas"},
+		{24 * time.Hour, "hace\u00a01\u00a0día"}, {48 * time.Hour, "hace\u00a02\u00a0días"},
 	} {
 		then := instant.Add(-tc.age)
 		assert.Equal(t, tc.want, formatSince(ctx, &then, instant))

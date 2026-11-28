@@ -76,9 +76,9 @@ func TestJapanese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		count         int
 		started, last string
 	}{
-		{1, "1 日前", "1 分前"},
-		{2, "2 日前", "2 分前"},
-		{11, "11 日前", "11 分前"},
+		{1, "1\u00a0日前", "1\u00a0分前"},
+		{2, "2\u00a0日前", "2\u00a0分前"},
+		{11, "11\u00a0日前", "11\u00a0分前"},
 	} {
 		started := now.Add(-time.Duration(tc.count)*24*time.Hour - 12*time.Hour)
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)

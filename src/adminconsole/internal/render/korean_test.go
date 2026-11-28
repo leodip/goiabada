@@ -22,21 +22,21 @@ func TestKorean_DatesAndRelativeTimes(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{-time.Minute, "방금 전"},
-		{0, "방금 전"},
-		{time.Second / 2, "방금 전"},
-		{time.Second, "1초 전"},
-		{2 * time.Second, "2초 전"},
-		{11 * time.Second, "11초 전"},
-		{time.Minute, "1분 전"},
-		{2 * time.Minute, "2분 전"},
-		{11 * time.Minute, "11분 전"},
-		{time.Hour, "1시간 전"},
-		{2 * time.Hour, "2시간 전"},
-		{11 * time.Hour, "11시간 전"},
-		{24 * time.Hour, "1일 전"},
-		{48 * time.Hour, "2일 전"},
-		{11 * 24 * time.Hour, "11일 전"},
+		{-time.Minute, "방금\u00a0전"},
+		{0, "방금\u00a0전"},
+		{time.Second / 2, "방금\u00a0전"},
+		{time.Second, "1초\u00a0전"},
+		{2 * time.Second, "2초\u00a0전"},
+		{11 * time.Second, "11초\u00a0전"},
+		{time.Minute, "1분\u00a0전"},
+		{2 * time.Minute, "2분\u00a0전"},
+		{11 * time.Minute, "11분\u00a0전"},
+		{time.Hour, "1시간\u00a0전"},
+		{2 * time.Hour, "2시간\u00a0전"},
+		{11 * time.Hour, "11시간\u00a0전"},
+		{24 * time.Hour, "1일\u00a0전"},
+		{48 * time.Hour, "2일\u00a0전"},
+		{11 * 24 * time.Hour, "11일\u00a0전"},
 	} {
 		t.Run(tc.age.String(), func(t *testing.T) {
 			then := now.Add(-tc.age)

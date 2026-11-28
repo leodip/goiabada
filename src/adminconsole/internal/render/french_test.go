@@ -17,17 +17,17 @@ func TestFrench_DatesAndRelativeTimes(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{-time.Minute, "à l’instant"},
-		{0, "à l’instant"},
-		{time.Second / 2, "à l’instant"},
-		{time.Second, "il y a 1 seconde"},
-		{2 * time.Second, "il y a 2 secondes"},
-		{time.Minute, "il y a 1 minute"},
-		{2 * time.Minute, "il y a 2 minutes"},
-		{time.Hour, "il y a 1 heure"},
-		{2 * time.Hour, "il y a 2 heures"},
-		{24 * time.Hour, "il y a 1 jour"},
-		{48 * time.Hour, "il y a 2 jours"},
+		{-time.Minute, "à\u00a0l’instant"},
+		{0, "à\u00a0l’instant"},
+		{time.Second / 2, "à\u00a0l’instant"},
+		{time.Second, "il\u00a0y\u00a0a\u00a01\u00a0seconde"},
+		{2 * time.Second, "il\u00a0y\u00a0a\u00a02\u00a0secondes"},
+		{time.Minute, "il\u00a0y\u00a0a\u00a01\u00a0minute"},
+		{2 * time.Minute, "il\u00a0y\u00a0a\u00a02\u00a0minutes"},
+		{time.Hour, "il\u00a0y\u00a0a\u00a01\u00a0heure"},
+		{2 * time.Hour, "il\u00a0y\u00a0a\u00a02\u00a0heures"},
+		{24 * time.Hour, "il\u00a0y\u00a0a\u00a01\u00a0jour"},
+		{48 * time.Hour, "il\u00a0y\u00a0a\u00a02\u00a0jours"},
 	} {
 		t.Run(tc.age.String(), func(t *testing.T) {
 			then := now.Add(-tc.age)

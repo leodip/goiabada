@@ -94,9 +94,9 @@ func TestKorean_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		count         int
 		started, last string
 	}{
-		{1, "1일 전", "1분 전"},
-		{2, "2일 전", "2분 전"},
-		{11, "11일 전", "11분 전"},
+		{1, "1일\u00a0전", "1분\u00a0전"},
+		{2, "2일\u00a0전", "2분\u00a0전"},
+		{11, "11일\u00a0전", "11분\u00a0전"},
 	} {
 		started := now.Add(-time.Duration(tc.count)*24*time.Hour - 12*time.Hour)
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)

@@ -66,17 +66,18 @@
 # clock (12- or 24-hour); keep the reference numbers exactly — 01 month,
 # 02 day, 2006 year, 03 or 15 hour, 04 minute — or no date will format. Each
 # "since" value carries the whole phrase, so the count sits where the language
-# puts it.
+# puts it. Write a space inside a "since" value as a no-break space (U+00A0),
+# so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
-"common.since.just_now" = "ahora mismo"
-"common.since.second.one" = "hace {{.count}} segundo"
-"common.since.second.other" = "hace {{.count}} segundos"
-"common.since.minute.one" = "hace {{.count}} minuto"
-"common.since.minute.other" = "hace {{.count}} minutos"
-"common.since.hour.one" = "hace {{.count}} hora"
-"common.since.hour.other" = "hace {{.count}} horas"
-"common.since.day.one" = "hace {{.count}} día"
-"common.since.day.other" = "hace {{.count}} días"
+"common.since.just_now" = "ahora mismo"
+"common.since.second.one" = "hace {{.count}} segundo"
+"common.since.second.other" = "hace {{.count}} segundos"
+"common.since.minute.one" = "hace {{.count}} minuto"
+"common.since.minute.other" = "hace {{.count}} minutos"
+"common.since.hour.one" = "hace {{.count}} hora"
+"common.since.hour.other" = "hace {{.count}} horas"
+"common.since.day.one" = "hace {{.count}} día"
+"common.since.day.other" = "hace {{.count}} días"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 

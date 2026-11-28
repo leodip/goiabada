@@ -139,12 +139,12 @@ func TestTCount_TheBuiltInCatalogs(t *testing.T) {
 		count int
 		want  string
 	}{
-		{"en", 1, "1 minute ago"},
-		{"en", 22, "22 minutes ago"},
-		{"pt-BR", 1, "há 1 minuto"},
-		{"pt-BR", 2, "há 2 minutos"},
-		{"de", 1, "vor 1 Minute"},
-		{"de", 5, "vor 5 Minuten"},
+		{"en", 1, "1\u00a0minute\u00a0ago"},
+		{"en", 22, "22\u00a0minutes\u00a0ago"},
+		{"pt-BR", 1, "há\u00a01\u00a0minuto"},
+		{"pt-BR", 2, "há\u00a02\u00a0minutos"},
+		{"de", 1, "vor\u00a01\u00a0Minute"},
+		{"de", 5, "vor\u00a05\u00a0Minuten"},
 	} {
 		t.Run(tc.tag+"/"+strconv.Itoa(tc.count), func(t *testing.T) {
 			assert.Equal(t, tc.want, TCount(ctxFor(tc.tag), "common.since.minute", tc.count))

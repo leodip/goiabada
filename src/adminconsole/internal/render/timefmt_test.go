@@ -90,33 +90,33 @@ func TestFormatSince_UnitsAndPlurals(t *testing.T) {
 		ptBR    string
 	}{
 		// Under a second, and the future, are the same answer: no count.
-		{name: "same instant", elapsed: 0, en: "just now", ptBR: "agora mesmo"},
-		{name: "just under a second", elapsed: 999 * time.Millisecond, en: "just now", ptBR: "agora mesmo"},
-		{name: "in the future", elapsed: -5 * time.Second, en: "just now", ptBR: "agora mesmo"},
+		{name: "same instant", elapsed: 0, en: "just\u00a0now", ptBR: "agora\u00a0mesmo"},
+		{name: "just under a second", elapsed: 999 * time.Millisecond, en: "just\u00a0now", ptBR: "agora\u00a0mesmo"},
+		{name: "in the future", elapsed: -5 * time.Second, en: "just\u00a0now", ptBR: "agora\u00a0mesmo"},
 
 		// Seconds: the singular boundary, and the last second before minutes.
-		{name: "one second", elapsed: time.Second, en: "1 second ago", ptBR: "há 1 segundo"},
-		{name: "two seconds", elapsed: 2 * time.Second, en: "2 seconds ago", ptBR: "há 2 segundos"},
-		{name: "fifty-nine seconds", elapsed: 59 * time.Second, en: "59 seconds ago", ptBR: "há 59 segundos"},
+		{name: "one second", elapsed: time.Second, en: "1\u00a0second\u00a0ago", ptBR: "há\u00a01\u00a0segundo"},
+		{name: "two seconds", elapsed: 2 * time.Second, en: "2\u00a0seconds\u00a0ago", ptBR: "há\u00a02\u00a0segundos"},
+		{name: "fifty-nine seconds", elapsed: 59 * time.Second, en: "59\u00a0seconds\u00a0ago", ptBR: "há\u00a059\u00a0segundos"},
 
 		// Minutes: the unit boundary, its singular, and the truncation that
 		// makes 119 seconds one minute rather than two.
-		{name: "one minute exactly", elapsed: time.Minute, en: "1 minute ago", ptBR: "há 1 minuto"},
-		{name: "one minute fifty-nine", elapsed: time.Minute + 59*time.Second, en: "1 minute ago", ptBR: "há 1 minuto"},
-		{name: "two minutes", elapsed: 2 * time.Minute, en: "2 minutes ago", ptBR: "há 2 minutos"},
-		{name: "fifty-nine minutes", elapsed: 59*time.Minute + 59*time.Second, en: "59 minutes ago", ptBR: "há 59 minutos"},
+		{name: "one minute exactly", elapsed: time.Minute, en: "1\u00a0minute\u00a0ago", ptBR: "há\u00a01\u00a0minuto"},
+		{name: "one minute fifty-nine", elapsed: time.Minute + 59*time.Second, en: "1\u00a0minute\u00a0ago", ptBR: "há\u00a01\u00a0minuto"},
+		{name: "two minutes", elapsed: 2 * time.Minute, en: "2\u00a0minutes\u00a0ago", ptBR: "há\u00a02\u00a0minutos"},
+		{name: "fifty-nine minutes", elapsed: 59*time.Minute + 59*time.Second, en: "59\u00a0minutes\u00a0ago", ptBR: "há\u00a059\u00a0minutos"},
 
 		// Hours.
-		{name: "one hour exactly", elapsed: time.Hour, en: "1 hour ago", ptBR: "há 1 hora"},
-		{name: "two hours", elapsed: 2 * time.Hour, en: "2 hours ago", ptBR: "há 2 horas"},
-		{name: "just under a day", elapsed: 23*time.Hour + 59*time.Minute + 59*time.Second, en: "23 hours ago", ptBR: "há 23 horas"},
+		{name: "one hour exactly", elapsed: time.Hour, en: "1\u00a0hour\u00a0ago", ptBR: "há\u00a01\u00a0hora"},
+		{name: "two hours", elapsed: 2 * time.Hour, en: "2\u00a0hours\u00a0ago", ptBR: "há\u00a02\u00a0horas"},
+		{name: "just under a day", elapsed: 23*time.Hour + 59*time.Minute + 59*time.Second, en: "23\u00a0hours\u00a0ago", ptBR: "há\u00a023\u00a0horas"},
 
 		// Days, including the worked example #373 gave, 72h3m.
-		{name: "one day exactly", elapsed: 24 * time.Hour, en: "1 day ago", ptBR: "há 1 dia"},
-		{name: "three days", elapsed: 72*time.Hour + 3*time.Minute, en: "3 days ago", ptBR: "há 3 dias"},
+		{name: "one day exactly", elapsed: 24 * time.Hour, en: "1\u00a0day\u00a0ago", ptBR: "há\u00a01\u00a0dia"},
+		{name: "three days", elapsed: 72*time.Hour + 3*time.Minute, en: "3\u00a0days\u00a0ago", ptBR: "há\u00a03\u00a0dias"},
 		// Past the largest unit: the documented ceiling, pinned so shortening
 		// it to months later is a visible change rather than a silent one.
-		{name: "four hundred days", elapsed: 400 * 24 * time.Hour, en: "400 days ago", ptBR: "há 400 dias"},
+		{name: "four hundred days", elapsed: 400 * 24 * time.Hour, en: "400\u00a0days\u00a0ago", ptBR: "há\u00a0400\u00a0dias"},
 	}
 
 	now := timeFmtInstant
@@ -143,5 +143,5 @@ func TestFormatSince_NilAndZeroRenderEmpty(t *testing.T) {
 func TestFormatSince_UnknownLocaleFallsBackToEnglish(t *testing.T) {
 	now := timeFmtInstant
 	then := now.Add(-3 * time.Hour)
-	assert.Equal(t, "3 hours ago", formatSince(localeCtx("xx"), &then, now))
+	assert.Equal(t, "3\u00a0hours\u00a0ago", formatSince(localeCtx("xx"), &then, now))
 }

@@ -485,4 +485,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `count == 1`. Its sentence for zero, `<key>.none`, is the caller's to choose. In the console's
   script, `tCount` chooses the form by `Intl.PluralRules` for the page's catalog tag, among the
   forms `JSBootstrap` hands over for a family listed in `jsBootstrapCountedKeys`: those the page's
-  own catalog has, with its other form. All built-in catalogs change together.
+  own catalog has, with its other form. A relative time, a `common.since` value, writes each space
+  inside it as U+00A0 NO-BREAK SPACE, so a line that wraps beside its date, as a stacked sessions
+  card does, breaks around the phrase and never inside it; the catalog check holds every language
+  to it. All built-in catalogs change together.
