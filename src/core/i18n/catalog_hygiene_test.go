@@ -292,6 +292,9 @@ func TestCatalogPlaceholders(t *testing.T) {
 // the auth server scopes English writes out, key by key. A scope such as authserver:manage-clients
 // is what an administrator types into a client's settings and what a token carries, so a
 // translation that respells it, authserver:manage-client say, names a scope nobody can grant.
+// Every form of a counted key, English's own included, is held to English's other form, as
+// TestCatalog_CountedKeysHaveTheirLanguagesCategories holds its placeholders. A key a translation
+// lacks is TestCatalog_TranslationsMatchEnglish's to report.
 func TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
 	var named int
@@ -301,11 +304,43 @@ func TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames(t *testing.T) {
 	require.NotZero(t, named, "active.en.toml names no authserver: scope, so this check held nothing")
 	for _, name := range catalogNames(t) {
 		t.Run(name, func(t *testing.T) {
-			translated := loadCatalogFlat(t, name)
-			for key, value := range en {
-				assert.Equalf(t, authServerScopes(value), authServerScopes(translated[key]), "%s: %q names other authserver: scopes than English does; a scope is written as English writes it", name, key)
+			for key, value := range loadCatalogFlat(t, name) {
+				assert.Equalf(t, authServerScopes(englishFor(en, key)), authServerScopes(value), "%s: %q names other authserver: scopes than English does; a scope is written as English writes it", name, key)
 			}
 		})
+	}
+}
+
+// englishFor answers the English value a catalog's key is held to: English's value for the same
+// key, or for a form of a counted key, English's other form, since a language has forms English
+// lacks (Russian's few and many) and lacks one English has (Japanese's one). It is "" for a key
+// English does not have.
+func englishFor(en map[string]string, key string) string {
+	if family, _, ok := countedForm(key); ok {
+		return en[family+".other"]
+	}
+	return en[key]
+}
+
+func TestEnglishFor(t *testing.T) {
+	en := map[string]string{
+		"page.note":           "holding authserver:manage",
+		"page.holders.one":    "{{.count}} user holds authserver:manage",
+		"page.holders.other":  "{{.count}} users hold authserver:manage",
+		"page.sessions.none":  "No sessions",
+		"page.sessions.other": "{{.count}} sessions",
+	}
+	for key, want := range map[string]string{
+		"page.note":          en["page.note"],
+		"page.holders.one":   en["page.holders.other"],
+		"page.holders.few":   en["page.holders.other"],
+		"page.holders.many":  en["page.holders.other"],
+		"page.holders.other": en["page.holders.other"],
+		"page.sessions.none": en["page.sessions.none"],
+		"page.orphan":        "",
+		"page.orphans.few":   "",
+	} {
+		assert.Equalf(t, want, englishFor(en, key), "%q", key)
 	}
 }
 
