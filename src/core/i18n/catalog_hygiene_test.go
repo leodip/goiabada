@@ -288,6 +288,76 @@ func TestCatalogPlaceholders(t *testing.T) {
 	}
 }
 
+// TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames holds every built-in translation to
+// the auth server scopes English writes out, key by key. A scope such as authserver:manage-clients
+// is what an administrator types into a client's settings and what a token carries, so a
+// translation that respells it, authserver:manage-client say, names a scope nobody can grant.
+func TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames(t *testing.T) {
+	en := loadCatalogFlat(t, "active.en.toml")
+	var named int
+	for _, value := range en {
+		named += len(authServerScopes(value))
+	}
+	require.NotZero(t, named, "active.en.toml names no authserver: scope, so this check held nothing")
+	for _, name := range catalogNames(t) {
+		t.Run(name, func(t *testing.T) {
+			translated := loadCatalogFlat(t, name)
+			for key, value := range en {
+				assert.Equalf(t, authServerScopes(value), authServerScopes(translated[key]), "%s: %q names other authserver: scopes than English does; a scope is written as English writes it", name, key)
+			}
+		})
+	}
+}
+
+// authServerScope matches a scope on the auth server's own resource written out whole: authserver,
+// a colon and a permission identifier as far as its letters, digits, hyphens and underscores run,
+// ending in a letter or digit as an identifier must. The whole run is the scope, so
+// authserver:manage-client is not authserver:manage-clients, and neither is authserver:manage. An
+// identifier character before it makes it another resource's scope, my-authserver:manage, which
+// this leaves alone.
+var authServerScope = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(authserver:[A-Za-z](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)`)
+
+// authServerScopes answers the auth server scopes value names, each once, sorted.
+func authServerScopes(value string) []string {
+	var scopes []string
+	for _, match := range authServerScope.FindAllStringSubmatch(value, -1) {
+		scopes = append(scopes, match[1])
+	}
+	slices.Sort(scopes)
+	return slices.Compact(scopes)
+}
+
+func TestAuthServerScopes(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        []string
+	}{
+		{"plain", "Only an administrator can change this.", nil},
+		{"one", "holding authserver:manage. Grant it first.", []string{"authserver:manage"}},
+		{"a list, repeated", "authserver:manage and authserver:manage-clients, authserver:admin-read, then authserver:manage", []string{"authserver:admin-read", "authserver:manage", "authserver:manage-clients"}},
+		{"beside another script", "केवल authserver:manage-users वाला एडमिन、authserver:browser-sessionsを", []string{"authserver:browser-sessions", "authserver:manage-users"}},
+		{"at the start and in brackets", "authserver:manage-settings (authserver:manage-account)", []string{"authserver:manage-account", "authserver:manage-settings"}},
+		{"a trailing hyphen is not the scope's", "authserver:manage- and more", []string{"authserver:manage"}},
+		{"another resource's scope", "my-authserver:manage, xauthserver:manage and product_authserver:manage", nil},
+		{"no permission", "the authserver: resource, authserver:-x", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, authServerScopes(tc.value)) })
+	}
+	english := authServerScopes("authserver:manage-users, authserver:manage-clients, authserver:manage-settings")
+	for _, value := range []string{
+		"authserver:manage-users, authserver:manage-client, authserver:manage-settings",
+		"authserver:manage-users, authserver:manage-clientsx, authserver:manage-settings",
+		"authserver:manage-users, authserver:manage-clients-all, authserver:manage-settings",
+		"authserver:manage-users, authserver:manage, authserver:manage-settings",
+		"authserver:manage-users, authserver:Manage-clients, authserver:manage-settings",
+		"authserver:manage-users, authserver: manage-clients, authserver:manage-settings",
+		"authserver:manage-users, authserver:manage-settings",
+		"authserver:manage-users, authserver:manage-clients, authserver:manage-settings, authserver:manage",
+	} {
+		assert.NotEqualf(t, english, authServerScopes(value), "%q names other scopes than English's three", value)
+	}
+}
+
 // logInOrOut matches login, logout, log in, log out, log-in, logged out,
 // logging in and logged you out as words, but not a protocol value such as
 // prompt=login, nor login_hint, whose spelling is the protocol's.
