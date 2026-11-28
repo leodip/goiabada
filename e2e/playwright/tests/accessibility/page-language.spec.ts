@@ -5,7 +5,8 @@
 // and Java systems send; Malay (ms), which has no catalog, reads English. Ukrainian (uk), which has
 // no catalog, reads English, and uk then ru reads Russian; Swedish then Japanese reads Japanese.
 // Chinese, as zh, zh-CN or zh-Hans, reads a Simplified Chinese page, marked zh-Hans, and
-// Traditional Chinese (zh-TW), which has no catalog, reads English. The console's country
+// Traditional Chinese (zh-TW), which has no catalog, reads English. Korean, as ko or ko-KR, reads
+// a Korean page, marked ko. The console's country
 // names follow the page too, so an English page asked for in Swedish names Germany in English.
 import { userUrl } from "../../lib/admin-console";
 import { openSignIn, testRedirectUri } from "../../lib/browser-sign-in";
@@ -40,6 +41,8 @@ const asked = [
   { uiLocales: "zh-CN", lang: "zh-Hans" },
   { uiLocales: "zh-Hans", lang: "zh-Hans" },
   { uiLocales: "zh-TW", lang: "en" },
+  { uiLocales: "ko", lang: "ko" },
+  { uiLocales: "ko-KR", lang: "ko" },
 ];
 
 for (const { uiLocales, lang } of asked) {
