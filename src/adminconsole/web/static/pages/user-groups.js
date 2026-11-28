@@ -52,7 +52,8 @@ function showGroupDescription() {
   groupHint.textContent = option && option.value !== "" ? option.dataset.description || "" : "";
 }
 
-// The row a group is drawn in, built with DOM calls, so its identifier is shown as text (#120).
+// The row a group is drawn in, built with DOM calls, so its identifier is shown as text (#120), left
+// to right in a <bdi dir="ltr"> as the template draws it (#936).
 function groupRow(id, identifier) {
   const row = document.createElement("tr");
   row.dataset.id = String(id);
@@ -61,7 +62,7 @@ function groupRow(id, identifier) {
   const link = document.createElement("a");
   link.className = "text-link";
   link.href = "/admin/groups/" + id + "/settings";
-  link.textContent = identifier;
+  link.appendChild(isolatedText(identifier, "ltr"));
   cell.appendChild(link);
   const actions = document.createElement("td");
   actions.className = "cell-actions";

@@ -111,7 +111,7 @@ func TestRender_AdminSettingsBrandingColorsSectionSaysWhatTheCheckEstablishes(t 
 func TestRender_AdminSettingsBrandingColorsSectionDrawsARowPerColor(t *testing.T) {
 	out := renderPaletteForm(t, "en", "custom", "auto", basicPalette(), "")
 
-	assert.Regexp(t, `<span class="palette-label" id="palette-label-ink-muted">Muted text <code class="palette-token" data-palette-advanced hidden>ink-muted</code></span>`, out)
+	assert.Regexp(t, `<span class="palette-label" id="palette-label-ink-muted">Muted text <code class="palette-token" dir="ltr" data-palette-advanced hidden>ink-muted</code></span>`, out)
 	assert.Contains(t, out, `id="palette-label-brand-soft">Soft brand background <code`)
 	assert.Contains(t, out, `id="palette-head-light" data-palette-column="light">Light</span>`)
 	assert.Contains(t, out, `id="palette-head-dark" data-palette-column="dark">Dark</span>`)
@@ -158,7 +158,7 @@ func TestRender_AdminSettingsBrandingColorsSectionShowsTheRowsOfItsMode(t *testi
 		assert.Regexp(t, `<p class="palette-group-name" id="palette-group-[a-z]+" data-palette-advanced hidden>`+group+`</p>`, basic)
 		assert.Regexp(t, `<p class="palette-group-name" id="palette-group-[a-z]+" data-palette-advanced>`+group+`</p>`, all)
 	}
-	assert.Contains(t, all, `<code class="palette-token" data-palette-advanced>ink-muted</code>`)
+	assert.Contains(t, all, `<code class="palette-token" dir="ltr" data-palette-advanced>ink-muted</code>`)
 }
 
 // Going back to Basic over a palette set in Advanced says the others are worked out at the save.

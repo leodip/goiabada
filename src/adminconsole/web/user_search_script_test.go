@@ -15,7 +15,7 @@ import (
 )
 
 // userSearchRun is the program TestUserSearchJS_DrawsTheFullNameItIsSent runs under Node: it loads
-// the served page script against a stand-in of the search form, its field, the status region and
+// the served utils.js and page script against a stand-in of the search form, its field, the status region and
 // the results table, with the console's sendAjaxRequest replaced by a recorder. It types the query,
 // submits the form, hands the one request the answer it is given, and answers what each drawn row
 // says under the user's email: the secondary line's text, or null when the row has none.
@@ -29,12 +29,19 @@ process.stdin.on("end", function () {
 
   function element(props) {
     const map = {};
-    const el = Object.assign({ dataset: {}, value: "", textContent: "", hidden: false, className: "", children: [],
+    const el = Object.assign({ dataset: {}, value: "", hidden: false, className: "", children: [], ownText: "",
       addEventListener: function (type, fn) { (map[type] = map[type] || []).push(fn); },
       fire: function (type, event) { (map[type] || []).forEach(function (fn) { fn(event); }); },
       appendChild: function (child) { el.children.push(child); return child; },
       append: function () { el.children.push.apply(el.children, arguments); },
       replaceChildren: function () { el.children = Array.prototype.slice.call(arguments); } }, props);
+    // Its text is its children's, a string among them its own, as a DOM element's is.
+    Object.defineProperty(el, "textContent", {
+      get: function () {
+        return el.children.length ? el.children.map(function (c) { return typeof c === "string" ? c : c.textContent; }).join("") : el.ownText;
+      },
+      set: function (value) { el.children = []; el.ownText = String(value); }
+    });
     return el;
   }
 
@@ -57,9 +64,10 @@ process.stdin.on("end", function () {
       createElement: function (tag) { return element({ tagName: tag }); },
     },
     window: { addEventListener: function () {} },
-    sendAjaxRequest: function (props) { requests.push(props); },
   };
   vm.createContext(context);
+  vm.runInContext(request.utils, context, { filename: "utils.js" });
+  context.sendAjaxRequest = function (props) { requests.push(props); };
   vm.runInContext(request.script, context, { filename: "user-search.js" });
 
   searchForm.fire("submit", { preventDefault: function () {} });
@@ -84,7 +92,9 @@ func runUserSearch(t *testing.T, answer map[string]any) []any {
 	require.NoError(t, err, "reading the served script")
 	program := filepath.Join(t.TempDir(), "user-search.js")
 	require.NoError(t, os.WriteFile(program, []byte(userSearchRun), 0o600))
-	input, err := json.Marshal(map[string]any{"script": string(script), "query": "a", "answer": answer})
+	utils, err := fs.ReadFile(StaticFS(), "utils.js")
+	require.NoError(t, err, "reading the served utils.js")
+	input, err := json.Marshal(map[string]any{"utils": string(utils), "script": string(script), "query": "a", "answer": answer})
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), node, program)

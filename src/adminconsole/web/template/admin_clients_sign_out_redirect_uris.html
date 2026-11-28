@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.sign_out_redirect_uris" }} – {{ .client.ClientIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.sign_out_redirect_uris" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 {{ if .client.CanManageSignOutRedirectURIs }}<script src="{{ asset "/static/pages/client-uri-list.js" }}" defer></script>{{ end }}
@@ -36,7 +36,7 @@
     <div class="field">
       <label class="field-label" for="signOutRedirectURI">{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.field.uri" }}</label>
       <div class="input-row">
-        <input class="control control-mono" id="signOutRedirectURI" type="url" value="" placeholder="https://app.example.com/signed-out" autocomplete="off" autocapitalize="none" spellcheck="false" data-list-input aria-describedby="signOutRedirectURI-error">
+        <input class="control control-mono" id="signOutRedirectURI" type="url" dir="ltr" value="" placeholder="https://app.example.com/signed-out" autocomplete="off" autocapitalize="none" spellcheck="false" data-list-input aria-describedby="signOutRedirectURI-error">
         <button class="button" type="button" id="addURIBtn" data-list-add>{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.add_button" }}</button>
       </div>
       <p class="field-error" id="signOutRedirectURI-error" data-list-error hidden></p>
@@ -54,7 +54,7 @@
           <tbody data-list-rows>
             {{ range .client.SignOutRedirectURIs }}
             <tr data-value="{{ . }}">
-              <td class="cell-mono cell-wrap">{{ . }}</td>
+              <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ . }}</bdi></td>
               <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.remove_label" }}<span class="sr-only"> {{ . }}</span></button></td>
             </tr>
             {{ end }}

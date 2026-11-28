@@ -77,8 +77,20 @@ read as every layout is, alone, so its `<html>` is held with the pages'. An `<ht
 and `dir` in every branch, each from an action, because a literal marks a document with a language
 or a direction it may not be drawn in (#645, #936). The rule replaced a narrower guard that read
 only the layouts and only the literal `lang="en"`, leaving `form_post.html` and
-`settings_unavailable.html` unguarded. Its rule tests cover a template refused for each rule, one
-admitted, and the walks that reach nothing.
+`settings_unavailable.html` unguarded. Two more rules hold a value read left to right by nature
+to its direction, as far as a template shows it (#936 decision 3). A field of type or input mode
+`email`, `url` or `tel`, or one whose `autocomplete` takes a `one-time-code`, writes `dir="ltr"` in
+every branch. A monospace element states a direction: it writes `dir` in every branch, any value,
+or holds its text only inside elements that do, as a table cell keeping its alignment with the
+page holds its value in a `<bdi dir="ltr">`; one that holds no text, a box a script fills, writes
+it itself. What is monospace is read from the server's `main.css`, which the caller passes: each
+rule setting `font-family` to a monospace font names, by its last compound selector, an element or
+the classes an element carries, its ancestors ignored, so a new monospace class is held with no
+list kept by hand. A monospace rule whose selector is not an element and classes, one with a
+pseudo-class or an attribute, is reported rather than left unread. An email or an identifier in a
+heading or a link is not something the guard can recognize; the UI guide says how it is marked.
+Its rule tests cover a template refused for each rule, one admitted, the stylesheet read for what
+it draws in a monospace font, and the walks that reach nothing.
 
 ## Physical-side guard
 

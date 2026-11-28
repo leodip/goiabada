@@ -169,6 +169,11 @@ var templateFuncMap = template.FuncMap{
 	"Dir": func(ctx context.Context) string {
 		return i18n.Direction(i18n.CatalogTag(ctx))
 	},
+	// DirectionOf is the direction the language tag names is read in, rtl or ltr, for text the page
+	// shows in a named language other than its own, beside that language's lang: the email template
+	// editor's fields and previews, written in the language being edited whatever the console's,
+	// and the brand editor's footer link label of each language (#936 decision 6).
+	"DirectionOf": i18n.Direction,
 	// Isolate writes a value where markup such as <bdi> cannot go, a page's <title> or an
 	// attribute, by T's rule for an interpolated value: isolated in a right-to-left page, as it is in
 	// a left-to-right one (#936 decisions 2 and 3):

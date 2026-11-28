@@ -341,7 +341,7 @@ func TestRender_AdminGroupAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing
 
 			assert.Contains(t, out, "The attribute key is invalid.")
 			assert.Contains(t, out, `<title>Editar atributo department – sales – Test</title>`)
-			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono">department</span></h2>`, "the heading names the stored key")
+			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`, "the heading names the stored key")
 
 			key := inputRe("attributeKey").FindString(out)
 			require.NotEmpty(t, key)
@@ -398,7 +398,7 @@ func TestRender_AdminUserAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing.
 
 			assert.Contains(t, out, tc.wantRefusal)
 			assert.Contains(t, out, `<title>Editar atributo employee-id – ana@example.com – Test</title>`)
-			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono">employee-id</span></h2>`, "the heading names the stored key")
+			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono"><bdi dir="ltr">employee-id</bdi></span></h2>`, "the heading names the stored key")
 
 			key := inputRe("attributeKey").FindString(out)
 			require.NotEmpty(t, key)
@@ -462,7 +462,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 			target: "/admin/groups/4/attributes/edit/11",
 			options: []handlertest.Option{handlertest.WithPathValue("groupId", "4"),
 				handlertest.WithPathValue("attributeId", "11")},
-			want: []string{`Editar atributo <span class="font-mono">department</span></h2>`, `name="attributeKey" value="department"`},
+			want: []string{`Editar atributo <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`, `name="attributeKey" value="department"`},
 		},
 		{
 			name: "user attribute edit",
@@ -472,7 +472,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 			target: "/admin/users/9/attributes/edit/12",
 			options: []handlertest.Option{handlertest.WithPathValue("userId", "9"),
 				handlertest.WithPathValue("attributeId", "12")},
-			want: []string{`Editar atributo <span class="font-mono">employee-id</span></h2>`, `name="attributeKey" value="employee-id"`},
+			want: []string{`Editar atributo <span class="font-mono"><bdi dir="ltr">employee-id</bdi></span></h2>`, `name="attributeKey" value="employee-id"`},
 		},
 	}
 

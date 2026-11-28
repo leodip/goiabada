@@ -41,8 +41,8 @@ func TestRender_AdminGroupMembersWritesTheFullName(t *testing.T) {
 		"description":     "",
 	}, "en", true)
 
-	assert.Contains(t, out, `<span class="cell-secondary">山田太郎 · yamada</span>`)
-	assert.Contains(t, out, `<span class="cell-secondary">Jane Q Doe · jdoe</span>`)
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>山田太郎</bdi> · <bdi dir="ltr">yamada</bdi></span>`)
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Jane Q Doe</bdi> · <bdi dir="ltr">jdoe</bdi></span>`)
 }
 
 func TestRender_AdminUsersWithPermissionWritesTheFullName(t *testing.T) {
@@ -60,8 +60,8 @@ func TestRender_AdminUsersWithPermissionWritesTheFullName(t *testing.T) {
 		"paginator":                    pagination.New(2, 10, 1, 5),
 	}, "en", true)
 
-	assert.Contains(t, out, `<span class="cell-secondary">山田太郎 · yamada</span>`)
-	assert.Contains(t, out, `<span class="cell-secondary">Jane Q Doe · jdoe</span>`)
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>山田太郎</bdi> · <bdi dir="ltr">yamada</bdi></span>`)
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Jane Q Doe</bdi> · <bdi dir="ltr">jdoe</bdi></span>`)
 }
 
 // A user with a username and no name is drawn with the username alone, and one with neither with
@@ -78,7 +78,7 @@ func TestRender_AdminGroupMembersWithNoName(t *testing.T) {
 		"description": "",
 	}, "en", true)
 
-	assert.Contains(t, out, `<span class="cell-secondary">anon</span>`)
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi dir="ltr">anon</bdi></span>`)
 	assert.NotContains(t, out, `<span class="cell-secondary"></span>`)
 	assert.NotContains(t, out, `<span class="cell-secondary"> · `)
 }

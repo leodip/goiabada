@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_users.delete.page_title_prefix" }} – {{ .user.Email }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_users.delete.page_title_prefix" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -22,24 +22,24 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.email" }}</dt>
-      <dd class="break-words">{{ .user.Email }}</dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
       {{ if .userFullName }}
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.full_name" }}</dt>
-      <dd>{{ .userFullName }}</dd>
+      <dd><bdi>{{ .userFullName }}</bdi></dd>
       {{ end }}
       {{ if .user.Username }}
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.username" }}</dt>
-      <dd>{{ .user.Username }}</dd>
+      <dd><bdi dir="ltr">{{ .user.Username }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.subject" }}</dt>
-      <dd class="font-mono text-sm">{{ .user.Subject }}</dd>
+      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.Subject }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.created_at" }}</dt>
-      <dd>{{ DateTime $.ctx .user.CreatedAt }}</dd>
+      <dd>{{ with DateTime $.ctx .user.CreatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.member_of_groups" }}</dt>
       <dd>
         {{ if .groups }}
         <ul class="grid gap-1">
-          {{ range .groups }}<li class="font-mono text-sm">{{ .GroupIdentifier }}</li>{{ end }}
+          {{ range .groups }}<li class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></li>{{ end }}
         </ul>
         {{ else }}
         <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.delete.none" }}</span>
@@ -49,7 +49,7 @@
 
     <div class="field max-w-md">
       <label class="field-label" for="email">{{ T $.ctx "adminconsole.admin_users.delete.field.confirm_email" }}</label>
-      <input class="control" id="email" type="text" name="email" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
+      <input class="control" id="email" type="text" dir="ltr" name="email" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
     </div>
   </div>
   <div class="panel-footer">

@@ -1,4 +1,4 @@
-{{define "title"}}{{ if .isNew }}{{ T $.ctx "adminconsole.admin_branding.new.page_title" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.brand.page_title_prefix" }} – {{ .storedBrand.Name }}{{ end }} – {{ .appName }}{{end}}
+{{define "title"}}{{ if .isNew }}{{ T $.ctx "adminconsole.admin_branding.new.page_title" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.brand.page_title_prefix" }} – {{ Isolate $.ctx .storedBrand.Name }}{{ end }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}<script src="{{ asset "/static/pages/brand-preview.js" }}" defer></script>
 <script src="{{ asset "/static/pages/brand-assets.js" }}" defer></script>
@@ -12,10 +12,10 @@
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_branding.new.page_title" }}</h1>
     <p class="page-lead">{{ T $.ctx "adminconsole.admin_branding.new.lead" }}</p>
     {{ else if .storedBrand.IsDefault }}
-    <h1 class="page-title">{{ .storedBrand.Name }} <span class="tag tag-note">{{ T $.ctx "adminconsole.admin_branding.list.default_tag" }}</span></h1>
+    <h1 class="page-title"><bdi>{{ .storedBrand.Name }}</bdi> <span class="tag tag-note">{{ T $.ctx "adminconsole.admin_branding.list.default_tag" }}</span></h1>
     <p class="page-lead">{{ T $.ctx "adminconsole.admin_branding.brand.default_note" }} {{ .clientsNote }}</p>
     {{ else }}
-    <h1 class="page-title">{{ .storedBrand.Name }}</h1>
+    <h1 class="page-title"><bdi>{{ .storedBrand.Name }}</bdi></h1>
     <p class="page-lead">{{ T $.ctx "adminconsole.admin_branding.brand.other_note" }} {{ .clientsNote }}</p>
     {{ end }}
   </div>
@@ -190,7 +190,7 @@
           <p class="palette-group-name" id="palette-group-{{ .Key }}" data-palette-advanced{{ if $p.Basic }} hidden{{ end }}>{{ T $.ctx .NameID }}</p>
           {{ range $row := .Rows }}
           <div class="palette-row" data-palette-row="{{ .Token }}"{{ if .Basic }} data-palette-basic{{ else }} data-palette-advanced{{ if $p.Basic }} hidden{{ end }}{{ end }}>
-            <span class="palette-label" id="palette-label-{{ .Token }}">{{ T $.ctx .LabelID }} <code class="palette-token" data-palette-advanced{{ if $p.Basic }} hidden{{ end }}>{{ .Token }}</code></span>
+            <span class="palette-label" id="palette-label-{{ .Token }}">{{ T $.ctx .LabelID }} <code class="palette-token" dir="ltr" data-palette-advanced{{ if $p.Basic }} hidden{{ end }}>{{ .Token }}</code></span>
             {{- range .Fields }}
             <div class="palette-cell" data-palette-column="{{ .Mode }}"{{ if not .Shown }} hidden{{ end }}>
               <div class="palette-control">
@@ -198,7 +198,7 @@
                 <label class="sr-only" for="{{ .ID }}-well">{{ T $.ctx "adminconsole.admin_branding.palette.well_name" "field" $name }}</label>
                 <input type="color" class="palette-well" id="{{ .ID }}-well" value="{{ .Well }}" data-palette-well hidden>
                 <label class="sr-only" for="{{ .ID }}">{{ $name }}</label>
-                <input class="control palette-value" type="text" id="{{ .ID }}" name="{{ .ID }}" value="{{ .Value }}" autocomplete="off" spellcheck="false" autocapitalize="none" data-palette-value
+                <input class="control palette-value" type="text" dir="ltr" id="{{ .ID }}" name="{{ .ID }}" value="{{ .Value }}" autocomplete="off" spellcheck="false" autocapitalize="none" data-palette-value
                   {{- if $.error }}{{ if .Refused }} aria-describedby="brand-error{{ if .Invalid }} {{ .ID }}-error{{ end }}" aria-invalid="true" autofocus{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}>
               </div>
               <p class="field-error" id="{{ .ID }}-error"{{ if not .Invalid }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.palette.value_invalid" }}</p>
@@ -345,7 +345,7 @@
         </div>
         <div class="field">
           <label class="field-label" for="footerLinks-{{ $i }}-url">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.url" }}</label>
-          <input class="control" id="footerLinks-{{ $i }}-url" type="url" name="footerLinks-{{ $i }}-url" value="{{ $link.URL }}" autocomplete="off"
+          <input class="control" id="footerLinks-{{ $i }}-url" type="url" dir="ltr" name="footerLinks-{{ $i }}-url" value="{{ $link.URL }}" autocomplete="off"
             {{- if $.error }}{{ if eq $.errorField (printf "%surl" $prefix) }} aria-describedby="brand-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
         </div>
       </div>
@@ -356,7 +356,7 @@
           {{ range $.footerLanguages }}
           <div class="field">
             <label class="field-label" for="footerLinks-{{ $i }}-labels-{{ .Tag }}">{{ LocaleLabel .Tag .Name }}</label>
-            <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}brand-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
+            <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}brand-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
               {{- if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }} aria-invalid="true" autofocus{{ end }}{{ end }}>
           </div>
           {{ end }}
@@ -374,18 +374,18 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="supportEmail">{{ T $.ctx "adminconsole.admin_branding.brand.support.email" }}</label>
-        <input class="control" id="supportEmail" type="email" name="supportEmail" value="{{ .brand.SupportEmail }}" autocomplete="off"
+        <input class="control" id="supportEmail" type="email" dir="ltr" name="supportEmail" value="{{ .brand.SupportEmail }}" autocomplete="off"
           {{- if .error }}{{ if eq .errorField "supportEmail" }} aria-describedby="brand-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
       </div>
       <div class="field">
         <label class="field-label" for="supportUrl">{{ T $.ctx "adminconsole.admin_branding.brand.support.url" }}</label>
-        <input class="control" id="supportUrl" type="url" name="supportUrl" value="{{ .brand.SupportURL }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportUrl" }}brand-error {{ end }}{{ end }}supportUrlHint"
+        <input class="control" id="supportUrl" type="url" dir="ltr" name="supportUrl" value="{{ .brand.SupportURL }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportUrl" }}brand-error {{ end }}{{ end }}supportUrlHint"
           {{- if .error }}{{ if eq .errorField "supportUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="supportUrlHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.url_hint" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="supportPhone">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone" }}</label>
-        <input class="control" id="supportPhone" type="tel" name="supportPhone" value="{{ .brand.SupportPhone }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportPhone" }}brand-error {{ end }}{{ end }}supportPhoneHint"
+        <input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="{{ .brand.SupportPhone }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportPhone" }}brand-error {{ end }}{{ end }}supportPhoneHint"
           {{- if .error }}{{ if eq .errorField "supportPhone" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="supportPhoneHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone_hint" }}</p>
       </div>
@@ -403,7 +403,7 @@
       <h2 class="panel-title"><label for="customCss">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.title" }}</label></h2>
       <p class="field-hint" id="customCssHint">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.hint" }}</p>
       <p class="field-hint" id="customCssPreviewNote">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.preview_note" }}</p>
-      <textarea class="control control-mono" id="customCss" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "customCss" }}brand-error {{ end }}{{ end }}customCssHint customCssPreviewNote"
+      <textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "customCss" }}brand-error {{ end }}{{ end }}customCssHint customCssPreviewNote"
         {{- if .error }}{{ if eq .errorField "customCss" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
 {{ .brand.CustomCSS }}</textarea>
     </div>

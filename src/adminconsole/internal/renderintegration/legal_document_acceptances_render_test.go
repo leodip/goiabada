@@ -70,10 +70,10 @@ func TestRender_AdminUserLegalDocuments(t *testing.T) {
 		assert.Contains(t, out, `href="/admin/legal-documents/8/versions/1">Ver texto`,
 			"a retired document's accepted version opens in the console")
 		assert.Contains(t, out, `href="/admin/legal-documents/7/versions/2">Ver texto`)
-		assert.Contains(t, out, `<span class="font-semibold">Regras da casa</span> <span class="tag">Retirado</span>`)
+		assert.Contains(t, out, `<span class="font-semibold"><bdi>Regras da casa</bdi></span> <span class="tag">Retirado</span>`)
 		assert.NotContains(t, out, `Termos de uso</span> <span class="tag">`, "a document in effect is not marked retired")
-		assert.Contains(t, out, `<span class="cell-secondary font-mono text-sm">terms</span>`)
-		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em">20/10/2026 09:30</td>`)
+		assert.Contains(t, out, `<span class="cell-secondary font-mono text-sm"><bdi dir="ltr">terms</bdi></span>`)
+		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em"><bdi dir="ltr">20/10/2026 09:30</bdi></td>`)
 		assert.NotContains(t, out, "https://auth.example", "the console opens the text itself")
 		assert.Equal(t, 1, strings.Count(out, "<form"), "the tab only reads: its one form is the header's Download data")
 		assert.Contains(t, out, `<form method="post" action="/admin/users/5/export">`)

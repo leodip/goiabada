@@ -7,6 +7,7 @@ package guard
 // and the walks that reach nothing.
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -14,9 +15,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// monospaceSheet is the stylesheet the rule tests read what is drawn in a monospace font from: the
+// elements a browser's default style sets in one, as Tailwind's preflight declares them, a utility,
+// a cell and a control, beside a class set in a sans-serif font.
+const monospaceSheet = `code, kbd, samp, pre { font-family: var(--default-mono-font-family, ui-monospace, monospace); }
+.font-mono { font-family: var(--font-mono); }
+.data-table .cell-mono { font-family: var(--font-mono); font-size: 0.8125rem; }
+.control-mono { font-family: var(--font-mono); }
+.data-table-stack td[data-label]::before { font-family: var(--font-sans); }
+.prose { font-family: var(--font-sans); }
+`
+
 func markupDetails(src string) []string {
+	mono, unread, err := monospaceOf([]byte(monospaceSheet))
+	if err != nil || len(unread) > 0 {
+		panic("the rule tests' stylesheet does not read")
+	}
 	var out []string
-	for _, f := range findMarkupProblems("template/t.html", src) {
+	for _, f := range findMarkupProblems("template/t.html", src, mono) {
 		out = append(out, f.detail)
 	}
 	return out
@@ -200,6 +216,75 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 		{"a html writing lang and dir from the page's language",
 			`<html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"{{ with .theme }} data-theme="{{ . }}"{{ end }}><body></body></html>`, nil},
 		{"a html writing lang and dir from its data", `<html lang="{{ .page.Lang }}" dir="{{ .page.Dir }}"><body></body></html>`, nil},
+
+		// Direction: a field taking a value left to right by nature, and a monospace element.
+		{"an email field without dir", `<input type="email" name="e" aria-label="E">`,
+			[]string{`line 1: <input type="email"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a URL field without dir", `<input type="url" name="u" aria-label="U">`,
+			[]string{`line 1: <input type="url"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a phone field without dir", `<input type="tel" name="p" aria-label="P">`,
+			[]string{`line 1: <input type="tel"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a text field taking an email by its input mode", `<input type="text" inputmode="email" name="e" aria-label="E">`,
+			[]string{`line 1: <input inputmode="email"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a text field taking a URL by its input mode", `<input type="text" inputmode="url" name="u" aria-label="U">`,
+			[]string{`line 1: <input inputmode="url"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a text field taking a phone number by its input mode", `<input type="text" inputmode="tel" name="p" aria-label="P">`,
+			[]string{`line 1: <input inputmode="tel"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a field taking a one-time code", `<input type="text" inputmode="numeric" autocomplete="one-time-code" name="c" aria-label="C">`,
+			[]string{`line 1: <input autocomplete="one-time-code"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a text area taking URLs", `<textarea inputmode="url" name="u" aria-label="U"></textarea>`,
+			[]string{`line 1: <textarea inputmode="url"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"an email field with dir in one branch alone", `<input type="email" name="e" aria-label="E"{{if .x}} dir="ltr"{{end}}>`,
+			[]string{`line 1: <input type="email"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"an email field following its letters", `<input type="email" dir="auto" name="e" aria-label="E">`,
+			[]string{`line 1: <input type="email"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"a field an email in one branch of its type", `<input type="{{if .x}}email{{else}}text{{end}}" name="e" aria-label="E">`,
+			[]string{`line 1: <input type="email"> takes a value read left to right: write dir="ltr" on it, in every branch`}},
+		{"fields marked left to right", `<input type="EMAIL" dir="ltr" name="e" aria-label="E">` +
+			`<input type="text" inputmode="url" dir="ltr" name="u" aria-label="U">` +
+			`<input autocomplete="off one-time-code" dir="ltr" name="c" aria-label="C">`, nil},
+		{"a number, a search and free text are not marked", `<input type="text" inputmode="numeric" name="n" aria-label="N">` +
+			`<input type="search" name="q" aria-label="Q"><input type="text" name="name" aria-label="Name">` +
+			`<input type="hidden" name="email">`, nil},
+		{"a monospace element holding text", `<p>Id: <code>{{ .id }}</code></p>`,
+			[]string{`line 1: <code> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a monospace class holding text", `<span class="font-mono">{{ .id }}</span>`,
+			[]string{`line 1: <span> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a monospace class in one branch of its value", `<span class="tag{{if .x}} font-mono{{end}}">{{ .id }}</span>`,
+			[]string{`line 1: <span> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a monospace element with dir in one branch alone", `<code{{if .x}} dir="ltr"{{end}}>{{ .id }}</code>`,
+			[]string{`line 1: <code> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a monospace cell holding text beside its isolated value",
+			`<table class="data-table"><tbody><tr><td class="cell-mono"><bdi dir="ltr">{{ .ip }}</bdi> ({{ .port }})</td></tr></tbody></table>`,
+			[]string{`line 1: <td> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a monospace cell holding a bdi that follows its letters",
+			`<table class="data-table"><tbody><tr><td class="cell-mono"><bdi>{{ .ip }}</bdi></td></tr></tbody></table>`,
+			[]string{`line 1: <td> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"an empty monospace element a script fills", `<pre id="preview"></pre>`,
+			[]string{`line 1: <pre> is monospace and states no direction: write dir on it`}},
+		{"a monospace field", `<input class="control control-mono" name="k" aria-label="K">`,
+			[]string{`line 1: <input> is monospace and states no direction: write dir on it`}},
+		{"a monospace text area", `<textarea class="control-mono" name="k" aria-label="K">{{ .k }}</textarea>`,
+			[]string{`line 1: <textarea> is monospace and states no direction: write dir on it`}},
+		{"monospace elements stating their direction", `<code dir="ltr">{{ .id }}</code><pre dir="auto">{{ .text }}</pre>` +
+			`<pre dir="{{ .editedDir }}" lang="{{ .editedLang }}" id="out"></pre>` +
+			`<input class="control-mono" dir="ltr" name="k" aria-label="K"><textarea class="control-mono" dir="auto" name="b" aria-label="B"></textarea>`, nil},
+		{"monospace cells holding their values in elements stating their direction",
+			`<table class="data-table"><tbody>{{range .rows}}<tr><td class="cell-mono"><bdi dir="ltr">{{ .ip }}</bdi></td>` +
+				`<td class="cell-mono"> <a class="text-link" href="/k/{{ .id }}"><bdi dir="ltr">{{ .key }}</bdi></a> </td>` +
+				`<td class="cell-mono">{{if .x}}<bdi dir="ltr">{{ .a }}</bdi>{{else}}<span dir="ltr">{{ .b }}</span>{{end}}</td></tr>{{end}}</tbody></table>`, nil},
+		{"a monospace cell holding text in one branch", `<table class="data-table"><tbody><tr><td class="cell-mono">` +
+			`{{if .x}}<bdi dir="ltr">{{ .a }}</bdi>{{else}}{{ .b }}{{end}}</td></tr></tbody></table>`,
+			[]string{`line 1: <td> is monospace and holds text outside an element that states its direction: ` +
+				`write dir on it, or put its value in a <bdi dir="ltr">`}},
+		{"a class only sans-serif or an unknown class is not monospace",
+			`<span class="prose">{{ .a }}</span><span class="cell-monospace mono">{{ .b }}</span>`, nil},
 		{"a description naming no id", `<input id="a" aria-describedby="hint" aria-label="A">`,
 			[]string{`line 1: aria-describedby names id "hint", which is not declared wherever the reference renders`}},
 		{"a description naming an id shown in one branch alone",
@@ -295,8 +380,12 @@ func pageDetails(t *testing.T, fsys fstest.MapFS, bindings map[string][]string, 
 	for path, file := range fsys {
 		contents[path] = string(file.Data)
 	}
+	set := newTemplateSet("template", contents, nil, bindings)
+	mono, _, err := monospaceOf([]byte(monospaceSheet))
+	require.NoError(t, err)
+	set.monospace = mono
 	var out []string
-	for _, f := range newTemplateSet("template", contents, nil, bindings).problems(page) {
+	for _, f := range set.problems(page) {
 		out = append(out, f.path+": "+f.detail)
 	}
 	return out
@@ -446,6 +535,88 @@ func TestX(h Renderer) { h.RenderTemplate(w, r, "/layouts/test.html", "/test.htm
 	}
 }
 
+// A monospace element's value a partial writes is read where the page calls the partial: a value
+// the partial isolates in an element stating its direction passes as served, and one it writes bare
+// is reported on the monospace element. The page read alone leaves the partial's text to the page
+// readings.
+func TestWellFormedTemplates_AMonospaceValueAPartialWritesIsReadAsServed(t *testing.T) {
+	fsys := fstest.MapFS{
+		"template/layouts/base.html":    {Data: []byte(servedLayout)},
+		"template/partials/values.html": {Data: []byte(`{{define "isolated"}}<bdi dir="ltr">{{ .ip }}</bdi>{{end}}{{define "bare"}}{{ .ip }}{{end}}`)},
+		"template/isolated.html": {Data: []byte(`{{define "title"}}Isolated{{end}}` +
+			`{{define "body"}}<main><h1>Isolated</h1><p class="font-mono">{{template "isolated" .}}</p></main>{{end}}`)},
+		"template/bare.html": {Data: []byte(`{{define "title"}}Bare{{end}}` +
+			`{{define "body"}}<main><h1>Bare</h1><p class="font-mono">{{template "bare" .}}</p></main>{{end}}`)},
+	}
+	bindings := map[string][]string{"isolated.html": {"layouts/base.html"}, "bare.html": {"layouts/base.html"}}
+
+	assert.Empty(t, pageDetails(t, fsys, bindings, "template/isolated.html"))
+	assert.Equal(t, []string{
+		`template/bare.html: line 1: <p> is monospace and holds text outside an element that states its direction: ` +
+			`write dir on it, or put its value in a <bdi dir="ltr"> (where template/layouts/base.html line 1 calls it) (in template/layouts/base.html)`,
+	}, pageDetails(t, fsys, bindings, "template/bare.html"))
+}
+
+// What is drawn in a monospace font is read from the stylesheet: an element or a class a rule's
+// last compound selector names, its ancestors before it ignored, and each selector of a list on
+// its own. A selector the guard cannot read is reported, rather than leaving what it draws unread.
+func TestWellFormedTemplates_MonospaceIsReadFromTheStylesheet(t *testing.T) {
+	mono, unread, err := monospaceOf([]byte(`code, kbd { font-family: ui-monospace, monospace; }
+.legal-text pre, .a > .md\:font-mono { font-family: var(--font-mono); }
+.cell.cell-mono { font-family: var(--font-mono); }
+.b:hover, #c, .d::before { font-family: monospace; }
+@media (min-width: 40rem) { .e { font-family: var(--font-mono); } }
+.sans { font-family: var(--font-sans); --font-mono: x; }
+`))
+	require.NoError(t, err)
+	assert.Equal(t, []string{".b:hover", "#c", ".d::before"}, unread)
+	for _, tc := range []struct {
+		tag, class string
+		want       bool
+	}{
+		{"code", "", true}, {"kbd", "", true}, {"pre", "", true}, {"samp", "", false},
+		{"span", "md:font-mono", true}, {"span", "e", true}, {"td", "cell-mono", false}, {"td", "cell cell-mono", true},
+		{"span", "sans", false}, {"span", "b", false},
+	} {
+		assert.Equal(t, tc.want, mono.draws(tc.tag, strings.Fields(tc.class)), "<%s class=%q>", tc.tag, tc.class)
+	}
+}
+
+func TestWellFormedTemplates_AMonospaceSelectorTheGuardCannotReadIsReported(t *testing.T) {
+	fsys := fstest.MapFS{
+		"template/layouts/base.html": {Data: []byte(servedLayout)},
+		"template/page.html":         {Data: []byte(`{{define "title"}}Fine{{end}}{{define "body"}}<main><h1>Fine</h1></main>{{end}}`)},
+	}
+
+	report := Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"),
+			[]byte(monospaceSheet+".key:hover { font-family: var(--font-mono); }"), nil)
+	})
+
+	require.True(t, report.Failed(), "a monospace rule the guard cannot read passed")
+	assert.Contains(t, report.Text(), "main.css: .key:hover: draws text in a monospace font on a selector this guard cannot read")
+	assert.NotContains(t, report.Text(), "template/page.html")
+}
+
+func TestWellFormedTemplates_AStylesheetDrawingNothingInMonospaceIsFatal(t *testing.T) {
+	fsys := fstest.MapFS{
+		"template/layouts/base.html": {Data: []byte(servedLayout)},
+		"template/page.html":         {Data: []byte(`{{define "title"}}Fine{{end}}{{define "body"}}<main><h1>Fine</h1></main>{{end}}`)},
+	}
+
+	report := Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: var(--font-sans); }`), nil)
+	})
+	require.True(t, report.Stopped, "a stylesheet drawing nothing in a monospace font leaves the rule checking nothing")
+	assert.Contains(t, report.Fatal, "main.css draws nothing in a monospace font")
+
+	report = Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: monospace;`), nil)
+	})
+	require.True(t, report.Stopped, "a stylesheet the guard cannot read must be fatal")
+	assert.Contains(t, report.Fatal, "reading main.css for what it draws in a monospace font")
+}
+
 // handlerSource is a handler file rendering each page in layouts/base.html.
 func handlerSource(pages ...string) fstest.MapFS {
 	src := "package handlers\n\nfunc Render(h Renderer) {\n"
@@ -463,7 +634,7 @@ func TestWellFormedTemplates_TheGuardFailsOnATreeThatBreaksARule(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
 	})
 
 	require.True(t, report.Failed(), "an unlabelled control passed the guard")
@@ -479,7 +650,7 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []string{"emails/"})
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), []string{"emails/"})
 	})
 
 	assert.False(t, report.Failed(), "a clean tree failed the guard: %s", report.Text())
@@ -492,7 +663,7 @@ func TestWellFormedTemplates_AnOutOfScopeEntryNamingNoTemplateIsReported(t *test
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("other.html"), []string{"gone/missing.html"})
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("other.html"), []byte(monospaceSheet), []string{"gone/missing.html"})
 	})
 
 	require.True(t, report.Failed())
@@ -503,20 +674,20 @@ func TestWellFormedTemplates_AnOutOfScopeEntryNamingNoTemplateIsReported(t *test
 func TestWellFormedTemplates_AWalkThatReachesNothingIsFatal(t *testing.T) {
 	empty := fstest.MapFS{"template/readme.txt": {Data: []byte("no pages here")}}
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), nil)
+		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
 	})
 	require.True(t, report.Stopped, "an empty walk must be fatal rather than a pass")
 	assert.Contains(t, report.Fatal, "walked no .html files under template")
 
 	exempt := fstest.MapFS{"template/emails/a.html": {Data: []byte(`<p>x</p>`)}}
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, exempt, "template", handlerSource("page.html"), []string{"emails/"})
+		assertWellFormedTemplates(r, exempt, "template", handlerSource("page.html"), []byte(monospaceSheet), []string{"emails/"})
 	})
 	require.True(t, report.Stopped, "a walk whose every page is exempt checks nothing, and must be fatal")
 	assert.Contains(t, report.Fatal, "every .html file under template is out of scope")
 
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, exempt, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, nil)
+		assertWellFormedTemplates(r, exempt, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, []byte(monospaceSheet), nil)
 	})
 	require.True(t, report.Stopped, "handlers naming no page leave every page unread as served, and must be fatal")
 	assert.Contains(t, report.Fatal, "found no RenderTemplate call naming a layout and a page")

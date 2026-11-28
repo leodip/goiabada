@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.connected_clients" }} – {{ .user.Email }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.connected_clients" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
@@ -33,12 +33,12 @@
                identifier beside it to tell clients apart. A name the client gave itself is its
                description, which follows anyway. */}}
           {{ if and .ClientName (ne .ClientName .Client) (ne .ClientName .ClientDescription) }}
-          <span class="font-semibold">{{ .ClientName }}</span>
-          <span class="cell-secondary font-mono text-sm">{{ .Client }}</span>
+          <span class="font-semibold"><bdi>{{ .ClientName }}</bdi></span>
+          <span class="cell-secondary font-mono text-sm"><bdi dir="ltr">{{ .Client }}</bdi></span>
           {{ else }}
-          <span class="font-mono text-sm">{{ .Client }}</span>
+          <span class="font-mono text-sm"><bdi dir="ltr">{{ .Client }}</bdi></span>
           {{ end }}
-          {{ if .ClientDescription }}<span class="cell-secondary">{{ .ClientDescription }}</span>{{ end }}
+          {{ if .ClientDescription }}<span class="cell-secondary"><bdi>{{ .ClientDescription }}</bdi></span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_scopes" }}">
           <div class="grid gap-3">
@@ -46,7 +46,7 @@
             <div class="grid gap-1">
               <span class="block text-sm text-ink-muted" id="consent-scope-{{ .ClientID }}">{{ T $.ctx "adminconsole.admin_users.connected_clients.consent_scope_label" }}</span>
               <ul class="grid gap-1 font-mono text-[0.8125rem]" aria-labelledby="consent-scope-{{ .ClientID }}">
-                {{ range ScopeList $.ctx .ConsentScope }}<li>{{ .Scope }}</li>{{ end }}
+                {{ range ScopeList $.ctx .ConsentScope }}<li><bdi dir="ltr">{{ .Scope }}</bdi></li>{{ end }}
               </ul>
             </div>
             {{ end }}
@@ -54,13 +54,13 @@
             <div class="grid gap-1">
               <span class="block text-sm text-ink-muted" id="grant-scope-{{ .ClientID }}">{{ T $.ctx "adminconsole.admin_users.connected_clients.grant_scope_label" }}</span>
               <ul class="grid gap-1 font-mono text-[0.8125rem]" aria-labelledby="grant-scope-{{ .ClientID }}">
-                {{ range ScopeList $.ctx .GrantScope }}<li>{{ .Scope }}</li>{{ end }}
+                {{ range ScopeList $.ctx .GrantScope }}<li><bdi dir="ltr">{{ .Scope }}</bdi></li>{{ end }}
               </ul>
             </div>
             {{ end }}
           </div>
         </td>
-        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_consent" }}">{{ if .HasConsent }}{{ DateTime $.ctx .GrantedAt }}{{ else }}{{ T $.ctx "adminconsole.admin_users.connected_clients.consent_not_asked" }}{{ end }}</td>
+        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_consent" }}">{{ if .HasConsent }}{{ with DateTime $.ctx .GrantedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}{{ else }}{{ T $.ctx "adminconsole.admin_users.connected_clients.consent_not_asked" }}{{ end }}</td>
         <td class="cell-actions">
           {{ if .IsCurrent }}
           <span class="tag tag-note">{{ T $.ctx "adminconsole.admin_users.connected_clients.current_tag" }}</span>

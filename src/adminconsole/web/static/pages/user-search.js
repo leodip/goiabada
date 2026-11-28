@@ -20,7 +20,9 @@ const resultsNote = document.querySelector("[data-results-note]");
 
 let searchRequest = 0;
 
-// The row a user is drawn in, built with DOM calls, so every value is shown as text (#120).
+// The row a user is drawn in, built with DOM calls, so every value is shown as text (#120): the email,
+// the username and the subject left to right in a <bdi dir="ltr">, and the full name isolated in a
+// <bdi>, as the templates draw them (#936).
 function resultRow(user) {
   const row = document.createElement("tr");
 
@@ -29,7 +31,7 @@ function resultRow(user) {
   const link = document.createElement("a");
   link.className = "text-link";
   link.href = "/admin/users/" + Number(user.Id) + "/details";
-  link.textContent = user.Email;
+  link.appendChild(isolatedText(user.Email, "ltr"));
   who.appendChild(link);
   // The full name as the console's server wrote it, by the one rule every name the console shows
   // follows; the script joins no name of its own, so an answer with none draws none (#662).
@@ -37,16 +39,22 @@ function resultRow(user) {
   if (name || user.Username) {
     const secondary = document.createElement("span");
     secondary.className = "cell-secondary";
-    secondary.textContent = [name, user.Username].filter(function (part) {
-      return part;
-    }).join(" · ");
+    if (name) {
+      secondary.appendChild(isolatedText(name));
+    }
+    if (user.Username) {
+      if (name) {
+        secondary.append(" · ");
+      }
+      secondary.appendChild(isolatedText(user.Username, "ltr"));
+    }
     who.appendChild(secondary);
   }
 
   const subject = document.createElement("td");
   subject.className = "cell-mono";
   subject.dataset.label = searchForm.dataset.subjectLabel;
-  subject.textContent = user.Subject;
+  subject.appendChild(isolatedText(user.Subject, "ltr"));
 
   const action = document.createElement("td");
   action.className = "cell-actions";

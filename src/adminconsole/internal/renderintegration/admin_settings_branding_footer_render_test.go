@@ -96,7 +96,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	assert.Equal(t, 3, strings.Count(form, `<fieldset class="footer-link"`))
 	assert.Equal(t, `<input class="control" id="footerLinks-0-label" type="text" name="footerLinks-0-label" value="Privacy &lt;b&gt;" autocomplete="off">`,
 		inputTag(t, form, "footerLinks-0-label"))
-	assert.Equal(t, `<input class="control" id="footerLinks-0-url" type="url" name="footerLinks-0-url" value="https://autumn.example/privacy?a=1&amp;b=2" autocomplete="off">`,
+	assert.Equal(t, `<input class="control" id="footerLinks-0-url" type="url" dir="ltr" name="footerLinks-0-url" value="https://autumn.example/privacy?a=1&amp;b=2" autocomplete="off">`,
 		inputTag(t, form, "footerLinks-0-url"))
 	assert.Contains(t, form, `<label class="field-label" for="footerLinks-0-label">Rótulo</label>`)
 	assert.Contains(t, form, `<label class="field-label" for="footerLinks-0-url">URL</label>`)
@@ -128,11 +128,11 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 
 	// The contact's three fields, each labelled, of its kind, and not autofilled, since the values are
 	// not the administrator's own.
-	assert.Equal(t, `<input class="control" id="supportEmail" type="email" name="supportEmail" value="help@autumn.example" autocomplete="off">`,
+	assert.Equal(t, `<input class="control" id="supportEmail" type="email" dir="ltr" name="supportEmail" value="help@autumn.example" autocomplete="off">`,
 		inputTag(t, form, "supportEmail"))
-	assert.Equal(t, `<input class="control" id="supportUrl" type="url" name="supportUrl" value="https://help.autumn.example" autocomplete="off" aria-describedby="supportUrlHint">`,
+	assert.Equal(t, `<input class="control" id="supportUrl" type="url" dir="ltr" name="supportUrl" value="https://help.autumn.example" autocomplete="off" aria-describedby="supportUrlHint">`,
 		inputTag(t, form, "supportUrl"))
-	assert.Equal(t, `<input class="control" id="supportPhone" type="tel" name="supportPhone" value="&#43;15550100199" autocomplete="off" aria-describedby="supportPhoneHint">`,
+	assert.Equal(t, `<input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="&#43;15550100199" autocomplete="off" aria-describedby="supportPhoneHint">`,
 		inputTag(t, form, "supportPhone"))
 	assert.Contains(t, form, `<label class="field-label" for="supportEmail">Endereço de e-mail</label>`)
 	assert.Contains(t, form, `<label class="field-label" for="supportUrl">URL da página de suporte</label>`)
@@ -166,7 +166,7 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 	t.Run("a language label", func(t *testing.T) {
 		form := renderFooterForm(t, "footerLinks-1-labels-pt-BR")
 		marked(t, form, "footerLinks-1-labels-pt-BR")
-		assert.Equal(t, `<input class="control" id="footerLinks-1-labels-pt-BR" type="text" name="footerLinks-1-labels-pt-BR" value="" lang="pt-BR" autocomplete="off" aria-describedby="brand-error footerLinks-1-labelsHint" aria-invalid="true" autofocus>`,
+		assert.Equal(t, `<input class="control" id="footerLinks-1-labels-pt-BR" type="text" name="footerLinks-1-labels-pt-BR" value="" lang="pt-BR" dir="ltr" autocomplete="off" aria-describedby="brand-error footerLinks-1-labelsHint" aria-invalid="true" autofocus>`,
 			inputTag(t, form, "footerLinks-1-labels-pt-BR"))
 		assert.Contains(t, footerRow(t, form, 1), `<details class="disclosure" open>`, "the refused label is on view")
 		assert.Contains(t, footerRow(t, form, 0), `<details class="disclosure">`)
@@ -176,9 +176,9 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 
 	t.Run("the URL with its whole tag", func(t *testing.T) {
 		form := renderFooterForm(t, "footerLinks-1-url")
-		assert.Equal(t, `<input class="control" id="footerLinks-1-url" type="url" name="footerLinks-1-url" value="https://status.autumn.example" autocomplete="off" aria-describedby="brand-error" aria-invalid="true" autofocus>`,
+		assert.Equal(t, `<input class="control" id="footerLinks-1-url" type="url" dir="ltr" name="footerLinks-1-url" value="https://status.autumn.example" autocomplete="off" aria-describedby="brand-error" aria-invalid="true" autofocus>`,
 			inputTag(t, form, "footerLinks-1-url"))
-		assert.Equal(t, `<input class="control" id="supportPhone" type="tel" name="supportPhone" value="&#43;15550100199" autocomplete="off" aria-describedby="supportPhoneHint">`,
+		assert.Equal(t, `<input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="&#43;15550100199" autocomplete="off" aria-describedby="supportPhoneHint">`,
 			inputTag(t, form, "supportPhone"), "another field is drawn as without a refusal")
 	})
 

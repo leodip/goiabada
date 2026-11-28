@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -31,7 +31,7 @@
   </div>
   <div class="field min-w-0 grow basis-64">
     <label class="field-label" for="requestIdFilter">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.col_request_id" }}</label>
-    <input class="control" id="requestIdFilter" type="search" name="requestId" value="{{ .selectedRequestId }}" autocomplete="off" spellcheck="false">
+    <input class="control" id="requestIdFilter" type="search" dir="ltr" name="requestId" value="{{ .selectedRequestId }}" autocomplete="off" spellcheck="false">
   </div>
   {{/* A user's row id: the events about that user and the ones they made. A value that is no
        positive whole number is refused here, and no events are listed under it (#780). */}}
@@ -69,23 +69,23 @@
         {{/* The datetime attribute is the machine value the HTML <time> element defines, so it
              stays RFC3339 under every locale; the text beside it is the one a reader sees, and
              that one is localized (#373). */}}
-        <td class="whitespace-nowrap"><time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ DateTime $.ctx .CreatedAt }}</time></td>
+        <td class="whitespace-nowrap"><time dir="ltr" datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ DateTime $.ctx .CreatedAt }}</time></td>
         {{/* The request id, on its own line under the event, links to every event of that request. The
              link is an inline block, so a phone moves it whole below its label rather than breaking it
              at a hyphen, and breaks it only when it is wider than the card. */}}
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.col_event" }}">
-          <span class="font-mono text-sm wrap-anywhere sm:whitespace-nowrap">{{ range $i, $s := .EventSegments }}{{ if $i }}<wbr>{{ end }}{{ $s }}{{ end }}</span>
+          <span class="font-mono text-sm wrap-anywhere sm:whitespace-nowrap"><bdi dir="ltr">{{ range $i, $s := .EventSegments }}{{ if $i }}<wbr>{{ end }}{{ $s }}{{ end }}</bdi></span>
           {{- if .RequestID }}
-          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.col_request_id" }}: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" href="/admin/settings/audit-log-viewer?requestId={{ .RequestID }}">{{ .RequestID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.request_events_link" }}</span></a></span>
+          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.col_request_id" }}: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId={{ .RequestID }}">{{ .RequestID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.request_events_link" }}</span></a></span>
           {{- end }}
           {{- /* The user the event is about and the user whose token made the request, each by id and
                linking to that user's events, which is how a page filtered by a user tells the
                events about them from the ones they made. */}}
           {{- if .UserID }}
-          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.row_user" }}: <a class="text-link inline-block font-mono" href="/admin/settings/audit-log-viewer?userId={{ .UserID }}">{{ .UserID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.user_events_link" }}</span></a></span>
+          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.row_user" }}: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId={{ .UserID }}">{{ .UserID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.user_events_link" }}</span></a></span>
           {{- end }}
           {{- if .LoggedInUserID }}
-          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.row_acted_by" }}: <a class="text-link inline-block font-mono" href="/admin/settings/audit-log-viewer?userId={{ .LoggedInUserID }}">{{ .LoggedInUserID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.user_events_link" }}</span></a></span>
+          <span class="mt-0.5 block text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.row_acted_by" }}: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId={{ .LoggedInUserID }}">{{ .LoggedInUserID }}<span class="sr-only"> – {{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.user_events_link" }}</span></a></span>
           {{- end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.col_details" }}">
@@ -93,11 +93,11 @@
           {{- if .DetailPairs }}
           <dl class="grid gap-y-1 text-sm">
             {{- range .DetailPairs }}
-            <div class="flex gap-x-2"><dt class="shrink-0 font-semibold">{{ .Key }}</dt><dd class="min-w-0 wrap-anywhere">{{ .Value }}</dd></div>
+            <div class="flex gap-x-2"><dt class="shrink-0 font-semibold"><bdi dir="ltr">{{ .Key }}</bdi></dt><dd class="min-w-0 wrap-anywhere"><bdi>{{ .Value }}</bdi></dd></div>
             {{- end }}
           </dl>
           {{- else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.no_details" }}</span>{{ end }}
-          {{- else }}<span class="font-mono text-sm wrap-anywhere">{{ .Details }}</span>{{ end -}}
+          {{- else }}<span class="font-mono text-sm wrap-anywhere" dir="auto">{{ .Details }}</span>{{ end -}}
         </td>
       </tr>
       {{ end }}

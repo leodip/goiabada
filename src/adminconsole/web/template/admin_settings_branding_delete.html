@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_branding.delete.page_title" }} – {{ .brand.Name }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_branding.delete.page_title" }} – {{ Isolate $.ctx .brand.Name }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -46,7 +46,7 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.name" }}</dt>
-      <dd>{{ .brand.Name }}</dd>
+      <dd><bdi>{{ .brand.Name }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.appearance" }}</dt>
       <dd>{{ .brand.AppearanceName }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.theme" }}</dt>

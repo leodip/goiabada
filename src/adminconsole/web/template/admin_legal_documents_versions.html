@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.versions" }} – {{ .doc.Title }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.versions" }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -50,8 +50,8 @@
       {{ range .versions }}
       <tr>
         <td><a class="text-link" href="/admin/legal-documents/{{ $.doc.ID }}/versions/{{ .Version }}">{{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .Version }}</a>{{ if eq .Version $.doc.CurrentVersion }} <span class="tag tag-positive">{{ T $.ctx "adminconsole.admin_legal_documents.versions.current" }}</span>{{ end }}</td>
-        <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_legal_documents.common.field_title" }}">{{ .Title }}</td>
-        <td data-label="{{ T $.ctx "adminconsole.admin_legal_documents.versions.col_published" }}">{{ DateTime $.ctx .PublishedAt }}</td>
+        <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_legal_documents.common.field_title" }}"><bdi>{{ .Title }}</bdi></td>
+        <td data-label="{{ T $.ctx "adminconsole.admin_legal_documents.versions.col_published" }}">{{ with DateTime $.ctx .PublishedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</td>
       </tr>
       {{ end }}
     </tbody>

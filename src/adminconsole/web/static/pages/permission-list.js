@@ -137,13 +137,14 @@ function showRestoredChoices() {
   }
 }
 
-// The row a permission is drawn in, built with DOM calls, so its scope is shown as text (#120).
+// The row a permission is drawn in, built with DOM calls, so its scope is shown as text (#120), left
+// to right in a <bdi dir="ltr"> as the template draws it (#936).
 function rowFor(id, scope) {
   const row = document.createElement("tr");
   row.dataset.id = String(id);
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
-  cell.textContent = scope;
+  cell.appendChild(isolatedText(scope, "ltr"));
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");

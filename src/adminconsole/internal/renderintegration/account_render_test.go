@@ -397,11 +397,9 @@ func TestRender_SessionPagesLocalizeTheTimestampCells(t *testing.T) {
 	const layout = "02/01/2006 15:04"
 	// Each page's cells are a list's, labelled for the stacked cards, the phrase beneath the
 	// instant.
-	// The account page shows each date left to right in a <bdi dir="ltr"> (#936 decision 3).
-	cell := func(marked bool, date, since string) string {
-		if marked {
-			date = `<bdi dir="ltr">` + date + `</bdi>`
-		}
+	// Each page shows each date left to right in a <bdi dir="ltr"> (#936 decision 3).
+	cell := func(date, since string) string {
+		date = `<bdi dir="ltr">` + date + `</bdi>`
 		return `">` + date + "<span class=\"cell-secondary cell-since\">" + since + "</span></td>"
 	}
 
@@ -446,9 +444,8 @@ func TestRender_SessionPagesLocalizeTheTimestampCells(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := renderMenuPage(t, tc.page, tc.bind)
 
-			marked := tc.page == "/account_user_sessions.html"
-			assert.Containsf(t, out, cell(marked, started.Format(layout), "há\u00a03\u00a0dias"), "%s: the Started cell is not localized", tc.page)
-			assert.Containsf(t, out, cell(marked, lastAccessed.Format(layout), "há\u00a05\u00a0minutos"),
+			assert.Containsf(t, out, cell(started.Format(layout), "há\u00a03\u00a0dias"), "%s: the Started cell is not localized", tc.page)
+			assert.Containsf(t, out, cell(lastAccessed.Format(layout), "há\u00a05\u00a0minutos"),
 				"%s: the Last accessed cell is not localized", tc.page)
 
 			assert.NotContains(t, out, started.Format(time.RFC1123),
@@ -634,7 +631,7 @@ func TestRender_ConsentPagesLocalizeTheGrantedAtCell(t *testing.T) {
 		{
 			name: "admin user",
 			page: "/admin_users_connected_clients.html",
-			cell: `<td class="sm:whitespace-nowrap" data-label="Consentimento">16/09/2026 12:00</td>`,
+			cell: `<td class="sm:whitespace-nowrap" data-label="Consentimento"><bdi dir="ltr">16/09/2026 12:00</bdi></td>`,
 			bind: map[string]interface{}{
 				"user": &api.UserResponse{ID: 7, Email: "someone@example.com"},
 				"clients": []render.ConnectedClientInfo{{

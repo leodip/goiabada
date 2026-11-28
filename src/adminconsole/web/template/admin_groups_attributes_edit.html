@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_groups.attributes_form.edit_title" }} {{ .storedAttribute.Key }} – {{ .group.GroupIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_groups.attributes_form.edit_title" }} {{ Isolate $.ctx .storedAttribute.Key }} – {{ Isolate $.ctx .group.GroupIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -10,7 +10,7 @@
      the key as stored. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_groups.attributes_form.edit_title" }} <span class="font-mono">{{ .storedAttribute.Key }}</span></h2>
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_groups.attributes_form.edit_title" }} <span class="font-mono"><bdi dir="ltr">{{ .storedAttribute.Key }}</bdi></span></h2>
     {{ if .error }}
     <div class="notice notice-danger" role="alert" id="attribute-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
@@ -21,7 +21,7 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="attributeKey">{{ T $.ctx "adminconsole.admin_groups.attributes_form.field.key" }}</label>
-        <input class="control control-mono" id="attributeKey" type="text" name="attributeKey" value="{{ .attribute.Key }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "attributeKey" }}attribute-error {{ end }}{{ end }}attributeKeyHint"
+        <input class="control control-mono" id="attributeKey" type="text" dir="ltr" name="attributeKey" value="{{ .attribute.Key }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "attributeKey" }}attribute-error {{ end }}{{ end }}attributeKeyHint"
           {{- if .error }}{{ if eq .errorField "attributeKey" }} aria-invalid="true"{{ end }}{{ if ne .errorField "attributeValue" }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
         <p class="field-hint" id="attributeKeyHint">{{ T $.ctx "adminconsole.admin_groups.attributes_form.key_hint" }}</p>
       </div>

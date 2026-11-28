@@ -282,32 +282,47 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   holds every built-in catalog's messages to their unchanged output, and
   `TestUtilsJS_SentencesIsolateTheirValues` the two script formatters to the rule.
 - **Values a page shows or takes**: a template marks each value by its direction (#936 decisions 3
-  and 4). The auth server's pages and `form_post.html` are marked so, and so are the console's
-  layouts, shared partials, card pages and Account pages. A value left to right by nature (an
-  email address, a URL, a username, a client, group or resource identifier, a scope, a one-time,
-  recovery or secret code, a request id, an IP address, a phone number, a version, a formatted
-  date) reads left to right wherever it appears: a field taking one carries `dir="ltr"`
-  (`type="email"`, a URL, phone, date or code field, hidden or not), a monospace element showing
-  one carries `dir="ltr"` itself (`auth-address`, `secret-key`, `code-hint`, an inline `<code>`),
-  and one inside other text, a heading, a link or a table cell is wrapped in `<bdi dir="ltr">`.
+  and 4). Every page of both servers and `form_post.html` is marked so. A value left to right by
+  nature (an email address, a URL, a username, a client, group or resource identifier, a scope, an
+  attribute key, a user's subject or id, a one-time, recovery or secret code, a request id, a key
+  id or key text, an IP address, an audit event name, a hex color, a hostname, a phone number, a
+  version, a formatted date, the custom CSS) reads left to right wherever it appears: a field
+  taking one carries `dir="ltr"` (`type="email"`, a URL, phone, date or code field, hidden or not),
+  a monospace element showing one carries `dir="ltr"` itself (`auth-address`, `secret-key`,
+  `code-hint`, an inline `<code>`, a box a script fills), and one inside other text, a heading, a
+  link, a list item or a table cell, a monospace cell included, is wrapped in `<bdi dir="ltr">`,
+  so its cell or line stays aligned with the page. The rows a page script adds (the redirect URIs,
+  web origins, permissions, groups, introspection resources and user search results) are built
+  the same way, through `utils.js`'s `isolatedText(value, dir)`, and the brand sample's footer
+  labels in a `<bdi>`; `TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection` holds them.
   Free text in any script (an app's, a client's or a brand's name, a person's name, a
   description, a legal document's title, a footer link's label, a device) is wrapped in a bare
   `<bdi>`, which gives it the direction of its first strong letter and leaves its line aligned
-  with the page; a block of it, a legal document's text, carries `dir="auto"`, and so does a
-  monospace element holding a sentence, such as a version's label. A field taking free text
-  carries no `dir` and follows the page. In a `<title>`, an attribute or an `<option>`, which hold
+  with the page; a block of it, a legal document's text, carries `dir="auto"`, and so do the
+  monospace places holding free text: a version's label, the legal document editor and its
+  source, and the audit log's raw details. A field taking free text carries no `dir` and follows
+  the page. Text in a named language other than the page's carries that language's `lang` and
+  `dir="{{ DirectionOf .tag }}"` (#936 decision 6): the email template editor's subject, button
+  label and body, its preview's subject and plain-text part, all in the edited language whatever
+  the console's, and each footer link label of a language in the brand editor. In a `<title>`, an attribute or an `<option>`, which hold
   no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
   timezone labels isolate their calling code and zone id the same way. `form_post.html`, which
   has no template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain
   number is not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each
   auth server page's values to their marking in every built-in language and right to left, and
-  `TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection` the console's.
+  `TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection` and
+  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
   control, alt on every image, a name on every link and button, one `<h1>`, no skipped heading
   level, and an `<html>` writing `lang` and `dir` from the document's language, never as a
-  literal, the email layout's included. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
+  literal, the email layout's included. It also holds the marking a machine can recognize: a field
+  of type or input mode `email`, `url` or `tel`, or whose `autocomplete` takes a `one-time-code`,
+  carries `dir="ltr"`, and an element `main.css` draws in a monospace font (`code`, `pre`, `kbd`,
+  `samp`, `font-mono`, `cell-mono`, `control-mono` and the other monospace classes) states a
+  direction, on itself or on the elements holding its text. An email or an identifier in a
+  heading, a link or a line is not recognizable, so it is marked by hand. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
   decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
   `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
   inside the link, so it is part of the link's name and nothing visible moves;

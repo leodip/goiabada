@@ -45,6 +45,19 @@ function isolateInSentence(text) {
   return open + text + "\u2069";
 }
 
+// isolatedText is value drawn as text in a <bdi>, as the templates draw a value in a row, a cell or
+// a line: with dir "ltr" it reads left to right, as an identifier, a scope, a URL or an email does,
+// and with no dir it takes the direction of its first strong letter, as a name or a description
+// does; either way its cell or line stays aligned with the page (#936 decisions 3 and 4).
+function isolatedText(value, dir) {
+  const bdi = document.createElement("bdi");
+  if (dir) {
+    bdi.dir = dir;
+  }
+  bdi.textContent = value;
+  return bdi;
+}
+
 // tFormat substitutes {{name}} placeholders in the catalog value with the
 // supplied params. Plain string-replace — does NOT HTML-escape values, so its
 // result is text: show it as text, or use dialogMarkupFormat for a dialog. In a

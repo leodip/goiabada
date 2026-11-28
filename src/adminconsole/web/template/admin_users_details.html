@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.details" }} – {{ .user.Email }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.details" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -39,19 +39,19 @@
     {{/* The user's row id, the number the audit log and the admin API name users by (#780). */}}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.user_id" }}</dt>
-      <dd class="font-mono text-sm">{{ .user.ID }}</dd>
+      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.ID }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.subject" }}</dt>
-      <dd class="font-mono text-sm">{{ .user.Subject }}</dd>
+      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.Subject }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.full_name" }}</dt>
-      <dd>{{ if .userFullName }}{{ .userFullName }}{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dd>{{ if .userFullName }}<bdi>{{ .userFullName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.email" }}</dt>
-      <dd class="break-words">{{ .user.Email }}</dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.username" }}</dt>
-      <dd>{{ if .user.Username }}{{ .user.Username }}{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dd>{{ if .user.Username }}<bdi dir="ltr">{{ .user.Username }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.created_at" }}</dt>
-      <dd>{{ DateTime $.ctx .user.CreatedAt }}</dd>
+      <dd>{{ with DateTime $.ctx .user.CreatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.details.field.last_updated_at" }}</dt>
-      <dd>{{ DateTime $.ctx .user.UpdatedAt }}</dd>
+      <dd>{{ with DateTime $.ctx .user.UpdatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
     </dl>
 
     <div class="check-list">

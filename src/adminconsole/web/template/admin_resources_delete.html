@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_resources.delete.page_title_prefix" }} – {{ .resource.ResourceIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_resources.delete.page_title_prefix" }} – {{ Isolate $.ctx .resource.ResourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -28,16 +28,16 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.identifier" }}</dt>
-      <dd class="font-mono text-sm break-words">{{ .resource.ResourceIdentifier }}</dd>
+      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resource.ResourceIdentifier }}</bdi></dd>
       {{ if .resource.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.description" }}</dt>
-      <dd>{{ .resource.Description }}</dd>
+      <dd><bdi>{{ .resource.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.permissions" }}</dt>
       <dd>
         {{ if .permissions }}
         <ul class="grid gap-1">
-          {{ range .permissions }}<li class="font-mono text-sm">{{ .PermissionIdentifier }}</li>{{ end }}
+          {{ range .permissions }}<li class="font-mono text-sm"><bdi dir="ltr">{{ .PermissionIdentifier }}</bdi></li>{{ end }}
         </ul>
         {{ else }}
         <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_resources.delete.none" }}</span>
@@ -48,7 +48,7 @@
     {{ if not .isSystemLevelResource }}
     <div class="field max-w-md">
       <label class="field-label" for="resourceIdentifier">{{ T $.ctx "adminconsole.admin_resources.delete.confirm_field_label" }}</label>
-      <input class="control control-mono" id="resourceIdentifier" type="text" name="resourceIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
+      <input class="control control-mono" id="resourceIdentifier" type="text" dir="ltr" name="resourceIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
     </div>
     {{ end }}
   </div>

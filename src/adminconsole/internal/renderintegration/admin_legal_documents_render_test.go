@@ -38,8 +38,8 @@ func TestRender_AdminLegalDocuments(t *testing.T) {
 		},
 	})
 
-	assert.Contains(t, out, `<a class="text-link" href="/admin/legal-documents/7/draft">Termos de uso</a>`)
-	assert.Contains(t, out, `<span class="cell-secondary font-mono">terms-of-use</span>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/legal-documents/7/draft"><bdi>Termos de uso</bdi></a>`)
+	assert.Contains(t, out, `<span class="cell-secondary font-mono"><bdi dir="ltr">terms-of-use</bdi></span>`)
 	assert.Contains(t, out, `<span class="tag tag-note">Os usuários devem aceitar</span>`)
 	assert.Contains(t, out, `<span class="tag tag-positive">Versão 2</span><span class="tag">Rascunho</span>`,
 		"a published document with a draft shows both")
@@ -82,7 +82,7 @@ func TestRender_AdminLegalDocumentNew(t *testing.T) {
 		})
 
 		assert.Contains(t, out, `value="for_information" checked`)
-		assert.Contains(t, out, `id="shortName" type="text" name="shortName" value="Aviso!"`)
+		assert.Contains(t, out, `id="shortName" type="text" dir="ltr" name="shortName" value="Aviso!"`)
 		assert.Regexp(t, `id="shortName"[^>]*aria-describedby="legal-document-error shortNameHint" aria-invalid="true" autofocus>`, out)
 		assert.NotRegexp(t, `id="title"[^>]*aria-invalid`, out)
 	})
@@ -106,7 +106,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 
 		assert.Contains(t, out, "# Termos\n\n&lt;script&gt;alert(1)&lt;/script&gt;</textarea>",
 			"the text is the textarea's as written, never markup")
-		assert.Contains(t, out, `<input class="control control-mono" id="shortName" type="text" value="terms-of-use" readonly`,
+		assert.Contains(t, out, `<input class="control control-mono" id="shortName" type="text" dir="ltr" value="terms-of-use" readonly`,
 			"a published document's short name is shown, fixed, and not posted")
 		assert.NotContains(t, out, `name="shortName"`)
 		assert.Contains(t, out, `id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="markdown"`)
@@ -121,7 +121,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		out := renderMenuPage(t, "/admin_legal_documents_draft.html",
 			bind(legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), true))
 
-		assert.Contains(t, out, `id="shortName" type="text" name="shortName" value="privacy"`, "its short name can still change")
+		assert.Contains(t, out, `id="shortName" type="text" dir="ltr" name="shortName" value="privacy"`, "its short name can still change")
 		assert.Contains(t, out, ">Publicar a versão 1</button>")
 		assert.NotContains(t, out, "serão solicitados a aceitá-la", "a notice is never accepted")
 		assert.Contains(t, out, `href="/admin/legal-documents/8/delete"`)
@@ -142,7 +142,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		out := renderMenuPage(t, "/admin_legal_documents_draft.html", bind(doc, true))
 
 		assert.Contains(t, out, "Este documento está retirado")
-		assert.Contains(t, out, `id="markdown" name="markdown" rows="20" spellcheck="true" readonly`)
+		assert.Contains(t, out, `id="markdown" dir="auto" name="markdown" rows="20" spellcheck="true" readonly`)
 		assert.NotContains(t, out, `id="btnSave"`)
 		assert.NotContains(t, out, "/publish")
 		assert.Contains(t, out, `action="/admin/legal-documents/7/restore" data-confirm-dialog="confirmRestore"`)
@@ -181,7 +181,7 @@ func TestRender_AdminLegalDocumentVersion(t *testing.T) {
 	})
 
 	assert.Contains(t, out, `<script type="application/json" id="version-markdown">"Seja gentil.\n\u003c/script\u003e\u003cb\u003e"</script>`)
-	assert.Contains(t, out, `<pre class="legal-source" id="versionMarkdown">Seja gentil.
+	assert.Contains(t, out, `<pre class="legal-source" id="versionMarkdown" dir="auto">Seja gentil.
 &lt;/script&gt;&lt;b&gt;</pre>`)
 	assert.Contains(t, out, `data-preview-source="version-markdown"`)
 	assert.Contains(t, out, `<h1 class="page-title">Versão 1</h1>`)
@@ -196,7 +196,7 @@ func TestRender_AdminLegalDocumentDelete(t *testing.T) {
 			"mustAccept": false,
 		})
 
-		assert.Contains(t, out, `<dd class="font-mono text-sm break-words">privacy</dd>`)
+		assert.Contains(t, out, `<dd class="font-mono text-sm break-words"><bdi dir="ltr">privacy</bdi></dd>`)
 		assert.Contains(t, out, `id="btnDelete"`)
 	})
 
@@ -270,7 +270,7 @@ func TestRender_AdminLegalDocumentApps(t *testing.T) {
 		assert.Contains(t, out, `<fieldset id="appsSection">`, "the apps show while Selected apps is chosen")
 		assert.Contains(t, out, `<input type="checkbox" id="app-4" name="clientId" value="4" checked aria-describedby="app-4-hint">`)
 		assert.Contains(t, out, `<input type="checkbox" id="app-6" name="clientId" value="6">`)
-		assert.Contains(t, out, `<span class="field-hint" id="app-4-hint">A loja</span>`)
+		assert.Contains(t, out, `<span class="field-hint" id="app-4-hint"><bdi>A loja</bdi></span>`)
 		assert.Contains(t, out, `id="btnSaveApps"`)
 		assert.NotContains(t, out, `id="noAppsNotice"`)
 	})
@@ -326,7 +326,7 @@ func TestRender_AdminClientLegalDocuments(t *testing.T) {
 		})
 
 		assert.Contains(t, out, `href="/admin/clients/3/legal-documents" aria-current="page">Documentos legais</a>`)
-		assert.Contains(t, out, `<a class="text-link" href="/admin/legal-documents/7/draft">Aviso de privacidade</a>`)
+		assert.Contains(t, out, `<a class="text-link" href="/admin/legal-documents/7/draft"><bdi>Aviso de privacidade</bdi></a>`)
 		assert.Contains(t, out, `<td data-label="Aplica-se a">Todos os aplicativos</td>`)
 		assert.Contains(t, out, `<td data-label="Aplica-se a">Aplicativos selecionados</td>`)
 		assert.Contains(t, out, `<span class="tag">Não publicado</span>`, "a document not yet published says so")

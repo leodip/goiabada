@@ -238,7 +238,7 @@ func TestRender_AdminClientIntrospection_AConfidentialClientsList(t *testing.T) 
 	require.NotEqual(t, -1, billing, "billing-api is a row")
 	require.NotEqual(t, -1, orders, "orders-api is a row")
 	assert.Less(t, billing, orders, "the rows are in identifier order")
-	assert.Contains(t, out, `<a class="text-link" href="/admin/resources/3/settings">billing-api</a>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/resources/3/settings"><bdi dir="ltr">billing-api</bdi></a>`)
 	assert.NotContains(t, out, `<tr data-id="1">`, "authserver is not listed")
 	assert.Contains(t, out, `data-list-empty hidden`, "a list with rows hides the empty state")
 

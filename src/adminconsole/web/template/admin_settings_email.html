@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.email.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.email.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/admin-settings-email.js" }}" defer></script>
@@ -50,7 +50,7 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="hostOrIP">{{ T $.ctx "adminconsole.admin_settings.email.field.host_or_ip" }}</label>
-        <input class="control" id="hostOrIP" type="text" name="hostOrIP" value="{{ .settings.SMTPHost }}" autocomplete="off" spellcheck="false"
+        <input class="control" id="hostOrIP" type="text" dir="ltr" name="hostOrIP" value="{{ .settings.SMTPHost }}" autocomplete="off" spellcheck="false"
           {{- if .error }}{{ if eq .errorField "hostOrIP" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
         <input id="savedHostOrIP" type="hidden" name="savedHostOrIP" value="{{ .settings.SavedSMTPHost }}">
       </div>
@@ -90,7 +90,7 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="username">{{ T $.ctx "adminconsole.admin_settings.email.field.username" }}</label>
-        <input class="control" id="username" type="text" name="username" value="{{ .settings.SMTPUsername }}" autocomplete="off" spellcheck="false"
+        <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .settings.SMTPUsername }}" autocomplete="off" spellcheck="false"
           {{- if .error }}{{ if eq .errorField "username" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
       </div>
       <div class="field">
@@ -133,7 +133,7 @@
       </div>
       <div class="field">
         <label class="field-label" for="fromEmail">{{ T $.ctx "adminconsole.admin_settings.email.field.from_email" }}</label>
-        <input class="control" id="fromEmail" type="email" inputmode="email" name="fromEmail" value="{{ .settings.SMTPFromEmail }}" autocomplete="off" spellcheck="false"
+        <input class="control" id="fromEmail" type="email" dir="ltr" inputmode="email" name="fromEmail" value="{{ .settings.SMTPFromEmail }}" autocomplete="off" spellcheck="false"
           {{- if .error }}{{ if eq .errorField "fromEmail" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
       </div>
     </div>
