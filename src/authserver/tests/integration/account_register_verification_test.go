@@ -140,7 +140,7 @@ func TestSelfRegister_WithVerificationEveryAddressGetsTheSamePage(t *testing.T) 
 		page := registerPage(t, client, email)
 		assert.Contains(t, page, checkYourEmailTitle)
 		assert.Contains(t, page, "We&#39;ve sent a message to:")
-		assert.Contains(t, page, `<code class="auth-address">`+email+`</code>`)
+		assert.Contains(t, page, `<code class="auth-address" dir="ltr">`+email+`</code>`)
 		assert.Contains(t, page, "register again in 10 minutes to get a new link.")
 		pages[email] = strings.ReplaceAll(page, email, "{email}")
 	}

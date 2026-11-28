@@ -353,11 +353,15 @@ func (p *parsedFormPost) template() (*template.Template, error) {
 // Footer is the brand's footer, drawn under the card as the layouts draw it, nil for a brand with no
 // links and no contact; NeedHelp, SupportPage and NewTabNotice are its built-in text, which the
 // layouts translate themselves (#814). The template guard reads NewTabNotice as the new-tab text.
+//
+// IsolatedAppName is AppName as the <title> and the logo's alt write it, where a <bdi> cannot go:
+// isolated by i18n.Isolate in a right-to-left page, and as it is in a left-to-right one (#936).
 type formPostPage struct {
 	Lang            string
 	Dir             string
 	Theme           string
 	AppName         string
+	IsolatedAppName string
 	Title           string
 	Message         string
 	Button          string
@@ -400,6 +404,7 @@ func newFormPostPage(ctx context.Context, settings *record.Settings, brands rend
 		Dir:             i18n.Direction(i18n.CatalogTag(ctx)),
 		Theme:           brand.DataTheme,
 		AppName:         settings.AppName,
+		IsolatedAppName: i18n.Isolate(ctx, settings.AppName),
 		Title:           i18n.T(ctx, "form_post.title"),
 		Message:         i18n.T(ctx, "form_post.message"),
 		Button:          i18n.T(ctx, "form_post.button"),

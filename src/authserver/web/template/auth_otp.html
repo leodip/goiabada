@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "auth.otp.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "auth.otp.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}one-time-code{{end}}
 {{define "head"}}{{end}}
 
@@ -18,7 +18,7 @@
 
   <div class="field">
     <label class="field-label" for="otp">{{ T $.ctx "auth.otp.code_label" }}</label>
-    <input class="control control-mono" id="otp" type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="otp-error"{{ end }}>
+    <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="otp-error"{{ end }}>
   </div>
 
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "auth.otp.button" }}</button>

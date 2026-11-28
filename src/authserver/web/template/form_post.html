@@ -11,7 +11,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="{{ with .page.Theme }}{{ . }}{{ else }}light dark{{ end }}">
-  <title>{{ .page.Title }} – {{ .page.AppName }}</title>
+  <title>{{ .page.Title }} – {{ .page.IsolatedAppName }}</title>
   <link rel="stylesheet" href="{{ .page.Stylesheet }}">
   {{- with .page.BrandStylesheet }}
   <link rel="stylesheet" href="{{ . }}">
@@ -29,7 +29,7 @@
       <div class="panel auth-card">
         <div class="panel-body">
           {{- if .page.Logo }}
-          {{- $alt := "" }}{{ if .page.HideAppName }}{{ $alt = .page.AppName }}{{ end }}
+          {{- $alt := "" }}{{ if .page.HideAppName }}{{ $alt = .page.IsolatedAppName }}{{ end }}
           <div class="auth-logo">
             {{- if and .page.DarkLogo (eq .page.Theme "dark") }}
             <img src="{{ .page.DarkLogo }}" alt="{{ $alt }}">
@@ -44,7 +44,7 @@
           </div>
           {{- end }}
           {{- if not .page.HideAppName }}
-          <p class="auth-brand">{{ .page.AppName }}</p>
+          <p class="auth-brand"><bdi>{{ .page.AppName }}</bdi></p>
           {{- end }}
           <form class="auth-status" method="post" action="{{ .redirectURI }}" data-auto-submit>
             {{ if .code }}<input type="hidden" name="code" value="{{ .code }}">{{ end }}
@@ -72,7 +72,7 @@
       {{- if .Links }}
       <ul class="brand-footer-links">
         {{- range .Links }}
-        <li><a class="brand-footer-link" href="{{ .URL }}" target="_blank" rel="noopener noreferrer">{{ .Label }}<span class="sr-only"> {{ $.page.NewTabNotice }}</span></a></li>
+        <li><a class="brand-footer-link" href="{{ .URL }}" target="_blank" rel="noopener noreferrer"><bdi>{{ .Label }}</bdi><span class="sr-only"> {{ $.page.NewTabNotice }}</span></a></li>
         {{- end }}
       </ul>
       {{- end }}
@@ -80,10 +80,10 @@
       <p class="brand-footer-contact">
         <span>{{ $.page.NeedHelp }}</span>
         {{- if .SupportEmail }}
-        <a class="brand-footer-link" href="mailto:{{ .SupportMailto }}">{{ .SupportEmail }}</a>
+        <a class="brand-footer-link" href="mailto:{{ .SupportMailto }}"><bdi dir="ltr">{{ .SupportEmail }}</bdi></a>
         {{- end }}
         {{- if .SupportPhone }}
-        <a class="brand-footer-link" href="tel:{{ .SupportPhone }}">{{ .SupportPhone }}</a>
+        <a class="brand-footer-link" href="tel:{{ .SupportPhone }}"><bdi dir="ltr">{{ .SupportPhone }}</bdi></a>
         {{- end }}
         {{- if .SupportURL }}
         <a class="brand-footer-link" href="{{ .SupportURL }}" target="_blank" rel="noopener noreferrer">{{ $.page.SupportPage }}<span class="sr-only"> {{ $.page.NewTabNotice }}</span></a>

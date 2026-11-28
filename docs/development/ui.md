@@ -281,6 +281,22 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   rule. `TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven`
   holds every built-in catalog's messages to their unchanged output, and
   `TestUtilsJS_SentencesIsolateTheirValues` the two script formatters to the rule.
+- **Values a page shows or takes**: a template marks each value by its direction (#936 decisions 3
+  and 4), and the auth server's pages and `form_post.html` are marked so. A value left to right by
+  nature (an email address, a URL, a client identifier, a scope, a one-time, recovery or secret
+  code, a request id, a phone number, a formatted date) reads left to right wherever it appears: a
+  field taking one carries `dir="ltr"` (`type="email"`, a code field, hidden or not), a monospace
+  element showing one carries `dir="ltr"` itself (`auth-address`, `secret-key`, `code-hint`, an
+  inline `<code>`), and one inside other text or a link is wrapped in `<bdi dir="ltr">`. Free text
+  in any script (an app's, a client's or a brand's name, a description, a legal document's title,
+  a footer link's label) is wrapped in a bare `<bdi>`, which gives it the direction of its first
+  strong letter and leaves its line aligned with the page; a block of it, a legal document's text,
+  carries `dir="auto"`, and so does a monospace element holding a sentence, such as a version's
+  label. A field taking free text carries no `dir` and follows the page. In a `<title>` or an
+  attribute, a value is written `{{ Isolate $.ctx .value }}`; `form_post.html`, which has no
+  template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain number is
+  not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each auth server
+  page's values to their marking in every built-in language and right to left.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
