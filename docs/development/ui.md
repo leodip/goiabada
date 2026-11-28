@@ -264,6 +264,23 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   and its left-right slider are `dir="ltr"`, so the cropper draws its frame on the picture and the
   thumb moved left moves the crop left; its zoom, up-down, width and height sliders, its labels and
   its buttons follow the page.
+- **Sentences and their values**: a catalog sentence isolates the values it interpolates by itself,
+  and only when its catalog is right to left (#936): `i18n.T`, `TCount` and
+  `LocalizedError.Localize` wrap each non-empty string value in U+2068 FIRST STRONG ISOLATE when it
+  holds a right-to-left letter, so a name in Arabic keeps its own direction, or in U+2066
+  LEFT-TO-RIGHT ISOLATE otherwise, so an address, a URL or a phone number holds together left to
+  right, each closed by U+2069 POP DIRECTIONAL ISOLATE. A number is substituted as it is. No call
+  site marks a value, and a new message is covered by being one. The console's `tFormat` (and
+  `tCount` through it) and `dialogMarkupFormat` apply the same rule to a script's values, reading
+  the page's `dir`; `dialogMarkupFormat` wraps a value after escaping it. In a left-to-right
+  catalog, every built-in one, the output is byte for byte what the values make without the rule,
+  on pages and in the admin API's `error_description`; an `error_description` answered from a
+  right-to-left catalog carries the invisible characters. A value a template writes outside a
+  sentence where markup cannot go, in a `<title>` or an attribute, is written
+  `{{ Isolate $.ctx .value }}`, which both servers' templates can call and which applies the same
+  rule. `TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven`
+  holds every built-in catalog's messages to their unchanged output, and
+  `TestUtilsJS_SentencesIsolateTheirValues` the two script formatters to the rule.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every

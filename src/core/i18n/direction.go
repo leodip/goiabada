@@ -2,16 +2,20 @@ package i18n
 
 import (
 	"context"
+	"unicode"
 
 	"golang.org/x/text/language"
 )
 
-// rightToLeftScripts are the ISO 15924 codes of the scripts in use today that are written right to
-// left: Adlam, Arabic and its Nastaliq form, Hebrew, Mandaic, Mende Kikakui, N'Ko, Hanifi Rohingya,
-// Samaritan, Syriac, Thaana and Yezidi.
-var rightToLeftScripts = map[string]bool{
-	"Adlm": true, "Arab": true, "Aran": true, "Hebr": true, "Mand": true, "Mend": true, "Nkoo": true,
-	"Rohg": true, "Samr": true, "Syrc": true, "Thaa": true, "Yezi": true,
+// rightToLeftScripts are the scripts in use today that are written right to left, by ISO 15924 code,
+// each with its Unicode characters: Adlam, Arabic and its Nastaliq form, Hebrew, Mandaic, Mende
+// Kikakui, N'Ko, Hanifi Rohingya, Samaritan, Syriac, Thaana and Yezidi. A tag naming one is read
+// right to left (Direction), and a letter of one is a right-to-left letter (Isolate).
+var rightToLeftScripts = map[string]*unicode.RangeTable{
+	"Adlm": unicode.Adlam, "Arab": unicode.Arabic, "Aran": unicode.Arabic, "Hebr": unicode.Hebrew,
+	"Mand": unicode.Mandaic, "Mend": unicode.Mende_Kikakui, "Nkoo": unicode.Nko,
+	"Rohg": unicode.Hanifi_Rohingya, "Samr": unicode.Samaritan, "Syrc": unicode.Syriac,
+	"Thaa": unicode.Thaana, "Yezi": unicode.Yezidi,
 }
 
 // Direction returns the direction text in the language of tag is read in, "rtl" or "ltr", for a
@@ -25,7 +29,7 @@ func Direction(tag string) string {
 		return "ltr"
 	}
 	script, _ := t.Script()
-	if rightToLeftScripts[script.String()] {
+	if _, ok := rightToLeftScripts[script.String()]; ok {
 		return "rtl"
 	}
 	return "ltr"

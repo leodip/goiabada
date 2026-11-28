@@ -16,8 +16,8 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// This file is one of two. The auth server's copy declares the four entries its templates call --
-// T, Lang, args and versionComment -- and the twenty-five below include those four. The one map
+// This file is one of two. The auth server's copy declares the six entries its templates call --
+// T, Lang, Dir, Isolate, args and versionComment -- and the twenty-eight below include those six. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -169,6 +169,11 @@ var templateFuncMap = template.FuncMap{
 	"Dir": func(ctx context.Context) string {
 		return i18n.Direction(i18n.CatalogTag(ctx))
 	},
+	// Isolate writes a value where markup such as <bdi> cannot go, a page's <title> or an
+	// attribute, by T's rule for an interpolated value: isolated in a right-to-left page, as it is in
+	// a left-to-right one (#936 decisions 2 and 3):
+	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
+	"Isolate": i18n.Isolate,
 
 	// DateTime renders an instant as an absolute date and time in the active
 	// locale's numeric layout, which lives in the catalog because Go's

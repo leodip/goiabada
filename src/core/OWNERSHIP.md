@@ -749,6 +749,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `ErrCodeUserPasswordRequired` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeUserSetPasswordTypeInvalid` | contract | Catalog key of an admin API refusal that answers it as its `error_code`, its `error_description` written in the request's language (#559). Only the auth server writes it, and it is a stable identifier because it is the refusal's wire `error_code`. |
 | `core/i18n` | `IsCatalogTag` | both-apps | — |
+| `core/i18n` | `Isolate` | both-apps | — |
 | `core/i18n` | `Locale` | both-apps | — |
 | `core/i18n` | `LocaleTag` | contract | The first language a request or a recipient asked for, whether or not a catalog matches it, which the auth server matches an email's language from, against the languages its text is written in (#531, #818). Only the auth server names it in production since #645, when both servers' `<html lang>` and the admin console's CLDR labels moved to `CatalogTag`, the language the page is written in; it stays because it reads the context key `WithLocale` and the locale middleware write, which this package keeps private, as `CatalogTag` and `Raw` read its localizer. |
 | `core/i18n` | `LocalizedError` | both-apps | — |

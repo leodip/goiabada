@@ -8,9 +8,9 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// templateFuncMap is the four functions this application's templates call, counted by grepping
+// templateFuncMap is the six functions this application's templates call, counted by grepping
 // every declared key against src/authserver/web/template. The admin console's copy of this file
-// declares twenty-five, these four among them.
+// declares twenty-eight, these six among them.
 //
 // The one map both binaries parsed with lived in core until #385 and held all twenty-two, so
 // eighteen functions no auth server page can reach -- five console page predicates, the JS
@@ -51,6 +51,11 @@ var templateFuncMap = template.FuncMap{
 	"Dir": func(ctx context.Context) string {
 		return i18n.Direction(i18n.CatalogTag(ctx))
 	},
+	// Isolate writes a value where markup such as <bdi> cannot go, a page's <title> or an
+	// attribute, by T's rule for an interpolated value: isolated in a right-to-left page, as it is in
+	// a left-to-right one (#936 decisions 2 and 3):
+	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
+	"Isolate": i18n.Isolate,
 
 	// https://dev.to/moniquelive/passing-multiple-arguments-to-golang-templates-16h8
 	"args": func(els ...any) []any {

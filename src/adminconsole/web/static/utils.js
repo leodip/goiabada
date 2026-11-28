@@ -25,14 +25,38 @@ function t(key) {
   return i18nStrings()[key] || key;
 }
 
+// The scripts written right to left whose letters make a value a right-to-left one, the scripts
+// core/i18n's rightToLeftScripts names: a letter of one of them, and not a digit, such as an
+// Arabic-Indic one. Yezidi is its block, U+10E80 to U+10EBF, since its script name is newer than the
+// ES2020 syntax cap.
+const RIGHT_TO_LEFT_LETTER = /(?=\p{L})[\p{Script=Adlam}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Mandaic}\p{Script=Mende_Kikakui}\p{Script=Nko}\p{Script=Hanifi_Rohingya}\p{Script=Samaritan}\p{Script=Syriac}\p{Script=Thaana}\u{10E80}-\u{10EBF}]/u;
+
+// isolateInSentence is the text a catalog sentence substitutes for one of its string values, by the
+// rule core/i18n's T follows (#936 decision 2). In a right-to-left page, the html element's dir
+// being rtl, a non-empty value is wrapped in U+2068 FIRST STRONG ISOLATE when it holds a
+// right-to-left letter, so a name in Arabic keeps its own direction, and in U+2066 LEFT-TO-RIGHT
+// ISOLATE otherwise, so an address or a phone number holds together left to right, either closed by
+// U+2069 POP DIRECTIONAL ISOLATE. In a left-to-right page it is the value as given.
+function isolateInSentence(text) {
+  if (text === "" || document.documentElement.dir !== "rtl") {
+    return text;
+  }
+  const open = RIGHT_TO_LEFT_LETTER.test(text) ? "\u2068" : "\u2066";
+  return open + text + "\u2069";
+}
+
 // tFormat substitutes {{name}} placeholders in the catalog value with the
 // supplied params. Plain string-replace — does NOT HTML-escape values, so its
-// result is text: show it as text, or use dialogMarkupFormat for a dialog.
+// result is text: show it as text, or use dialogMarkupFormat for a dialog. In a
+// right-to-left page each string value is isolated (isolateInSentence); a number
+// is substituted as it is.
 function tFormat(key, params) {
   let s = t(key);
   if (params) {
     for (const k in params) {
-      s = s.split("{{" + k + "}}").join(String(params[k]));
+      const value = params[k];
+      const text = typeof value === "string" ? isolateInSentence(value) : String(value);
+      s = s.split("{{" + k + "}}").join(text);
     }
   }
   return s;
@@ -180,11 +204,14 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
 
   // dialogMarkupFormat is dialogMarkup for a client-side catalog sentence: it substitutes the
   // {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
-  // sentence's own markup (#120).
+  // sentence's own markup (#120). In a right-to-left page each string value is isolated after it
+  // is escaped, as tFormat isolates it, and a number is substituted as it is (#936 decision 2).
   function dialogMarkupFormat(key, params) {
     let html = t(key);
     for (const name in params) {
-      html = html.split("{{" + name + "}}").join(escapeHtml(params[name]));
+      const escaped = escapeHtml(params[name]);
+      const text = typeof params[name] === "string" ? isolateInSentence(escaped) : escaped;
+      html = html.split("{{" + name + "}}").join(text);
     }
     return seal(html);
   }
