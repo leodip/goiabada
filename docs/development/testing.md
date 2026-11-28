@@ -56,7 +56,8 @@ render tests draw whole pages with it, and a later `WithLocale` leaves it in pla
 choose it: `ar` is no built-in catalog. The exported email renderers choose an email's language
 among the languages the emails are written in, so given the stand-in they send the English email;
 an email test draws a right-to-left email one step below them, through `render`'s unexported
-`drawEmail` with `ar` and the English text.
+`drawEmail` with `ar` and the English text. In a browser, the e2e suite draws English pages right to
+left by rewriting each page's `dir` on its way in (the [e2e README](../../e2e/README.md#right-to-left)).
 
 A migration test seeds rows below head with the helpers in
 `authserver/tests/data/migration_seed_sql_test.go` (`seedUser`, `seedClient` and the rest), which

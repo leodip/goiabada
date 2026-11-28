@@ -32,6 +32,12 @@ export function solidPng(width: number, height: number, [r, g, b]: [number, numb
   return png(width, height, () => row);
 }
 
+// A PNG red on its left half and blue on its right, so the side a crop of it took shows.
+export function twoTonePng(width: number, height: number): Buffer {
+  const row = Buffer.from(Array.from({ length: width }, (_, x) => (x < width / 2 ? [220, 30, 30] : [30, 30, 220])).flat());
+  return png(width, height, () => row);
+}
+
 // A PNG of random pixels, which deflate cannot shrink, so the file is about 3 bytes a pixel: the way
 // to a file of a given size.
 export function noisePng(width: number, height: number): Buffer {
