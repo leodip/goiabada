@@ -9,7 +9,7 @@ import (
 	"github.com/leodip/goiabada/core/stylingcontract"
 )
 
-// The four rules below run in both servers and live once, in core/guard/template_lint.go, which
+// The three rules below run in both servers and live once, in core/guard/template_lint.go, which
 // carries each one's reasoning and the shared walk (#333). What stays here is this module's own
 // evidence for them and the FS they are held against: templateFS, the //go:embed set this binary
 // renders from. #105's check on the redirect URI and web origin cells was here too, until #120's
@@ -29,12 +29,6 @@ func TestTemplates_NoHTMLInTitle(t *testing.T) {
 // lexical boundary.
 func TestTemplates_NoCSRFField(t *testing.T) {
 	guard.AssertTemplatesNoCSRFField(t, templateFS, "template")
-}
-
-// TestTemplates_HTMLLangNotHardcoded guards the <html lang="en"> bug: page layouts must render the
-// lang attribute from the active locale. This module sends no email, so it has no email layout.
-func TestTemplates_HTMLLangNotHardcoded(t *testing.T) {
-	guard.AssertTemplatesHTMLLangNotHardcoded(t, templateFS, "template")
 }
 
 // TestTemplates_NewTabLinksSaySo holds every link on this server's pages that opens a new tab to

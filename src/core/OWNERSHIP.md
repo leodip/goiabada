@@ -396,7 +396,6 @@ command itself and fails on a tree it changed.
 | `core/guard` | `AssertSlogConvention` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertStylingContract` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertSymbolOwnership` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertTemplatesHTMLLangNotHardcoded` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNewTabLinksSaySo` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNoCSRFField` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNoHTMLInTitle` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
@@ -443,6 +442,7 @@ command itself and fails on a tree it changed.
 | `core/httpmw/statuswriter` | `Writer` | own-package | — |
 | `core/i18n` | `CatalogTag` | both-apps | The cross-process half of a refusal's language: the admin console sends it as `Accept-Language` on every admin API call, and the auth server resolves it against the same catalogs, so its answer is in the language of the console's page (#559 decision 3). The auth server names it in its own right too: the two registration mails read it to take the language the registration page was matched to, rather than the first `Accept-Language` tag alone (#607). It stays because it reads the localizer this package keeps private, as `Raw` does, and exporting the localizer to move it would undo #385 decision 11. |
 | `core/i18n` | `CatalogTags` | contract | The languages a user can choose as their page language: both servers offer and accept the same list, the admin console in My Account's and an administrator's Profile forms and the auth server when it checks a submitted `pageLanguage`, so it is read once here, off the bundle this package keeps private (#631 decision 3). Only the admin console names it in production, listing it in My Account's Profile form; the auth server checks a submitted value with `IsCatalogTag`, which reads the same list. |
+| `core/i18n` | `Direction` | both-apps | — |
 | `core/i18n` | `ErrCodeAddressAngleBrackets` | contract | Wire `error_code` value. `openapi.yaml` publishes it as a stable identifier, so a third-party client can switch on it although the admin console does not (#385 decision 10). |
 | `core/i18n` | `ErrCodeAddressCountryInvalid` | both-apps | — |
 | `core/i18n` | `ErrCodeAddressLine1TooLong` | both-apps | — |
@@ -762,6 +762,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `WithLocale` | both-apps | — |
 | `core/i18n` | `WithPageLanguage` | both-apps | — |
 | `core/i18n` | `WithRecipientLanguage` | contract | The rule for the language of an email to a user: their page language when `IsCatalogTag` names it, else their language and region, else English, over whatever the sending request carries, a page language included (#631). Only the auth server sends email, so only it names this; it stays here because replacing a page language means writing the context keys this package keeps private, which `WithLocale` deliberately refuses to do once a page language is on the context, and because the catalog check is the one `WithPageLanguage` and both servers apply, as `LocaleTag` stays for the context key it reads. |
+| `core/i18n` | `WithRightToLeftStandIn` | test-support | Test support: no binary names it. Both servers' render tests and the email tests draw a right-to-left page or email through it before a right-to-left catalog ships (#936 decision 1); it is declared here because it builds a translator, which this package keeps private. |
 | `core/inputvalidation` | `ContainsAngleBrackets` | both-apps | — |
 | `core/inputvalidation` | `IdentifierValidator` | own-package | — |
 | `core/inputvalidation` | `NewIdentifierValidator` | both-apps | — |

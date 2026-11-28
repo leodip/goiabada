@@ -53,7 +53,7 @@ for (const translation of translations) {
           await fitsIn(own, translation);
           const mail = await waitForMail(request, email);
           expect(mail.subject).toContain(wording.activationSubject);
-          expect(mail.html).toContain(`<html lang="${translation.tag}">`);
+          expect(mail.html).toContain(`<html lang="${translation.tag}" dir="ltr">`);
           await own.goto(linksIn(mail).find((link) => link.includes("/account/activate"))!);
           await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.choosePassword);
           await fitsIn(own, translation);

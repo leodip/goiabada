@@ -73,7 +73,7 @@ func TestRender_LayoutsPublishTheCatalogLanguage(t *testing.T) {
 				})).ServeHTTP(w, req)
 
 				require.NoError(t, renderErr)
-				assert.Contains(t, w.Body.String(), `<html lang="`+want+`" data-catalog-lang="`+want+`"`)
+				assert.Contains(t, w.Body.String(), `<html lang="`+want+`" dir="ltr" data-catalog-lang="`+want+`"`)
 			})
 		}
 	}

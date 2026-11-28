@@ -5,7 +5,7 @@
      data-page value is written on <body> from the template that holds it, as no renderer binds it. */ -}}
 {{- define "data-page"}}form-post{{end -}}
 <!DOCTYPE html>
-<html lang="{{ .page.Lang }}"{{ with .page.Theme }} data-theme="{{ . }}"{{ end }}>
+<html lang="{{ .page.Lang }}" dir="{{ .page.Dir }}"{{ with .page.Theme }} data-theme="{{ . }}"{{ end }}>
 
 <head>
   <meta charset="utf-8">

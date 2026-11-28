@@ -63,18 +63,19 @@ func TestVersionCommentFuncMap(t *testing.T) {
 // lives beside it, in core/i18n; these two wrappers own only the name and the
 // clock (#373).
 
-// TestTemplateFuncMap_IsThisApplicationsFour pins the split #385 made. The one map in core held
-// twenty-two entries and both binaries parsed every template with all of them; these four are what
+// TestTemplateFuncMap_IsThisApplicationsFive pins the split #385 made. The one map in core held
+// twenty-two entries and both binaries parsed every template with all of them; these are what
 // src/authserver/web/template actually calls. A new entry here means an auth server template calls
-// it, and one the admin console alone calls belongs in the console's copy of this file.
-func TestTemplateFuncMap_IsThisApplicationsFour(t *testing.T) {
+// it, and one the admin console alone calls belongs in the console's copy of this file. Dir came in
+// #936, the direction the layouts write beside lang.
+func TestTemplateFuncMap_IsThisApplicationsFive(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	if !reflect.DeepEqual(keys, []string{"Lang", "T", "args", "versionComment"}) {
-		t.Errorf("templateFuncMap = %v, want exactly Lang, T, args, versionComment", keys)
+	if !reflect.DeepEqual(keys, []string{"Dir", "Lang", "T", "args", "versionComment"}) {
+		t.Errorf("templateFuncMap = %v, want exactly Dir, Lang, T, args, versionComment", keys)
 	}
 }

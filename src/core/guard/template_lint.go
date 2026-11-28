@@ -21,7 +21,7 @@ type templateFinding struct {
 }
 
 // walkOrFail calls fn for every .html file under root in fsys, with the file's path as fsys spells
-// it and its whole contents as a string. The four rules below are the ones both servers run, and
+// it and its whole contents as a string. The three rules below are the ones both servers run, and
 // this walk is what they share.
 //
 // Callers pass their //go:embed FS rather than a directory on disk, deliberately. That FS is what
@@ -34,7 +34,7 @@ type templateFinding struct {
 // empty set, and both callers are green on arrival and have been for releases, so nothing else in
 // any tier can tell a guard that covers every page from one that covers none.
 //
-// It fails through a Reporter so a rule test can drive it and the four assertions built on it
+// It fails through a Reporter so a rule test can drive it and the three assertions built on it
 // against a fixture FS. See Reporter in guard.go.
 func walkOrFail(r Reporter, fsys fs.FS, root string, fn func(path, content string)) {
 	r.Helper()
@@ -161,40 +161,6 @@ func assertTemplatesNoCSRFField(r Reporter, fsys fs.FS, root string) {
 // findCSRFField returns a finding when content names csrfField at all.
 func findCSRFField(path, content string) []templateFinding {
 	if !strings.Contains(content, "csrfField") {
-		return nil
-	}
-	return []templateFinding{{path: path}}
-}
-
-// AssertTemplatesHTMLLangNotHardcoded guards the <html lang="en"> bug: layouts must render the lang
-// attribute from the language the document renders in, a page's from the active locale and an email's
-// from the body copy the renderer chose. Email layouts are held to it too: the bodies are per-locale
-// sibling files, but the one layout they are drawn in is shared (#645 decision 10).
-func AssertTemplatesHTMLLangNotHardcoded(t *testing.T, fsys fs.FS, root string) {
-	t.Helper()
-
-	assertTemplatesHTMLLangNotHardcoded(t, fsys, root)
-}
-
-// assertTemplatesHTMLLangNotHardcoded is the reporting half, failing through a Reporter so a rule test can drive it
-// against a fixture FS. See Reporter in guard.go.
-func assertTemplatesHTMLLangNotHardcoded(r Reporter, fsys fs.FS, root string) {
-	r.Helper()
-
-	walkOrFail(r, fsys, root, func(path, content string) {
-		for _, f := range findHardcodedHTMLLang(path, content) {
-			r.Errorf(`%s: <html lang="en"> is hardcoded; use lang="{{ Lang $.ctx }}", or in an `+
-				`email layout the language of the body copy the renderer chose`, f.path)
-		}
-	})
-}
-
-// findHardcodedHTMLLang returns a finding when a layout hardcodes the lang attribute.
-func findHardcodedHTMLLang(path, content string) []templateFinding {
-	if !strings.Contains(path, "layouts/") {
-		return nil
-	}
-	if !strings.Contains(content, `<html lang="en"`) {
 		return nil
 	}
 	return []templateFinding{{path: path}}

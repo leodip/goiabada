@@ -41,7 +41,7 @@ func TestRender_LayoutsAreMarkedWithTheCatalogLanguage(t *testing.T) {
 					map[string]interface{}{})
 
 				require.NoError(t, err)
-				assert.Contains(t, buf.String(), `<html lang="`+want+`" data-theme="dark">`)
+				assert.Contains(t, buf.String(), `<html lang="`+want+`" dir="ltr" data-theme="dark">`)
 			})
 		}
 	}

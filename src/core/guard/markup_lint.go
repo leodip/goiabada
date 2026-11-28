@@ -53,13 +53,16 @@ import (
 //   - every <img> has alt, every <svg> is hidden from assistive technology or named, and every link
 //     and button has a name in every branch: text, an action, or aria-label or aria-labelledby;
 //   - a page has an <h1> on every branch and one at most where several can render, heading levels
-//     never skip on the way down on any branch, <html> has lang, and no tabindex is positive;
+//     never skip on the way down on any branch, and no tabindex is positive;
+//   - <html> writes lang and dir in every branch, each from the language the document is drawn in,
+//     never as a literal (#645, #936): a screen reader picks its voice by lang, and a browser lays
+//     the page out by dir, so a literal marks a page in a language it may not be written in;
 //   - every id that for, aria-labelledby or aria-describedby names is declared wherever the reference
 //     renders, and an id written without an action is neither repeated inside {{range}} nor declared
 //     twice where both can render.
 //
-// outOfScope names the files no rule reads, a path or a directory ending in "/": the email
-// templates, which are not pages.
+// outOfScope names the files no rule reads, a path or a directory ending in "/". Each server holds
+// every template it renders, the email layout included, so both pass none today.
 func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, outOfScope []string) {
 	t.Helper()
 
@@ -1607,8 +1610,18 @@ func (w *markupWalk) startElement(s *markupState, t *markupTag, foreign bool) {
 	named := t.dynamic || t.has("aria-label") || t.has("aria-labelledby")
 	switch name {
 	case "html":
-		if !t.has("lang") && !t.dynamic {
-			w.reportAt(where, "<html> has no lang")
+		// Both are written from the language the document is drawn in, in every branch, so neither
+		// can name a language the text is not written in. Attributes an action writes are no lang.
+		for _, attr := range []string{"lang", "dir"} {
+			if !t.has(attr) {
+				w.reportAt(where, "<html> has no %s", attr)
+				continue
+			}
+			for _, v := range t.texts(attr) {
+				if !strings.Contains(v, "{{") {
+					w.reportAt(where, "<html> writes %s=%q, a literal: write it from the language the document is drawn in", attr, v)
+				}
+			}
 		}
 	case "img":
 		if !t.has("alt") && !t.dynamic {

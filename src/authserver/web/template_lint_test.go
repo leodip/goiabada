@@ -9,7 +9,7 @@ import (
 	"github.com/leodip/goiabada/core/stylingcontract"
 )
 
-// The four rules below run in both servers and live once, in core/guard/template_lint.go, which
+// The three rules below run in both servers and live once, in core/guard/template_lint.go, which
 // carries each one's reasoning and the shared walk (#333). What stays here is this module's own
 // evidence for them and the FS they are held against: templateFS, the //go:embed set this binary
 // renders from.
@@ -28,13 +28,6 @@ func TestTemplates_NoCSRFField(t *testing.T) {
 	guard.AssertTemplatesNoCSRFField(t, templateFS, "template")
 }
 
-// TestTemplates_HTMLLangNotHardcoded guards the <html lang="en"> bug: page layouts must render the
-// lang attribute from the active locale, and the email layout from the language its text is written
-// in.
-func TestTemplates_HTMLLangNotHardcoded(t *testing.T) {
-	guard.AssertTemplatesHTMLLangNotHardcoded(t, templateFS, "template")
-}
-
 // TestTemplates_NewTabLinksSaySo holds every link on this server's pages that opens a new tab to
 // saying so to assistive technology, in built-in text: today the client's website, privacy policy and terms of service, each legal document the
 // acceptance step links, and the authenticator apps on the two-factor setup page (#814 decision 13).
@@ -45,9 +38,10 @@ func TestTemplates_NewTabLinksSaySo(t *testing.T) {
 // TestTemplates_AreWellFormed holds this server's pages to well-formed HTML and to the
 // accessibility rules a template can be held to unrendered, through
 // core/guard.AssertWellFormedTemplates, which carries each rule and its reasoning (#617). Each page
-// is read as served, in the layouts the handlers under ../internal render it in.
+// is read as served, in the layouts the handlers under ../internal render it in, and the email
+// layout alone, as every layout is.
 func TestTemplates_AreWellFormed(t *testing.T) {
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", emailTemplates)
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", nil)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the
@@ -70,8 +64,9 @@ func emailTemplatesAsWalked() []string {
 	return walked
 }
 
-// emailTemplates are not pages: no rule reads them. An email's body is drawn by
-// internal/emailtemplate, so the email layout is the one template an email has (#818).
+// emailTemplates are not pages, so no class they name is held to main.css, which an email never
+// links. An email's body is drawn by internal/emailtemplate, so the email layout is the one template
+// an email has (#818). The markup guard reads it like any layout, its <html> lang and dir included.
 var emailTemplates = []string{"layouts/email_layout.html"}
 
 // TestTemplates_KeepTheStylingContract holds this server's pages to the styling contract,

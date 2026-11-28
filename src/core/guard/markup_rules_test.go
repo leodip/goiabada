@@ -181,8 +181,25 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 			[]string{`line 1: <div> has tabindex 2: a positive tabindex reorders the keyboard path`}},
 		{"a positive tabindex in one of two branches writing it", `<div {{if .x}}tabindex="0"{{else}}tabindex="2"{{end}}>x</div>`,
 			[]string{`line 1: <div> has tabindex 2: a positive tabindex reorders the keyboard path`}},
-		{"a html without lang", `<html><body></body></html>`,
-			[]string{`line 1: <html> has no lang`}},
+		{"a html without lang or dir", `<html><body></body></html>`,
+			[]string{`line 1: <html> has no lang`, `line 1: <html> has no dir`}},
+		{"a html without dir", `<html lang="{{ Lang $.ctx }}"><body></body></html>`,
+			[]string{`line 1: <html> has no dir`}},
+		{"a html writing lang and dir as literals", `<html lang="en" dir="ltr"><body></body></html>`,
+			[]string{
+				`line 1: <html> writes lang="en", a literal: write it from the language the document is drawn in`,
+				`line 1: <html> writes dir="ltr", a literal: write it from the language the document is drawn in`,
+			}},
+		{"a html writing dir as a literal in one branch of its value",
+			`<html lang="{{ Lang $.ctx }}" dir="{{if .rtl}}rtl{{else}}{{ Dir $.ctx }}{{end}}"><body></body></html>`,
+			[]string{`line 1: <html> writes dir="rtl", a literal: write it from the language the document is drawn in`}},
+		{"a html writing dir in one branch alone", `<html lang="{{ Lang $.ctx }}"{{if .x}} dir="{{ Dir $.ctx }}"{{end}}><body></body></html>`,
+			[]string{`line 1: <html> has no dir`}},
+		{"a html whose attributes an action writes", `<html {{ .attrs }}><body></body></html>`,
+			[]string{`line 1: <html> has no lang`, `line 1: <html> has no dir`}},
+		{"a html writing lang and dir from the page's language",
+			`<html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"{{ with .theme }} data-theme="{{ . }}"{{ end }}><body></body></html>`, nil},
+		{"a html writing lang and dir from its data", `<html lang="{{ .page.Lang }}" dir="{{ .page.Dir }}"><body></body></html>`, nil},
 		{"a description naming no id", `<input id="a" aria-describedby="hint" aria-label="A">`,
 			[]string{`line 1: aria-describedby names id "hint", which is not declared wherever the reference renders`}},
 		{"a description naming an id shown in one branch alone",
@@ -285,7 +302,7 @@ func pageDetails(t *testing.T, fsys fstest.MapFS, bindings map[string][]string, 
 	return out
 }
 
-const servedLayout = `<!DOCTYPE html><html lang="en"><head><title>{{template "title" .}}</title></head>` +
+const servedLayout = `<!DOCTYPE html><html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"><head><title>{{template "title" .}}</title></head>` +
 	`<body>{{template "body" .}}</body></html>`
 
 // A page is read in each layout a handler renders it in, with the partials, a call resolved where
@@ -294,8 +311,8 @@ const servedLayout = `<!DOCTYPE html><html lang="en"><head><title>{{template "ti
 func TestWellFormedTemplates_APageIsReadAsServed(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/layouts/base.html":     {Data: []byte(servedLayout)},
-		"template/layouts/nested.html":   {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>{{template "title" .}}</title></head><body><p>{{template "body" .}}</p></body></html>`)},
-		"template/layouts/extra.html":    {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>{{template "title" .}}</title></head><body>{{template "body" .}}{{template "footer" .}}</body></html>`)},
+		"template/layouts/nested.html":   {Data: []byte(`<!DOCTYPE html><html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"><head><title>{{template "title" .}}</title></head><body><p>{{template "body" .}}</p></body></html>`)},
+		"template/layouts/extra.html":    {Data: []byte(`<!DOCTYPE html><html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"><head><title>{{template "title" .}}</title></head><body>{{template "body" .}}{{template "footer" .}}</body></html>`)},
 		"template/partials/notice.html":  {Data: []byte(`{{define "notice"}}<div class="notice">Saved</div>{{end}}`)},
 		"template/partials/label.html":   {Data: []byte(`{{define "searchLabel"}}<label for="q">Search</label>{{end}}`)},
 		"template/partials/control.html": {Data: []byte(`{{define "queryControl"}}<input name="q">{{end}}{{define "queryItem"}}<li>Query</li>{{end}}`)},
@@ -316,7 +333,7 @@ func TestWellFormedTemplates_APageIsReadAsServed(t *testing.T) {
 			`{{define "body"}}<main><h1>Bare</h1>{{template "queryControl" .}}{{template "queryItem" .}}</main>{{end}}`)},
 		"template/unbound.html":  {Data: []byte(`{{define "title"}}Unbound{{end}}{{define "body"}}<main><h1>Unbound</h1></main>{{end}}`)},
 		"template/footless.html": {Data: []byte(`{{define "title"}}Footless{{end}}{{define "body"}}<main><h1>Footless</h1></main>{{end}}`)},
-		"template/whole.html":    {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Whole</title></head><body><h1>Whole</h1>{{template "missing" .}}</body></html>`)},
+		"template/whole.html":    {Data: []byte(`<!DOCTYPE html><html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"><head><title>Whole</title></head><body><h1>Whole</h1>{{template "missing" .}}</body></html>`)},
 	}
 	bindings := map[string][]string{
 		"good.html":     {"layouts/base.html"},
@@ -471,7 +488,7 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 // An out-of-scope entry naming no template is reported, so the list holds only what it exempts.
 func TestWellFormedTemplates_AnOutOfScopeEntryNamingNoTemplateIsReported(t *testing.T) {
 	fsys := fstest.MapFS{
-		"template/page.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Fine</title></head><body><h1>Fine</h1></body></html>`)},
+		"template/page.html": {Data: []byte(`<!DOCTYPE html><html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"><head><title>Fine</title></head><body><h1>Fine</h1></body></html>`)},
 	}
 
 	report := Run(func(r Reporter) {

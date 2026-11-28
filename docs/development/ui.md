@@ -225,11 +225,22 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   reference page, and removing or renaming a listed variable, value or hook class, or no longer
   drawing a hook class on a server it is promised on, needs the list, the page and the release
   notes changed with it. Tailwind utilities and a class one page draws are never promised.
+- **Direction**: every document either server draws states the direction it is read in beside its
+  language, `dir` beside `lang` on `<html>`, both from the same tag (#936): the layouts write
+  `lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"`, `form_post.html` and
+  `settings_unavailable.html`, parsed without template functions, write the `Lang` and `Dir` their
+  data carries, and the email layout writes `.emailLang` and `.emailDir`, the language the email's
+  text is written in and its direction. `i18n.Direction` answers `rtl` for a tag whose script is
+  written right to left (`ar`, `ar-EG`, `he`, `fa`, `ur`, `pa-PK`, `az-Arab`) and `ltr` for every
+  other, every built-in language included, so today's documents all carry `dir="ltr"`. A page is
+  drawn right to left in a test with `i18n.WithRightToLeftStandIn` (see the
+  [test guide](testing.md)).
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
   control, alt on every image, a name on every link and button, one `<h1>`, no skipped heading
-  level. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
+  level, and an `<html>` writing `lang` and `dir` from the document's language, never as a
+  literal, the email layout's included. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
   decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
   `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
   inside the link, so it is part of the link's name and nothing visible moves;

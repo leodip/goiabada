@@ -69,6 +69,17 @@ the package and reads `types.Info.Uses` and `Defs`, as the auth server's discard
 import aliases need no code of their own. A workflow guard reads the file as YAML through
 `readWorkflowJobs` in `core/guard`, never by matching lines.
 
+## Template markup guard
+
+Both servers' unit tiers run `TestTemplates_AreWellFormed`, which holds every template to
+`core/guard.AssertWellFormedTemplates`; the comment above it lists the rules. The email layout is
+read as every layout is, alone, so its `<html>` is held with the pages'. An `<html>` writes `lang`
+and `dir` in every branch, each from an action, because a literal marks a document with a language
+or a direction it may not be drawn in (#645, #936). The rule replaced a narrower guard that read
+only the layouts and only the literal `lang="en"`, leaving `form_post.html` and
+`settings_unavailable.html` unguarded. Its rule tests cover a template refused for each rule, one
+admitted, and the walks that reach nothing.
+
 ## Styling contract guard
 
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,

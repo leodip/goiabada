@@ -45,6 +45,12 @@ var templateFuncMap = template.FuncMap{
 	// translation tools): a browser asking for sv-SE, with no Swedish catalog, reads an English page
 	// marked en, not sv-SE (WCAG 2.2 SC 3.1.1, #645 decision 8).
 	"Lang": i18n.CatalogTag,
+	// Dir is the direction the language Lang names is read in, rtl or ltr, for the <html dir="...">
+	// attribute beside lang, so a page drawn in a right-to-left language lays out right to left
+	// (#936).
+	"Dir": func(ctx context.Context) string {
+		return i18n.Direction(i18n.CatalogTag(ctx))
+	},
 
 	// https://dev.to/moniquelive/passing-multiple-arguments-to-golang-templates-16h8
 	"args": func(els ...any) []any {

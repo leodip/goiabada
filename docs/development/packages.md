@@ -110,7 +110,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   labels and the two date formatters, are that console's, unexported in its `internal/render`: they
   read nothing here but `T` and `CatalogTag`, and here they put CLDR's display tables into the auth
   server. Both servers' `<html lang>` and those CLDR labels read `CatalogTag`, the catalog the page
-  was rendered from, and `LocaleTag`, the first preference asked for, is what an email's language
+  was rendered from, and `<html dir>` reads `Direction` of the same tag, and `LocaleTag`, the first preference asked for, is what an email's language
   is chosen from (#645, #818). `Raw` stays, because it reads the catalog state this package keeps private
   (#442)
 - `inputvalidation/` - Identifier validation and the angle-bracket predicate, the two rules both

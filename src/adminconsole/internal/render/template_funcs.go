@@ -163,6 +163,12 @@ var templateFuncMap = template.FuncMap{
 	// refusal in that page's dialog is in the page's language whatever the browser or the profile
 	// says (#559 decisions 3 and 7).
 	"Lang": i18n.CatalogTag,
+	// Dir is the direction the language Lang names is read in, rtl or ltr, for the <html dir="...">
+	// attribute beside lang, so a page drawn in a right-to-left language lays out right to left
+	// (#936).
+	"Dir": func(ctx context.Context) string {
+		return i18n.Direction(i18n.CatalogTag(ctx))
+	},
 
 	// DateTime renders an instant as an absolute date and time in the active
 	// locale's numeric layout, which lives in the catalog because Go's

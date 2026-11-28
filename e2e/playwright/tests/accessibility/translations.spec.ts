@@ -281,7 +281,7 @@ for (const translation of translations) {
       await fitsIn(own, translation);
       const mail = await waitForMail(request, user.email);
       expect(mail.subject).toContain(wording.subject);
-      expect(mail.html).toContain(`<html lang="${tag}">`);
+      expect(mail.html).toContain(`<html lang="${tag}" dir="ltr">`);
       expect(mail.text).toContain(wording.sentence);
       await own.goto(linksIn(mail).find((link) => link.includes("/reset-password"))!);
       await expect(own.locator("#password")).toBeVisible();

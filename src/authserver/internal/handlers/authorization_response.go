@@ -344,7 +344,8 @@ func (p *parsedFormPost) template() (*template.Template, error) {
 	return p.templ, nil
 }
 
-// formPostPage is what the form_post page shows around the response it carries: its language, its
+// formPostPage is what the form_post page shows around the response it carries: its language and
+// the direction it is read in, its
 // brand's data-theme, stylesheet, logo, dark logo, favicon and whether the name gives way to the
 // logo, the text in the reader's language, and the stylesheet and script by their fingerprints. The page is parsed alone, with no layout and none of the
 // renderer's template functions, so every value it shows arrives here (#617).
@@ -354,6 +355,7 @@ func (p *parsedFormPost) template() (*template.Template, error) {
 // layouts translate themselves (#814). The template guard reads NewTabNotice as the new-tab text.
 type formPostPage struct {
 	Lang            string
+	Dir             string
 	Theme           string
 	AppName         string
 	Title           string
@@ -395,6 +397,7 @@ func newFormPostPage(ctx context.Context, settings *record.Settings, brands rend
 	brand := render.RequestPageBrand(ctx, brands)
 	return formPostPage{
 		Lang:            i18n.CatalogTag(ctx),
+		Dir:             i18n.Direction(i18n.CatalogTag(ctx)),
 		Theme:           brand.DataTheme,
 		AppName:         settings.AppName,
 		Title:           i18n.T(ctx, "form_post.title"),

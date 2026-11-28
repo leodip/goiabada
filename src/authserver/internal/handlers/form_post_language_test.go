@@ -32,7 +32,32 @@ func TestFormPost_ThePageIsMarkedWithTheCatalogLanguage(t *testing.T) {
 				&record.Code{Code: "c0de", State: "st", RedirectURI: "https://example.com/callback"}, "form_post")
 
 			require.NoError(t, err)
-			assert.Contains(t, w.Body.String(), `<html lang="`+want+`">`)
+			assert.Contains(t, w.Body.String(), `<html lang="`+want+`" dir="ltr">`)
 		})
 	}
+}
+
+// The form_post page writes the direction of its language beside its lang, as the layouts do: left
+// to right in every built-in language, and right to left in the right-to-left stand-in.
+func TestFormPost_ThePageIsMarkedWithTheDirectionOfItsLanguage(t *testing.T) {
+	post := func(t *testing.T, r *http.Request) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		err := issueAuthCode(w, r, newFormPostTemplate(web.TemplateFS(), nil),
+			&record.Code{Code: "c0de", State: "st", RedirectURI: "https://example.com/callback"}, "form_post")
+		require.NoError(t, err)
+		return w.Body.String()
+	}
+	for _, tag := range i18n.CatalogTags() {
+		t.Run(tag, func(t *testing.T) {
+			r := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/issue?ceremony="+testCeremonyID, nil))
+			r = r.WithContext(i18n.WithLocale(r.Context(), true, tag))
+			assert.Contains(t, post(t, r), `<html lang="`+tag+`" dir="ltr">`)
+		})
+	}
+	t.Run("right to left", func(t *testing.T) {
+		r := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/issue?ceremony="+testCeremonyID, nil))
+		r = r.WithContext(i18n.WithRightToLeftStandIn(r.Context()))
+		assert.Contains(t, post(t, r), `<html lang="ar" dir="rtl">`)
+	})
 }

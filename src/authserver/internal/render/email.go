@@ -111,6 +111,7 @@ func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, la
 		"ctx":             ctx,
 		"appName":         settings.AppName,
 		"emailLang":       lang,
+		"emailDir":        i18n.Direction(lang),
 		"emailKeepsWords": keepsWordsWhole(lang),
 		"emailFrame":      frame,
 		"emailSubject":    rendered.Subject,
