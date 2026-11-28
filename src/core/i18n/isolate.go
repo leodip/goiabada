@@ -32,18 +32,34 @@ func Isolate(ctx context.Context, value string) string {
 	if !localizer(ctx).rightToLeft() {
 		return value
 	}
-	return isolate(value)
+	return IsolateValue(value)
 }
 
-// isolate wraps a non-empty value in the isolate its letters call for.
-func isolate(value string) string {
+// IsolateValue wraps a non-empty value in the isolate T's rule gives it, whatever the catalog: U+2068
+// FIRST STRONG ISOLATE when it holds a right-to-left letter, U+2066 LEFT-TO-RIGHT ISOLATE otherwise,
+// closed by U+2069 POP DIRECTIONAL ISOLATE. An empty value is answered as it is. It is for text that
+// knows its own direction and holds no markup, the subject and the plain-text part of an email
+// written right to left (#936 decision 5); a page calls Isolate, which applies it under T's condition.
+func IsolateValue(value string) string {
 	if value == "" {
 		return value
 	}
-	if hasRightToLeftLetter(value) {
+	if ValueDirection(value) == "rtl" {
 		return firstStrongIsolate + value + popDirectionalIsolate
 	}
 	return leftToRightIsolate + value + popDirectionalIsolate
+}
+
+// ValueDirection answers the direction T's rule reads a value in, "rtl" when it holds a right-to-left
+// letter, so a name in Arabic keeps its own direction, and "ltr" otherwise, so an address, a URL, a
+// phone number or a number holds together left to right: the dir of the span a right-to-left email
+// sets a value apart in, where markup can go and isolate characters may not be honored (#936
+// decision 5).
+func ValueDirection(value string) string {
+	if hasRightToLeftLetter(value) {
+		return "rtl"
+	}
+	return "ltr"
 }
 
 // hasRightToLeftLetter reports whether s holds a letter of a script written right to left. A digit of
@@ -82,7 +98,7 @@ func isolatedValues(data map[string]any) map[string]any {
 	out := make(map[string]any, len(data))
 	for k, v := range data {
 		if v != nil && reflect.ValueOf(v).Kind() == reflect.String {
-			out[k] = isolate(fmt.Sprint(v))
+			out[k] = IsolateValue(fmt.Sprint(v))
 			continue
 		}
 		out[k] = v

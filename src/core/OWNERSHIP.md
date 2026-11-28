@@ -750,6 +750,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `ErrCodeUserSetPasswordTypeInvalid` | contract | Catalog key of an admin API refusal that answers it as its `error_code`, its `error_description` written in the request's language (#559). Only the auth server writes it, and it is a stable identifier because it is the refusal's wire `error_code`. |
 | `core/i18n` | `IsCatalogTag` | both-apps | — |
 | `core/i18n` | `Isolate` | both-apps | — |
+| `core/i18n` | `IsolateValue` | own-package | — |
 | `core/i18n` | `Locale` | both-apps | — |
 | `core/i18n` | `LocaleTag` | contract | The first language a request or a recipient asked for, whether or not a catalog matches it, which the auth server matches an email's language from, against the languages its text is written in (#531, #818). Only the auth server names it in production since #645, when both servers' `<html lang>` and the admin console's CLDR labels moved to `CatalogTag`, the language the page is written in; it stays because it reads the context key `WithLocale` and the locale middleware write, which this package keeps private, as `CatalogTag` and `Raw` read its localizer. |
 | `core/i18n` | `LocalizedError` | both-apps | — |
@@ -762,6 +763,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `T` | kernel | — |
 | `core/i18n` | `TCount` | contract | `T` for a counted phrase: the form of a key for its count's plural category in the page's catalog, then that catalog's other form, then English's (#665 decision 1). Only the admin console names it in production, its pages drawing the counted phrases and the auth server's none; it stays beside `T` because it reads the localizer and the bundle this package keeps private, to tell a form the page's own catalog holds from one English supplies, as `Raw` reads them. |
 | `core/i18n` | `UILocalesReader` | reachable | — |
+| `core/i18n` | `ValueDirection` | own-package | — |
 | `core/i18n` | `WithLocale` | both-apps | — |
 | `core/i18n` | `WithPageLanguage` | both-apps | — |
 | `core/i18n` | `WithRecipientLanguage` | contract | The rule for the language of an email to a user: their page language when `IsCatalogTag` names it, else their language and region, else English, over whatever the sending request carries, a page language included (#631). Only the auth server sends email, so only it names this; it stays here because replacing a page language means writing the context keys this package keeps private, which `WithLocale` deliberately refuses to do once a page language is on the context, and because the catalog check is the one `WithPageLanguage` and both servers apply, as `LocaleTag` stays for the context key it reads. |

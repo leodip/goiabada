@@ -87,5 +87,5 @@ func TestDrawEmail_ARightToLeftEmailIsMarkedRightToLeft(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, message.HTML, `<html lang="ar" dir="rtl">`)
-	assert.Contains(t, message.HTML, "Hello Ana,")
+	assert.Contains(t, message.HTML, `Hello <span dir="ltr">Ana</span>,`)
 }

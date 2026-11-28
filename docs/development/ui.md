@@ -418,12 +418,30 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   around a link in `OnBrand`, rounded as a page's control (`0`, `8px` or `9999px`). No other link is
   a button. The verification code is drawn in `CodeFamily`, main.css's `--font-mono` unquoted,
   larger, in a `Subtle` box rounded as a page's multi-line box. Both are drawn by
-  `internal/emailtemplate` (below).
+  `internal/emailtemplate` (below). An email carries its direction as mail clients honor it
+  (#936 decision 5): the layout writes `.emailDir` on `<html>` and again on each of its tables,
+  since webmail clients discard `<html>` and `<body>`, and aligns the card's text by `.emailAlign`,
+  `right` in a right-to-left email and `left` otherwise, the physical side, since Outlook for
+  Windows, Yahoo and AOL ignore `text-align: start`. In a right-to-left email, each value the body
+  or the layout writes (the name, the app name, the link, the expiry, a code in a sentence, the
+  footer's link labels, address and number) is wrapped in `<span dir="ltr">`, or `<span dir="rtl">`
+  when it holds a right-to-left letter, decided on the server by `i18n.ValueDirection`, the layout
+  calling it as `ValueDir`; a link's span goes around its `<a>`, since `dir` on `<a>` is buggy in
+  Outlook for Windows, and the boxed code is `dir="ltr"`. `<bdi>` is not used: Gmail, Outlook and
+  Yahoo do not support it. The codes left, a number, is not wrapped, as `T` leaves a number. The
+  subject, which holds no markup, wraps each value in `i18n.IsolateValue`'s isolate characters
+  instead. A left-to-right email, every built-in one, gains `dir="ltr"` on `<html>` and its tables
+  and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
+  holds every built-in email in every language to that; the `TestDrawEmail_ARightToLeft*` tests
+  draw one right to left with the stand-in, through the unexported `drawEmail`, and
+  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `ar` directly.
   `TestEmails_EveryDefinedEmailIsDrawnInlineAlone` holds every built-in email, in every language, to
   these rules. There is no text template: the sender (`emaildelivery`) works every message's
   plain-text part out of the HTML, from `<main>` and then the `<footer>` outside it, so the logo and
   the app name above the body stay out of it. A block element is a paragraph and `<br>` a line
-  break; a link is its URL, or its label then `<URL>` when they differ. The button's table carries
+  break; a link is its URL, or its label then `<URL>` when they differ. A `<span>` or `<p>` of
+  `dir` `ltr` or `rtl`, a value a right-to-left email sets apart, is isolated by its letters with
+  `i18n.IsolateValue`, as the subject's values are. The button's table carries
   `data-email-button`, which the sender leaves out, the URL under it being in the text already.
 - **Email templates**: every email is sent from its built-in definition, and has no template file and
   no catalog message (#818). Its definition in `internal/emailtemplate`

@@ -97,3 +97,24 @@ func TestIsolate_IsTsRuleForOneValue(t *testing.T) {
 		assert.Equal(t, "ليلى", i18n.Isolate(ctx, "ليلى"))
 	}
 }
+
+// ValueDirection is the direction T's rule reads a value in, the dir of the span a right-to-left
+// email sets a value apart in, and IsolateValue the isolate it wraps it in whatever the catalog, for
+// text that knows its own direction: an email's subject and plain-text part (#936 decision 5).
+func TestValueDirectionAndIsolateValue_AreTsRuleWhateverTheCatalog(t *testing.T) {
+	for _, c := range []struct {
+		value, dir, isolated string
+	}{
+		{"user@example.com", "ltr", lri + "user@example.com" + pdi},
+		{"+1 555 0100", "ltr", lri + "+1 555 0100" + pdi},
+		{"٠١٢٣", "ltr", lri + "٠١٢٣" + pdi},
+		{"ليلى", "rtl", fsi + "ليلى" + pdi},
+		{"Ana דנה", "rtl", fsi + "Ana דנה" + pdi},
+		{"", "ltr", ""},
+	} {
+		t.Run(c.value, func(t *testing.T) {
+			assert.Equal(t, c.dir, i18n.ValueDirection(c.value))
+			assert.Equal(t, c.isolated, i18n.IsolateValue(c.value))
+		})
+	}
+}

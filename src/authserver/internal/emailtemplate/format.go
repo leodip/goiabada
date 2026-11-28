@@ -35,6 +35,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
@@ -196,6 +197,14 @@ func (e *Email) checkButtonLabel(label string) Problems {
 
 // Render renders text, written in lang, one of Languages, with values, in look. A text Check would
 // refuse is refused with those Problems, and nothing is rendered.
+//
+// In a language read right to left (i18n.Direction), which no built-in one is, each value is set
+// apart by its direction, decided on the server by T's rule (i18n.ValueDirection), so an address, a
+// URL or a name keeps its own order and its punctuation (#936 decision 5): the body writes each value
+// it shows in a <span dir>, around the <a> of the link drawn as itself, since dir on <a> is buggy in
+// Outlook for Windows, and the boxed code as dir="ltr"; the subject, which holds no markup, wraps each
+// value in i18n.IsolateValue's characters. The codes left, a number, is written as it is, as T writes
+// a number. In a left-to-right language the output is what it is without the rule.
 func (e *Email) Render(lang string, text Text, values Values, look Look) (Rendered, error) {
 	if err := look.check(); err != nil {
 		return Rendered{}, err
@@ -205,6 +214,7 @@ func (e *Email) Render(lang string, text Text, values Values, look Look) (Render
 	}
 	r := &bodyRenderer{
 		look: look, buttonLabel: text.ButtonLabel, link: values.Link,
+		rightToLeft: i18n.Direction(lang) == "rtl",
 		values: map[string]string{
 			AppName:   values.AppName,
 			Name:      values.Name,
@@ -215,8 +225,15 @@ func (e *Email) Render(lang string, text Text, values Values, look Look) (Render
 		},
 	}
 	body, _ := e.body(text.Body, r)
+	subjectValues := r.values
+	if r.rightToLeft {
+		subjectValues = make(map[string]string, len(r.values))
+		for name, value := range r.values {
+			subjectValues[name] = r.setApart(name, value)
+		}
+	}
 	return Rendered{
-		Subject: substitute(text.Subject, r.values),
+		Subject: substitute(text.Subject, subjectValues),
 		//nolint:gosec // G203: the body drawn by renderBody, every text and value escaped, every link screened; see the file's comment.
 		Body: template.HTML(body),
 	}, nil
@@ -406,6 +423,24 @@ type bodyRenderer struct {
 	buttonLabel string
 	link        string
 	values      map[string]string
+	// rightToLeft is whether the email is written in a language read right to left, in which each
+	// value is set apart by its direction.
+	rightToLeft bool
+}
+
+// setsApart reports whether the value of the placeholder name, value, is set apart by its direction:
+// in a right-to-left email, every value but an empty one and the codes left, a number.
+func (r *bodyRenderer) setsApart(name, value string) bool {
+	return r != nil && r.rightToLeft && value != "" && name != CodesLeft
+}
+
+// setApart answers the value of the placeholder name as the subject writes it: isolated by its
+// letters when it is set apart, and as it is otherwise.
+func (r *bodyRenderer) setApart(name, value string) string {
+	if !r.setsApart(name, value) {
+		return value
+	}
+	return i18n.IsolateValue(value)
 }
 
 // bodyWalker walks a parsed body, writing the elements of the set and gathering the problems it
@@ -579,18 +614,34 @@ func (w *bodyWalker) placeholder(node *placeholderNode) {
 	case Link:
 		w.used[Link] = true
 		w.readable = true
+		end := w.openValue(Link)
 		if w.inLink > 0 {
 			w.escaped(w.value(Link))
-			return
+		} else {
+			w.anchor(w.value(Link))
+			w.escaped(w.value(Link))
+			w.write("</a>")
 		}
-		w.anchor(w.value(Link))
-		w.escaped(w.value(Link))
-		w.write("</a>")
+		end()
 	default:
 		w.used[node.name] = true
 		w.readable = true
+		end := w.openValue(node.name)
 		w.escaped(w.value(node.name))
+		end()
 	}
+}
+
+// openValue opens the span a right-to-left email sets the value of the placeholder name apart in,
+// dir="ltr" or dir="rtl" by its letters, and answers what closes it; it writes nothing for a value
+// that is not set apart.
+func (w *bodyWalker) openValue(name string) (end func()) {
+	value := w.value(name)
+	if !w.r.setsApart(name, value) {
+		return func() {}
+	}
+	w.write(`<span dir="` + i18n.ValueDirection(value) + `">`)
+	return func() { w.write("</span>") }
 }
 
 // anchor opens a link to href, in the brand's color.
@@ -710,13 +761,19 @@ func (w *bodyWalker) button() {
 	w.write("</a>\n</td>\n</tr>\n</table>\n")
 }
 
-// code writes the code set apart in a box of its own, larger than the text and in a monospace face.
+// code writes the code set apart in a box of its own, larger than the text and in a monospace face,
+// left to right in a right-to-left email.
 func (w *bodyWalker) code() {
 	if w.r == nil {
 		return
 	}
 	l := w.r.look
-	w.write(fmt.Sprintf(`<p style="margin: 0 0 16px; padding: 12px 16px; background-color: %s; border: 1px solid %s; `+
+	w.write("<p ")
+	if w.r.rightToLeft {
+		// The code reads left to right whatever the email's direction.
+		w.write(`dir="ltr" `)
+	}
+	w.write(fmt.Sprintf(`style="margin: 0 0 16px; padding: 12px 16px; background-color: %s; border: 1px solid %s; `+
 		`border-radius: %s; color: %s; font-family: %s; font-size: 28px; font-weight: 600; letter-spacing: 4px; `+
 		`line-height: 36px; text-align: center;">`, l.Subtle, l.Line, l.BoxRadius, l.Ink, l.CodeFamily))
 	w.escaped(w.value(Code))

@@ -4,8 +4,17 @@
      emailFrame, in the one scheme the email declares, and the layout is tables a client lays out
      alike. A Korean email's body breaks a line at a space alone, as a Korean page does (#664
      decision 7), where a client honors it: written for Korean alone, since it would stop a Japanese
-     or Chinese line from breaking anywhere. */ -}}
+     or Chinese line from breaking anywhere.
+
+     An email states its direction as its mail client honors it (#936 decision 5): dir on <html> and
+     again on each of the layout's tables, since webmail clients discard <html> and <body>, and the
+     card's text aligned by .emailAlign, the physical side, since some clients ignore text-align:
+     start. In a right-to-left email each value the layout writes, the app name and the footer's,
+     is set apart in a span of its own direction, decided on the server (ValueDir), a link's span
+     around its <a>, since dir on <a> is buggy in Outlook for Windows. A left-to-right email gains
+     dir="ltr" and nothing else. */ -}}
 {{- $f := .emailFrame -}}
+{{- $rtl := eq .emailDir "rtl" -}}
 <!DOCTYPE html>
 <html lang="{{ .emailLang }}" dir="{{ .emailDir }}">
 
@@ -21,19 +30,19 @@
 </head>
 
 <body style="margin: 0; padding: 0; background-color: {{ $f.Canvas }}; color: {{ $f.Ink }}; font-family: {{ $f.FontFamily }};">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; background-color: {{ $f.Canvas }};">
+  <table role="presentation" dir="{{ $.emailDir }}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; background-color: {{ $f.Canvas }};">
     <tr>
       <td align="center" style="padding: 24px 12px;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 480px; background-color: {{ $f.Surface }}; border: 1px solid {{ $f.Line }}; border-radius: {{ $f.PanelRadius }}; border-collapse: separate;">
+        <table role="presentation" dir="{{ $.emailDir }}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 480px; background-color: {{ $f.Surface }}; border: 1px solid {{ $f.Line }}; border-radius: {{ $f.PanelRadius }}; border-collapse: separate;">
           <tr>
-            <td style="padding: 32px 28px; color: {{ $f.Ink }}; font-family: {{ $f.FontFamily }}; font-size: 16px; line-height: 1.5; text-align: left; overflow-wrap: anywhere;{{ if .emailKeepsWords }} word-break: keep-all;{{ end }}">
+            <td style="padding: 32px 28px; color: {{ $f.Ink }}; font-family: {{ $f.FontFamily }}; font-size: 16px; line-height: 1.5; text-align: {{ .emailAlign }}; overflow-wrap: anywhere;{{ if .emailKeepsWords }} word-break: keep-all;{{ end }}">
               {{- if $f.Logo }}
               <div style="margin: 0 0 {{ if $f.ShowAppName }}12px{{ else }}24px{{ end }}; text-align: center;">
                 <img src="{{ $f.Logo }}" alt="{{ $f.LogoAlt }}"{{ if $f.LogoWidth }} width="{{ $f.LogoWidth }}" height="{{ $f.LogoHeight }}"{{ end }} style="display: inline-block; max-width: 100%; height: auto; border: 0;">
               </div>
               {{- end }}
               {{- if $f.ShowAppName }}
-              <p style="margin: 0 0 24px; color: {{ $f.InkMuted }}; font-size: 15px; font-weight: 600; text-align: center;">{{ .appName }}</p>
+              <p style="margin: 0 0 24px; color: {{ $f.InkMuted }}; font-size: 15px; font-weight: 600; text-align: center;">{{ if $rtl }}<span dir="{{ ValueDir .appName }}">{{ .appName }}</span>{{ else }}{{ .appName }}{{ end }}</p>
               {{- end }}
               <main>{{template "body" .}}</main>
             </td>
@@ -44,7 +53,7 @@
              Each value is drawn as a link apart, a middle dot hidden from assistive technology
              between two, since a client may drop the margin a page spaces them with. */}}
         {{- with $f.Footer }}
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 480px;">
+        <table role="presentation" dir="{{ $.emailDir }}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 480px;">
           <tr>
             <td style="padding: 16px 28px 0; color: {{ $f.InkMuted }}; font-family: {{ $f.FontFamily }}; font-size: 14px; line-height: 20px; text-align: center; overflow-wrap: anywhere;">
               <footer>
@@ -52,15 +61,16 @@
                 <p style="margin: 0;">
                   {{- range $i, $link := .Links }}
                   {{- if $i }} <span aria-hidden="true">&middot;</span> {{ end -}}
-                  <a href="{{ $link.URL }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ $link.Label }}</a>
+                  {{- if $rtl }}<span dir="{{ ValueDir $link.Label }}"><a href="{{ $link.URL }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ $link.Label }}</a></span>
+                  {{- else }}<a href="{{ $link.URL }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ $link.Label }}</a>{{ end }}
                   {{- end }}
                 </p>
                 {{- end }}
                 {{- if .HasContact }}
                 <p style="margin: {{ if .Links }}4px{{ else }}0{{ end }} 0 0;">
                   {{- T $.ctx "common.footer.need_help" }}
-                  {{- if .SupportEmail }} <a href="mailto:{{ .SupportMailto }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportEmail }}</a>{{ end }}
-                  {{- if .SupportPhone }}{{ if .SupportEmail }} <span aria-hidden="true">&middot;</span>{{ end }} <a href="tel:{{ .SupportPhone }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportPhone }}</a>{{ end }}
+                  {{- if .SupportEmail }} {{ if $rtl }}<span dir="{{ ValueDir .SupportEmail }}"><a href="mailto:{{ .SupportMailto }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportEmail }}</a></span>{{ else }}<a href="mailto:{{ .SupportMailto }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportEmail }}</a>{{ end }}{{ end }}
+                  {{- if .SupportPhone }}{{ if .SupportEmail }} <span aria-hidden="true">&middot;</span>{{ end }} {{ if $rtl }}<span dir="{{ ValueDir .SupportPhone }}"><a href="tel:{{ .SupportPhone }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportPhone }}</a></span>{{ else }}<a href="tel:{{ .SupportPhone }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ .SupportPhone }}</a>{{ end }}{{ end }}
                   {{- if .SupportURL }}{{ if or .SupportEmail .SupportPhone }} <span aria-hidden="true">&middot;</span>{{ end }} <a href="{{ .SupportURL }}" style="color: {{ $f.Link }}; text-decoration: underline;">{{ T $.ctx "common.footer.support_page" }}</a>{{ end }}
                 </p>
                 {{- end }}

@@ -398,3 +398,31 @@ func TestSendEmail_EveryBuiltInEmailIsSentWithItsText(t *testing.T) {
 		})
 	}
 }
+
+// A value a right-to-left email sets apart in an element of its own direction, a span or the code's
+// box, holds no markup in the plain text, so the text isolates it with the Unicode isolate
+// characters, as the subject does (#936 decision 5): U+2066 LEFT-TO-RIGHT ISOLATE before a value
+// with no right-to-left letter, U+2068 FIRST STRONG ISOLATE before one with such a letter, U+2069
+// POP DIRECTIONAL ISOLATE after either. An element with no direction of its own, or a table, which
+// carries the email's direction in every email, is read as before.
+func TestPlainText_AValueSetApartByItsDirectionIsIsolated(t *testing.T) {
+	for _, tc := range []struct {
+		name, html, want string
+	}{
+		{"a left-to-right value", `<p>Hello <span dir="ltr">Ana</span>,</p>`, "Hello \u2066Ana\u2069,\n"},
+		{"a right-to-left value", `<p>Hello <span dir="rtl">علي</span>,</p>`, "Hello \u2068علي\u2069,\n"},
+		{"a link inside its span", `<p><span dir="ltr"><a href="https://x.example/a">https://x.example/a</a></span></p>`,
+			"\u2066https://x.example/a\u2069\n"},
+		{"a link's label and URL", `<p><span dir="ltr"><a href="https://x.example/terms">Terms</a></span> apply</p>`,
+			"\u2066Terms <https://x.example/terms>\u2069 apply\n"},
+		{"the code's box", `<p>Your code:</p><p dir="ltr" style="text-align: center;">482915</p>`, "Your code:\n\n\u2066482915\u2069\n"},
+		{"a span with no direction", `<p>A <span aria-hidden="true">&middot;</span> B</p>`, "A · B\n"},
+		{"a table's direction", `<table dir="rtl"><tr><td>Hello</td></tr></table>`, "Hello\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text, err := PlainText(tc.html)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, text)
+		})
+	}
+}
