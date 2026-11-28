@@ -49,9 +49,12 @@ function clearResourceRefusal() {
   resourceSelect.removeAttribute("aria-invalid");
 }
 
+// showResourceDescription writes the chosen resource's description under the field, isolated in a
+// <bdi> as the templates show a description (#936 decision 4).
 function showResourceDescription() {
   const option = resourceSelect.selectedOptions[0];
-  resourceHint.textContent = option && option.value !== "" ? option.dataset.description || "" : "";
+  const description = option && option.value !== "" ? option.dataset.description || "" : "";
+  resourceHint.replaceChildren(...(description ? [isolatedText(description)] : []));
 }
 
 // The row a resource is drawn in, built with DOM calls, so its identifier is shown as text (#120),

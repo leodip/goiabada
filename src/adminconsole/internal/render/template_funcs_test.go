@@ -172,7 +172,7 @@ func TestInstantOf(t *testing.T) {
 
 // TestTemplateFuncMap_IsThisApplicationsTwentyNine pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
-// call six: T, Lang, Dir, Isolate, args and versionComment, which are also here. The other twenty-two -- the
+// call six: T, Lang, Dir, Isolate, args and versionComment, which are also here. The other twenty-three -- the
 // five page predicates over this console's own URL paths, the JS bootstrap catalog, the
 // reference-data formatters -- are this application's alone, and a new entry here means one of its
 // templates calls it. marshal, which typed the keys page's JSON as already safe, went in #120, the

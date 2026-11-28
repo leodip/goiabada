@@ -33,6 +33,8 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 	userID := int64(42)
 	rania := api.UserResponse{ID: 9, Email: "rania@example.com", Username: "rania",
 		Subject: "1f0c6b4a-0000-4000-8000-000000000009", CreatedAt: &at, UpdatedAt: &at}
+	raniaNamed := rania
+	raniaNamed.GivenName, raniaNamed.FamilyName = "رانيا", "حداد"
 	for _, tc := range []struct {
 		name, path, page string
 		bind             map[string]interface{}
@@ -46,10 +48,11 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<span class="cell-secondary"><bdi>طلبات (الويب)</bdi></span>`,
 			}, nil},
 		{"the users list", "/admin/users", "/admin_users.html",
-			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{rania}, Total: 1, Page: 1, PageSize: 20},
+			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{raniaNamed}, Total: 1, Page: 1, PageSize: 20},
 				"paginator": pagination.New(1, 20, 1, 5), "paginatorLink": "/admin/users"},
 			[]string{
 				`<bdi dir="ltr">rania@example.com</bdi></a>`,
+				`<bdi>رانيا حداد</bdi>`,
 				`<span class="cell-secondary"><bdi dir="ltr">rania</bdi></span>`,
 			},
 			[]string{`<td class="cell-mono" data-label="[^"]+"><bdi dir="ltr">1f0c6b4a-0000-4000-8000-000000000009</bdi></td>`}},
@@ -98,6 +101,18 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<dt class="shrink-0 font-semibold"><bdi dir="ltr">client_identifier</bdi></dt><dd class="min-w-0 wrap-anywhere"><bdi>طلبات</bdi></dd>`,
 				`<span class="font-mono text-sm wrap-anywhere" dir="auto">not json</span>`,
 			}, nil},
+		{"a legal document's draft", "/admin/legal-documents/7/draft", "/admin_legal_documents_draft.html",
+			map[string]interface{}{"doc": legalDocumentAt(7, "terms-of-use", "must_accept", "سياسة الخصوصية", 2),
+				"shortName": "terms-of-use", "title": "سياسة الخصوصية", "markdown": "# سياسة", "hasDraft": true,
+				"shortNameFixed": true, "nextVersion": 3, "mustAccept": true},
+			[]string{`<div class="legal-text" dir="auto" id="legalDocumentPreview"`}, nil},
+		{"a legal document's version", "/admin/legal-documents/7/versions/1", "/admin_legal_documents_version.html",
+			map[string]interface{}{"doc": legalDocumentAt(7, "terms-of-use", "must_accept", "سياسة الخصوصية", 2),
+				"version": api.LegalDocumentVersionResponse{Version: 1, Title: "سياسة الخصوصية", Markdown: "# سياسة", PublishedAt: &at}},
+			[]string{
+				`<div class="legal-text" dir="auto" id="legalDocumentPreview"`,
+				`<pre class="legal-source" id="versionMarkdown" dir="auto"># سياسة</pre>`,
+			}, nil},
 	} {
 		for language, attach := range consoleValueLanguages() {
 			t.Run(tc.name+", "+language, func(t *testing.T) {
@@ -134,6 +149,11 @@ func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T)
 			map[string]interface{}{"user": user, "page": "1", "query": "", "sessions": []render.SessionInfo{{
 				UserSessionID: 1, UserAgent: "Mozilla/5.0 (X11)", Started: &at, LastAccessed: &at}}},
 			`<td class="cell-wrap sm:min-w-40" title="LRIMozilla/5.0 \(X11\)PDI">`},
+		{"the audit log's event filter", "/admin/settings/audit-log-viewer", "/admin_settings_audit_log_viewer.html",
+			map[string]interface{}{"auditEventTypes": []string{"user_login"}, "selectedEvent": "",
+				"pageResult": adminsettingshandlers.AuditLogsPageResult{Page: 1, PageSize: 20},
+				"paginator":  pagination.New(0, 20, 1, 5), "paginatorLink": "/admin/settings/audit-log-viewer"},
+			`<option value="user_login">LRIuser_loginPDI</option>`},
 	} {
 		for language, attach := range map[string]func(context.Context) context.Context{
 			"right to left": i18n.WithRightToLeftStandIn, "en": inLanguage("en"), "pt-BR": inLanguage("pt-BR"),

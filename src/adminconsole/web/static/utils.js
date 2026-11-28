@@ -479,13 +479,21 @@ function setUpSearchableSelects() {
   document.querySelectorAll("select[data-searchable]").forEach(makeSearchable);
 }
 
+// searchableText folds a searchable option's text, or text a person or a fill put in its field, to
+// the form the list is searched in: accents and case aside, and without the characters U+2066 to
+// U+2069 that a right-to-left catalog puts around an option's calling code, zone or language tag
+// (i18n.Isolate), which nobody types: "البرازيل (\u2066+55\u2069)" is found by
+// "(+55)" and named by "البرازيل (+55)".
+function searchableText(text) {
+  return text.replace(/[\u2066-\u2069]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 // searchableName folds a searchable option's text, or text a person or a fill put in its field, to
-// the form names are compared in: accents and case aside, and without a leading flag and any dash
-// after it, since a country reads "🇵🇹 Portugal" and a phone country "🇵🇹 - Portugal (+351)" while
-// a person, or a browser, writes "Portugal". A flag is a pair of regional indicator symbols.
+// the form names are compared in: searchableText's, and without a leading flag and any dash after
+// it, since a country reads "🇵🇹 Portugal" and a phone country "🇵🇹 - Portugal (+351)" while a
+// person, or a browser, writes "Portugal". A flag is a pair of regional indicator symbols.
 function searchableName(text) {
-  return text.trim().replace(/^(?:\uD83C[\uDDE6-\uDDFF]){2}\s*(?:[-–—]\s*)?/, "")
-    .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return searchableText(text).trim().replace(/^(?:\uD83C[\uDDE6-\uDDFF]){2}\s*(?:[-–—]\s*)?/, "");
 }
 
 // namedOption returns the index of the first of a searchable list's options, each {value, text,
@@ -555,9 +563,6 @@ function isCompositionKey(event) {
 }
 
 function makeSearchable(select) {
-  const fold = function (text) {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  };
   const id = select.id;
   const listId = id + "-options";
   const label = document.querySelector('label[for="' + id + '"]');
@@ -611,7 +616,7 @@ function makeSearchable(select) {
     item.setAttribute("role", "option");
     item.textContent = option.textContent.trim();
     list.appendChild(item);
-    return { option: option, item: item, key: fold(item.textContent) };
+    return { option: option, item: item, key: searchableText(item.textContent) };
   });
   const blank = entries.find(function (entry) {
     return entry.option.value === "";
@@ -657,7 +662,7 @@ function makeSearchable(select) {
 
   function filter() {
     setActive(-1);
-    const query = fold(input.value.trim());
+    const query = searchableText(input.value).trim();
     shown = entries.filter(function (entry) {
       const match = query === "" || entry.key.includes(query);
       entry.item.hidden = !match;

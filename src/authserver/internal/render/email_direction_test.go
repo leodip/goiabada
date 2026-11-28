@@ -158,7 +158,7 @@ func TestDrawEmail_ARightToLeftEmailsCodeBoxIsLeftToRight(t *testing.T) {
 }
 
 // The plain-text part of a right-to-left email isolates each value the HTML set apart, as the
-// subject does, and nothing else.
+// subject does, and the URL of a link written after its label, and nothing else.
 func TestDrawEmail_ARightToLeftEmailsPlainTextIsolatesEachValue(t *testing.T) {
 	values := emailtemplate.Values{Name: "Ana", Link: "https://auth.example.com/reset-password?code=abc", Expiry: 5 * time.Minute}
 
@@ -182,7 +182,7 @@ Best regards,
 
 `+lri+`Privacy <https://acme.example/privacy>`+pdi+` · `+lri+`Status <https://status.acme.example/>`+pdi+` · `+lri+`Acme <https://acme.example/>`+pdi+`
 
-Need help? `+lri+`help@acme.example`+pdi+` · `+lri+`+442079460958`+pdi+` · Support page <https://acme.example/support>
+Need help? `+lri+`help@acme.example`+pdi+` · `+lri+`+442079460958`+pdi+` · Support page `+lri+`<https://acme.example/support>`+pdi+`
 `, text)
 }
 

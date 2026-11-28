@@ -109,11 +109,12 @@ process.stdin.on("end", function () {
     const byId = {};
     const snaps = [];
     const context = {
+      Option: function (label, value) { const o = make("option", false); o.textContent = label; o.value = value; return o; },
       Number: Number, String: String, Array: Array, Object: Object, JSON: JSON, URL: URL, URLSearchParams: URLSearchParams,
       setTimeout: function () { return 0; }, clearTimeout: function () {},
       window: { addEventListener: function () {}, location: {} },
       document: {
-        documentElement: { lang: "en", dir: "ltr", dataset: { catalogLang: "en" } },
+        documentElement: { lang: "en", dir: c.dir || "ltr", dataset: { catalogLang: "en" } },
         getElementById: function (id) {
           if (!byId[id]) {
             byId[id] = make("div", true);
@@ -146,9 +147,10 @@ process.stdin.on("end", function () {
 `
 
 // rowsCase is one page script driven under Node: its steps, the answers its requests get in turn,
-// and the data set of each form it reads.
+// the data set of each form it reads, and the page's direction, ltr when not given.
 type rowsCase struct {
 	Name    string           `json:"name"`
+	Dir     string           `json:"dir,omitempty"`
 	Steps   string           `json:"steps"`
 	Answers []map[string]any `json:"answers"`
 	forms   map[string]map[string]string
@@ -294,5 +296,69 @@ snap(document.querySelector("[data-results-rows]"));`}}
 			`<td class="cell-mono"><bdi dir="ltr">1f0c6b4a-0000-4000-8000-000000000009</bdi></td>`,
 	} {
 		assert.Equal(t, want, firstCells(t, rows[i]), "user %d", i+1)
+	}
+}
+
+// The three scripts that show a chosen entry's description under its field isolate it in a <bdi>,
+// as the templates show a description, so an English one keeps its closing parenthesis in a
+// right-to-left page (#936 decision 4); none is shown for no choice. The permission field's options,
+// which the permissions tab's script builds from its identifier and description, are isolated as
+// the template's resource options are, whole, by T's rule: right to left only.
+func TestPageScripts_TheDescriptionsAndOptionsTheyShowAreIsolated(t *testing.T) {
+	permissions := []map[string]any{{"Permissions": []map[string]any{
+		{"id": 9, "permissionIdentifier": "read-orders", "description": "قراءة الطلبات"},
+		{"id": 10, "permissionIdentifier": "write-orders", "description": ""},
+	}}}
+	grantSteps := `const f = document.getElementById("permissionListForm");
+const hint = document.createElement("p");
+hint.dataset.choiceDescriptionFor = "permissionsSelect";
+f.appendChild(hint);
+const resource = f.querySelector("[data-resource-select]");
+resource.value = "3";
+resource.selectedOptions = [{ value: "3", dataset: { resourceIdentifier: "orders-api" } }];
+resource.fire("change");
+const permission = f.querySelector("[data-permission-select]");
+snap(permission);
+document.getElementById("permissionsSelect").selectedOptions = [{ value: "9", dataset: { description: "Read orders (v2)" } }];
+permission.fire("change");
+snap(hint);
+document.getElementById("permissionsSelect").selectedOptions = [{ value: "", dataset: {} }];
+permission.fire("change");
+snap(hint);`
+	cases := []rowsCase{
+		{Name: "permission-list.js", Dir: "rtl", Answers: permissions, Steps: grantSteps,
+			forms: map[string]map[string]string{"permissionListForm": {"choosePermission": "Choose a permission"}}},
+		{Name: "permission-list.js", Answers: permissions, Steps: grantSteps,
+			forms: map[string]map[string]string{"permissionListForm": {"choosePermission": "Choose a permission"}}},
+		{Name: "user-groups.js", Dir: "rtl", Steps: `const f = document.getElementById("groupListForm");
+const select = f.querySelector("[data-group-select]");
+select.selectedOptions = [{ value: "7", dataset: { description: "Site admins (v2)" } }];
+select.fire("change");
+snap(f.querySelector("[data-group-description]"));
+select.selectedOptions = [{ value: "", dataset: {} }];
+select.fire("change");
+snap(f.querySelector("[data-group-description]"));`},
+		{Name: "introspection-resources.js", Dir: "rtl", Steps: `const f = document.getElementById("introspectionListForm");
+const select = f.querySelector("[data-resource-select]");
+select.selectedOptions = [{ value: "3", dataset: { description: "واجهة الطلبات" } }];
+select.fire("change");
+snap(f.querySelector("[data-resource-description]"));
+select.selectedOptions = [{ value: "", dataset: {} }];
+select.fire("change");
+snap(f.querySelector("[data-resource-description]"));`},
+	}
+
+	snaps := runRows(t, cases)
+
+	options := func(first, second string) []string {
+		return []string{"<option>Choose a permission</option>", "<option>" + first + "</option>", "<option>" + second + "</option>"}
+	}
+	for i, want := range [][][]string{
+		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {"<bdi>Read orders (v2)</bdi>"}, {}},
+		{options("read-orders – قراءة الطلبات", "write-orders"), {"<bdi>Read orders (v2)</bdi>"}, {}},
+		{{"<bdi>Site admins (v2)</bdi>"}, {}},
+		{{"<bdi>واجهة الطلبات</bdi>"}, {}},
+	} {
+		assert.Equal(t, want, snaps[i], "%s, %s", cases[i].Name, map[bool]string{true: "right to left", false: "left to right"}[cases[i].Dir == "rtl"])
 	}
 }

@@ -47,9 +47,12 @@ function clearGroupRefusal() {
   groupSelect.removeAttribute("aria-invalid");
 }
 
+// showGroupDescription writes the chosen group's description under the field, isolated in a <bdi>
+// as the templates show a description (#936 decision 4).
 function showGroupDescription() {
   const option = groupSelect.selectedOptions[0];
-  groupHint.textContent = option && option.value !== "" ? option.dataset.description || "" : "";
+  const description = option && option.value !== "" ? option.dataset.description || "" : "";
+  groupHint.replaceChildren(...(description ? [isolatedText(description)] : []));
 }
 
 // The row a group is drawn in, built with DOM calls, so its identifier is shown as text (#120), left

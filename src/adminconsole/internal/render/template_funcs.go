@@ -17,7 +17,7 @@ import (
 )
 
 // This file is one of two. The auth server's copy declares the six entries its templates call --
-// T, Lang, Dir, Isolate, args and versionComment -- and the twenty-eight below include those six. The one map
+// T, Lang, Dir, Isolate, args and versionComment -- and the twenty-nine below include those six. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).

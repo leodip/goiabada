@@ -48,8 +48,9 @@ func refPhoneCountry(ctx context.Context, emoji, alpha2, callingCode, fallback s
 // refTimezone returns the timezone display label keyed by IANA zone ID,
 // assembled as "<country> - <zone>[ - <comments>]". The country name is
 // rendered in the active locale via CLDR; the zone identifier and IANA
-// comments stay in their original (English) form. The zone identifier is
-// isolated, as refPhoneCountry's calling code is, so "Etc/GMT+3" holds together.
+// comments stay in their original (English) form. The zone identifier and the
+// comments are isolated, as refPhoneCountry's calling code is, so "Etc/GMT+3"
+// holds together and a comment's closing parenthesis stays at its end.
 //
 // countryCode is the ISO 3166-1 alpha-2 code from the timezones table;
 // countryName is the English name kept as a final fallback when CLDR has no
@@ -58,7 +59,7 @@ func refTimezone(ctx context.Context, zoneID, countryCode, countryName, comments
 	name := localizedRegionName(ctx, countryCode, countryName)
 	out := name + " - " + i18n.Isolate(ctx, zoneID)
 	if comments != "" {
-		out += " - " + comments
+		out += " - " + i18n.Isolate(ctx, comments)
 	}
 	return out
 }

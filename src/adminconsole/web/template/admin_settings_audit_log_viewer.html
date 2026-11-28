@@ -25,7 +25,7 @@
     <select class="control" id="auditEventFilter" name="auditEvent" data-searchable>
       <option value="">{{ T $.ctx "adminconsole.admin_settings.audit_log_viewer.all_events" }}</option>
       {{ range .auditEventTypes }}
-      <option value="{{ . }}"{{ if eq $.selectedEvent . }} selected{{ end }}>{{ . }}</option>
+      <option value="{{ . }}"{{ if eq $.selectedEvent . }} selected{{ end }}>{{ Isolate $.ctx . }}</option>
       {{ end }}
     </select>
   </div>

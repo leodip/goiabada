@@ -68,24 +68,27 @@ function shorten(text, max) {
 }
 
 // showChoiceDescriptions writes, under each field marked data-choice-description-for, the chosen
-// option's description whole, which its label carries shortened.
+// option's description whole, which its label carries shortened, isolated in a <bdi> as the
+// templates show a description (#936 decision 4).
 function showChoiceDescriptions() {
   permissionForm.querySelectorAll("[data-choice-description-for]").forEach(function (hint) {
     const select = document.getElementById(hint.dataset.choiceDescriptionFor);
     const option = select.selectedOptions[0];
-    hint.textContent = option && option.value !== "" ? option.dataset.description || "" : "";
+    const description = option && option.value !== "" ? option.dataset.description || "" : "";
+    hint.replaceChildren(...(description ? [isolatedText(description)] : []));
   });
 }
 
 // setPermissions fills the permission field with permissions of the resource resourceIdentifier
 // names, after the option asking for one, each labelled with its identifier and its description
-// shortened and carrying its resource's identifier, and disables it while there are none to choose.
+// shortened, the label isolated as the template isolates a resource's (isolateInSentence, #936), and
+// carrying its resource's identifier, and disables it while there are none to choose.
 function setPermissions(permissions, resourceIdentifier) {
   const placeholder = new Option(permissionForm.dataset.choosePermission, "");
   const options = permissions.map(function (permission) {
     const description = (permission.description || "").trim();
     const label = description ? permission.permissionIdentifier + " – " + shorten(description, 50) : permission.permissionIdentifier;
-    const option = new Option(label, String(permission.id));
+    const option = new Option(isolateInSentence(label), String(permission.id));
     option.dataset.permissionIdentifier = permission.permissionIdentifier;
     option.dataset.resourceIdentifier = resourceIdentifier;
     option.dataset.description = description;

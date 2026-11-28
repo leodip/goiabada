@@ -1556,7 +1556,7 @@
   }
 
   /* A page that reports rather than asks: an icon over the title, both centered as its headline,
-     and the message under them, read left to right as the forms' fields are. */
+     and the message under them, start-aligned as the forms' fields are. */
 
   .auth-status > .auth-title {
     margin-bottom: 0.75rem;

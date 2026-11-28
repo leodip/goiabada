@@ -306,7 +306,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   label and body, its preview's subject and plain-text part, all in the edited language whatever
   the console's, and each footer link label of a language in the brand editor. In a `<title>`, an attribute or an `<option>`, which hold
   no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
-  timezone labels isolate their calling code and zone id the same way. `form_post.html`, which
+  timezone labels isolate their calling code, zone id and zone comments the same way, and a
+  searchable select matches its options with those isolate characters left out. `form_post.html`, which
   has no template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain
   number is not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each
   auth server page's values to their marking in every built-in language and right to left, and
@@ -441,7 +442,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the app name above the body stay out of it. A block element is a paragraph and `<br>` a line
   break; a link is its URL, or its label then `<URL>` when they differ. A `<span>` or `<p>` of
   `dir` `ltr` or `rtl`, a value a right-to-left email sets apart, is isolated by its letters with
-  `i18n.IsolateValue`, as the subject's values are. The button's table carries
+  `i18n.IsolateValue`, as the subject's values are; in an email whose `<html>` is right to left a
+  link's URL, or its `<URL>` after a label, is isolated too, and a span holding a link with a
+  right-to-left label isolates the label and the `<URL>` apart. The button's table carries
   `data-email-button`, which the sender leaves out, the URL under it being in the text already.
 - **Email templates**: every email is sent from its built-in definition, and has no template file and
   no catalog message (#818). Its definition in `internal/emailtemplate`

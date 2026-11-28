@@ -29,7 +29,7 @@
   <section class="panel-body stacked" aria-labelledby="text-title">
     <h2 class="panel-title" id="text-title">{{ T $.ctx "adminconsole.admin_legal_documents.version.text_title" }}</h2>
     <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
-    <div class="legal-text" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="version-markdown"></div>
+    <div class="legal-text" dir="auto" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="version-markdown"></div>
     <script type="application/json" id="version-markdown">{{ .version.Markdown }}</script>
   </section>
   <section class="panel-body stacked" aria-labelledby="markdown-title">
