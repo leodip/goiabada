@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.account.applications.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.account.applications.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}account-applications{{end}}
 {{define "menu"}}{{ template "account_menu" . }}{{end}}
 {{define "head"}}
@@ -34,10 +34,10 @@
       {{ range .clients }}
       <tr>
         <td class="cell-wrap">
-          <span class="font-semibold">{{ .ClientName }}</span>
+          <span class="font-semibold"><bdi>{{ .ClientName }}</bdi></span>
           {{ if .ClientNameUnverified }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.account.applications.unverified_tag" }}</span>
           <span class="cell-secondary">{{ T $.ctx "adminconsole.account.applications.unverified_note" }}</span>
-          {{ else if .ClientDescription }}<span class="cell-secondary">{{ .ClientDescription }}</span>{{ end }}
+          {{ else if .ClientDescription }}<span class="cell-secondary"><bdi>{{ .ClientDescription }}</bdi></span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.account.applications.col_access" }}">
           <div class="grid gap-3">
@@ -46,7 +46,7 @@
               <span class="block text-sm text-ink-muted" id="consent-scope-{{ .ClientID }}">{{ T $.ctx "adminconsole.account.applications.consent_scope_label" }}</span>
               <ul class="grid gap-2" aria-labelledby="consent-scope-{{ .ClientID }}">
                 {{ range ScopeList $.ctx .ConsentScope }}
-                <li class="grid gap-0.5">{{ with .Description }}<span>{{ . }}</span>{{ end }}<span class="code-hint">{{ .Scope }}</span></li>
+                <li class="grid gap-0.5">{{ with .Description }}<span><bdi>{{ . }}</bdi></span>{{ end }}<span class="code-hint" dir="ltr">{{ .Scope }}</span></li>
                 {{ end }}
               </ul>
             </div>
@@ -56,14 +56,14 @@
               <span class="block text-sm text-ink-muted" id="grant-scope-{{ .ClientID }}">{{ T $.ctx "adminconsole.account.applications.grant_scope_label" }}</span>
               <ul class="grid gap-2" aria-labelledby="grant-scope-{{ .ClientID }}">
                 {{ range ScopeList $.ctx .GrantScope }}
-                <li class="grid gap-0.5">{{ with .Description }}<span>{{ . }}</span>{{ end }}<span class="code-hint">{{ .Scope }}</span></li>
+                <li class="grid gap-0.5">{{ with .Description }}<span><bdi>{{ . }}</bdi></span>{{ end }}<span class="code-hint" dir="ltr">{{ .Scope }}</span></li>
                 {{ end }}
               </ul>
             </div>
             {{ end }}
           </div>
         </td>
-        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.account.applications.col_consent" }}">{{ if .HasConsent }}{{ DateTime $.ctx .GrantedAt }}{{ else }}{{ T $.ctx "adminconsole.account.applications.consent_not_asked" }}{{ end }}</td>
+        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.account.applications.col_consent" }}">{{ if .HasConsent }}{{ with DateTime $.ctx .GrantedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}{{ else }}{{ T $.ctx "adminconsole.account.applications.consent_not_asked" }}{{ end }}</td>
         <td class="cell-actions">
           {{ if .IsCurrent }}
           <span class="tag tag-note">{{ T $.ctx "adminconsole.account.applications.current_tag" }}</span>

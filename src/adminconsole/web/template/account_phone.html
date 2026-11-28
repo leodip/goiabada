@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.account.phone.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.account.phone.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}account-phone{{end}}
 {{define "menu"}}{{ template "account_menu" . }}{{end}}
 {{define "head"}}{{end}}
@@ -42,7 +42,7 @@
 
       <div class="field">
         <label class="field-label" for="phoneNumber">{{ T $.ctx "adminconsole.account.phone.field.number" }}</label>
-        <input class="control" id="phoneNumber" type="text" name="phoneNumber" inputmode="tel" value="{{ .phoneNumber }}" autocomplete="tel-national"
+        <input class="control" id="phoneNumber" type="text" dir="ltr" name="phoneNumber" inputmode="tel" value="{{ .phoneNumber }}" autocomplete="tel-national"
           {{- if .error }}{{ if eq .errorField "phoneNumber" }} aria-invalid="true" autofocus{{ end }}{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "phoneNumber" }}phone-error {{ end }}{{ end }}phoneNumberHint">
         <p class="field-hint" id="phoneNumberHint">{{ T $.ctx "adminconsole.account.phone.field.number_hint" }}</p>
       </div>

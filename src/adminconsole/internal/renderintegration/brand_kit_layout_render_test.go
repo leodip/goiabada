@@ -134,7 +134,7 @@ type brandMark struct {
 
 var (
 	cardLogoRe        = regexp.MustCompile(`(?s)<div class="auth-logo">(.*?)</div>`)
-	cardNameRe        = regexp.MustCompile(`<p class="auth-brand">([^<]*)</p>`)
+	cardNameRe        = regexp.MustCompile(`<p class="auth-brand"><bdi>([^<]*)</bdi></p>`)
 	headerBrandLinkRe = regexp.MustCompile(`(?s)<a class="app-header-brand" href="/">(.*?)</a>`)
 	sidebarBrandRe    = regexp.MustCompile(`(?s)<a class="sidebar-brand" href="/">(.*?)</a>`)
 	imgRe             = regexp.MustCompile(`<img [^>]*>`)

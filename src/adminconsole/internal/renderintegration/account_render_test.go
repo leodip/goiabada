@@ -364,7 +364,7 @@ func TestRender_SessionPagesTooltipTheRawUserAgent(t *testing.T) {
 			out := renderMenuPage(t, tc.page, tc.bind)
 
 			// The tooltip is on the Device cell, which is also what carries the labels.
-			assert.Regexpf(t, `<td(?: [a-z-]+="[^"]*")* title="`+regexp.QuoteMeta(escaped)+`">\s*Chrome 120 Desktop Linux`, out,
+			assert.Regexpf(t, `<td(?: [a-z-]+="[^"]*")* title="`+regexp.QuoteMeta(escaped)+`">\s*(?:<bdi>)?Chrome 120 Desktop Linux`, out,
 				"%s: the Device cell carries no User-Agent tooltip", tc.page)
 
 			// And the header never reaches the page as markup. Counting the escaped form is
@@ -397,8 +397,13 @@ func TestRender_SessionPagesLocalizeTheTimestampCells(t *testing.T) {
 	const layout = "02/01/2006 15:04"
 	// Each page's cells are a list's, labelled for the stacked cards, the phrase beneath the
 	// instant.
-	startedCell := `">` + started.Format(layout) + "<span class=\"cell-secondary cell-since\">há\u00a03\u00a0dias</span></td>"
-	lastAccessedCell := `">` + lastAccessed.Format(layout) + "<span class=\"cell-secondary cell-since\">há\u00a05\u00a0minutos</span></td>"
+	// The account page shows each date left to right in a <bdi dir="ltr"> (#936 decision 3).
+	cell := func(marked bool, date, since string) string {
+		if marked {
+			date = `<bdi dir="ltr">` + date + `</bdi>`
+		}
+		return `">` + date + "<span class=\"cell-secondary cell-since\">" + since + "</span></td>"
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -441,8 +446,9 @@ func TestRender_SessionPagesLocalizeTheTimestampCells(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := renderMenuPage(t, tc.page, tc.bind)
 
-			assert.Containsf(t, out, startedCell, "%s: the Started cell is not localized", tc.page)
-			assert.Containsf(t, out, lastAccessedCell,
+			marked := tc.page == "/account_user_sessions.html"
+			assert.Containsf(t, out, cell(marked, started.Format(layout), "há\u00a03\u00a0dias"), "%s: the Started cell is not localized", tc.page)
+			assert.Containsf(t, out, cell(marked, lastAccessed.Format(layout), "há\u00a05\u00a0minutos"),
 				"%s: the Last accessed cell is not localized", tc.page)
 
 			assert.NotContains(t, out, started.Format(time.RFC1123),
@@ -617,7 +623,7 @@ func TestRender_ConsentPagesLocalizeTheGrantedAtCell(t *testing.T) {
 		{
 			name: "account",
 			page: "/account_applications.html",
-			cell: `<td class="sm:whitespace-nowrap" data-label="Consentimento">16/09/2026 12:00</td>`,
+			cell: `<td class="sm:whitespace-nowrap" data-label="Consentimento"><bdi dir="ltr">16/09/2026 12:00</bdi></td>`,
 			bind: map[string]interface{}{
 				"clients": []render.ConnectedClientInfo{{
 					ClientID: 1, Client: "web-app", ClientDescription: "The web app",
@@ -662,9 +668,9 @@ func TestRender_AccountPagesNameApplicationsAsTheConsentScreenDid(t *testing.T) 
 			{ClientID: 2, Client: "dcr_a3f9", ClientName: "Payroll Portal", ClientNameUnverified: true, GrantScope: "openid"},
 		},
 	})
-	assert.Contains(t, consents, `<span class="font-semibold">Customer portal</span>`)
-	assert.Contains(t, consents, `<span class="cell-secondary">Orders and invoices</span>`)
-	assert.Contains(t, consents, `<span class="font-semibold">Payroll Portal</span>`+"\n"+
+	assert.Contains(t, consents, `<span class="font-semibold"><bdi>Customer portal</bdi></span>`)
+	assert.Contains(t, consents, `<span class="cell-secondary"><bdi>Orders and invoices</bdi></span>`)
+	assert.Contains(t, consents, `<span class="font-semibold"><bdi>Payroll Portal</bdi></span>`+"\n"+
 		`          <span class="tag tag-caution ms-1">Não verificado</span>`)
 	assert.Contains(t, consents, `<span class="cell-secondary">Este aplicativo se registrou sozinho e não foi verificado.</span>`)
 	assert.NotContains(t, consents, "dcr_a3f9")
@@ -677,7 +683,7 @@ func TestRender_AccountPagesNameApplicationsAsTheConsentScreenDid(t *testing.T) 
 			ClientNames: []render.ClientName{{Name: "Customer portal"}, {Name: "Payroll Portal", Unverified: true}},
 		}},
 	})
-	assert.Contains(t, sessions, `<li>Customer portal</li><li>Payroll Portal<span class="tag tag-caution ms-1">Não verificado</span></li>`)
+	assert.Contains(t, sessions, `<li><bdi>Customer portal</bdi></li><li><bdi>Payroll Portal</bdi><span class="tag tag-caution ms-1">Não verificado</span></li>`)
 	assert.NotContains(t, sessions, "dcr_a3f9")
 }
 

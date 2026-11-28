@@ -287,7 +287,7 @@ func TestRender_AdminClientSettings_ARefusedSaveKeepsTheStoredClient(t *testing.
 	assert.Contains(t, out, refusal)
 
 	assert.Contains(t, out, `<title>Configurações – portal – Test</title>`, "the page title names the stored client")
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title">portal</h1>`, "and so does its heading")
+	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "and so does its heading")
 	assert.NotContains(t, out, `>portal-renamed</h1>`)
 
 	input := identifierInputRe.FindString(out)

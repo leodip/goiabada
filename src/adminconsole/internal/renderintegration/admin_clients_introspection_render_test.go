@@ -226,7 +226,7 @@ func TestRender_AdminClientIntrospection_AConfidentialClientsList(t *testing.T) 
 	out := serveClientTab(t, clientTabs(t, pages)["introspection"], "introspection", "en")
 
 	assert.Contains(t, out, `<title>Introspection – orders-backend – Test</title>`)
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title">orders-backend</h1>`)
+	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">orders-backend</bdi></h1>`)
 	assert.Contains(t, out, `id="introspectionListForm"`)
 	assert.Contains(t, out, `data-save-url="/admin/clients/7/introspection" data-list-key="resourceIds" data-expected-key="expectedResourceIds"`)
 	assert.Contains(t, out, `src="/static/pages/introspection-resources.js`)

@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.account.email.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.account.email.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}account-email{{end}}
 {{define "menu"}}{{ template "account_menu" . }}{{end}}
 {{define "head"}}{{end}}
@@ -31,17 +31,17 @@
     </div>
     {{ end }}
 
-    <input type="email" value="{{ .accountEmail }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>
+    <input type="email" dir="ltr" value="{{ .accountEmail }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>
 
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="email">{{ T $.ctx "adminconsole.account.email.field.email" }}</label>
-        <input class="control" id="email" type="email" name="email" value="{{ .email }}" autocomplete="email" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="email-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="email" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="email-error" autofocus{{ end }}{{ end }}>
       </div>
 
       <div class="field">
         <label class="field-label" for="emailConfirmation">{{ T $.ctx "adminconsole.account.email.field.email_confirmation" }}</label>
-        <input class="control" id="emailConfirmation" type="email" name="emailConfirmation" value="{{ .emailConfirmation }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "emailConfirmation" }} aria-invalid="true" aria-describedby="email-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="emailConfirmation" type="email" dir="ltr" name="emailConfirmation" value="{{ .emailConfirmation }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "emailConfirmation" }} aria-invalid="true" aria-describedby="email-error" autofocus{{ end }}{{ end }}>
       </div>
 
       <div class="field">

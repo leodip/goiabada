@@ -318,11 +318,11 @@ func TestRender_AdminSettingsBrandingFormDrawsThePreview(t *testing.T) {
 				// A refused sign-in, in the sign-in page's own words: the app name, the title, the
 				// lead, the missing password said in a danger notice, the address filled, the
 				// password marked invalid with no error line, Cancel beside Sign in, and the link.
-				assert.Contains(t, sample, `<p class="auth-brand">Test</p>`)
+				assert.Contains(t, sample, `<p class="auth-brand"><bdi>Test</bdi></p>`)
 				assert.Contains(t, sample, `<p class="auth-title">Entrar</p>`)
 				assert.Contains(t, sample, `<p class="auth-lead">Digite seu e-mail e sua senha para continuar.</p>`)
 				assert.Regexp(t, `(?s)<div class="notice notice-danger">\s*<svg[^>]*>.*</svg>\s*<p>A senha é obrigatória\.</p>`, sample)
-				assert.Regexp(t, `<span class="field-label">E-mail</span>\s*<span class="control">alex@example\.com</span>`, sample)
+				assert.Regexp(t, `<span class="field-label">E-mail</span>\s*<span class="control" dir="ltr">alex@example\.com</span>`, sample)
 				assert.Regexp(t, `<span class="field-label">Senha</span>\s*<span class="control" aria-invalid="true"></span>`, sample)
 				assert.Contains(t, sample, `<span class="text-link">Esqueceu sua senha?</span>`)
 				assert.NotContains(t, sample, "field-error", "a sign-in page draws no error line under a field")
@@ -346,7 +346,7 @@ func TestRender_AdminSettingsBrandingFormDrawsThePreview(t *testing.T) {
 					`(?s)<span class="link-row brand-sample-hover">\s*<svg[^>]*>.*?</svg>\s*<span class="link-row-text">\s*` +
 						`<span class="link-row-title">Sua conta</span>\s*<span class="link-row-hint">Perfil, e-mail e senha</span>\s*</span>\s*<svg[^>]*>.*?</svg>\s*</span>`,
 					`<span class="nav-link" aria-current="page">Sessões</span>`,
-					`<span class="control brand-sample-focus">alex@example\.com</span>`,
+					`<span class="control brand-sample-focus" dir="ltr">alex@example\.com</span>`,
 					`<div class="brand-sample-buttons">\s*<span class="button button-sm button-primary">Salvar</span>\s*` +
 						`<span class="button button-sm button-primary brand-sample-hover">Salvar</span>\s*` +
 						`<span class="button button-sm button-danger">Excluir</span>\s*` +

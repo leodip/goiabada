@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.account.delete.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.account.delete.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}account-delete{{end}}
 {{define "menu"}}{{ template "account_menu" . }}{{end}}
 {{define "head"}}
@@ -36,7 +36,7 @@
     <p><strong>{{ T $.ctx "adminconsole.account.delete.deleted_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.deleted" }}</p>
     <p><strong>{{ T $.ctx "adminconsole.account.delete.kept_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.kept" }}</p>
 
-    {{ with .loggedInUser }}<input type="email" value="{{ .Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
+    {{ with .loggedInUser }}<input type="email" dir="ltr" value="{{ .Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
 
     <div class="form-grid">
       <div class="field">
@@ -49,11 +49,11 @@
       {{ if .otpEnabled }}
       <div class="field" id="otp-field"{{ if .useRecoveryCode }} hidden{{ end }}>
         <label class="field-label" for="otp">{{ T $.ctx "adminconsole.account.delete.field.otp" }}</label>
-        <input class="control control-mono" id="otp" type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if .useRecoveryCode }} disabled{{ end }}>
+        <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if .useRecoveryCode }} disabled{{ end }}>
       </div>
       <div class="field" id="recovery-code-field"{{ if not .useRecoveryCode }} hidden{{ end }}>
         <label class="field-label" for="recoveryCode">{{ T $.ctx "adminconsole.account.delete.field.recovery_code" }}</label>
-        <input class="control control-mono" id="recoveryCode" type="text" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "recoveryCode" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if not .useRecoveryCode }} disabled{{ end }}>
+        <input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "recoveryCode" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if not .useRecoveryCode }} disabled{{ end }}>
       </div>
       <div>
         <button class="button button-quiet button-sm" type="button" data-second-factor-toggle data-use-recovery-code="{{ T $.ctx "adminconsole.account.delete.use_recovery_code" }}" data-use-authenticator="{{ T $.ctx "adminconsole.account.delete.use_authenticator" }}" hidden>{{ if .useRecoveryCode }}{{ T $.ctx "adminconsole.account.delete.use_authenticator" }}{{ else }}{{ T $.ctx "adminconsole.account.delete.use_recovery_code" }}{{ end }}</button>

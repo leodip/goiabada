@@ -16,11 +16,11 @@
 {{- /* brand_logo in the app name's place, while the brand's switch hides the name's text: its alt is
      the app name (#813 decision 5). */ -}}
 {{- if and .brandDarkLogo (eq .brandDataTheme "dark") -}}
-<img src="{{ .brandDarkLogo }}" alt="{{ .appName }}">
+<img src="{{ .brandDarkLogo }}" alt="{{ Isolate $.ctx .appName }}">
 {{- else if and .brandDarkLogo (not .brandDataTheme) -}}
-<picture><source srcset="{{ .brandDarkLogo }}" media="(prefers-color-scheme: dark)"><img src="{{ .brandLogo }}" alt="{{ .appName }}"></picture>
+<picture><source srcset="{{ .brandDarkLogo }}" media="(prefers-color-scheme: dark)"><img src="{{ .brandLogo }}" alt="{{ Isolate $.ctx .appName }}"></picture>
 {{- else -}}
-<img src="{{ .brandLogo }}" alt="{{ .appName }}">
+<img src="{{ .brandLogo }}" alt="{{ Isolate $.ctx .appName }}">
 {{- end -}}
 {{end}}
 
@@ -32,6 +32,6 @@
 <span class="app-brand-logo">{{ template "brand_logo_named" . }}</span>
 {{- else -}}
 {{- if .brandLogo }}<span class="app-brand-logo">{{ template "brand_logo" . }}</span>{{ end -}}
-<span class="app-brand-name">{{ .appName }}</span>
+<span class="app-brand-name"><bdi>{{ .appName }}</bdi></span>
 {{- end -}}
 {{end}}

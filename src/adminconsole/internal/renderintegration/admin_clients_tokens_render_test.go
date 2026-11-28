@@ -148,7 +148,7 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 		adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient),
 		http.MethodGet, nil)
 
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title">portal</h1>`)
+	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`)
 	assert.Equal(t, "300", durationValue(t, out, "tokenExpirationInSeconds"))
 	assert.Equal(t, "3600", durationValue(t, out, "refreshTokenOfflineIdleTimeoutInSeconds"))
 	assert.Equal(t, "86400", durationValue(t, out, "refreshTokenOfflineMaxLifetimeInSeconds"))
@@ -208,7 +208,7 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 
 			assert.Equal(t, tc.wantSaved, apiClient.saved)
 			assert.Contains(t, out, `<p>`+tc.message+`</p>`)
-			assert.Contains(t, out, `<h1 class="page-title" id="page-title">portal</h1>`, "the page heading names the stored client")
+			assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "the page heading names the stored client")
 
 			assert.Equal(t, tc.expiration, durationValue(t, out, "tokenExpirationInSeconds"))
 			assert.Equal(t, tc.idle, durationValue(t, out, "refreshTokenOfflineIdleTimeoutInSeconds"))

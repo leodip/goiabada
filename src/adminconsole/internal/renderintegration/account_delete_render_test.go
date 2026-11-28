@@ -90,8 +90,8 @@ func TestRender_AccountDelete_SaysWhatIsDeletedAndWhatIsNot(t *testing.T) {
 // code instead shows the recovery code field in its place. The field not shown is disabled, so the
 // form posts only the one the user chose; with JavaScript off, the choice is never offered.
 func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
-	codeField := regexp.MustCompile(`<div class="field" id="otp-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="otp" type="text" name="otp" inputmode="numeric" autocomplete="one-time-code"[^>]*?( disabled)?>`)
-	recoveryField := regexp.MustCompile(`<div class="field" id="recovery-code-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="recoveryCode" type="text" name="recoveryCode" autocomplete="off"[^>]*?( disabled)?>`)
+	codeField := regexp.MustCompile(`<div class="field" id="otp-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code"[^>]*?( disabled)?>`)
+	recoveryField := regexp.MustCompile(`<div class="field" id="recovery-code-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off"[^>]*?( disabled)?>`)
 
 	for _, useRecoveryCode := range []bool{false, true} {
 		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": useRecoveryCode})
