@@ -18,7 +18,10 @@ import (
 // isolating the duration by its own letters on a right-to-left page. They were rendered by the
 // server with a token in the duration's place, which a right-to-left page isolated left to right
 // before the script put an Arabic duration inside it (#667 decision 17). In every built-in
-// language each reads as it did; the sentences below are written out as the pages wrote them.
+// language each reads as it did; the sentences below are written out as the pages wrote them. On an
+// Arabic page, read right to left, the browser's Arabic duration stands after a colon or in brackets,
+// inside U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, never a left-to-right
+// isolate, so its words keep their order.
 
 // verificationWaitRun is the program TestEmailVerificationJS_TheWaitIsTheScriptStringFilled runs
 // under Node: for each case it loads the served utils.js and the email verification page's script
@@ -84,12 +87,17 @@ type verificationWaitCase struct {
 }
 
 // builtInLanguages are the catalog tags of the built-in languages, as data-catalog-lang names them.
-var builtInLanguages = []string{"en", "pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "hi", "ja", "ko", "zh-Hans"}
+var builtInLanguages = []string{"en", "ar", "pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "hi", "ja", "ko", "zh-Hans"}
+
+func TestBuiltInLanguages_AreTheBuiltInCatalogs(t *testing.T) {
+	assert.ElementsMatch(t, i18n.CatalogTags(), builtInLanguages)
+}
 
 func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
 	// The wait each built-in language's page says for 4 minutes and 20 seconds.
 	want := map[string]string{
 		"en":      "Wait 4 minutes, 20 seconds before asking for another code.",
+		"ar":      "مدة الانتظار قبل طلب رمز آخر: " + jsFSI + "4 دقائق و20 ثانية" + jsPDI + ".",
 		"pt-BR":   "Aguarde 4 minutos e 20 segundos antes de pedir outro código.",
 		"es":      "Espera 4 minutos y 20 segundos antes de solicitar otro código.",
 		"fr":      "Patientez 4 minutes et 20 secondes avant de demander un nouveau code.",
@@ -106,7 +114,7 @@ func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
 	var cases []verificationWaitCase
 	for _, lang := range builtInLanguages {
 		ctx := i18n.WithLocale(context.Background(), true, lang)
-		cases = append(cases, verificationWaitCase{CatalogLang: lang, Dir: "ltr", Strings: scriptStringsIn(ctx),
+		cases = append(cases, verificationWaitCase{CatalogLang: lang, Dir: i18n.Direction(lang), Strings: scriptStringsIn(ctx),
 			WaitInSeconds: 260, want: want[lang]})
 	}
 	// On a right-to-left page the duration stands in U+2068 FIRST STRONG ISOLATE and U+2069 POP
@@ -145,6 +153,7 @@ func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
 func TestUtilsJS_TheTokenHintIsTheScriptStringFilled(t *testing.T) {
 	want := map[string]string{
 		"en":      "Uses the global setting (1 hour, 30 minutes)",
+		"ar":      "يستخدم الإعداد العام (" + jsFSI + "ساعة و30 دقيقة" + jsPDI + ")",
 		"pt-BR":   "Usa a configuração global (1 hora e 30 minutos)",
 		"es":      "Usa la configuración global (1 hora y 30 minutos)",
 		"fr":      "Utilise le paramètre global (1 heure et 30 minutes)",
@@ -167,7 +176,7 @@ func TestUtilsJS_TheTokenHintIsTheScriptStringFilled(t *testing.T) {
 		})
 		require.NoError(t, err)
 		c := describeIn(lang, `"0"`, string(messages), want[lang]).with(scriptStringsIn(ctx))
-		c.Dir = "ltr"
+		c.Dir = i18n.Direction(lang)
 		cases = append(cases, c)
 	}
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})

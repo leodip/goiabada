@@ -86,6 +86,10 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",
 			"अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:", "यह लिंक 5 मिनट में समाप्त हो जाएगा।"},
 		{"zh-Hans", "重置密码", "重置密码", "Ana，您好：", "您可以点击下面的链接重置密码：", "该链接将在5分钟后过期。"},
+		// Arabic, read right to left, sets each value apart in a span of its direction: the name and
+		// the URL left to right, the lifetime, written in Arabic, right to left (#936 decision 5).
+		{"ar", "إعادة تعيين كلمة المرور", "إعادة تعيين كلمة المرور", `مرحبًا <span dir="ltr">Ana</span>،`,
+			"يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:", `تنتهي صلاحية الرابط خلال <span dir="rtl">5 دقائق</span>.`},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			text := PasswordResetLink.BuiltIn[tc.lang]
@@ -100,7 +104,7 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			assert.Contains(t, body, "<p>"+tc.sentence+"</p>\n")
 			assert.Contains(t, body, "<p>"+tc.expiry+"</p>\n")
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
-			assert.Contains(t, body, "<p>"+linkTo(escapedLink, escapedLink)+"</p>", "the URL is written out, to copy")
+			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, "<strong>", "the warning sentence stays bold")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
@@ -1077,6 +1081,15 @@ func TestStrayVowelMark(t *testing.T) {
 // in Japanese and Simplified Chinese, which close with no phrase (#662 decision 3, #663 decision 5),
 // the app name alone in its paragraph. In Arabic, read right to left, the app name is set apart in a
 // span of its own direction (#936 decision 5).
+// writtenLink is the link to the reset page as an email in lang writes it out, to copy: drawn as a
+// link to itself, and in Arabic, read right to left, set apart left to right around its <a>.
+func writtenLink(lang string) string {
+	if lang == "ar" {
+		return `<span dir="ltr">` + linkTo(escapedLink, escapedLink) + `</span>`
+	}
+	return linkTo(escapedLink, escapedLink)
+}
+
 func signature(lang string) string {
 	switch lang {
 	case "ja", "zh-Hans":
@@ -1193,6 +1206,47 @@ func TestBuiltIns_HindiGreetsByNameAndClosesWithThanks(t *testing.T) {
 			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
 			if offersName {
 				assert.True(t, strings.HasPrefix(body, "<p>नमस्ते Ana,</p>\n"), body)
+			}
+		})
+	}
+}
+
+// Every Arabic email that offers {{name}} opens "مرحبًا {{name}}،" alone in its first paragraph, the
+// name set apart in a span of its direction and the Arabic comma after it, and the two that open
+// "Hello," in English open "مرحبًا،"; the welcome and test emails open with their text. Every email
+// but the test email closes "مع أطيب التحيات،" on its own line with the app name on the next, in
+// one paragraph, and each bold sentence is drawn bold, never as asterisks (#667 decision 4).
+func TestBuiltIns_ArabicGreetsByNameAndClosesWithBestRegards(t *testing.T) {
+	leila := testValues
+	leila.Name = "ليلى حداد"
+	for _, email := range BuiltIns() {
+		t.Run(email.ID, func(t *testing.T) {
+			text, ok := email.BuiltIn["ar"]
+			require.Truef(t, ok, "%s has Arabic text", email.ID)
+			offersName := slices.ContainsFunc(email.Placeholders, func(p Placeholder) bool { return p.Name == Name })
+			first, _, _ := strings.Cut(text.Body, "\n")
+			switch {
+			case offersName:
+				assert.Equal(t, "مرحبًا {{name}}،", first)
+			case email.ID == "activation_link" || email.ID == "registration_existing_account":
+				assert.Equal(t, "مرحبًا،", first)
+			default:
+				assert.NotContains(t, first, "مرحبًا", "the welcome and test emails open with their text")
+			}
+
+			rendered, err := email.Render("ar", text, leila, testLook)
+			require.NoError(t, err)
+			body := string(rendered.Body)
+			if email.ID == "test" { // which, as in English, does not close
+				assert.NotContains(t, text.Body, "مع أطيب التحيات")
+			} else {
+				assert.True(t, strings.HasSuffix(text.Body, "\n\nمع أطيب التحيات،\n{{app_name}}"), "closes above the app name: %q", text.Body)
+				assert.True(t, strings.HasSuffix(body, "<p>مع أطيب التحيات،<br>\n<span dir=\"ltr\">Acme Portal</span></p>\n"), body)
+			}
+			assert.NotContains(t, body, "*", "every bold sentence is drawn bold")
+			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
+			if offersName {
+				assert.True(t, strings.HasPrefix(body, "<p>مرحبًا <span dir=\"rtl\">ليلى حداد</span>،</p>\n"), body)
 			}
 		})
 	}

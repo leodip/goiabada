@@ -221,7 +221,7 @@ func TestKorean_AKoreanEmailsBodyBreaksAtSpaces(t *testing.T) {
 		return styleOf(cell)
 	}
 
-	for _, locale := range []string{"ko", "ko-KR", "ko-KP", "en", "de", "es", "fr", "hi", "hi-IN", "id", "it", "ja", "pl", "pt-BR", "ru", "zh-Hans", "sv"} {
+	for _, locale := range []string{"ko", "ko-KR", "ko-KP", "en", "ar", "ar-EG", "de", "es", "fr", "hi", "hi-IN", "id", "it", "ja", "pl", "pt-BR", "ru", "zh-Hans", "sv"} {
 		t.Run(locale, func(t *testing.T) {
 			style := bodyCell(t, renderDefinition(t, emailtemplate.PasswordResetLink, locale, nil).HTML)
 			want, korean := "", strings.HasPrefix(locale, "ko")

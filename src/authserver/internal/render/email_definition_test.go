@@ -70,6 +70,11 @@ func TestRenderEmail_ThePasswordResetLinkFollowsTheRecipient(t *testing.T) {
 		{"ko-KP", "ko", "비밀번호 재설정", "아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다."},
 		{"hi", "hi", "पासवर्ड रीसेट", "अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:"},
 		{"hi-IN", "hi", "पासवर्ड रीसेट", "अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:"},
+		{"ar", "ar", "إعادة تعيين كلمة المرور", "يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:"},
+		{"ar-EG", "ar", "إعادة تعيين كلمة المرور", "يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:"},
+		{"ar-SA", "ar", "إعادة تعيين كلمة المرور", "يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:"},
+		{"ar-Latn", "en", "Password reset", "You can reset your password by clicking the link below:"},
+		{"fa", "en", "Password reset", "You can reset your password by clicking the link below:"},
 		{"mr", "en", "Password reset", "You can reset your password by clicking the link below:"},
 		{"zh-Hans", "zh-Hans", "重置密码", "您可以点击下面的链接重置密码："},
 		{"zh-CN", "zh-Hans", "重置密码", "您可以点击下面的链接重置密码："},
@@ -91,7 +96,8 @@ func TestRenderEmail_ThePasswordResetLinkFollowsTheRecipient(t *testing.T) {
 			lang, _ := doc.Find("html").Attr("lang")
 			assert.Equal(t, tc.lang, lang)
 			assert.Contains(t, doc.Find("main").Text(), tc.sentence)
-			assert.Contains(t, message.HTML, "Acme Portal</p>", "signed with the app name")
+			// Arabic, read right to left, sets the app name apart in a span of its direction.
+			assert.Regexp(t, `(<br>\n|<p>)(<span dir="ltr">)?Acme Portal(</span>)?</p>`, message.HTML, "signed with the app name")
 			assert.NotContains(t, message.HTML, "{{")
 		})
 	}

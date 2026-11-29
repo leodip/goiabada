@@ -107,3 +107,20 @@ func TestDescribe_JoinsTheKindsWithTheLanguagesSeparator(t *testing.T) {
 		})
 	}
 }
+
+// An Arabic hint joins the kinds with the Arabic comma and a space, never a Latin comma, and the
+// last with و, written onto the next word. Read right to left, each sentence isolates the values it
+// is given, the list and its parts, in U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL
+// ISOLATE, since each holds Arabic letters; the count is a number, left as it is (#667 decisions 10
+// and 14).
+func TestDescribe_ArabicJoinsTheKindsWithTheArabicComma(t *testing.T) {
+	const fsi, pdi = "\u2068", "\u2069"
+	ctx := i18n.WithLocale(context.Background(), true, "ar-EG")
+	three := Describe(ctx, api.PasswordRulesResponse{MinLength: 8, RequiresLowercase: true, RequiresUppercase: true, RequiresNumber: true})
+	assert.Equal(t, "عدد الأحرف 8 على الأقل، مع "+fsi+fsi+"حرف صغير، حرف كبير"+pdi+" و"+fsi+"رقم"+pdi+pdi+".", three)
+	assert.Equal(t, "عدد الأحرف 10 على الأقل، مع "+fsi+fsi+"حرف صغير، حرف كبير، رقم"+pdi+" و"+fsi+"رمز"+pdi+pdi+".",
+		Describe(ctx, api.PasswordRulesResponse{MinLength: 10, RequiresLowercase: true, RequiresUppercase: true,
+			RequiresNumber: true, RequiresSymbol: true}))
+	assert.NotContains(t, three, ",", "no Latin comma")
+	assert.Equal(t, "عدد الأحرف 8 على الأقل.", Describe(ctx, api.PasswordRulesResponse{MinLength: 8}))
+}
