@@ -330,8 +330,14 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   punctuation when Arabic words stand beside it, so the Arabic names a scheme or a function by
   name (`المخطط https`, `الدالة url`), puts a Latin word before a lone path (`الـ endpoint
   /userinfo`), and takes a token that must keep its punctuation as the sentence's value, which a
-  refusal can pass too since it is the same in every language. `TestRender_ACodeTokenReadsTheRightWayRoundInArabic` and
-  `TestBrand_ARefusalNamingCodeReadsTheRightWayRoundInArabic` hold them. A stacked table's label
+  refusal can pass too since it is the same in every language.
+  `TestRender_ACodeTokenReadsTheRightWayRoundInArabic` and
+  `TestBrand_ARefusalNamingCodeReadsTheRightWayRoundInArabic` hold them on the pages they draw, and
+  `TestCatalog_RightToLeftLiteralsReadAsWritten` and `TestBuiltIns_RightToLeftLiteralsReadAsWritten`
+  hold every catalog and email text read right to left, outside its placeholders: no number whose
+  groups a hyphen, a plus or a space joins, or with a sign, after right-to-left text, and no slash
+  or `@` beginning a token, or scheme's colon or function's brackets ending one, beside it. A
+  stacked table's label
   (`td[data-label]::before`) is isolated from the cell's value, so a label in Latin letters, such
   as Clients, keeps its place at the cell's start before a number.
 - **Arabic letters**: Arabic letters join, and spacing between them breaks the joins, so no Arabic
