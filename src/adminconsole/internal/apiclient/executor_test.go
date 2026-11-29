@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/leodip/goiabada/adminconsole/internal/noredirect"
 	"github.com/leodip/goiabada/adminconsole/internal/upstreammetrics"
@@ -412,28 +413,52 @@ func loggedAsTheConsoles500(t *testing.T, err error) string {
 }
 
 // assertHoldsNoSearchText asserts that neither the logged record nor any error in err's chain holds
-// the search text, raw or in either of its URL encodings, and that the chain carries no
-// *url.Error, the standard library's error that quotes the whole URL.
+// searchText, the text the case sent: whole, in either of its URL encodings, or any of its words,
+// in any case.
 func assertHoldsNoSearchText(t *testing.T, record string, err error, searchText string) {
 	t.Helper()
-	forms := []string{
+	require.NotEmpty(t, searchText, "a case without search text asserts only assertChainHoldsNoURLError")
+	forms := append([]string{
 		searchText,
 		url.QueryEscape(searchText),
 		url.PathEscape(searchText),
-		"souza", // any part of it, in any case: the record is lowered below
-	}
+	}, wordsOf(searchText)...)
+
 	lowered := strings.ToLower(record)
 	for _, form := range forms {
-		assert.NotContains(t, record, form, "the record holds the search text")
-		assert.NotContains(t, lowered, strings.ToLower(form), "the record holds part of the search text")
+		assert.NotContains(t, lowered, strings.ToLower(form), "the record holds the search text or a word of it")
+		for _, link := range chainOf(err) {
+			assert.NotContains(t, strings.ToLower(link.Error()), strings.ToLower(form),
+				"an error in the chain holds the search text or a word of it")
+		}
 	}
+}
 
+// wordsOf returns the words of a search text that identify the person: for an address, those of
+// the part before the @, since its domain may be the auth server's own; and only words of four
+// letters or more, since a shorter one can occur in any record by chance.
+func wordsOf(searchText string) []string {
+	person, _, _ := strings.Cut(searchText, "@")
+	var words []string
+	for _, word := range strings.FieldsFunc(person, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(word) >= 4 {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+// assertChainHoldsNoURLError asserts that no error in err's chain is a *url.Error, the standard
+// library's error for a failed call, whose text quotes the whole URL.
+func assertChainHoldsNoURLError(t *testing.T, err error) {
+	t.Helper()
 	for _, link := range chainOf(err) {
 		var stdlib *url.Error
 		if errors.As(link, &stdlib) {
 			t.Errorf("the chain carries the standard library's *url.Error, whose text quotes the URL: %q", stdlib.Error())
 		}
-		assert.NotContains(t, strings.ToLower(link.Error()), "souza", "an error in the chain holds the search text")
 	}
 }
 
@@ -521,6 +546,7 @@ func TestExecutor_AFailedSearchCallLogsItsQueryRedacted(t *testing.T) {
 
 				record := loggedAsTheConsoles500(t, err)
 				assertHoldsNoSearchText(t, record, err, searchText)
+				assertChainHoldsNoURLError(t, err)
 				assert.Contains(t, record, "failed to make request")
 				assert.Contains(t, record, "GET "+search.target, "the method, the address, the path and the query by the request record's rule")
 				assert.Contains(t, record, "connection refused", "the cause")
@@ -551,6 +577,7 @@ func TestExecutor_ASearchCallWhoseDeadlinePassesLogsItsQueryRedacted(t *testing.
 	require.ErrorIs(t, err, context.DeadlineExceeded, "got %v", err)
 	record := loggedAsTheConsoles500(t, err)
 	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
 	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/search?page=3&query=[redacted]&size=10")
 	assert.Contains(t, record, "context deadline exceeded")
 }
@@ -567,6 +594,7 @@ func TestExecutor_ACancelledSearchCallLogsItsQueryRedacted(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled, "got %v", err)
 	record := loggedAsTheConsoles500(t, err)
 	assertHoldsNoSearchText(t, record, err, "Ana Souza")
+	assertChainHoldsNoURLError(t, err)
 	assert.Contains(t, record, "GET http://auth.example.com/api/v1/admin/users/search?page=3&query=[redacted]&size=10")
 }
 
@@ -588,6 +616,7 @@ func TestExecutor_ARefusedRedirectOfASearchCallLogsItsQueryRedacted(t *testing.T
 	assert.Equal(t, http.StatusFound, refused.StatusCode)
 	record := loggedAsTheConsoles500(t, err)
 	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
 	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/search?annotatePermissionId=[redacted]&page=3&query=[redacted]&size=10")
 	assert.Contains(t, record, "GOIABADA_AUTHSERVER_INTERNALBASEURL", "the refusal's own sentence is the cause")
 }
@@ -600,7 +629,7 @@ func TestExecutor_AFailedPassThroughCallLogsItsTargetWithoutTheStandardLibrarysE
 
 	require.ErrorIs(t, err, errTransportDown, "the transport's own failure is still the cause")
 	record := loggedAsTheConsoles500(t, err)
-	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
 	assert.Contains(t, record, "failed to make request: GET http://auth.example.com/api/v1/admin/users/42/export: ")
 	assert.Contains(t, record, "connection refused")
 }
@@ -623,7 +652,7 @@ func TestExecutor_APassThroughCallWhoseDeadlinePassesIsStillADeadline(t *testing
 
 	require.ErrorIs(t, err, context.DeadlineExceeded, "got %v", err)
 	record := loggedAsTheConsoles500(t, err)
-	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
 	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/42/export: ")
 }
 
@@ -637,22 +666,24 @@ const unparsableBaseURL = "http://[fd00::a1b2:9091"
 func TestExecutor_ACallThatCannotBeBuiltLogsNoneOfItsURL(t *testing.T) {
 	type unbuildable struct {
 		name string
-		call func(client *AuthServerClient) error
+		// searchText is the text the call sends, and empty for a call that sends none.
+		searchText string
+		call       func(client *AuthServerClient, searchText string) error
 	}
 	calls := []unbuildable{
-		{"the users list", func(client *AuthServerClient) error {
-			_, _, err := client.SearchUsersPaginated(context.Background(), charAccessToken, "ana.souza@example.com", 3, 10)
+		{"the users list", "ana.souza@example.com", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersPaginated(context.Background(), charAccessToken, searchText, 3, 10)
 			return err
 		}},
-		{"a group's add members search", func(client *AuthServerClient) error {
-			_, _, err := client.SearchUsersWithGroupAnnotation(context.Background(), charAccessToken, "Ana Souza", 7, 3, 10)
+		{"a group's add members search", "Ana Souza", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithGroupAnnotation(context.Background(), charAccessToken, searchText, 7, 3, 10)
 			return err
 		}},
-		{"a permission's users search", func(client *AuthServerClient) error {
-			_, _, err := client.SearchUsersWithPermissionAnnotation(context.Background(), charAccessToken, 9, "ana.souza@example.com", 3, 10)
+		{"a permission's users search", "ana.souza@example.com", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithPermissionAnnotation(context.Background(), charAccessToken, 9, searchText, 3, 10)
 			return err
 		}},
-		{"a user's export, passed through", func(client *AuthServerClient) error {
+		{"a user's export, passed through", "", func(client *AuthServerClient, _ string) error {
 			_, err := client.GetUserExport(context.Background(), charAccessToken, 42)
 			return err
 		}},
@@ -660,11 +691,14 @@ func TestExecutor_ACallThatCannotBeBuiltLogsNoneOfItsURL(t *testing.T) {
 
 	for _, unbuilt := range calls {
 		t.Run(unbuilt.name, func(t *testing.T) {
-			err := unbuilt.call(NewAuthServerClient(unparsableBaseURL, nil, nil))
+			err := unbuilt.call(NewAuthServerClient(unparsableBaseURL, nil, nil), unbuilt.searchText)
 			require.Error(t, err)
 
 			record := loggedAsTheConsoles500(t, err)
-			assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+			if unbuilt.searchText != "" {
+				assertHoldsNoSearchText(t, record, err, unbuilt.searchText)
+			}
+			assertChainHoldsNoURLError(t, err)
 			assert.Contains(t, record, "failed to create request: GET: missing ']' in host",
 				"what failed, the method and the parse's cause")
 			for _, part := range []string{"fd00", "a1b2", "9091", "api/v1", "users/search", "/export", "page=", "query=", "size=", "annotate"} {
