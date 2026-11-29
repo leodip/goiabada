@@ -48,11 +48,11 @@ func drawFormPostValues(t *testing.T, language func(context.Context) context.Con
 
 // The form_post page, parsed alone, marks its values as the layouts do (#936 decisions 3 and 4): the
 // app's name isolated in its <title> and its logo's alt, by U+2066 LEFT-TO-RIGHT ISOLATE and U+2069
-// POP DIRECTIONAL ISOLATE in a right-to-left page, Arabic's or the stand-in's, and as it is in a
-// left-to-right one; the footer's
-// link label in a <bdi> of its own; and the support address and number in a <bdi dir="ltr">.
+// POP DIRECTIONAL ISOLATE in a right-to-left page, Arabic's, and as it is in a left-to-right one;
+// the footer's link label in a <bdi> of its own; and the support address and number in a
+// <bdi dir="ltr">.
 func TestFormPost_ThePagesValuesAreMarkedByTheirDirection(t *testing.T) {
-	languages := map[string]func(context.Context) context.Context{"right to left": i18n.WithRightToLeftStandIn}
+	languages := map[string]func(context.Context) context.Context{}
 	for _, tag := range i18n.CatalogTags() {
 		languages[tag] = func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, tag) }
 	}
@@ -61,7 +61,7 @@ func TestFormPost_ThePagesValuesAreMarkedByTheirDirection(t *testing.T) {
 			html := drawFormPostValues(t, attach)
 
 			name := "Acme Portal!"
-			if language == "right to left" || language == "ar" {
+			if language == "ar" {
 				name = "\u2066Acme Portal!\u2069"
 			}
 			assert.Regexp(t, "<title>[^<\u2066\u2069]* – "+name+"</title>", html)
@@ -85,12 +85,12 @@ func TestFormPost_ThePagesValuesAreMarkedByTheirDirection(t *testing.T) {
 }
 
 // With the app's name shown, it is in a <bdi> of its own under the logo's place, so a name in any
-// script keeps its own direction.
+// script keeps its own direction, on an Arabic page as on any other.
 func TestFormPost_TheAppsNameIsShownInABdi(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := withSettings(httptest.NewRequest(http.MethodGet, "/auth/issue", nil),
 		&record.Settings{Issuer: testResponseIssuer, AppName: "Acme Portal!"})
-	r = r.WithContext(i18n.WithRightToLeftStandIn(r.Context()))
+	r = r.WithContext(i18n.WithLocale(r.Context(), true, "ar"))
 
 	require.NoError(t, issueAuthCode(w, r, newFormPostTemplate(web.TemplateFS(), nil),
 		&record.Code{Code: "c0de", State: "st", RedirectURI: "https://example.com/callback"}, "form_post"))

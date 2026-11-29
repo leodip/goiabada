@@ -80,7 +80,7 @@ func hasRightToLeftLetter(s string) bool {
 }
 
 // rightToLeft reports whether the translator's catalog is read right to left, which is when T
-// isolates the values it substitutes. The right-to-left stand-in is, its text being English.
+// isolates the values it substitutes.
 func (l *translator) rightToLeft() bool {
 	if l == nil {
 		return false

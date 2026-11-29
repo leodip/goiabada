@@ -12,7 +12,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/i18n"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,9 +122,9 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 	}
 }
 
-// An admin page's <title> and a session's tooltip, where markup cannot go, isolate their values right
-// to left, by T's rule: an address or an identifier as left to right, a title in Arabic by its first
-// strong letter. In a built-in language they are the values as given.
+// An admin page's <title> and a session's tooltip, where markup cannot go, isolate their values in
+// Arabic, read right to left, by T's rule: an address or an identifier as left to right, a title in
+// Arabic by its first strong letter. In a left-to-right language they are the values as given.
 func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T) {
 	at := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
 	user := &api.UserResponse{ID: 9, Email: "rania@example.com"}
@@ -156,11 +155,11 @@ func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T)
 			`<option value="user_login">LRIuser_loginPDI</option>`},
 	} {
 		for language, attach := range map[string]func(context.Context) context.Context{
-			"right to left": i18n.WithRightToLeftStandIn, "en": inLanguage("en"), "pt-BR": inLanguage("pt-BR"),
+			"ar": inLanguage("ar"), "en": inLanguage("en"), "pt-BR": inLanguage("pt-BR"),
 		} {
 			t.Run(tc.name+", "+language, func(t *testing.T) {
 				lri, fsi, pdi := "", "", ""
-				if language == "right to left" {
+				if language == "ar" {
 					lri, fsi, pdi = consoleLRI, consoleFSI, consolePDI
 				}
 				want := strings.NewReplacer("LRI", lri, "FSI", fsi, "PDI", pdi).Replace(tc.want)
@@ -182,7 +181,7 @@ func openingTagOf(t *testing.T, out, id string) string {
 // The email template editor edits one language whatever the console's (#936 decision 6): its
 // subject, button label and body fields, and the preview's subject and plain-text part, carry the
 // edited language's lang and its dir, an Arabic text right to left in a console read left to right
-// and a German one left to right in a console read right to left. The page itself keeps the
+// and a German one left to right in a console read in Arabic, right to left. The page itself keeps the
 // console's direction.
 func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *testing.T) {
 	for _, tc := range []struct {
@@ -190,7 +189,7 @@ func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *test
 		attach                           func(context.Context) context.Context
 	}{
 		{"Arabic edited in an English console", "en", "ar", "rtl", "ltr", inLanguage("en")},
-		{"German edited in a console read right to left", "right to left", "de", "ltr", "rtl", i18n.WithRightToLeftStandIn},
+		{"German edited in an Arabic console", "ar", "de", "ltr", "rtl", inLanguage("ar")},
 		{"French edited in a Portuguese console", "pt-BR", "fr", "ltr", "ltr", inLanguage("pt-BR")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,7 +212,7 @@ func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *test
 // 6), whatever the console's direction.
 func TestRender_TheBrandEditorsFooterLabelsCarryTheirLanguagesDir(t *testing.T) {
 	for language, attach := range map[string]func(context.Context) context.Context{
-		"right to left": i18n.WithRightToLeftStandIn, "en": inLanguage("en"),
+		"ar": inLanguage("ar"), "en": inLanguage("en"),
 	} {
 		t.Run(language, func(t *testing.T) {
 			out := drawConsoleValues(t, attach, "/admin/settings/branding/4/edit", "/layouts/menu_layout.html", "/admin_settings_branding_brand.html",

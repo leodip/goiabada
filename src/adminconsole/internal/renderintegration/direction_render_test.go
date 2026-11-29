@@ -27,8 +27,7 @@ func renderConsoleLayoutIn(t *testing.T, ctx context.Context, path, layout, page
 }
 
 // Both console layouts write the direction of the language a page is drawn in beside its lang: left
-// to right in every built-in language but Arabic, and right to left in Arabic and in the
-// right-to-left stand-in.
+// to right in every built-in language but Arabic, and right to left in Arabic.
 func TestRender_ConsoleLayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testing.T) {
 	for _, tc := range consoleLayouts {
 		for _, tag := range i18n.CatalogTags() {
@@ -37,10 +36,6 @@ func TestRender_ConsoleLayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testin
 				assert.Contains(t, out, `<html lang="`+tag+`" dir="`+directionOf(tag)+`" data-catalog-lang="`+tag+`"`)
 			})
 		}
-		t.Run(tc.layout+" right to left", func(t *testing.T) {
-			out := renderConsoleLayoutIn(t, i18n.WithRightToLeftStandIn(context.Background()), tc.path, tc.layout, tc.page, tc.bind)
-			assert.Contains(t, out, `<html lang="he" dir="rtl" data-catalog-lang="he"`)
-		})
 	}
 }
 
@@ -69,7 +64,4 @@ func TestRender_SettingsUnavailableIsMarkedWithTheDirectionOfItsLanguage(t *test
 			assert.Contains(t, draw(t, i18n.WithLocale(context.Background(), true, tag)), `<html lang="`+tag+`" dir="`+directionOf(tag)+`">`)
 		})
 	}
-	t.Run("right to left", func(t *testing.T) {
-		assert.Contains(t, draw(t, i18n.WithRightToLeftStandIn(context.Background())), `<html lang="he" dir="rtl">`)
-	})
 }

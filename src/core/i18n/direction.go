@@ -1,7 +1,6 @@
 package i18n
 
 import (
-	"context"
 	"unicode"
 
 	"golang.org/x/text/language"
@@ -33,13 +32,4 @@ func Direction(tag string) string {
 		return "rtl"
 	}
 	return "ltr"
-}
-
-// WithRightToLeftStandIn attaches the right-to-left stand-in, for tests: a page language whose
-// catalog tag is he and whose text is English, by the fallback every catalog has, so a test draws a
-// whole right-to-left page through the real renderers (#936 decision 1). No user or operator can
-// reach it: he is no built-in catalog, so neither CatalogTags nor IsCatalogTag names it. Like a
-// user's page language, a later WithLocale call leaves it in place.
-func WithRightToLeftStandIn(ctx context.Context) context.Context {
-	return attachLocale(ctx, &translator{bundle: builtIn(), tag: language.Hebrew}, "he", true, true)
 }

@@ -441,21 +441,21 @@ func TestPlainText_AValueSetApartByItsDirectionIsIsolated(t *testing.T) {
 // right to left: the label then keeps its own direction and the URL after it reads left to right,
 // each in an isolate of its own. A left-to-right email's links are as before.
 func TestPlainText_ARightToLeftEmailIsolatesItsLinksURLs(t *testing.T) {
-	rtl := func(body string) string { return `<html lang="he" dir="rtl"><body>` + body + `</body></html>` }
+	rtl := func(body string) string { return `<html lang="ar" dir="rtl"><body>` + body + `</body></html>` }
 	for _, tc := range []struct {
 		name, html, want string
 	}{
-		{"a translated label", rtl(`<p>Need help? <a href="https://acme.example/support">Support page</a></p>`),
-			"Need help? Support page \u2066<https://acme.example/support>\u2069\n"},
+		{"a translated label", rtl(`<p>بحاجة إلى مساعدة؟ <a href="https://acme.example/support">صفحة الدعم</a></p>`),
+			"بحاجة إلى مساعدة؟ صفحة الدعم \u2066<https://acme.example/support>\u2069\n"},
 		{"a link that is its URL", rtl(`<p><a href="https://x.example/a">https://x.example/a</a></p>`),
 			"\u2066https://x.example/a\u2069\n"},
 		{"a mailto: link", rtl(`<p><a href="mailto:help@acme.example">help@acme.example</a></p>`),
 			"\u2066help@acme.example\u2069\n"},
-		{"a link with no target", rtl(`<p><a href="">Support page</a></p>`), "Support page\n"},
+		{"a link with no target", rtl(`<p><a href="">صفحة الدعم</a></p>`), "صفحة الدعم\n"},
 		{"a link its span sets apart", rtl(`<p><span dir="ltr"><a href="https://x.example/a">https://x.example/a</a></span></p>`),
 			"\u2066https://x.example/a\u2069\n"},
-		{"a left-to-right label its span sets apart", rtl(`<p><span dir="ltr"><a href="https://x.example/terms">Terms</a></span> apply</p>`),
-			"\u2066Terms <https://x.example/terms>\u2069 apply\n"},
+		{"a left-to-right label its span sets apart", rtl(`<p>تنطبق <span dir="ltr"><a href="https://x.example/terms">Terms</a></span></p>`),
+			"تنطبق \u2066Terms <https://x.example/terms>\u2069\n"},
 		{"a right-to-left label its span sets apart", rtl(`<p><span dir="rtl"><a href="https://acme.example/privacy">الخصوصية</a></span> · B</p>`),
 			"\u2068الخصوصية\u2069 \u2066<https://acme.example/privacy>\u2069 · B\n"},
 		{"a left-to-right email", `<html lang="en" dir="ltr"><body><p>Need help? <a href="https://acme.example/support">Support page</a> ` +

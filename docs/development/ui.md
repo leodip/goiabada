@@ -232,9 +232,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   data carries, and the email layout writes `.emailLang` and `.emailDir`, the language the email's
   text is written in and its direction. `i18n.Direction` answers `rtl` for a tag whose script is
   written right to left (`ar`, `ar-EG`, `he`, `fa`, `ur`, `pa-PK`, `az-Arab`) and `ltr` for every
-  other, every built-in language included, so today's documents all carry `dir="ltr"`. A page is
-  drawn right to left in a test with `i18n.WithRightToLeftStandIn` (see the
-  [test guide](testing.md)).
+  other: Arabic is the one built-in language read right to left. A page is drawn right to left in a
+  test by asking for Arabic (see the [test guide](testing.md)).
 - **Sides**: a page mirrors in a right-to-left language, so `ui.css` and the templates name the
   start and end of a line, never its left or right (#936): `margin-inline-start`,
   `padding-inline`, `inset-inline-end`, `border-inline-start`, `text-align: start`, and the
@@ -435,11 +434,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   Outlook for Windows, and the boxed code is `dir="ltr"`. `<bdi>` is not used: Gmail, Outlook and
   Yahoo do not support it. The codes left, a number, is not wrapped, as `T` leaves a number. The
   subject, which holds no markup, wraps each value in `i18n.IsolateValue`'s isolate characters
-  instead. A left-to-right email, every built-in one, gains `dir="ltr"` on `<html>` and its tables
-  and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
-  holds every built-in email in every language to that; the `TestDrawEmail_ARightToLeft*` tests
-  draw one right to left with the stand-in, through the unexported `drawEmail`, and
-  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `he` directly.
+  instead. A left-to-right email, every built-in one but Arabic's, gains `dir="ltr"` on `<html>`
+  and its tables and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
+  holds every built-in email in every language to that; the `TestRenderEmail_ARightToLeft*` tests
+  send one in Arabic through the exported `RenderEmail`, and `TestRender_ARightToLeft*` in
+  `internal/emailtemplate` render an Arabic body directly.
   `TestEmails_EveryDefinedEmailIsDrawnInlineAlone` holds every built-in email, in every language, to
   these rules. There is no text template: the sender (`emaildelivery`) works every message's
   plain-text part out of the HTML, from `<main>` and then the `<footer>` outside it, so the logo and
