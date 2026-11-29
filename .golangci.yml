@@ -206,12 +206,16 @@ linters:
       # exempted under exclusions below (#320 decisions 2 and 3). email is
       # refused because a log line names a person by user_id, never by their
       # address, which would otherwise outlive the account in the logs (#779
-      # decision 2).
+      # decision 2). query is refused because it is the name the API, the
+      # admin console and the code give to what a person typed into a search,
+      # a name or an address, which a record never carries; whether one was
+      # sent is query_present (#913 decision 3).
       forbidden-keys:
         - err
         - request_id
         - request-id
         - email
+        - query
       # Functions that take the caller's key/value run and hand it to one
       # record. Registering them is what makes sloglint read the keys at their
       # call sites, which is where 328 API 500s and 20 id_token_hint refusals

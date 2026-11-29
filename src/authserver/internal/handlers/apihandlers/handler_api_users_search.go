@@ -10,7 +10,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
-	"github.com/leodip/goiabada/core/logging"
 )
 
 // usersSearchDatabase is what the user search endpoint needs: one page of users and the groups
@@ -58,11 +57,12 @@ func HandleUsersSearchGet(
 		// Search users
 		users, total, err := database.SearchUsersPaginated(r.Context(), nil, query, page, size)
 		if err != nil {
-			// Through FieldForLog because query is client-chosen and unbounded on the wire:
-			// raw, a multi-kilobyte search term lands whole on the record with whatever control
-			// characters or line separators it carries, which is the log injection this tree
-			// closed for every other client-chosen scalar (#159).
-			writeInternalServerError(w, r, errs.Wrap(err, "failed to search users"), "query", logging.FieldForLog(query), "page", page)
+			// Whether a search text was sent, never what it was: it is a name or an email address
+			// an administrator typed, and a record names a person by user_id only (#779). The
+			// presence is the one fact about it that explains a failure, because it picks which
+			// statement the search runs, and it is taken untrimmed for that reason (#913
+			// decision 1).
+			writeInternalServerError(w, r, errs.Wrap(err, "failed to search users"), "query_present", query != "", "page", page)
 			return
 		}
 
@@ -83,7 +83,7 @@ func HandleUsersSearchGet(
 			// Verify group exists
 			group, err := database.GetGroupByID(r.Context(), nil, annotateGroupID)
 			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "failed to get group by ID"), "group_id", annotateGroupID, "query", logging.FieldForLog(query), "page", page)
+				writeInternalServerError(w, r, errs.Wrap(err, "failed to get group by ID"), "group_id", annotateGroupID, "page", page)
 				return
 			}
 			if group == nil {
@@ -94,7 +94,7 @@ func HandleUsersSearchGet(
 			// Load groups for all users to check membership
 			err = database.UsersLoadGroups(r.Context(), nil, users)
 			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "failed to load user groups"), "user_count", len(users), "query", logging.FieldForLog(query), "page", page)
+				writeInternalServerError(w, r, errs.Wrap(err, "failed to load user groups"), "user_count", len(users), "page", page)
 				return
 			}
 
@@ -137,7 +137,7 @@ func HandleUsersSearchGet(
 			// Verify the permission exists
 			perm, err := database.GetPermissionByID(r.Context(), nil, permID)
 			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "failed to get permission by ID"), "permission_id", permID)
+				writeInternalServerError(w, r, errs.Wrap(err, "failed to get permission by ID"), "permission_id", permID, "page", page)
 				return
 			}
 			if perm == nil {
@@ -147,7 +147,7 @@ func HandleUsersSearchGet(
 
 			// Load permissions for all users to check if they have permID
 			if err := database.UsersLoadPermissions(r.Context(), nil, users); err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "failed to load user permissions"), "user_count", len(users))
+				writeInternalServerError(w, r, errs.Wrap(err, "failed to load user permissions"), "user_count", len(users), "page", page)
 				return
 			}
 
