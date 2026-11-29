@@ -5418,11 +5418,12 @@ paths:
         issues a new one.
 
         Only a token issued to the admin console's own client may call this, since the secret is
-        the one the user's authenticator runs on. Any other client's token is refused with 403
-        (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the `WWW-Authenticate` header says
-        `error="insufficient_scope"`. To have its users set up an authenticator, an app requires
-        `urn:goiabada:level2_mandatory` at sign-in, or sends them to the admin console's
-        **Account**, **Two-factor authentication** page.
+        the one the user's authenticator runs on. Another client's user token that carries
+        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
+        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`. To
+        have its users set up an authenticator, an app requires `urn:goiabada:level2_mandatory` at
+        sign-in, or sends them to the admin console's **Account**, **Two-factor authentication**
+        page.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -5462,10 +5463,13 @@ paths:
         expired (`OTP_ENROLLMENT_NOT_PENDING`).
 
         Only a token issued to the admin console's own client may enable, as only it is handed the
-        enrollment. Any other client's enable is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever
-        its scopes, and the `WWW-Authenticate` header says `error="insufficient_scope"`. That
-        refusal comes before every other check of a body that parses, so the password and the code
-        are not looked at. Disabling is open to any client's token that sends the password.
+        enrollment. An enable sent with another client's user token that carries
+        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
+        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
+        Once a body parses, that refusal comes ahead of the `secretKey`, password and code checks,
+        so it spends none of the `account_password` limit and no code is looked at. It still counts
+        against `account_credential_change`, and when either limit is already spent the request is
+        answered 429 instead. Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
         The code of the step after, which only a device whose clock runs ahead shows, is refused
