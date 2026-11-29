@@ -31,8 +31,8 @@ func createUserAccessTokenWithScope(t *testing.T, scope string) (string, *record
 // consoleAccessToken signs user in with password through the admin console's own client, as the
 // console does, and answers the Account API access token it is issued. createUserAccessTokenWithScope
 // signs in through a client it creates, and the Account API operations only the console's own client
-// may call refuse that token: deleting the account (#783), downloading its data (#782) and being
-// handed a setup key (#943).
+// may call refuse that token: deleting the account (#783), downloading its data (#782), and being
+// handed a setup key and turning two-factor authentication on (#943).
 func consoleAccessToken(t *testing.T, user *record.User, password string) string {
 	t.Helper()
 	ctx := context.Background()

@@ -52,7 +52,7 @@ var apiErrorCodes = map[string]string{
 	"INVALID_SESSION":                  "401: the session behind the token is gone.",
 	"USER_CONTEXT_REQUIRED":            "403: the endpoint needs a user, and the token carries none.",
 	"INSUFFICIENT_SCOPE":               "403: the token's scopes do not cover the route.",
-	"CLIENT_NOT_ALLOWED":               "403 from RequireAdminConsoleClient: the route answers only tokens issued to the admin console's own client, whatever the token's scopes (#783).",
+	"CLIENT_NOT_ALLOWED":               "403 from RequireAdminConsoleClient: the console-only Account API routes answer only tokens issued to the admin console's own client, whatever the token's scopes (#783), and PUT /api/v1/account/otp's handler runs the same guard over an enable alone, a disable staying open to any client (#943).",
 	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication, RFC 9470 section 3's step-up refusal: the token's sign-in is too old or below the route's level, so the caller signs the user in again with the challenge's acr_values and max_age (#782).",
 	"FORBIDDEN":                        "403: the caller may not act on this resource.",
 	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",

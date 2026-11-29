@@ -151,8 +151,9 @@ func getOTPEnrollment(t *testing.T, accessToken string) api.AccountOTPEnrollment
 }
 
 // consoleAccountUser is a new user, given password, holding an Account API token issued to the
-// admin console's own client: the only client handed a setup key (#943 decision 1). Every case that
-// enrols through the API signs in this way, as the user of the Account page does.
+// admin console's own client: the only client handed a setup key and allowed to turn two-factor
+// authentication on (#943 decisions 1 and 2). Every case that enrols through the API signs in this
+// way, as the user of the Account page does.
 func consoleAccountUser(t *testing.T, password string) (string, *record.User) {
 	t.Helper()
 	_, user := getUserAccessTokenWithAccountScope(t)

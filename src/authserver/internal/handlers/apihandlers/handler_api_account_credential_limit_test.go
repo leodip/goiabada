@@ -258,9 +258,10 @@ func TestAccountCredentialBudget_SharedAcrossPasswordAndOTP(t *testing.T) {
 
 		// Well past the budget, and every one of them refused for a reason that is not the
 		// password: a wrong OTP code at the enable branch, which decision 10 leaves unbounded
-		// because it is checked against a seed the server issued to this same caller at
-		// GET /api/v1/account/otp/enrollment, which their own token entitles them to fetch, and
-		// a new password the policy rejects. A tier that counted every request, or a handler
+		// because only the admin console's own client reaches the enable, and its token is the
+		// one handed the seed that code is checked against, at GET /api/v1/account/otp/enrollment
+		// (#943 decision 2; this env admits every client in the guard's place), and a new
+		// password the policy rejects. A tier that counted every request, or a handler
 		// that charged either of these branches, would refuse the sixth.
 		for i := 0; i < budget*2; i++ {
 			rr := env.putOTP(t, credentialPassword, wrongButWellFormedCode(t))
