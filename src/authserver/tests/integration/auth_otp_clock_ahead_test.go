@@ -126,7 +126,7 @@ func TestAuthOTP_ANextStepCodeOnTheSetupFormIsRefusedAsAClockRunningAhead(t *tes
 func TestAPIAccountOTPPut_Enable_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)

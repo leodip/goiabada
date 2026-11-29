@@ -95,7 +95,7 @@ func TestCacheDirectives_TheOTPEnrolmentPageIsNotStorable(t *testing.T) {
 // reaches this handler, and it says nothing about anything the response passes on its way out of
 // the process.
 func TestCacheDirectives_TheEnrolmentJSONIsNotStorable(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 
 	resp := makeAPIRequest(t, "GET",
 		appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", accessToken, nil)

@@ -255,7 +255,7 @@ func TestAPIUserOTPPut_DisableSuccess(t *testing.T) {
 // **Keep this case**, for the same reason seam 4's does: it asserts one code accepted twice, which
 // reads like the replay #111 refuses. See TestAPIAccountOTPPut_Disable_ResetsConsumedStep.
 func TestAPIUserOTPPut_DisableResetsConsumedStep(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user := consoleAccountUser(t, "Correct1!")
 	setUserPasswordForOTP(t, user.ID, "Correct1!")
 
 	keyURL, secret := newOTPKeyURLForTest(t, "adminreset@otp.test")

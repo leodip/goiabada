@@ -150,6 +150,16 @@ func getOTPEnrollment(t *testing.T, accessToken string) api.AccountOTPEnrollment
 	return enrollment
 }
 
+// consoleAccountUser is a new user, given password, holding an Account API token issued to the
+// admin console's own client: the only client handed a setup key (#943 decision 1). Every case that
+// enrols through the API signs in this way, as the user of the Account page does.
+func consoleAccountUser(t *testing.T, password string) (string, *record.User) {
+	t.Helper()
+	_, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, password)
+	return consoleAccessToken(t, user, password), user
+}
+
 // resetOTPStateForTest returns the account user to "not enrolled, nothing pending". The cases share
 // one user, so a pending enrollment left behind by an earlier case would decide a later one.
 func resetOTPStateForTest(t *testing.T, userID int64) {
@@ -207,7 +217,7 @@ func newOTPSecretForTest(t *testing.T, account string) string {
 }
 
 func TestAPIAccountOTPEnrollmentGet_Success(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	// Ensure OTP disabled on the account user
 	u, _ := database.GetUserByID(context.Background(), nil, userID)
@@ -232,7 +242,7 @@ func TestAPIAccountOTPEnrollmentGet_Success(t *testing.T) {
 }
 
 func TestAPIAccountOTPEnrollmentGet_AlreadyEnabled(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	// Enable OTP on the account user directly
 	u, _ := database.GetUserByID(context.Background(), nil, userID)
@@ -280,8 +290,89 @@ func TestAPIAccountOTPEnrollmentGet_UnauthorizedAndScope(t *testing.T) {
 	assert.Contains(t, string(body3), "Insufficient scope.")
 }
 
+// -----------------------------------------------------------------------------
+// The setup key answers only the admin console's own client (#943 decision 1)
+//
+// An application the user approved for authserver:manage-account holds a token the Account API
+// answers, but the setup key is the secret the user's authenticator runs on, so only the console's
+// Account page is handed it. Another client's token is refused as deletion and the data download
+// refuse it, before the account is read or a key is issued.
+
+// requireSetupKeyRefused asks for the setup key with accessToken and requires the console-client
+// refusal: 403, CLIENT_NOT_ALLOWED and the insufficient_scope challenge, with no key in the answer.
+// It answers the body, for the caller to look for a key it knows.
+func requireSetupKeyRefused(t *testing.T, accessToken string) string {
+	t.Helper()
+
+	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", accessToken, nil)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusForbidden, resp.StatusCode, "body: %s", raw)
+	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to the admin console's own client."`,
+		resp.Header.Get("WWW-Authenticate"))
+	var refusal api.ErrorResponse
+	require.NoError(t, json.Unmarshal(raw, &refusal), "body: %s", raw)
+	assert.Equal(t, "CLIENT_NOT_ALLOWED", refusal.ErrorCode)
+	assert.Equal(t, "This endpoint accepts only access tokens issued to the admin console's own client.", refusal.ErrorDescription)
+	assert.NotContains(t, string(raw), "secretKey")
+	assert.NotContains(t, string(raw), "base64Image")
+	return string(raw)
+}
+
+// Another client's token is refused the setup key the user's Account page holds, and the user's own
+// enrolment is untouched: the console is handed the same key before and after, and enrols it.
+func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientsToken(t *testing.T) {
+	otherToken, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, "Correct1!")
+	resetOTPStateForTest(t, user.ID)
+	consoleToken := consoleAccessToken(t, user, "Correct1!")
+
+	// Asked before the console has an enrolment pending, and again while one is.
+	requireSetupKeyRefused(t, otherToken)
+	before := getOTPEnrollment(t, consoleToken)
+	require.NotEmpty(t, before.SecretKey)
+	body := requireSetupKeyRefused(t, otherToken)
+	assert.NotContains(t, body, before.SecretKey, "the refusal carries no part of the pending key")
+
+	after := getOTPEnrollment(t, consoleToken)
+	assert.Equal(t, before.SecretKey, after.SecretKey, "the QR code the user scanned is still the one pending")
+	assert.Equal(t, before.Base64Image, after.Base64Image)
+
+	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{
+		Enabled: true, Password: "Correct1!", OTPCode: otptest.Code(t, before.SecretKey, time.Now()),
+	})
+	require.Equal(t, http.StatusOK, status, answer)
+	enrolled, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.True(t, enrolled.OTPEnabled)
+	decrypted, err := dataCipher.Decrypt(enrolled.OTPSecretEncrypted)
+	require.NoError(t, err)
+	assert.Equal(t, strings.ToUpper(before.SecretKey), decrypted, "the console enrols the key it was handed")
+}
+
+// The refusal comes before the account is read: a user with two-factor authentication on is
+// answered CLIENT_NOT_ALLOWED, not the "already enabled" the console's token is answered.
+func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientBeforeReadingTheAccount(t *testing.T) {
+	otherToken, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, "Correct1!")
+	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	stored.OTPEnabled = true
+	stored.OTPSecretEncrypted = encryptOTPSecretForTest(t, newOTPSecretForTest(t, user.Email))
+	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
+
+	requireSetupKeyRefused(t, otherToken)
+
+	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", consoleToken, nil)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "the console's token reaches the account and is told it is enrolled")
+}
+
 func TestAPIAccountOTPPut_Enable_Success(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	// Set known password and ensure OTP disabled
 	setUserPasswordForOTP(t, userID, "Correct1!")
@@ -357,7 +448,7 @@ func seedRecoveryCodesForTest(t *testing.T, userID int64) {
 }
 
 func TestAPIAccountOTPPut_Enable_AuthFailed(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 
@@ -376,7 +467,7 @@ func TestAPIAccountOTPPut_Enable_AuthFailed(t *testing.T) {
 }
 
 func TestAPIAccountOTPPut_Enable_InvalidFormats(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 
@@ -397,7 +488,7 @@ func TestAPIAccountOTPPut_Enable_InvalidFormats(t *testing.T) {
 }
 
 func TestAPIAccountOTPPut_Enable_WrongCode(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 
@@ -457,7 +548,7 @@ func TestAPIAccountOTPPut_Disable_Success(t *testing.T) {
 // Endpoint-observable throughout. Nothing here reads users.last_otp_step, which would pass with
 // the endpoints broken.
 func TestAPIAccountOTPPut_Disable_ResetsConsumedStep(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 
@@ -570,7 +661,7 @@ func assertEverySessionOwesAReprompt(t *testing.T, userID int64, atLeast int) {
 // session at all here. The counter does not consult the claim, and the fact that this case passes
 // with such a token is the whole of that half.
 func TestAPIAccountOTPPut_Enable_AdvancesOTPConfigGeneration(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 
@@ -704,7 +795,7 @@ func TestAPIAccountOTPPut_UnauthorizedAndScope(t *testing.T) {
 // second call that answered with the same seed but a newly rendered image would still be handing
 // the user a different QR code to scan.
 func TestAPIAccountOTPEnrollmentGet_IsIdempotentWhileOnePending(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	resetOTPStateForTest(t, userID)
 
@@ -721,7 +812,7 @@ func TestAPIAccountOTPEnrollmentGet_IsIdempotentWhileOnePending(t *testing.T) {
 // A pending enrollment older than the lifetime is replaced rather than honoured, so an abandoned
 // one does not sit on the account forever.
 func TestAPIAccountOTPEnrollmentGet_ReplacesAnExpiredEnrollment(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	resetOTPStateForTest(t, userID)
 
@@ -742,7 +833,7 @@ func TestAPIAccountOTPEnrollmentGet_ReplacesAnExpiredEnrollment(t *testing.T) {
 // The body is built as a raw map because api.UpdateAccountOTPRequest no longer has the field, which
 // is exactly the change this asserts the server enforces.
 func TestAPIAccountOTPPut_Enable_RefusesACallerSuppliedSecret(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
@@ -778,7 +869,7 @@ func TestAPIAccountOTPPut_Enable_RefusesACallerSuppliedSecret(t *testing.T) {
 // With no pending enrollment there is nothing to enroll, and the request is refused rather than
 // falling back to anything. A partially migrated or rolled back deployment therefore fails closed.
 func TestAPIAccountOTPPut_Enable_RefusedWithNoPendingEnrollment(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
@@ -803,7 +894,7 @@ func TestAPIAccountOTPPut_Enable_RefusedWithNoPendingEnrollment(t *testing.T) {
 
 // An expired enrollment is no enrollment: the same refusal, and the seed cannot be redeemed late.
 func TestAPIAccountOTPPut_Enable_RefusedWithAnExpiredEnrollment(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
@@ -835,7 +926,7 @@ func TestAPIAccountOTPPut_Enable_RefusedWithAnExpiredEnrollment(t *testing.T) {
 // Loading the user is fixture setup rather than an assertion: the ceremony driver takes a
 // *record.User for its email, and no caller of this API has one.
 func TestAPIAccountOTPPut_Enable_EnrolsTheIssuedSeedAndClearsThePending(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
@@ -889,7 +980,7 @@ func TestAPIAccountOTPPut_Enable_EnrolsTheIssuedSeedAndClearsThePending(t *testi
 // answers the second change with 409 and this case fails there. Each change also advances the
 // generation by exactly one and leaves the account's enabled flag and password where they were.
 func TestAPIOTPPut_EachChangeMatchesTheAuthenticatorItRead(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user := consoleAccountUser(t, "Correct1!")
 	setUserPasswordForOTP(t, user.ID, "Correct1!")
 	resetOTPStateForTest(t, user.ID)
 

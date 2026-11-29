@@ -338,7 +338,7 @@ func TestAuthOTP_EnrolmentCodeIsRefusedAtVerification(t *testing.T) {
 // submits one code per user, and the browser enrollment case above enrolls in the browser flow, so
 // nothing crossed the boundary.
 func TestAuthOTP_APIEnrolmentCodeIsRefusedAtVerification(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user := consoleAccountUser(t, "Correct1!")
 	setUserPasswordForOTP(t, user.ID, "Correct1!")
 
 	keyURL, secret := newOTPKeyURLForTest(t, user.Email)

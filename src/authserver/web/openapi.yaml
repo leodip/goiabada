@@ -5416,6 +5416,13 @@ paths:
         secret and the same QR code, so reloading an enrollment page does not invalidate a code the
         user has already scanned. A pending enrollment lasts 15 minutes, after which the next call
         issues a new one.
+
+        Only a token issued to the admin console's own client may call this, since the secret is
+        the one the user's authenticator runs on. Any other client's token is refused with 403
+        (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the `WWW-Authenticate` header says
+        `error="insufficient_scope"`. To have its users set up an authenticator, an app requires
+        `urn:goiabada:level2_mandatory` at sign-in, or sends them to the admin console's
+        **Account**, **Two-factor authentication** page.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -6506,9 +6513,10 @@ components:
         resolve a resource by id and then check it belongs to the caller, so
         a valid token for the wrong user reaches this rather than a 404.
 
-        CLIENT_NOT_ALLOWED comes from the route on the two Account
+        CLIENT_NOT_ALLOWED comes from the route on the three Account
         operations only the admin console's own client may call,
-        `deleteAccount` and `exportAccount`. ACCOUNT_DELETION_DISABLED comes
+        `deleteAccount`, `exportAccount` and `getAccountOTPEnrollment`.
+        ACCOUNT_DELETION_DISABLED comes
         from `deleteAccount` while an administrator has turned off **Let
         users delete their own account**.
 

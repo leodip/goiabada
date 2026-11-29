@@ -76,7 +76,7 @@ func claimRecoveryCodeForTest(t *testing.T, userID int64, code string) bool {
 }
 
 func TestAPIAccountRecoveryCodesGet_CountsTheUnusedCodes(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	codes := enableOTPForRecoveryCodesTest(t, accessToken, userID)
 
@@ -95,7 +95,7 @@ func TestAPIAccountRecoveryCodesGet_CountsTheUnusedCodes(t *testing.T) {
 // new ones are the user's set. It ends no session and moves no generation, since the authenticator
 // did not change (#257 decision 8).
 func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	oldCodes := enableOTPForRecoveryCodesTest(t, accessToken, userID)
 	require.True(t, claimRecoveryCodeForTest(t, userID, oldCodes[0]))
@@ -131,7 +131,7 @@ func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
 }
 
 func TestAPIAccountRecoveryCodesPost_WrongPasswordIsRefused(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	codes := enableOTPForRecoveryCodesTest(t, accessToken, userID)
 
