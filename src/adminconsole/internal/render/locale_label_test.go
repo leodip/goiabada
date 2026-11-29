@@ -33,3 +33,13 @@ func TestLocaleLabel(t *testing.T) {
 	// Unparseable id: fall back to the English name alone.
 	assert.Equal(t, "Klingon", localeLabel("not-a-locale", "Klingon"))
 }
+
+// The native half of a label is the language's own name, and nothing when the label is the English
+// name alone: the endonym equals it, or CLDR has none.
+func TestLocaleOwnName(t *testing.T) {
+	assert.Equal(t, "Deutsch", localeOwnName("de", "German"))
+	assert.Equal(t, "العربية", localeOwnName("ar", "Arabic"))
+	assert.Equal(t, "português (Brasil)", localeOwnName("pt-BR", "Portuguese (Brazil)"))
+	assert.Empty(t, localeOwnName("en", "English"))
+	assert.Empty(t, localeOwnName("not-a-locale", "Klingon"))
+}

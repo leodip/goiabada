@@ -26,7 +26,7 @@
      (email-template-editor.js). */}}
 <nav class="tab-bar" id="emailTemplateLanguages" aria-label="{{ T $.ctx "adminconsole.email_templates.editor.languages_label" }}" data-discard-dialog="discardChanges" data-discard-title="{{ T $.ctx "adminconsole.email_templates.editor.discard_title" }}" data-discard-body="{{ T $.ctx "adminconsole.email_templates.editor.discard_body" }}">
   {{- range .languages }}
-  <a class="tab-item" href="/admin/settings/email/templates/{{ $.email }}/{{ .Tag }}"{{ if .Current }} aria-current="page"{{ end }}>{{ LocaleLabel .Tag .Name }}
+  <a class="tab-item" href="/admin/settings/email/templates/{{ $.email }}/{{ .Tag }}"{{ if .Current }} aria-current="page"{{ end }}>{{ template "language_label" . }}
     {{- if .Invalid }} <span class="tag tag-caution">{{ T $.ctx "adminconsole.email_templates.editor.needs_attention" }}</span>
     {{- else if .Edited }} <span class="tag tag-note">{{ T $.ctx "adminconsole.email_templates.editor.edited" }}</span>{{ end }}</a>
   {{- end }}

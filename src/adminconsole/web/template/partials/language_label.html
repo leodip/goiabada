@@ -1,0 +1,13 @@
+{{/* A language labelled with its own name and then its English one, "Deutsch (German)", as
+     LocaleLabel writes it, with the native name in a span of its own lang and dir, so a screen
+     reader reads it in that language's voice and a browser draws it in its script's font; the
+     English name follows the page. English, whose own name is its English one, is written alone.
+     It takes a value with Tag and Name. An <option> or a catalog sentence's value, which cannot
+     hold the span, writes LocaleLabel (#939, #667 decision 13). */}}
+{{- define "language_label" -}}
+{{- with LocaleOwnName .Tag .Name -}}
+<span lang="{{ $.Tag }}" dir="{{ DirectionOf $.Tag }}">{{ . }}</span> ({{ $.Name }})
+{{- else -}}
+{{ $.Name }}
+{{- end -}}
+{{- end -}}

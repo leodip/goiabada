@@ -117,9 +117,10 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 		assert.Contains(t, tag, ` lang="`+language.Tag+`"`)
 		assert.Contains(t, tag, ` autocomplete="off"`)
 		assert.Contains(t, tag, ` aria-describedby="footerLinks-0-labelsHint"`)
-		assert.Regexp(t, `<label class="field-label" for="`+regexp.QuoteMeta(id)+`">[^<]+</label>`, row)
+		assert.Regexp(t, `<label class="field-label" for="`+regexp.QuoteMeta(id)+`">(English|<span lang="`+regexp.QuoteMeta(language.Tag)+
+			`" dir="(ltr|rtl)">[^<]+</span> \(`+regexp.QuoteMeta(language.Name)+`\))</label>`, row)
 	}
-	assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-de">Deutsch (German)</label>`)
+	assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-de"><span lang="de" dir="ltr">Deutsch</span> (German)</label>`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-de"), `value="Datenschutz"`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-pt-BR"), `value="Privacidade"`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-fr"), `value=""`)

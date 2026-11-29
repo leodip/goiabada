@@ -355,7 +355,7 @@
         <div class="form-grid">
           {{ range $.footerLanguages }}
           <div class="field">
-            <label class="field-label" for="footerLinks-{{ $i }}-labels-{{ .Tag }}">{{ LocaleLabel .Tag .Name }}</label>
+            <label class="field-label" for="footerLinks-{{ $i }}-labels-{{ .Tag }}">{{ template "language_label" . }}</label>
             <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}brand-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
               {{- if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }} aria-invalid="true" autofocus{{ end }}{{ end }}>
           </div>

@@ -218,6 +218,10 @@ var templateFuncMap = template.FuncMap{
 	// their language regardless of the UI's current language. The label is
 	// viewer-independent, so it takes no context.
 	"LocaleLabel": localeLabel,
+	// LocaleOwnName is the native name of a locale's label, "Deutsch" for "Deutsch (German)", or ""
+	// when the label is its English name alone, "English": the partial language_label marks it as
+	// its own language where markup can go (#939).
+	"LocaleOwnName": localeOwnName,
 	// RefTimezone takes the zone identifier plus the country code and
 	// English country name from the timezones table. The country portion
 	// of the assembled label gets localized via CLDR; the IANA zone ID
