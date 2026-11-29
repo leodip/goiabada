@@ -65,10 +65,14 @@ func newCodeGrantRedemption(t *testing.T, grant codeGrant, registered bool) (*To
 	}
 
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, grant.clientIdentifier).Return(client, nil).Once()
-	mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
-		Return(codeEntity, nil).Once()
-	mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+	// A request with a wrong secret is refused before the code is read (#905), so only one that
+	// authenticates arms the code's reads, and the strict mock fails any other.
+	if grant.clientSecret == "" || grant.clientSecret == "client_secret" {
+		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
+			Return(codeEntity, nil).Once()
+		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+	}
 	if registered {
 		mockDB.On("ClientLoadRedirectURIs", mock.Anything, mock.Anything, client).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).RedirectURIs = []record.RedirectURI{{URI: redirectURI}}

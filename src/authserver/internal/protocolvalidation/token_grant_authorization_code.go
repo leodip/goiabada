@@ -31,6 +31,23 @@ const AuthorizationCodeNotSupportedErrorMsg = "The client associated with the pr
 // ValidateTokenRequest has already found and found enabled.
 func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, client *record.Client,
 	input *ValidateTokenRequestInput) (*AuthorizationCodeGrant, error) {
+	// The client is authenticated before the flow's switch, the parameters and anything about the
+	// code are judged: RFC 6749 section 4.1.3 authenticates the client and then verifies the code,
+	// section 5.2 words unauthorized_client for "the authenticated client", and a caller without the
+	// secret must not learn whether the flow is on or whether a code exists (#905 decision 1, #942).
+	// A public client that sends a secret is told to remove it here, as on every grant (decision 3).
+	err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod)
+	if err != nil {
+		return nil, err
+	}
+
+	// Right after the client authenticates and before the grant is judged (#905 decision 4): no code
+	// is read for a request refused here, so it spends nothing and the code stays redeemable with a
+	// proof (#42 decision 12).
+	if err = refuseWithoutRequiredProof(ctx, client, input); err != nil {
+		return nil, err
+	}
+
 	if !client.AuthorizationCodeEnabled {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("unauthorized_client",
 			AuthorizationCodeNotSupportedErrorMsg, http.StatusBadRequest)
@@ -92,17 +109,6 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			"The client_id provided does not match the client_id from code.",
 			http.StatusBadRequest)
-	}
-
-	err = val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod)
-	if err != nil {
-		return nil, err
-	}
-
-	// Before the code's PKCE binding is checked, and before it is claimed, so the refusal spends
-	// nothing and the code stays redeemable with a proof (#42 decision 12).
-	if err = refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
 	}
 
 	// The PKCE boundary for a public client (#245). A public client authenticates with

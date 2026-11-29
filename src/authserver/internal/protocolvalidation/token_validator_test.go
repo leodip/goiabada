@@ -647,20 +647,10 @@ func TestValidateTokenRequest_RevokedCode(t *testing.T) {
 				AuthorizationCodeEnabled: true, IsPublic: false,
 				ClientSecretEncrypted: clientSecretEncrypted,
 			}
-			code := &record.Code{
-				ID: 5, ClientID: 1, UserID: 7,
-				RedirectURI: "https://example.com/cb",
-				Scope:       "openid",
-				CreatedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
-				Revoked:     true,
-				Client:      *client,
-				User:        record.User{ID: 7, Enabled: true},
-			}
 
+			// Only the client is read: it is authenticated before the code is looked up (#905), so a
+			// read of the code fails the test.
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test_client").Return(client, nil)
-			mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, false).Return(code, nil)
-			mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
-			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 
 			result, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
 				GrantType:   "authorization_code",
@@ -701,20 +691,10 @@ func TestValidateTokenRequest_RevokedCode(t *testing.T) {
 				AuthorizationCodeEnabled: true, IsPublic: false,
 				ClientSecretEncrypted: clientSecretEncrypted,
 			}
-			code := &record.Code{
-				ID: 5, ClientID: 1, UserID: 7,
-				RedirectURI: "https://example.com/cb",
-				Scope:       "openid",
-				CreatedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
-				Revoked:     true,
-				Client:      *client,
-				User:        record.User{ID: 7, Enabled: true},
-			}
 
+			// Only the client is read: it is authenticated before the code is looked up (#905), so a
+			// read of the code fails the test.
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test_client").Return(client, nil)
-			mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, false).Return(code, nil)
-			mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
-			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 
 			result, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
 				GrantType:    "authorization_code",

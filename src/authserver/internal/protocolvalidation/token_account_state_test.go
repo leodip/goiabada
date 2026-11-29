@@ -149,10 +149,14 @@ func TestValidateTokenRequest_CodeGrantAccountStateAfterProof(t *testing.T) {
 				}
 
 				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "client1").Return(client, nil).Once()
-				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
-					Return(codeEntity, nil).Once()
-				mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-				mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+				// A request whose secret fails is refused before the code is read (#905), so only one
+				// that authenticates arms the code's reads, and the strict mock fails any other.
+				if p.clientSecret == clientSecret {
+					mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
+						Return(codeEntity, nil).Once()
+					mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+					mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+				}
 				expectRedirectURIStillRegistered(mockDB, redirectURI)
 
 				grant, err := validator.ValidateTokenRequest(context.Background(), &record.Settings{},

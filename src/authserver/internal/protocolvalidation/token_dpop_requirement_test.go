@@ -78,14 +78,74 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 			arrange: func(mockDB *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
 				code := &record.Code{ID: 11, ClientID: client.ID, RedirectURI: "https://example.com/callback",
 					CodeChallenge: sql.NullString{String: "challenge", Valid: true}}
-				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString("the_code"), false).Return(code, nil).Once()
+				// Read only by a request that authenticates and carries a proof (#905 decision 4).
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString("the_code"), false).Return(code, nil).Maybe()
 				mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).
-					Run(func(args mock.Arguments) { args.Get(2).(*record.Code).Client = *client }).Return(nil).Once()
-				mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
+					Run(func(args mock.Arguments) { args.Get(2).(*record.Code).Client = *client }).Return(nil).Maybe()
+				mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Maybe()
 			},
 			// The verifier is left out, so a request with a proof meets the PKCE check next.
 			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required code_verifier parameter.",
 				status: http.StatusBadRequest},
+		},
+		// The code flow's switch, its missing parameters and everything about the code are answered
+		// after the requirement (#905 decision 4).
+		{
+			name: "authorization_code, the flow off",
+			input: ValidateTokenRequestInput{GrantType: "authorization_code", Code: "the_code",
+				RedirectURI: "https://example.com/callback"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.AuthorizationCodeEnabled = false
+			},
+			afterTheRequirement: wantRefusal{code: "unauthorized_client", status: http.StatusBadRequest,
+				description: "The client associated with the provided client_id does not support authorization code flow."},
+		},
+		{
+			name:    "authorization_code, no code",
+			input:   ValidateTokenRequestInput{GrantType: "authorization_code", RedirectURI: "https://example.com/callback"},
+			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required code parameter.",
+				status: http.StatusBadRequest},
+		},
+		{
+			name:    "authorization_code, no redirect_uri",
+			input:   ValidateTokenRequestInput{GrantType: "authorization_code", Code: "the_code"},
+			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required redirect_uri parameter.",
+				status: http.StatusBadRequest},
+		},
+		{
+			name: "authorization_code, an unknown code",
+			input: ValidateTokenRequestInput{GrantType: "authorization_code", Code: "the_code",
+				RedirectURI: "https://example.com/callback"},
+			arrange: func(mockDB *datamocks.Database, _ *protocolvalidationmocks.TokenParser, _ *record.Client) {
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString("the_code"), mock.Anything).Return(nil, nil).Maybe()
+			},
+			afterTheRequirement: wantRefusal{code: "invalid_grant", description: "Code is invalid.", status: http.StatusBadRequest},
+		},
+		{
+			name: "authorization_code, a code issued for another redirect URI",
+			input: ValidateTokenRequestInput{GrantType: "authorization_code", Code: "the_code",
+				RedirectURI: "https://example.com/callback"},
+			arrange: func(mockDB *datamocks.Database, _ *protocolvalidationmocks.TokenParser, _ *record.Client) {
+				code := &record.Code{ID: 12, RedirectURI: "https://example.com/another-callback"}
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString("the_code"), false).Return(code, nil).Maybe()
+			},
+			afterTheRequirement: wantRefusal{code: "invalid_grant", description: "Invalid redirect_uri.", status: http.StatusBadRequest},
+		},
+		{
+			name: "authorization_code, another client's code",
+			input: ValidateTokenRequestInput{GrantType: "authorization_code", Code: "the_code",
+				RedirectURI: "https://example.com/callback"},
+			arrange: func(mockDB *datamocks.Database, _ *protocolvalidationmocks.TokenParser, _ *record.Client) {
+				code := &record.Code{ID: 13, RedirectURI: "https://example.com/callback"}
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString("the_code"), false).Return(code, nil).Maybe()
+				mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).
+					Run(func(args mock.Arguments) { args.Get(2).(*record.Code).Client.ClientIdentifier = "another-client" }).Return(nil).Maybe()
+				mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Maybe()
+			},
+			afterTheRequirement: wantRefusal{code: "invalid_grant", status: http.StatusBadRequest,
+				description: "The client_id provided does not match the client_id from code."},
 		},
 		{
 			name:  "refresh_token",
@@ -208,6 +268,7 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 					assertRefusal(t, err, wantRefusal{code: "invalid_client",
 						description: "Client authentication failed. Please review your client_secret.", status: http.StatusUnauthorized})
 					assert.Empty(t, records)
+					mockDB.AssertNotCalled(t, "GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				case a.thumbprint == "":
 					assertRefusal(t, err, requiresDPoPRefusal)
 					require.Len(t, records, 1, "one Warn record of the refusal")
@@ -217,6 +278,7 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 					parser.AssertNotCalled(t, "DecodeAndValidateTokenString", mock.Anything, mock.Anything, mock.Anything)
 					mockDB.AssertNotCalled(t, "ClientLoadPermissions", mock.Anything, mock.Anything, mock.Anything)
 					mockDB.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+					mockDB.AssertNotCalled(t, "GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				default:
 					assert.Empty(t, records, "a request with a proof meets the grant's own checks")
 					if g.afterTheRequirement.code == "" {

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,14 +17,16 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/dpop/dpoptest"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // The token endpoint authenticates the client before it judges the grant (#905): on the client
-// credentials and password grants, a confidential client with a wrong or missing secret is answered
-// 401 invalid_client with the Basic challenge whatever else is wrong with the request, the grant off
-// or a parameter missing, whether the secret came by HTTP Basic or in the body; the same request
-// with the right secret gets the grant's own answer. RFC 6749 section 5.2 words unauthorized_client
-// for "the authenticated client".
+// credentials, password and authorization code grants, a confidential client with a wrong or missing
+// secret is answered 401 invalid_client with the Basic challenge whatever else is wrong with the
+// request, the grant off, a parameter missing or, on the code grant, anything about the code, whether
+// the secret came by HTTP Basic or in the body; the same request with the right secret gets the
+// grant's own answer. RFC 6749 section 5.2 words unauthorized_client for "the authenticated client".
 
 // orderAnswer is what the token endpoint answered: the status, the challenge and the JSON body.
 type orderAnswer struct {
@@ -84,6 +87,7 @@ const (
 	missingClientSecretMessage = "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed."
 	superfluousSecretMessage   = "This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request."
 	clientCredentialsOff       = "The client associated with the provided client_id does not support client credentials flow."
+	authorizationCodeOff       = "The client associated with the provided client_id does not support authorization code flow."
 	ropcOffMessage             = "The client is not authorized to use the resource owner password credentials grant type. " +
 		"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
 		"The switch in 'Admin > General' enables it only for a client set to inherit the global setting."
@@ -193,6 +197,83 @@ func TestROPC_TheClientIsAuthenticatedFirst(t *testing.T) {
 	})
 }
 
+// insertCode stores an unused authorization code issued to client for user and redirectURI, with a
+// PKCE challenge, and returns its value.
+func insertCode(t *testing.T, client *record.Client, user *record.User, redirectURI string) string {
+	t.Helper()
+	value := "authenticates-first-code-" + fake.LetterN(24)
+	code := &record.Code{
+		CodeHash:            hashutil.HashString(value),
+		ClientID:            client.ID,
+		CodeChallenge:       sql.NullString{String: oauth.GeneratePKCECodeChallenge(testCodeVerifier), Valid: true},
+		CodeChallengeMethod: sql.NullString{String: "S256", Valid: true},
+		Scope:               "openid",
+		State:               "a-state",
+		Nonce:               "a-nonce",
+		RedirectURI:         redirectURI,
+		UserID:              user.ID,
+		IPAddress:           "203.0.113.7",
+		UserAgent:           "integration-test",
+		ResponseMode:        "query",
+		AuthenticatedAt:     time.Now().UTC(),
+		SessionIdentifier:   fake.UUID(),
+		ACRLevel:            record.ACRLevel1,
+		AuthMethods:         "pwd",
+		AuthStateGeneration: user.AuthStateGeneration,
+	}
+	require.NoError(t, database.CreateCode(context.Background(), nil, code))
+	return value
+}
+
+// #942 and the code grant's own switch: the flow off, a missing code or redirect_uri, an unknown
+// code, a code issued for another redirect URI and another client's code are each answered only
+// once the client has authenticated (RFC 6749 section 4.1.3 authenticates the client before it
+// verifies the code). The code is left unredeemed by every request, so each pairing reuses it.
+func TestToken_AuthCode_TheClientIsAuthenticatedFirst(t *testing.T) {
+	const redirectURI = "https://authenticates-first.example.com/callback"
+	user := createROPCUser(t, fake.Password(12))
+	client, secret := createClientWithSecret(t, func(*record.Client) {})
+	other, _ := createClientWithSecret(t, func(*record.Client) {})
+	flowOff, flowOffSecret := createClientWithSecret(t, func(c *record.Client) { c.AuthorizationCodeEnabled = false })
+
+	redemption := func(code, redirectURI string) url.Values {
+		form := url.Values{"grant_type": {"authorization_code"}, "code_verifier": {testCodeVerifier}}
+		if code != "" {
+			form.Set("code", code)
+		}
+		if redirectURI != "" {
+			form.Set("redirect_uri", redirectURI)
+		}
+		return form
+	}
+	itsCode := insertCode(t, client, user, redirectURI)
+
+	t.Run("the flow off", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption(insertCode(t, flowOff, user, redirectURI), redirectURI),
+			flowOff.ClientIdentifier, flowOffSecret, "unauthorized_client", authorizationCodeOff)
+	})
+	t.Run("no code", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption("", redirectURI), client.ClientIdentifier, secret,
+			"invalid_request", "Missing required code parameter.")
+	})
+	t.Run("no redirect_uri", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption(itsCode, ""), client.ClientIdentifier, secret,
+			"invalid_request", "Missing required redirect_uri parameter.")
+	})
+	t.Run("an unknown code", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption("not-a-code-this-server-issued", redirectURI), client.ClientIdentifier, secret,
+			"invalid_grant", "Code is invalid.")
+	})
+	t.Run("a code issued for another redirect URI", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption(itsCode, "https://authenticates-first.example.com/elsewhere"),
+			client.ClientIdentifier, secret, "invalid_grant", "Invalid redirect_uri.")
+	})
+	t.Run("another client's code", func(t *testing.T) {
+		assertAuthenticatedFirst(t, redemption(insertCode(t, other, user, redirectURI), redirectURI),
+			client.ClientIdentifier, secret, "invalid_grant", "The client_id provided does not match the client_id from code.")
+	})
+}
+
 // A client that requires DPoP and authenticates without a proof is refused for the missing proof
 // before its grant is judged; with a wrong secret it is still invalid_client, and with a proof it gets
 // the grant's own answer (#905 decision 4).
@@ -215,6 +296,20 @@ func TestDPoPRequirement_IsAnsweredBeforeTheGrantIsJudged(t *testing.T) {
 			form:        url.Values{"grant_type": {"client_credentials"}},
 			code:        "unauthorized_client",
 			description: clientCredentialsOff,
+		},
+		{
+			name:        "authorization code, the flow off",
+			edit:        func(c *record.Client) { c.AuthorizationCodeEnabled = false },
+			form:        url.Values{"grant_type": {"authorization_code"}, "code": {"not-a-code-this-server-issued"}, "redirect_uri": {"https://authenticates-first.example.com/callback"}},
+			code:        "unauthorized_client",
+			description: authorizationCodeOff,
+		},
+		{
+			name:        "authorization code, an unknown code",
+			edit:        func(*record.Client) {},
+			form:        url.Values{"grant_type": {"authorization_code"}, "code": {"not-a-code-this-server-issued"}, "redirect_uri": {"https://authenticates-first.example.com/callback"}},
+			code:        "invalid_grant",
+			description: "Code is invalid.",
 		},
 		{
 			name:        "password, the grant off",
