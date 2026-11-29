@@ -57,7 +57,7 @@ func TestPages_NameOnlyClassesMainCSSDraws(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertClassesAreDrawn(t, css, emailTemplatesAsWalked(), templateFS)
+	guard.AssertClassesAreDrawn(t, css, emailTemplates, templateFS)
 }
 
 // TestMainCSS_NamesNoPhysicalSide holds the served main.css, ui.css and every utility a template or
@@ -74,19 +74,11 @@ func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
 	})
 }
 
-// emailTemplatesAsWalked is emailTemplates as a walk of templateFS from its root spells them.
-func emailTemplatesAsWalked() []string {
-	walked := make([]string, 0, len(emailTemplates))
-	for _, entry := range emailTemplates {
-		walked = append(walked, "template/"+entry)
-	}
-	return walked
-}
-
 // emailTemplates are not pages, so no class they name is held to main.css, which an email never
 // links. An email's body is drawn by internal/emailtemplate, so the email layout is the one template
-// an email has (#818). The markup guard reads it like any layout, its <html> lang and dir included.
-var emailTemplates = []string{"layouts/email_layout.html"}
+// an email has (#818), named as a walk of templateFS from its root spells it. The markup guard reads
+// it like any layout, its <html> lang and dir included.
+var emailTemplates = []string{"template/layouts/email_layout.html"}
 
 // TestTemplates_KeepTheStylingContract holds this server's pages to the styling contract,
 // core/stylingcontract's lists for the auth server, through core/guard.AssertStylingContract: every
