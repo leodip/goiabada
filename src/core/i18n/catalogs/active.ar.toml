@@ -2379,7 +2379,7 @@
 "handler.brand.support_email_too_long" = "لا يمكن أن يتجاوز عدد أحرف عنوان البريد الإلكتروني للدعم {{.max}}."
 "handler.brand.support_url_invalid" = "يجب أن يستخدم عنوان URL لصفحة الدعم المخطط https وأن يتضمن اسم موقع، دون اسم مستخدم أو كلمة مرور."
 "handler.brand.support_url_too_long" = "لا يمكن أن يتجاوز عدد أحرف عنوان URL لصفحة الدعم {{.max}}."
-"handler.brand.support_phone_invalid" = "يرجى إدخال رقم هاتف الدعم بالتنسيق الدولي: علامة + ورمز الدولة، ثم الرقم، بحد أقصى 15 رقمًا إجمالًا."
+"handler.brand.support_phone_invalid" = "يرجى إدخال رقم هاتف الدعم بالتنسيق الدولي: علامة + ورمز الدولة، ثم الرقم، بحد أقصى 15 رقمًا إجمالًا، مثل {{.example}}."
 "handler.brand.palette_required" = "يحتاج المظهر المخصص إلى لوحة ألوان."
 "handler.brand.palette_not_custom" = "لا يمكن تعيين لوحة ألوان إلا مع المظهر المخصص."
 "handler.brand.palette_mode_invalid" = "يجب أن يكون وضع لوحة الألوان basic أو advanced."

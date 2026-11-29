@@ -2285,7 +2285,7 @@
 "handler.brand.support_email_too_long" = "Die Support-E-Mail-Adresse darf höchstens {{.max}} Zeichen lang sein."
 "handler.brand.support_url_invalid" = "Die URL der Support-Seite muss mit https:// beginnen und eine Website nennen, ohne Benutzername oder Passwort."
 "handler.brand.support_url_too_long" = "Die URL der Support-Seite darf höchstens {{.max}} Zeichen lang sein."
-"handler.brand.support_phone_invalid" = "Geben Sie die Support-Telefonnummer im internationalen Format ein: + und die Landesvorwahl, dann die Nummer, insgesamt höchstens 15 Ziffern, etwa +49 30 901820."
+"handler.brand.support_phone_invalid" = "Geben Sie die Support-Telefonnummer im internationalen Format ein: + und die Landesvorwahl, dann die Nummer, insgesamt höchstens 15 Ziffern, etwa {{.example}}."
 "handler.brand.palette_required" = "Das Farbschema custom braucht eine Palette."
 "handler.brand.palette_not_custom" = "Eine Palette kann nur mit dem Farbschema custom festgelegt werden."
 "handler.brand.palette_mode_invalid" = "Der Modus der Palette muss basic oder advanced sein."

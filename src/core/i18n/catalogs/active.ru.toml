@@ -2328,7 +2328,7 @@
 "handler.brand.support_email_too_long" = "Максимальное количество символов в адресе электронной почты поддержки: {{.max}}."
 "handler.brand.support_url_invalid" = "URL страницы поддержки должен начинаться с https:// и указывать сайт, без имени пользователя и пароля."
 "handler.brand.support_url_too_long" = "Максимальное количество символов в URL страницы поддержки: {{.max}}."
-"handler.brand.support_phone_invalid" = "Введите номер телефона поддержки в международном формате: + и код страны, затем номер, всего не более 15 цифр, например +44 20 7946 0958."
+"handler.brand.support_phone_invalid" = "Введите номер телефона поддержки в международном формате: + и код страны, затем номер, всего не более 15 цифр, например {{.example}}."
 "handler.brand.palette_required" = "Для пользовательской темы нужна палитра."
 "handler.brand.palette_not_custom" = "Палитру можно задать только для пользовательской темы."
 "handler.brand.palette_mode_invalid" = "Режим палитры должен быть basic или advanced."

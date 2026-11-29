@@ -2296,7 +2296,7 @@
 "handler.brand.support_email_too_long" = "支持电子邮件地址不能超过{{.max}}个字符。"
 "handler.brand.support_url_invalid" = "支持页面 URL 必须以 https:// 开头并指明一个网站，且不能包含用户名或密码。"
 "handler.brand.support_url_too_long" = "支持页面 URL 不能超过{{.max}}个字符。"
-"handler.brand.support_phone_invalid" = "请以国际格式输入支持电话号码：+ 和国家/地区代码，然后是号码，总共最多15位数字，例如 +44 20 7946 0958。"
+"handler.brand.support_phone_invalid" = "请以国际格式输入支持电话号码：+ 和国家/地区代码，然后是号码，总共最多15位数字，例如 {{.example}}。"
 "handler.brand.palette_required" = "自定义主题需要调色板。"
 "handler.brand.palette_not_custom" = "只有自定义主题才能设置调色板。"
 "handler.brand.palette_mode_invalid" = "调色板的模式必须是 basic 或 advanced。"

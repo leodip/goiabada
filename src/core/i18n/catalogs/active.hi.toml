@@ -2330,7 +2330,7 @@
 "handler.brand.support_email_too_long" = "सहायता के ईमेल पते में अधिकतम {{.max}} वर्ण हो सकते हैं।"
 "handler.brand.support_url_invalid" = "सहायता पेज का URL https:// से शुरू होना चाहिए और उसमें किसी साइट का नाम होना चाहिए, बिना उपयोगकर्ता नाम या पासवर्ड के।"
 "handler.brand.support_url_too_long" = "सहायता पेज के URL में अधिकतम {{.max}} वर्ण हो सकते हैं।"
-"handler.brand.support_phone_invalid" = "सहायता का फ़ोन नंबर अंतरराष्ट्रीय फ़ॉर्मैट में दर्ज करें: + और देश का कोड, फिर नंबर, कुल अधिकतम 15 अंक, जैसे +44 20 7946 0958।"
+"handler.brand.support_phone_invalid" = "सहायता का फ़ोन नंबर अंतरराष्ट्रीय फ़ॉर्मैट में दर्ज करें: + और देश का कोड, फिर नंबर, कुल अधिकतम 15 अंक, जैसे {{.example}}।"
 "handler.brand.palette_required" = "कस्टम थीम के लिए पैलेट ज़रूरी है।"
 "handler.brand.palette_not_custom" = "पैलेट केवल कस्टम थीम के साथ सेट किया जा सकता है।"
 "handler.brand.palette_mode_invalid" = "पैलेट का मोड basic या advanced होना चाहिए।"

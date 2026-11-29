@@ -286,6 +286,7 @@ func (l *translator) renderOrMiss(key string, data map[string]any) (string, bool
 	if m.tmpl == nil {
 		return m.raw, true
 	}
+	data = l.renderedKeys(data)
 	if l.rightToLeft() {
 		// A right-to-left catalog's sentence isolates each string value it substitutes, so an
 		// address keeps its own order and a name its own direction inside it (#936 decision 2).
@@ -312,7 +313,8 @@ func (l *translator) render(key string, data map[string]any) string {
 // itself so the miss is visible during development.
 //
 // args[0], when present, must be a map[string]any holding template data
-// for parameterized messages. Other arg shapes are silently ignored.
+// for parameterized messages. Other arg shapes are silently ignored. A Key
+// value in it is rendered from the same catalog before it is substituted.
 //
 // When the catalog it renders from is right to left, T wraps each non-empty
 // string value it substitutes in Unicode isolate characters, by the rule

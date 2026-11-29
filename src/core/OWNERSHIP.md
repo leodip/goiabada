@@ -751,6 +751,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `IsCatalogTag` | both-apps | — |
 | `core/i18n` | `Isolate` | both-apps | — |
 | `core/i18n` | `IsolateValue` | own-package | — |
+| `core/i18n` | `Key` | own-package | — |
 | `core/i18n` | `Locale` | both-apps | — |
 | `core/i18n` | `LocaleTag` | contract | The first language a request or a recipient asked for, whether or not a catalog matches it, which the auth server matches an email's language from, against the languages its text is written in (#531, #818). Only the auth server names it in production since #645, when both servers' `<html lang>` and the admin console's CLDR labels moved to `CatalogTag`, the language the page is written in; it stays because it reads the context key `WithLocale` and the locale middleware write, which this package keeps private, as `CatalogTag` and `Raw` read its localizer. |
 | `core/i18n` | `LocalizedError` | both-apps | — |

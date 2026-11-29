@@ -2289,7 +2289,7 @@
 "handler.brand.support_email_too_long" = "L'indirizzo email di assistenza non può superare i {{.max}} caratteri."
 "handler.brand.support_url_invalid" = "L'URL della pagina di assistenza deve iniziare con https:// e indicare un sito, senza nome utente né password."
 "handler.brand.support_url_too_long" = "L'URL della pagina di assistenza non può superare i {{.max}} caratteri."
-"handler.brand.support_phone_invalid" = "Inserisci il numero di telefono dell'assistenza in formato internazionale: + e il prefisso del paese, poi il numero, al massimo 15 cifre in tutto, ad esempio +39 06 1234 5678."
+"handler.brand.support_phone_invalid" = "Inserisci il numero di telefono dell'assistenza in formato internazionale: + e il prefisso del paese, poi il numero, al massimo 15 cifre in tutto, ad esempio {{.example}}."
 "handler.brand.palette_required" = "Il tema custom richiede una tavolozza."
 "handler.brand.palette_not_custom" = "Una tavolozza si può impostare solo con il tema custom."
 "handler.brand.palette_mode_invalid" = "La modalità della tavolozza deve essere basic o advanced."

@@ -2311,7 +2311,7 @@
 "handler.brand.support_email_too_long" = "지원 이메일 주소는 {{.max}}자를 넘을 수 없습니다."
 "handler.brand.support_url_invalid" = "지원 페이지 URL은 https://로 시작하고 사이트를 지정해야 하며, 사용자 이름이나 비밀번호를 포함할 수 없습니다."
 "handler.brand.support_url_too_long" = "지원 페이지 URL은 {{.max}}자를 넘을 수 없습니다."
-"handler.brand.support_phone_invalid" = "지원 전화번호를 국제 형식으로 입력하세요. +와 국가 번호 다음에 번호를 쓰며, 모두 합쳐 최대 15자리입니다(예: +44 20 7946 0958)."
+"handler.brand.support_phone_invalid" = "지원 전화번호를 국제 형식으로 입력하세요. +와 국가 번호 다음에 번호를 쓰며, 모두 합쳐 최대 15자리입니다(예: {{.example}})."
 "handler.brand.palette_required" = "사용자 지정 테마에는 팔레트가 필요합니다."
 "handler.brand.palette_not_custom" = "팔레트는 사용자 지정 테마에서만 설정할 수 있습니다."
 "handler.brand.palette_mode_invalid" = "팔레트의 모드는 basic 또는 advanced여야 합니다."

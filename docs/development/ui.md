@@ -321,14 +321,16 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   never text of the catalog (#667): after an Arabic word a number's digits are read as Arabic
   numbers, which a hyphen or a space does not hold together, so `1980-12-22` drew as `22-12-1980`
   and a phone number's groups in reverse. The date is passed as it is; a phone number, which each
-  language chooses, is a catalog key of its own passed through `T`. A refusal cannot pass a value
-  in the reader's language, so its Arabic sentence names no example.
-  `TestRender_AHintsExampleReadsLeftToRightInArabic` holds the hints. A code token with punctuation
-  at its edge, such as `https://`, `/userinfo`, `@import` or `url()`, reverses that punctuation when
-  Arabic words stand beside it, so the Arabic names a scheme or a function by name (`المخطط https`,
-  `الدالة url`), puts a Latin word before a lone path (`الـ endpoint /userinfo`), and takes a token
-  that must keep its punctuation as the sentence's value, which a refusal can pass too since it is
-  the same in every language. `TestRender_ACodeTokenReadsTheRightWayRoundInArabic` and
+  language chooses, is a catalog key of its own passed through `T`. A refusal, built before its
+  reader's language is known, passes the key as an `i18n.Key`, which is rendered from the catalog
+  the refusal is rendered in: the support phone's refusal gives the hint's example so.
+  `TestRender_AHintsExampleReadsLeftToRightInArabic` holds the hints, and
+  `TestBrandFooter_ThePhoneRefusalGivesTheHintsExampleAsItsValue` the refusal. A code token with
+  punctuation at its edge, such as `https://`, `/userinfo`, `@import` or `url()`, reverses that
+  punctuation when Arabic words stand beside it, so the Arabic names a scheme or a function by
+  name (`المخطط https`, `الدالة url`), puts a Latin word before a lone path (`الـ endpoint
+  /userinfo`), and takes a token that must keep its punctuation as the sentence's value, which a
+  refusal can pass too since it is the same in every language. `TestRender_ACodeTokenReadsTheRightWayRoundInArabic` and
   `TestBrand_ARefusalNamingCodeReadsTheRightWayRoundInArabic` hold them. A stacked table's label
   (`td[data-label]::before`) is isolated from the cell's value, so a label in Latin letters, such
   as Clients, keeps its place at the cell's start before a number.

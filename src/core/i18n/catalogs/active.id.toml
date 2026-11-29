@@ -2284,7 +2284,7 @@
 "handler.brand.support_email_too_long" = "Alamat email dukungan tidak boleh lebih dari {{.max}} karakter."
 "handler.brand.support_url_invalid" = "URL halaman dukungan harus diawali https:// dan menyebut sebuah situs, tanpa nama pengguna atau kata sandi."
 "handler.brand.support_url_too_long" = "URL halaman dukungan tidak boleh lebih dari {{.max}} karakter."
-"handler.brand.support_phone_invalid" = "Masukkan nomor telepon dukungan dalam format internasional: + dan kode negara, lalu nomornya, paling banyak 15 digit seluruhnya, seperti +44 20 7946 0958."
+"handler.brand.support_phone_invalid" = "Masukkan nomor telepon dukungan dalam format internasional: + dan kode negara, lalu nomornya, paling banyak 15 digit seluruhnya, seperti {{.example}}."
 "handler.brand.palette_required" = "Tema kustom memerlukan palet."
 "handler.brand.palette_not_custom" = "Palet hanya dapat diatur dengan tema kustom."
 "handler.brand.palette_mode_invalid" = "Mode palet harus basic atau advanced."

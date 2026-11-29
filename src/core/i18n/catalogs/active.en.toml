@@ -2285,7 +2285,7 @@
 "handler.brand.support_email_too_long" = "The support email address cannot exceed {{.max}} characters."
 "handler.brand.support_url_invalid" = "The support page URL must start with https:// and name a site, with no user name or password."
 "handler.brand.support_url_too_long" = "The support page URL cannot exceed {{.max}} characters."
-"handler.brand.support_phone_invalid" = "Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as +44 20 7946 0958."
+"handler.brand.support_phone_invalid" = "Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as {{.example}}."
 "handler.brand.palette_required" = "The custom theme needs a palette."
 "handler.brand.palette_not_custom" = "A palette can be set only with the custom theme."
 "handler.brand.palette_mode_invalid" = "The palette's mode must be basic or advanced."

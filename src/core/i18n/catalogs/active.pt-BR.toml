@@ -2193,7 +2193,7 @@
 "handler.brand.support_email_too_long" = "O endereço de e-mail de suporte não pode ultrapassar {{.max}} caracteres."
 "handler.brand.support_url_invalid" = "A URL da página de suporte precisa começar com https:// e indicar um site, sem nome de usuário nem senha."
 "handler.brand.support_url_too_long" = "A URL da página de suporte não pode ultrapassar {{.max}} caracteres."
-"handler.brand.support_phone_invalid" = "Informe o telefone de suporte no formato internacional: + e o código do país, depois o número, no máximo 15 dígitos ao todo, por exemplo +55 11 91234 5678."
+"handler.brand.support_phone_invalid" = "Informe o telefone de suporte no formato internacional: + e o código do país, depois o número, no máximo 15 dígitos ao todo, por exemplo {{.example}}."
 "handler.brand.palette_required" = "O tema custom precisa de uma paleta."
 "handler.brand.palette_not_custom" = "Uma paleta só pode ser definida com o tema custom."
 "handler.brand.palette_mode_invalid" = "O modo da paleta deve ser basic ou advanced."

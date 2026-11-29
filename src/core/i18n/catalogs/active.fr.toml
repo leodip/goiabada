@@ -2284,7 +2284,7 @@
 "handler.brand.support_email_too_long" = "L’adresse e-mail d’assistance ne peut pas dépasser {{.max}} caractères."
 "handler.brand.support_url_invalid" = "L’URL de la page d’assistance doit commencer par https:// et nommer un site, sans nom d’utilisateur ni mot de passe."
 "handler.brand.support_url_too_long" = "L’URL de la page d’assistance ne peut pas dépasser {{.max}} caractères."
-"handler.brand.support_phone_invalid" = "Saisissez le numéro de téléphone d’assistance au format international : + et l’indicatif du pays, puis le numéro, 15 chiffres au plus en tout, par exemple +33 1 42 68 53 00."
+"handler.brand.support_phone_invalid" = "Saisissez le numéro de téléphone d’assistance au format international : + et l’indicatif du pays, puis le numéro, 15 chiffres au plus en tout, par exemple {{.example}}."
 "handler.brand.palette_required" = "Le thème custom a besoin d’une palette."
 "handler.brand.palette_not_custom" = "Une palette ne peut être définie qu’avec le thème custom."
 "handler.brand.palette_mode_invalid" = "Le mode de la palette doit être basic ou advanced."

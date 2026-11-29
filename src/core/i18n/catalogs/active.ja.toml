@@ -2292,7 +2292,7 @@
 "handler.brand.support_email_too_long" = "サポート用メールアドレスは {{.max}} 文字以内で入力してください。"
 "handler.brand.support_url_invalid" = "サポートページの URL は https:// で始まり、サイトを指定し、ユーザー名やパスワードを含まないものにしてください。"
 "handler.brand.support_url_too_long" = "サポートページの URL は {{.max}} 文字以内で入力してください。"
-"handler.brand.support_phone_invalid" = "サポート用電話番号は、+ と国番号に続けて番号を入力する国際形式（合計 15 桁以内、例：+44 20 7946 0958）で入力してください。"
+"handler.brand.support_phone_invalid" = "サポート用電話番号は、+ と国番号に続けて番号を入力する国際形式（合計 15 桁以内、例：{{.example}}）で入力してください。"
 "handler.brand.palette_required" = "カスタムテーマにはパレットが必要です。"
 "handler.brand.palette_not_custom" = "パレットはカスタムテーマでのみ設定できます。"
 "handler.brand.palette_mode_invalid" = "パレットのモードは basic または advanced にしてください。"

@@ -2321,7 +2321,7 @@
 "handler.brand.support_email_too_long" = "Maksymalna liczba znaków adresu e-mail pomocy: {{.max}}."
 "handler.brand.support_url_invalid" = "Adres URL strony pomocy musi zaczynać się od https:// i wskazywać witrynę, bez nazwy użytkownika i hasła."
 "handler.brand.support_url_too_long" = "Maksymalna liczba znaków adresu URL strony pomocy: {{.max}}."
-"handler.brand.support_phone_invalid" = "Wpisz numer telefonu pomocy w formacie międzynarodowym: + i kod kraju, a potem numer, łącznie najwyżej 15 cyfr, np. +48 22 123 45 67."
+"handler.brand.support_phone_invalid" = "Wpisz numer telefonu pomocy w formacie międzynarodowym: + i kod kraju, a potem numer, łącznie najwyżej 15 cyfr, np. {{.example}}."
 "handler.brand.palette_required" = "Motyw niestandardowy wymaga palety."
 "handler.brand.palette_not_custom" = "Paletę można ustawić tylko z motywem niestandardowym."
 "handler.brand.palette_mode_invalid" = "Tryb palety musi być podstawowy (basic) lub zaawansowany (advanced)."
