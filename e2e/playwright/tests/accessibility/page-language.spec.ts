@@ -6,16 +6,17 @@
 // no catalog, reads English, and uk then ru reads Russian; Swedish then Japanese reads Japanese.
 // Chinese, as zh, zh-CN or zh-Hans, reads a Simplified Chinese page, marked zh-Hans, and
 // Traditional Chinese (zh-TW), which has no catalog, reads English. Korean, as ko or ko-KR, reads
-// a Korean page, marked ko, and Hindi, as hi or hi-IN, a Hindi page, marked hi. The console's
-// country names follow the page too, so an English page asked for in Swedish names Germany in
-// English.
+// a Korean page, marked ko, and Hindi, as hi or hi-IN, a Hindi page, marked hi. Arabic, as ar or
+// ar-EG, reads an Arabic page, marked ar and read right to left, rtl; every other page is marked
+// ltr, which is the direction its language is read in (#667). The console's country names follow
+// the page too, so an English page asked for in Swedish names Germany in English.
 import { userUrl } from "../../lib/admin-console";
 import { openSignIn, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { browserSignInClient } from "../../lib/test-clients";
 
-const asked = [
+const asked: { uiLocales: string; lang: string; dir?: "rtl" }[] = [
   { uiLocales: "es", lang: "es" },
   { uiLocales: "es-MX", lang: "es" },
   { uiLocales: "gl", lang: "en" },
@@ -46,22 +47,26 @@ const asked = [
   { uiLocales: "ko-KR", lang: "ko" },
   { uiLocales: "hi", lang: "hi" },
   { uiLocales: "hi-IN", lang: "hi" },
+  { uiLocales: "ar", lang: "ar", dir: "rtl" },
+  { uiLocales: "ar-EG", lang: "ar", dir: "rtl" },
 ];
 
-for (const { uiLocales, lang } of asked) {
-  test(`a console page asked for in "${uiLocales}" is marked ${lang}`, async ({ page }) => {
+for (const { uiLocales, lang, dir = "ltr" } of asked) {
+  test(`a console page asked for in "${uiLocales}" is marked ${lang}, ${dir}`, async ({ page }) => {
     await page.goto(`${env.adminUrl}/admin/clients?${new URLSearchParams({ ui_locales: uiLocales })}`);
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.locator("html")).toHaveAttribute("dir", dir);
     await expect(page.locator("html")).toHaveAttribute("data-catalog-lang", lang);
   });
 }
 
-test("the sign-in page is marked with the language of its catalog", async ({ page, browser, clients }) => {
+test("the sign-in page is marked with the language of its catalog and its direction", async ({ page, browser, clients }) => {
   const web = await browserSignInClient(page, clients);
-  for (const { uiLocales, lang } of asked) {
+  for (const { uiLocales, lang, dir = "ltr" } of asked) {
     const signIn = await openSignIn(browser, { clientId: web.client.identifier, scope: "openid", params: { ui_locales: uiLocales } });
     await expect(signIn.page).toHaveURL(/\/auth\/pwd/);
     await expect(signIn.page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(signIn.page.locator("html"), uiLocales).toHaveAttribute("dir", dir);
     await signIn.context.close();
   }
 });

@@ -55,8 +55,8 @@ stored page language of `ar`. The test writes out the Arabic sentences it expect
 reading them from the catalog. An email test sends an Arabic email through the exported renderers,
 `RenderEmail` to a recipient reading `ar` or `ar-EG`, with the built-in Arabic text; the renderers
 replace a language no email is written in, such as `he`, with English, and `RenderEmailSample`
-refuses one. In a browser, the e2e suite draws English pages right to left by rewriting each page's `dir` on its way
-in (the [e2e README](../../e2e/README.md#right-to-left)).
+refuses one. In a browser, the e2e suite reads the Arabic pages as a browser asking for Arabic draws
+them (the [e2e README](../../e2e/README.md#right-to-left)).
 
 A migration test seeds rows below head with the helpers in
 `authserver/tests/data/migration_seed_sql_test.go` (`seedUser`, `seedClient` and the rest), which

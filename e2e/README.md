@@ -153,7 +153,7 @@ real proxy (`rfc9449/`, proofs signed by `lib/dpop.ts` with Node's built-in cryp
 itself where no page reaches it (`oauth/`), the Turnstile challenge on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,
-every page in every translation and [right to left](#right-to-left), the main journeys by keyboard,
+every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
 `tests/admin-console/branding/preview.spec.ts` and `tests/admin-console/branding/font-and-logo.spec.ts`
@@ -202,30 +202,29 @@ suite run again and again without a reset:
 
 ### Right to left
 
-No built-in language is read right to left until Arabic (#667), so no page the servers draw is. The
-suite draws them right to left anyway, in English: a browser context given `rewriteRightToLeft`
-(`lib/right-to-left.ts`) receives every page of the auth server and the admin console with
-`dir="rtl"` in place of the `dir="ltr"` its `<html>` carries, so the page is right to left from its
-first byte. English laid out right to left puts a sentence's full stop on its left; that is not a
-defect. What the servers write, the direction and the isolated values, is the Go tests'.
+Arabic is read right to left (#667), so its pages and emails are marked `dir="rtl"`, and the suite
+reads them as an Arabic reader's browser draws them. What the servers write, the direction and the
+isolated values, is the Go tests'.
 
-- `tests/accessibility/right-to-left.spec.ts` and `right-to-left.system.ts` walk every page the
-  translations walk visits (`lib/translations-walk.ts`), right to left, at 320 pixels in the light
-  and the dark scheme, and hold each to the walk's fit check, `fitsIn`, which skips what lies wholly
-  beyond the edge a line starts from, where the console's closed drawer waits, on either side.
-- `tests/accessibility/right-to-left-components.spec.ts` checks the components in every engine: the
-  sidebar and its drawer at the right, the user menu inside the window, the current page's marker,
-  the pager's and a back link's arrows, a switch, a searchable select, a wrapped tab bar, a stacked
-  table, a left-to-right value in a cell and in a field, and the crop dialog, whose picture keeps its
-  own left and right.
-
-Playwright routes a navigation's first request and none of those a redirect leads to, so the rewrite
-answers a redirect as a page of its own that sends the browser on at once, with the redirect's
-cookies, and the browser's next request is rewritten too. Until it has, the tab shows that page: wait
-for what the next page shows, as for any navigation, before reading it. WebKit sends a request the
-route sees with no FormData body, so a test stops the rewrite (`stopRewritingRightToLeft`) before a
-page's script uploads a file; the page stays as it was drawn. A frame keeps the direction its server
-wrote, as the email template editor's preview, a document in the email's direction, must.
+- The Arabic row of the translations table (`lib/translations.ts`) gives its direction, `rtl`, and
+  the walk (`lib/translations-walk.ts`, run by `tests/accessibility/translations.spec.ts` and
+  `translations.system.ts`) holds every page it visits, at 320 pixels in the light and the dark
+  scheme, to that direction and to its fit check, `fitsIn`, which skips what lies wholly beyond the
+  edge a line starts from, where the console's closed drawer waits, on either side. An email's
+  opening tag carries the row's `lang` and `dir`. A sentence holding a value the page isolates, as
+  the verification wait holds its duration, is written in the row with the isolate characters where
+  they stand, since the walk compares it exactly.
+- `tests/accessibility/right-to-left-components.spec.ts` checks the components in every engine, in a
+  browser asking for Arabic: the sidebar and its drawer at the right, the user menu inside the
+  window, the current page's marker, the pager's and a back link's arrows, a switch, a searchable
+  select, a wrapped tab bar, a stacked table, a left-to-right value in a cell and in a field, and the
+  crop dialog, whose picture keeps its own left and right.
+- A check made for every language that names a side follows the page's direction: one box standing
+  after another along a line is to its right in a page read left to right and to its left in one
+  read right to left (`expectAfter`, `lib/reading-direction.ts`), as the brand editor's preview
+  stands beside its form. `tests/accessibility/direction-checks.spec.ts` checks `fitsIn` for the
+  Arabic row and `expectAfter` against pages of its own and needs no environment:
+  `npx playwright test tests/accessibility/direction-checks.spec.ts --project chromium --no-deps`.
 
 ## Screenshots
 

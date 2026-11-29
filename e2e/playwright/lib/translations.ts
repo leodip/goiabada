@@ -1,7 +1,7 @@
 // The table the phone-width translation checks walk (lib/translations-walk.ts, run by
 // tests/accessibility/translations.spec.ts and translations.system.ts): a row for each language they
-// check, holding its tag, a regional tag that reaches it, and the wording the walk expects, written
-// out as the language's readers see it.
+// check, holding its tag, the direction it is read in, a regional tag that reaches it, and the
+// wording the walk expects, written out as the language's readers see it.
 // Nothing here is read from the catalogs or the email definitions, so a changed translation fails
 // the walk until its row says the new wording.
 import type { Page } from "@playwright/test";
@@ -15,6 +15,8 @@ export type Translation<Tag extends string = string> = {
   name: string;
   // The catalog's tag, the page's <html lang> and the ui_locales the walk asks for.
   tag: Tag;
+  // The direction its pages and emails are read in: the page's and the email's <html dir>.
+  dir: "ltr" | "rtl";
   // A regional tag that reaches the catalog: the browser's Accept-Language and locale.
   regionalTag: `${LanguageOf<NoInfer<Tag>>}-${string}`;
   // The regional tag's entry in a user's Language and region list: what is typed, and the option.
@@ -104,6 +106,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "German",
     tag: "de",
+    dir: "ltr",
     regionalTag: "de-AT",
     region: { typed: "German (Austria)", option: /German \(Austria\)/ },
     console: {
@@ -170,6 +173,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "French",
     tag: "fr",
+    dir: "ltr",
     regionalTag: "fr-CA",
     region: { typed: "French (Canada)", option: /French \(Canada\)/ },
     console: {
@@ -236,6 +240,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Italian",
     tag: "it",
+    dir: "ltr",
     regionalTag: "it-CH",
     region: { typed: "Italian (Switzerland)", option: /Italian \(Switzerland\)/ },
     console: {
@@ -302,6 +307,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Indonesian",
     tag: "id",
+    dir: "ltr",
     regionalTag: "id-ID",
     region: { typed: "Indonesian (Indonesia)", option: /Indonesian \(Indonesia\)/ },
     console: {
@@ -368,6 +374,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Spanish",
     tag: "es",
+    dir: "ltr",
     regionalTag: "es-MX",
     region: { typed: "Spanish (Mexico)", option: /Spanish \(Mexico\)/ },
     console: {
@@ -435,6 +442,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Portuguese (Brazil)",
     tag: "pt-BR",
+    dir: "ltr",
     regionalTag: "pt-PT",
     region: { typed: "Portuguese (Portugal)", option: /Portuguese \(Portugal\)/ },
     console: {
@@ -501,6 +509,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Polish",
     tag: "pl",
+    dir: "ltr",
     regionalTag: "pl-PL",
     region: { typed: "Polish (Poland)", option: /Polish \(Poland\)/ },
     console: {
@@ -567,6 +576,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Russian",
     tag: "ru",
+    dir: "ltr",
     regionalTag: "ru-KZ",
     region: { typed: "Russian (Kazakhstan)", option: /Russian \(Kazakhstan\)/ },
     console: {
@@ -635,6 +645,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Japanese",
     tag: "ja",
+    dir: "ltr",
     regionalTag: "ja-JP",
     region: { typed: "Japanese (Japan)", option: /Japanese \(Japan\)/ },
     console: {
@@ -704,6 +715,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Simplified Chinese",
     tag: "zh-Hans",
+    dir: "ltr",
     regionalTag: "zh-CN",
     region: { typed: "Chinese (China)", option: /Chinese \(China\)/ },
     console: {
@@ -773,6 +785,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Korean",
     tag: "ko",
+    dir: "ltr",
     regionalTag: "ko-KR",
     region: { typed: "Korean (South Korea)", option: /Korean \(South Korea\)/ },
     console: {
@@ -842,6 +855,7 @@ export const translations: readonly Translation[] = [
   row({
     name: "Hindi",
     tag: "hi",
+    dir: "ltr",
     regionalTag: "hi-IN",
     region: { typed: "Hindi (India)", option: /Hindi \(India\)/ },
     console: {
@@ -906,85 +920,89 @@ export const translations: readonly Translation[] = [
       accountCreated: "खाता बन गया",
     },
   }),
+  // Arabic, read right to left: every page the walk reads, and the email's <html>, are marked rtl
+  // (#667). ar-EG reaches it as the browser of a reader in Egypt sends it; the catalog's own tag, ar,
+  // is what the page's <html lang> and the email's say. The verification wait holds its duration,
+  // an Arabic one, in U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, as the
+  // script's formatter writes it on a right-to-left page (#667 decision 17).
+  row({
+    name: "Arabic",
+    tag: "ar",
+    dir: "rtl",
+    regionalTag: "ar-EG",
+    region: { typed: "Arabic (Egypt)", option: /Arabic \(Egypt\)/ },
+    console: {
+      attributeValue: "بحث",
+      // A client identifier takes Latin letters: جديد, romanized.
+      renamedSuffix: "jadid",
+      cancel: "إلغاء",
+      tokenLifetime: "ساعة و30 دقيقة",
+      wholeSecondsRefusal: "يرجى إدخال عدد صحيح من الثواني.",
+      deleteResource: "حذف المورد",
+      wrongResourceIdentifier: "هذا ليس معرف هذا المورد.",
+      defaultBrandTag: "افتراضية",
+      siteKey: "مفتاح الموقع",
+      secretKey: "المفتاح السري",
+      filter: "تصفية",
+    },
+    signIn: {
+      signIn: "تسجيل الدخول",
+      emailRequired: "البريد الإلكتروني مطلوب.",
+      verifyOtp: "التحقق",
+      saveRecoveryCodes: "حفظ رموز الاسترداد",
+      recoveryCodesShown: "سبق عرض رموز الاسترداد الخاصة بك",
+      continue: "متابعة",
+      consentTitle: "السماح بالوصول",
+      allow: "السماح",
+      notRedirected: "لم تتم إعادة توجيهك إلى أي مكان",
+      backToApplication: "جار إعادتك إلى التطبيق",
+      twoFactor: "المصادقة الثنائية",
+      useRecoveryCodeLink: "استخدام رمز استرداد بدلًا من ذلك",
+      useRecoveryCodeTitle: "استخدام رمز استرداد",
+      verifyRecoveryCode: "التحقق",
+      wrongRecoveryCode: "رمز الاسترداد هذا غير صحيح، أو سبق استخدامه.",
+      signOut: "تسجيل الخروج",
+      signedOut: "تم تسجيل الخروج",
+    },
+    accountRecoveryCodes: {
+      profileSaved: "تم حفظ الملف الشخصي.",
+      saveRecoveryCodes: "حفظ رموز الاسترداد",
+      recoveryCodes: "رموز الاسترداد",
+      tenOfTenUnused: "10 من رموز الاسترداد العشرة غير مستخدمة.",
+      newRecoveryCodesQuestion: "الحصول على رموز استرداد جديدة؟",
+    },
+    passwordReset: {
+      sendLink: "إرسال رابط إعادة التعيين",
+      checkEmail: "مراجعة بريدك الإلكتروني",
+      subject: "إعادة تعيين كلمة المرور",
+      sentence: "يمكنك إعادة تعيين كلمة المرور",
+      setPassword: "تعيين كلمة المرور",
+      passwordSet: "تم تعيين كلمة المرور",
+      sendCode: "إرسال الرمز",
+      verificationWait: "مدة الانتظار قبل طلب رمز آخر: ⁨دقيقة و30 ثانية⁩.",
+      adminOnly: "للمسؤولين فقط",
+    },
+    registration: {
+      title: "إنشاء حساب",
+      register: "إنشاء الحساب",
+      checkEmail: "مراجعة بريدك الإلكتروني",
+      activationSubject: "تفعيل حسابك",
+      choosePassword: "اختيار كلمة المرور",
+      activate: "إنشاء الحساب",
+      accountActivated: "تم تفعيل الحساب",
+      accountCreated: "تم إنشاء الحساب",
+    },
+  }),
 ];
 
-// English, the source language, which the walk of each translation leaves out: the right-to-left
-// walk (tests/accessibility/right-to-left.spec.ts) draws its pages right to left in it (#936).
-export const english: Translation = row({
-  name: "English",
-  tag: "en",
-  regionalTag: "en-GB",
-  region: { typed: "English (United Kingdom)", option: /English \(United Kingdom\)/ },
-  console: {
-    attributeValue: "Research",
-    renamedSuffix: "new",
-    cancel: "Cancel",
-    tokenLifetime: "1 hour, 30 minutes",
-    wholeSecondsRefusal: "Enter a whole number of seconds.",
-    deleteResource: "Delete resource",
-    wrongResourceIdentifier: "That isn't this resource's identifier.",
-    defaultBrandTag: "Default",
-    siteKey: "Site key",
-    secretKey: "Secret key",
-    filter: "Filter",
-  },
-  signIn: {
-    signIn: "Sign in",
-    emailRequired: "Email is required.",
-    verifyOtp: "Verify",
-    saveRecoveryCodes: "Save your recovery codes",
-    recoveryCodesShown: "Your recovery codes were already shown",
-    continue: "Continue",
-    consentTitle: "Allow access",
-    allow: "Allow",
-    notRedirected: "You have not been sent anywhere",
-    backToApplication: "Returning you to the application",
-    twoFactor: "Two-factor authentication",
-    useRecoveryCodeLink: "Use a recovery code instead",
-    useRecoveryCodeTitle: "Use a recovery code",
-    verifyRecoveryCode: "Verify",
-    wrongRecoveryCode: "That recovery code isn't right, or it was already used.",
-    signOut: "Sign out",
-    signedOut: "Signed out",
-  },
-  accountRecoveryCodes: {
-    profileSaved: "Profile saved.",
-    saveRecoveryCodes: "Save your recovery codes",
-    recoveryCodes: "Recovery codes",
-    tenOfTenUnused: "10 of your 10 recovery codes are unused.",
-    newRecoveryCodesQuestion: "Get new recovery codes?",
-  },
-  passwordReset: {
-    sendLink: "Send reset link",
-    checkEmail: "Check your email",
-    subject: "Password reset",
-    sentence: "You can reset your password",
-    setPassword: "Set password",
-    passwordSet: "Password set",
-    sendCode: "Send code",
-    verificationWait: "Wait 1 minute, 30 seconds before asking for another code.",
-    adminOnly: "Administrators only",
-  },
-  registration: {
-    title: "Create an account",
-    register: "Create account",
-    checkEmail: "Check your email",
-    activationSubject: "Activate your account",
-    choosePassword: "Choose your password",
-    activate: "Create account",
-    accountActivated: "Account activated",
-    accountCreated: "Account created",
-  },
-});
-
-// The page is in the row's language, read in the direction given, and fits the viewport: the page
+// The page is in the row's language, read in the row's direction, and fits the viewport: the page
 // does not scroll sideways, and no visible button, tab, table header, page title, open dialog or
 // alert overflows, except one inside a table that scrolls sideways by design, or one wholly beyond
 // the edge a line starts from, where the console's closed drawer waits: the left edge of a page read
 // left to right, the right edge of one read right to left. No untranslated message key shows.
-export async function fitsIn(page: Page, translation: Translation, dir: "ltr" | "rtl" = "ltr") {
+export async function fitsIn(page: Page, translation: Translation) {
   await expect(page.locator("html")).toHaveAttribute("lang", translation.tag);
-  await expect(page.locator("html")).toHaveAttribute("dir", dir);
+  await expect(page.locator("html")).toHaveAttribute("dir", translation.dir);
   await expect(page.locator("h1")).toBeVisible();
   // Let tab-bar wrapping and searchable selects finish their initial layout.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
