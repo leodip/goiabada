@@ -68,18 +68,15 @@ import (
 //     its element or its classes, states its direction: it writes dir in every branch, or holds its
 //     text only inside elements that do, as a cell holding its value in a <bdi dir="ltr"> stays
 //     aligned with the page. A monospace selector the guard cannot read is reported.
-//
-// outOfScope names the files no rule reads, a path or a directory ending in "/". Each server holds
-// every template it renders, the email layout included, so both pass none today.
-func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte, outOfScope []string) {
+func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte) {
 	t.Helper()
 
-	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css, outOfScope)
+	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css)
 }
 
 // assertWellFormedTemplates is the reporting half, failing through a Reporter so a rule test can
 // drive it against fixture trees. See Reporter in guard.go.
-func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte, outOfScope []string) {
+func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte) {
 	r.Helper()
 
 	mono, unread, err := monospaceOf(css)
@@ -116,22 +113,12 @@ func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.
 		r.Fatalf("walked no .html files under %s; this guard is checking nothing", root)
 	}
 
-	set := newTemplateSet(root, files, outOfScope, bindings)
+	set := newTemplateSet(root, files, bindings)
 	set.monospace = mono
-	checked := 0
 	for _, path := range set.order {
-		checked++
 		for _, f := range set.problems(path) {
 			r.Errorf("%s: %s", f.path, f.detail)
 		}
-	}
-	for _, entry := range outOfScope {
-		if _, ok := files[root+"/"+entry]; !strings.HasSuffix(entry, "/") && !ok {
-			r.Errorf("%s/%s: listed, and no such template exists; remove it from the list", root, entry)
-		}
-	}
-	if checked == 0 {
-		r.Fatalf("every .html file under %s is out of scope; this guard is checking nothing", root)
 	}
 }
 
@@ -326,7 +313,7 @@ func stringLiteral(lit *ast.BasicLit) (string, bool) {
 // findMarkupProblems checks one template file on its own, as a rule test reads it: each tree's
 // structure and the rules about a page, but no <h1> owed, with mono as what is monospace.
 func findMarkupProblems(path, content string, mono monospace) []templateFinding {
-	set := newTemplateSet("", map[string]string{path: content}, nil, nil)
+	set := newTemplateSet("", map[string]string{path: content}, nil)
 	set.monospace = mono
 	f := set.files[path]
 	if f.err != nil {
@@ -362,13 +349,10 @@ type templateSet struct {
 	monospace monospace
 }
 
-func newTemplateSet(root string, contents map[string]string, outOfScope []string, bindings map[string][]string) *templateSet {
+func newTemplateSet(root string, contents map[string]string, bindings map[string][]string) *templateSet {
 	set := &templateSet{root: root, files: map[string]*templateFile{}, bindings: bindings}
 	for path, content := range contents {
 		rel := set.rel(path)
-		if matchesTemplateList(rel, outOfScope) {
-			continue
-		}
 		f := &templateFile{path: path, lines: newlineOffsets(content), trees: map[string]*parse.Tree{}}
 		switch {
 		case strings.HasPrefix(rel, "layouts/"):

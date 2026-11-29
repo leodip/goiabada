@@ -47,7 +47,7 @@ func TestTemplates_AreWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css, nil)
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the
