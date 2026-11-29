@@ -8,11 +8,13 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/leodip/goiabada/core/boundedread"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/logging"
 )
 
 // generalAPITimeout bounds every request the general AuthServerClient makes but the three that
@@ -138,7 +140,7 @@ func (c *AuthServerClient) do(ctx context.Context, accessToken string, r apiRequ
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, errs.Errorf("failed to make request: %w", err)
+		return nil, callFailed(req, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -184,7 +186,7 @@ func (c *AuthServerClient) passThrough(ctx context.Context, accessToken string, 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		cancel()
-		return nil, errs.Errorf("failed to make request: %w", err)
+		return nil, callFailed(req, err)
 	}
 
 	if !r.accepts(resp.StatusCode) {
@@ -230,7 +232,10 @@ func newAPIRequest(ctx context.Context, accessToken string, r apiRequest) (*http
 
 	req, err := http.NewRequestWithContext(ctx, r.method, r.url, payload)
 	if err != nil {
-		return nil, errs.Errorf("failed to create request: %w", err)
+		// The address does not parse, so there is no path or parameter name to keep, and no part
+		// of a text the parser refused is written: only the method and the parse's cause, never
+		// the *url.Error that quotes the whole URL (#913 decision 4).
+		return nil, errs.Errorf("failed to create request: %s: %w", r.method, causeOf(err))
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
@@ -276,4 +281,32 @@ func (r apiRequest) accepts(status int) bool {
 		return status >= 200 && status < 300
 	}
 	return status == r.successStatus
+}
+
+// callFailed is the error of a call that was sent and got no answer: refused, timed out,
+// cancelled, or a redirect the console does not follow. The standard library's error for it, a
+// *url.Error, quotes the whole URL, and a search call's URL holds what the administrator typed, so
+// this error carries only that error's inner cause, which keeps a deadline, a cancellation or a
+// refused redirect matchable with errors.Is and errors.As. The call is named by its method and by
+// its address, path and query rendered by the request record's rule: every value [redacted] but
+// those of the names it keeps, such as page and size (#913 decision 2).
+func callFailed(req *http.Request, err error) error {
+	return errs.Errorf("failed to make request: %s %s: %w", req.Method, targetForLog(req.URL), causeOf(err))
+}
+
+// targetForLog renders u as a log line may say it: its scheme and host, never a user or password
+// it carries, then its path and query by logging.RequestTargetForLog.
+func targetForLog(u *url.URL) string {
+	return u.Scheme + "://" + u.Host + logging.RequestTargetForLog(u)
+}
+
+// causeOf is what err wraps when it is the standard library's *url.Error, and err itself
+// otherwise. http.Client.Do and http.NewRequestWithContext's parse return that type, whose text
+// quotes the URL it was given.
+func causeOf(err error) error {
+	var stdlib *url.Error
+	if errors.As(err, &stdlib) && stdlib.Err != nil {
+		return stdlib.Err
+	}
+	return err
 }
