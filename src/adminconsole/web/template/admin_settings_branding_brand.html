@@ -387,7 +387,7 @@
         <label class="field-label" for="supportPhone">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone" }}</label>
         <input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="{{ .brand.SupportPhone }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportPhone" }}brand-error {{ end }}{{ end }}supportPhoneHint"
           {{- if .error }}{{ if eq .errorField "supportPhone" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        <p class="field-hint" id="supportPhoneHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone_hint" }}</p>
+        <p class="field-hint" id="supportPhoneHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone_hint" "example" (T $.ctx "adminconsole.admin_branding.brand.support.phone_example") }}</p>
       </div>
     </div>
   </div>

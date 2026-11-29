@@ -1038,12 +1038,17 @@
       font-weight: 600;
     }
 
+    /* The label is isolated from the cell's value, so on a right-to-left page a label in Latin
+       letters, a kept English term such as Clients, keeps its place at the cell's start and its
+       colon at its end, where it would join a value starting with a digit or a Latin letter in one
+       left-to-right run ("Clients: 1" read backwards). A left-to-right page draws it as before. */
     .data-table-stack td[data-label]::before {
       content: attr(data-label) ": ";
       color: var(--color-ink-muted);
       font-family: var(--font-sans);
       font-size: 0.875rem;
       font-weight: 600;
+      unicode-bidi: isolate;
     }
 
     /* Chinese and Japanese write a full-width colon with no space after it: "外观：自动". A cell's
@@ -2870,6 +2875,16 @@
      word does, where its box does not already let it break. Every other language is untouched. */
   :lang(ko) {
     word-break: keep-all;
+  }
+
+  /* Arabic letters join, and spacing put between them breaks the joins: a browser may draw a
+     letter-spaced Arabic word as separate letters (#667 decision 12). The three rules that space
+     their letters, the page title, the sign-in title and the menu's section heading, are set back
+     to normal on text whose own language is Arabic, so an Arabic title keeps its joins and every
+     other language its spacing. :where() adds nothing to the rule's specificity, so it wins over
+     each spaced rule by coming after it. */
+  :where(.page-title, .auth-title, .nav-section):lang(ar) {
+    letter-spacing: normal;
   }
 
   /* Windows high-contrast mode, and any other forced palette: draw with the system's colors where

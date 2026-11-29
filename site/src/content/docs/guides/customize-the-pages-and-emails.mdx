@@ -310,6 +310,8 @@ body[data-page="sign-in"] .auth-card {
 
 The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's Account pages, its home page, and its error and sign-out pages. It's never on the console's admin pages.
 
+An Arabic page is mirrored: it reads right to left, so what stands on the left of an English page stands on its right. A rule that names a side, such as `margin-left`, `text-align: left` or `left: 0`, keeps that side on an Arabic page. For a rule that should follow the page's direction, use the logical properties instead: `margin-inline-start`, `text-align: start` and `inset-inline-start`. The [styling contract](/reference/styling-contract/#right-to-left-pages) has the details.
+
 ### What custom CSS can hold
 
 Custom CSS can't make a browser load anything, so it can't send a visitor's data anywhere:

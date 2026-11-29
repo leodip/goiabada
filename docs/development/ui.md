@@ -311,7 +311,24 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   number is not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each
   auth server page's values to their marking in every built-in language and right to left, and
   `TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection` and
-  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's.
+  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's. An example a
+  sentence gives of such a value, a date of birth or a phone number, is the sentence's value and
+  never text of the catalog (#667): after an Arabic word a number's digits are read as Arabic
+  numbers, which a hyphen or a space does not hold together, so `1980-12-22` drew as `22-12-1980`
+  and a phone number's groups in reverse. The date is passed as it is; a phone number, which each
+  language chooses, is a catalog key of its own passed through `T`. A refusal cannot pass a value
+  in the reader's language, so its Arabic sentence names no example.
+  `TestRender_AHintsExampleReadsLeftToRightInArabic` holds the hints. A stacked table's label
+  (`td[data-label]::before`) is isolated from the cell's value, so a label in Latin letters, such
+  as Clients, keeps its place at the cell's start before a number.
+- **Arabic letters**: Arabic letters join, and spacing between them breaks the joins, so no Arabic
+  text is letter-spaced (#667 decision 12): the three rules that space their letters,
+  `.page-title`, `.auth-title` and `.nav-section`, are set back to `letter-spacing: normal` on text
+  whose own language is Arabic by one `:where(…):lang(ar)` rule after them, beside the rules for
+  Japanese, Chinese and Korean. `TestUICSS_ArabicLettersAreNotSpaced` holds every letter-spaced
+  rule to that reset. A box that hides what overflows it, such as the user menu's name, keeps a
+  line height that holds the marks a name written with its vowels stacks above and below the
+  line; the menu's name draws مُحَمَّد whole.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
@@ -609,7 +626,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   whole text of a `cell-since` span, whose `word-break: keep-all` stops a break between two
   Chinese, Japanese or Korean characters. A list the code joins, such as the kinds of character a
   password hint names, puts `common.list_separator` between its items, the language's own (`、` in
-  Japanese and Simplified Chinese, `, ` in the others), and the catalog's sentence joins the last. A
+  Japanese and Simplified Chinese, `، ` in Arabic, `, ` in the others), and the catalog's sentence joins the last. A
   duration the console's script writes (`formatDuration`) takes its words from the browser's CLDR
   data for the page's catalog tag and asks for Western digits by name, which a tag such as `ar-EG`
   does not default to. All built-in catalogs change together.

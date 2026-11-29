@@ -1307,6 +1307,7 @@
       font-family: var(--font-sans);
       font-size: 0.875rem;
       font-weight: 600;
+      unicode-bidi: isolate;
     }
     .data-table-stack td[data-label]:lang(ja)::before, .data-table-stack td[data-label]:lang(zh)::before {
       content: attr(data-label) "：";
@@ -2622,6 +2623,9 @@
   }
   :lang(ko) {
     word-break: keep-all;
+  }
+  :where(.page-title, .auth-title, .nav-section):lang(ar) {
+    letter-spacing: normal;
   }
   @media (forced-colors: active) {
     .switch {

@@ -90,7 +90,7 @@
         <label class="field-label" for="dateOfBirth">{{ T $.ctx "adminconsole.admin_users.profile.field.date_of_birth" }}</label>
         <input class="control" id="dateOfBirth" type="text" dir="ltr" name="dateOfBirth" value="{{ with .submittedDateOfBirth }}{{ . }}{{ else }}{{ if .user.BirthDate }}{{ .user.BirthDate.Format "2006-01-02" }}{{ end }}{{ end }}" inputmode="numeric" autocomplete="off"
           {{- if .error }}{{ if eq .errorField "dateOfBirth" }} aria-invalid="true" autofocus{{ end }}{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "dateOfBirth" }}profile-error {{ end }}{{ end }}dateOfBirthHint">
-        <p class="field-hint" id="dateOfBirthHint">{{ T $.ctx "adminconsole.admin_users.profile.date_of_birth_tooltip" }}</p>
+        <p class="field-hint" id="dateOfBirthHint">{{ T $.ctx "adminconsole.admin_users.profile.date_of_birth_tooltip" "example" "1980-12-22" }}</p>
       </div>
 
       <div class="field">
