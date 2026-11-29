@@ -19,6 +19,17 @@ If you didn't expect this, contact your administrator.
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject: "قام أحد المسؤولين بحذف حسابك",
+			Body: `مرحبًا {{name}}،
+
+قام أحد المسؤولين بحذف حسابك في {{app_name}}. لم يعد بالإمكان تسجيل الدخول به.
+
+إذا كان ذلك غير متوقع، يرجى التواصل مع المسؤول.
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject: "Ihr Konto wurde von der Administration gelöscht",
 			Body: `Guten Tag {{name}},

@@ -251,6 +251,7 @@ func TestHandleProfileGet_OffersTheLoadedCatalogsAndAVanishedOneIsAutomatic(t *t
 	assert.Empty(t, selected, "Automatic is selected")
 	assert.Equal(t, []render.PageLanguageOption{
 		{Tag: "en", Name: "English"},
+		{Tag: "ar", Name: "Arabic"},
 		{Tag: "de", Name: "German"},
 		{Tag: "es", Name: "Spanish"},
 		{Tag: "fr", Name: "French"},

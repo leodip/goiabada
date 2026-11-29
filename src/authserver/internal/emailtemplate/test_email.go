@@ -14,6 +14,12 @@ var TestEmail = &Email{
 
 It was sent from the email settings to check that email can be sent. If you can read it, there is nothing else to do.`,
 		},
+		"ar": {
+			Subject: "رسالة تجريبية من {{app_name}}",
+			Body: `هذه رسالة تجريبية من {{app_name}}.
+
+تم إرسالها من إعدادات البريد الإلكتروني للتحقق من إمكانية إرسال البريد الإلكتروني. إذا أمكنك قراءتها، فلا حاجة إلى أي إجراء آخر.`,
+		},
 		"de": {
 			Subject: "{{app_name}} – Test-E-Mail",
 			Body: `Dies ist eine Test-E-Mail von {{app_name}}.

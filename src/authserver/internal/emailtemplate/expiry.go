@@ -1,6 +1,7 @@
 package emailtemplate
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -32,9 +33,17 @@ type expiryNames struct {
 // "24시간" (#664 decision 5). Hindi's names are in the form that stands before a postposition, as its expiry
 // sentences put one after the unit ("यह लिंक 24 घंटे में समाप्त हो जाएगा।"), so घंटे for one hour as
 // for many and मिनट for every count, under one, which covers 0 and 1, and other alike (#670
-// decision 7).
+// decision 7). Arabic's names are the ones that follow خلال, as its expiry sentences put them ("تنتهي
+// صلاحية الرابط خلال 24 ساعة."), one for each of its six categories: one and two are whole phrases,
+// with no digit, the dual in the form after a preposition (دقيقتين, ساعتين); few takes the plural
+// after its digit (5 دقائق, 3 ساعات), and many, other and zero the singular (30 دقيقة, 24 ساعة)
+// (#667 decision 8).
 var expiryLanguages = map[string]expiryNames{
-	"en":      {" ", map[string]expiryUnit{"one": {"minute", "hour"}, "other": {"minutes", "hours"}}},
+	"en": {" ", map[string]expiryUnit{"one": {"minute", "hour"}, "other": {"minutes", "hours"}}},
+	"ar": {" ", map[string]expiryUnit{
+		"zero": {"دقيقة", "ساعة"}, "one": {"دقيقة واحدة", "ساعة واحدة"}, "two": {"دقيقتين", "ساعتين"},
+		"few": {"دقائق", "ساعات"}, "many": {"دقيقة", "ساعة"}, "other": {"دقيقة", "ساعة"},
+	}},
 	"de":      {" ", map[string]expiryUnit{"one": {"Minute", "Stunde"}, "other": {"Minuten", "Stunden"}}},
 	"es":      {" ", map[string]expiryUnit{"one": {"minuto", "hora"}, "other": {"minutos", "horas"}}},
 	"fr":      {" ", map[string]expiryUnit{"one": {"minute", "heure"}, "other": {"minutes", "heures"}}},
@@ -49,26 +58,39 @@ var expiryLanguages = map[string]expiryNames{
 	"zh-Hans": {"", map[string]expiryUnit{"other": {"分钟", "小时"}}},
 }
 
+// expiryWholePhrases are the categories whose unit names in expiryLanguages are the whole phrase,
+// written with no digit before them, by language: Arabic's one and two, where the noun says 1 and 2
+// itself ("ساعة واحدة", "ساعتين") (#667 decision 8). Each is reached by one whole count alone, so its
+// words never stand for another count.
+var expiryWholePhrases = map[string][]string{
+	"ar": {"one", "two"},
+}
+
 // expiryIn writes a lifetime as {{expiry}} reads it (#818 decision 4): a number with its unit in
 // lang, in hours when it is a whole number of them and in minutes, rounded up, otherwise, so a
 // release that changes a lifetime changes every text that names it. The unit's name is the one of
-// the count's plural category in lang, joined to the number as lang's entry says; a language with no
-// names reads English's, by English's rule.
+// the count's plural category in lang, joined to the number as lang's entry says, or standing alone
+// where it is the whole phrase; a language with no names reads English's, by English's rule.
 func expiryIn(lang string, lifetime time.Duration) string {
 	names, ok := expiryLanguages[lang]
 	if !ok {
 		lang, names = "en", expiryLanguages["en"]
 	}
 	if lifetime >= time.Hour && lifetime%time.Hour == 0 {
-		hours := int(lifetime / time.Hour)
-		return strconv.Itoa(hours) + names.join + unitOf(names.units, lang, hours).hour
+		return phraseOf(names, lang, int(lifetime/time.Hour), func(unit expiryUnit) string { return unit.hour })
 	}
 	minutes := int((lifetime + time.Minute - 1) / time.Minute)
-	return strconv.Itoa(minutes) + names.join + unitOf(names.units, lang, minutes).minute
+	return phraseOf(names, lang, minutes, func(unit expiryUnit) string { return unit.minute })
 }
 
-// unitOf answers the names of count's plural category in lang among units, which name every
-// category lang's whole counts reach.
-func unitOf(units map[string]expiryUnit, lang string, count int) expiryUnit {
-	return units[i18n.PluralCategory(lang, count)]
+// phraseOf writes count of a unit in lang: the number, lang's join and the unit's name of count's
+// plural category, which name picks out of the category's names, or that name alone where it is the
+// whole phrase.
+func phraseOf(names expiryNames, lang string, count int, name func(expiryUnit) string) string {
+	category := i18n.PluralCategory(lang, count)
+	unit := name(names.units[category])
+	if slices.Contains(expiryWholePhrases[lang], category) {
+		return unit
+	}
+	return strconv.Itoa(count) + names.join + unit
 }

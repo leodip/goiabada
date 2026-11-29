@@ -27,13 +27,14 @@ func renderConsoleLayoutIn(t *testing.T, ctx context.Context, path, layout, page
 }
 
 // Both console layouts write the direction of the language a page is drawn in beside its lang: left
-// to right in every built-in language, and right to left in the right-to-left stand-in.
+// to right in every built-in language but Arabic, and right to left in Arabic and in the
+// right-to-left stand-in.
 func TestRender_ConsoleLayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testing.T) {
 	for _, tc := range consoleLayouts {
 		for _, tag := range i18n.CatalogTags() {
 			t.Run(tc.layout+" "+tag, func(t *testing.T) {
 				out := renderConsoleLayoutIn(t, i18n.WithLocale(context.Background(), true, tag), tc.path, tc.layout, tc.page, tc.bind)
-				assert.Contains(t, out, `<html lang="`+tag+`" dir="ltr" data-catalog-lang="`+tag+`"`)
+				assert.Contains(t, out, `<html lang="`+tag+`" dir="`+directionOf(tag)+`" data-catalog-lang="`+tag+`"`)
 			})
 		}
 		t.Run(tc.layout+" right to left", func(t *testing.T) {
@@ -41,6 +42,15 @@ func TestRender_ConsoleLayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testin
 			assert.Contains(t, out, `<html lang="he" dir="rtl" data-catalog-lang="he"`)
 		})
 	}
+}
+
+// directionOf is the direction a page drawn in the built-in language tag is read in: right to left
+// in Arabic, left to right in every other.
+func directionOf(tag string) string {
+	if tag == "ar" {
+		return "rtl"
+	}
+	return "ltr"
 }
 
 // The page for unreadable settings, parsed alone, writes the direction of its language beside its
@@ -56,7 +66,7 @@ func TestRender_SettingsUnavailableIsMarkedWithTheDirectionOfItsLanguage(t *test
 	}
 	for _, tag := range i18n.CatalogTags() {
 		t.Run(tag, func(t *testing.T) {
-			assert.Contains(t, draw(t, i18n.WithLocale(context.Background(), true, tag)), `<html lang="`+tag+`" dir="ltr">`)
+			assert.Contains(t, draw(t, i18n.WithLocale(context.Background(), true, tag)), `<html lang="`+tag+`" dir="`+directionOf(tag)+`">`)
 		})
 	}
 	t.Run("right to left", func(t *testing.T) {

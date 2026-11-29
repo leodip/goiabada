@@ -216,6 +216,7 @@ func TestHandleProfileGet_OffersTheLoadedCatalogsAndSelectsTheStoredPageLanguage
 			assert.Equal(t, tc.selected, selected)
 			assert.Equal(t, []render.PageLanguageOption{
 				{Tag: "en", Name: "English"},
+				{Tag: "ar", Name: "Arabic"},
 				{Tag: "de", Name: "German"},
 				{Tag: "es", Name: "Spanish"},
 				{Tag: "fr", Name: "French"},

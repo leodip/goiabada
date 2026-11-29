@@ -984,7 +984,7 @@ func TestValidateProfile_PageLanguage(t *testing.T) {
 		assert.NoError(t, validator.ValidateProfile(context.Background(), &ValidateProfileInput{PageLanguage: nil}))
 	})
 
-	for _, accepted := range []string{"", "en", "pt-BR", "es", "fr", "id", "it", "de", "pl", "ru", "hi", "ja", "ko", "zh-Hans"} {
+	for _, accepted := range []string{"", "en", "pt-BR", "es", "fr", "id", "it", "de", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		t.Run("accepted/"+accepted, func(t *testing.T) {
 			pageLanguage := accepted
 			err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{PageLanguage: &pageLanguage})
@@ -1001,6 +1001,7 @@ func TestValidateProfile_PageLanguage(t *testing.T) {
 		{"a regional tag of Japanese", "ja-JP"},
 		{"a regional tag of Korean", "ko-KR"},
 		{"a regional tag of Hindi", "hi-IN"},
+		{"a regional tag of Arabic", "ar-EG"},
 		{"Chinese with no script", "zh"},
 		{"a regional tag of Simplified Chinese", "zh-CN"},
 		{"Simplified Chinese in lower case", "zh-hans"},

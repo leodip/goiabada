@@ -20,6 +20,19 @@ If you made this change, you don't need to do anything.
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject: "تم حذف حسابك",
+			Body: `مرحبًا {{name}}،
+
+تم حذف حسابك في {{app_name}} من إعدادات حسابك. لم يعد بالإمكان تسجيل الدخول به، ولم يعد بإمكان التطبيقات الوصول إليه.
+
+إذا كان هذا التغيير منك، فلا حاجة إلى أي إجراء.
+
+**إذا لم يكن منك، فقد كان شخص آخر يعرف كلمة المرور الخاصة بك.** يرجى التواصل مع المسؤول.
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject: "Ihr Konto wurde gelöscht",
 			Body: `Guten Tag {{name}},

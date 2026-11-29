@@ -58,12 +58,16 @@ func cardCell(t *testing.T, html string) *goquery.Selection {
 	return doc.Find("main").Closest("td")
 }
 
-// Every built-in email, in every language it is written in, writes dir="ltr" on each of the
-// layout's tables and aligns its card's text left, and sets no value apart: no span or paragraph
-// of its own direction, and no isolate character in its HTML, its subject or its plain-text part.
+// Every built-in email, in every language it is written in but Arabic, which is read right to left,
+// writes dir="ltr" on each of the layout's tables and aligns its card's text left, and sets no value
+// apart: no span or paragraph of its own direction, and no isolate character in its HTML, its
+// subject or its plain-text part.
 func TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse(t *testing.T) {
 	for _, email := range emailtemplate.BuiltIns() {
 		for _, lang := range emailtemplate.Languages {
+			if lang == "ar" {
+				continue
+			}
 			t.Run(email.ID+"/"+lang, func(t *testing.T) {
 				message := renderDefinition(t, email, lang, emailDirectionBrand())
 

@@ -109,13 +109,17 @@ func TestRender_ARightToLeftSubjectIsolatesEachValue(t *testing.T) {
 	}
 }
 
-// Every built-in email in every built-in language is left to right: its body sets no value apart
-// and its subject holds no isolate character.
-func TestRender_EveryBuiltInLanguageSetsNoValueApart(t *testing.T) {
+// Every built-in email in every built-in language but Arabic is left to right: its body sets no
+// value apart and its subject holds no isolate character. Arabic, read right to left, sets each
+// value apart.
+func TestRender_EveryBuiltInLanguageButArabicSetsNoValueApart(t *testing.T) {
 	values := testValues
 	values.CodesLeft = 3
 	for _, email := range BuiltIns() {
 		for _, lang := range Languages {
+			if lang == "ar" {
+				continue
+			}
 			t.Run(email.ID+"/"+lang, func(t *testing.T) {
 				rendered, err := email.Render(lang, email.BuiltIn[lang], values, testLook)
 				require.NoError(t, err)

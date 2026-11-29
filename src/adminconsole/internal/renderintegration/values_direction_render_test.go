@@ -383,7 +383,8 @@ func layoutOf(page string) string {
 
 // Every card and Account page's <title> ends with the app's name, isolated in a right-to-left page
 // so a name like "Acme Portal!" keeps its punctuation at its own end, and written as it is in every
-// built-in language. A name in a right-to-left script is isolated by its first strong letter.
+// built-in language but Arabic, which isolates it too. A name in a right-to-left script is isolated
+// by its first strong letter.
 func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 	draw := func(t *testing.T, language func(context.Context) context.Context, appName, page string) string {
 		t.Helper()
@@ -400,6 +401,11 @@ func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 			assert.Regexp(t, "<title>[^<]* – "+consoleFSI+"متجر"+consolePDI+"</title>",
 				draw(t, i18n.WithRightToLeftStandIn, "متجر", page))
 			for _, tag := range i18n.CatalogTags() {
+				if tag == "ar" { // read right to left, so the name is isolated as in the stand-in
+					assert.Regexp(t, "<title>[^<]* – "+consoleLRI+`Acme Portal!`+consolePDI+"</title>",
+						draw(t, inLanguage(tag), "Acme Portal!", page), tag)
+					continue
+				}
 				assert.Regexp(t, "<title>[^<"+consoleLRI+consoleFSI+consolePDI+"]* – Acme Portal!</title>",
 					draw(t, inLanguage(tag), "Acme Portal!", page), tag)
 			}

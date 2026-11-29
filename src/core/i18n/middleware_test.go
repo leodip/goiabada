@@ -465,7 +465,7 @@ func TestCatalogTag_FollowsWithLocaleAndDefaultsToEnglish(t *testing.T) {
 // English to a guessed language, keeps a regional variant on its language, and still honours a
 // listed second choice (#658).
 func TestWithLocale_EnglishWinsOverGuessedLanguages(t *testing.T) {
-	for _, tag := range []string{"uk", "sr", "bg", "ba", "be", "kk", "ky", "fa", "nl", "zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-MY", "zh-US", "gl", "eu", "ca", "gsw", "lb", "oc", "co", "ms", "jv", "su", "mr", "gu", "sa", "ne", "bho", "hi-Latn"} {
+	for _, tag := range []string{"uk", "sr", "bg", "ba", "be", "kk", "ky", "fa", "nl", "zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-MY", "zh-US", "gl", "eu", "ca", "gsw", "lb", "oc", "co", "ms", "jv", "su", "mr", "gu", "sa", "ne", "bho", "hi-Latn", "ar-Latn", "ur", "ps", "ckb", "ug", "he", "arz", "ary"} {
 		t.Run(tag, func(t *testing.T) {
 			ctx := WithLocale(context.Background(), true, tag)
 			assert.Equal(t, "en", CatalogTag(ctx))
@@ -489,6 +489,10 @@ func TestWithLocale_EnglishWinsOverGuessedLanguages(t *testing.T) {
 		// Hindi reads Hindi, regional or first, and Japanese listed first still reads Japanese;
 		// Marathi, Gujarati, Sanskrit, Nepali, Bhojpuri and romanized Hindi alone read English, above.
 		{[]string{"hi"}, "hi"}, {[]string{"hi-IN"}, "hi"}, {[]string{"hi", "ja"}, "hi"}, {[]string{"ja", "hi"}, "ja"},
+		// Arabic reads Arabic, regional or first, and Japanese listed first still reads Japanese;
+		// Persian, Arabic in Latin letters, Urdu, Pashto, Central Kurdish, Uyghur, Hebrew and the
+		// colloquial Egyptian and Moroccan tags alone read English, above.
+		{[]string{"ar"}, "ar"}, {[]string{"ar-EG"}, "ar"}, {[]string{"ar", "ja"}, "ar"}, {[]string{"ja", "ar"}, "ja"},
 		// Traditional Chinese alone reads English, above, but a request that lists any Chinese after
 		// it, as Chrome set to Chinese (Taiwan) does, reads Simplified Chinese, and so does a
 		// Simplified tag of a region the matcher counts as Traditional (#663 decision 3).

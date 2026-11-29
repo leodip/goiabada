@@ -38,7 +38,8 @@ func TestFormPost_ThePageIsMarkedWithTheCatalogLanguage(t *testing.T) {
 }
 
 // The form_post page writes the direction of its language beside its lang, as the layouts do: left
-// to right in every built-in language, and right to left in the right-to-left stand-in.
+// to right in every built-in language but Arabic, and right to left in Arabic and in the
+// right-to-left stand-in.
 func TestFormPost_ThePageIsMarkedWithTheDirectionOfItsLanguage(t *testing.T) {
 	post := func(t *testing.T, r *http.Request) string {
 		t.Helper()
@@ -52,7 +53,11 @@ func TestFormPost_ThePageIsMarkedWithTheDirectionOfItsLanguage(t *testing.T) {
 		t.Run(tag, func(t *testing.T) {
 			r := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/issue?ceremony="+testCeremonyID, nil))
 			r = r.WithContext(i18n.WithLocale(r.Context(), true, tag))
-			assert.Contains(t, post(t, r), `<html lang="`+tag+`" dir="ltr">`)
+			dir := "ltr"
+			if tag == "ar" {
+				dir = "rtl"
+			}
+			assert.Contains(t, post(t, r), `<html lang="`+tag+`" dir="`+dir+`">`)
 		})
 	}
 	t.Run("right to left", func(t *testing.T) {

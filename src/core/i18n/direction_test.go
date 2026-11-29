@@ -39,12 +39,16 @@ func TestDirection_IsTheTagsScripts(t *testing.T) {
 	}
 }
 
-// Every language Goiabada ships is read left to right today.
-func TestDirection_EveryBuiltInLanguageIsLeftToRight(t *testing.T) {
-	assert.Equal(t, []string{"en", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+// Every language Goiabada ships is read left to right but Arabic, which is read right to left.
+func TestDirection_EveryBuiltInLanguageButArabicIsLeftToRight(t *testing.T) {
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
 		i18n.CatalogTags())
 	for _, tag := range i18n.CatalogTags() {
-		assert.Equal(t, "ltr", i18n.Direction(tag), tag)
+		want := "ltr"
+		if tag == "ar" {
+			want = "rtl"
+		}
+		assert.Equal(t, want, i18n.Direction(tag), tag)
 	}
 }
 

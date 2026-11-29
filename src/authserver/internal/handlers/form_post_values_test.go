@@ -48,7 +48,8 @@ func drawFormPostValues(t *testing.T, language func(context.Context) context.Con
 
 // The form_post page, parsed alone, marks its values as the layouts do (#936 decisions 3 and 4): the
 // app's name isolated in its <title> and its logo's alt, by U+2066 LEFT-TO-RIGHT ISOLATE and U+2069
-// POP DIRECTIONAL ISOLATE in a right-to-left page and as it is in a left-to-right one; the footer's
+// POP DIRECTIONAL ISOLATE in a right-to-left page, Arabic's or the stand-in's, and as it is in a
+// left-to-right one; the footer's
 // link label in a <bdi> of its own; and the support address and number in a <bdi dir="ltr">.
 func TestFormPost_ThePagesValuesAreMarkedByTheirDirection(t *testing.T) {
 	languages := map[string]func(context.Context) context.Context{"right to left": i18n.WithRightToLeftStandIn}
@@ -60,7 +61,7 @@ func TestFormPost_ThePagesValuesAreMarkedByTheirDirection(t *testing.T) {
 			html := drawFormPostValues(t, attach)
 
 			name := "Acme Portal!"
-			if language == "right to left" {
+			if language == "right to left" || language == "ar" {
 				name = "\u2066Acme Portal!\u2069"
 			}
 			assert.Regexp(t, "<title>[^<\u2066\u2069]* – "+name+"</title>", html)

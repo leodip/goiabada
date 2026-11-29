@@ -391,10 +391,17 @@ func TestSendEmail_EveryBuiltInEmailIsSentWithItsText(t *testing.T) {
 			if strings.Contains(html, "reset-password?code=abc") {
 				assert.Equal(t, 1, strings.Count(text, emailLink), "the link is written once, as its URL:\n%s", text)
 			}
-			assert.Contains(t, text, "\n\nPrivacy <https://acme.example/privacy> · Status <https://status.acme.example/>\n\n",
-				"the footer's links follow the body:\n%s", text)
-			assert.Contains(t, text, " help@acme.example · +442079460958 · ", "then its support contact")
-			assert.True(t, strings.HasSuffix(text, " <https://acme.example/support>\n"), "which ends the text:\n%s", text)
+			links, contact, support := "Privacy <https://acme.example/privacy> · Status <https://status.acme.example/>",
+				"help@acme.example · +442079460958", "<https://acme.example/support>"
+			if lang == "ar" {
+				// Arabic is read right to left, so each value its footer shows is isolated, left to
+				// right (#936 decision 5).
+				links = "\u2066Privacy <https://acme.example/privacy>\u2069 · \u2066Status <https://status.acme.example/>\u2069"
+				contact, support = "\u2066help@acme.example\u2069 · \u2066+442079460958\u2069", "\u2066<https://acme.example/support>\u2069"
+			}
+			assert.Contains(t, text, "\n\n"+links+"\n\n", "the footer's links follow the body:\n%s", text)
+			assert.Contains(t, text, " "+contact+" · ", "then its support contact")
+			assert.True(t, strings.HasSuffix(text, " "+support+"\n"), "which ends the text:\n%s", text)
 		})
 	}
 }

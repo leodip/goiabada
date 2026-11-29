@@ -26,6 +26,24 @@ If you have trouble clicking the link, you can copy and paste it into your web b
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject:     "إنشاء كلمة مرور لحسابك الجديد في {{app_name}}",
+			ButtonLabel: "إنشاء كلمة المرور",
+			Body: `مرحبًا {{name}}،
+
+يمكنك إنشاء كلمة المرور عبر الرابط أدناه:
+
+{{button}}
+
+{{link}}
+
+إذا تعذر فتح الرابط بالضغط عليه، يمكن نسخه ولصقه في متصفح الويب.
+
+**تنتهي صلاحية الرابط خلال {{expiry}}. إذا انتهت صلاحيته، يرجى التواصل مع المسؤول، الذي يمكنه تعيين كلمة المرور الخاصة بك أو إتاحة طلب رابط جديد لك من صفحة تسجيل الدخول.**
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject:     "{{app_name}} – Passwort für Ihr neues Konto festlegen",
 			ButtonLabel: "Passwort festlegen",

@@ -19,7 +19,7 @@ import (
 // disclosure drawn open around a refused language label.
 
 var renderFooterLanguages = []adminsettingshandlers.FooterLanguage{
-	{Tag: "en", Name: "English"}, {Tag: "de", Name: "German"}, {Tag: "es", Name: "Spanish"},
+	{Tag: "en", Name: "English"}, {Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}, {Tag: "es", Name: "Spanish"},
 	{Tag: "fr", Name: "French"}, {Tag: "hi", Name: "Hindi"}, {Tag: "id", Name: "Indonesian"}, {Tag: "it", Name: "Italian"}, {Tag: "pl", Name: "Polish"},
 	{Tag: "pt-BR", Name: "Portuguese (Brazil)"}, {Tag: "ru", Name: "Russian"}, {Tag: "ja", Name: "Japanese"},
 	{Tag: "ko", Name: "Korean"}, {Tag: "zh-Hans", Name: "Chinese (Simplified)"},
