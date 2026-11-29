@@ -65,9 +65,8 @@ func requireTooLong(t *testing.T, err error, code, parameter string, length, bou
 }
 
 // claimScopesOfBytes returns a scope of exactly n bytes made only of the claim scopes openid and
-// email, which are accepted without a lookup. The duplicates are deliberate: the password grant's
-// validator counts the string it is handed, which its caller has already normalized, while
-// ValidateScopes normalizes what it is handed and so counts it as two values.
+// email, which are accepted without a lookup. The duplicates are deliberate: ValidateScopes
+// normalizes what it is handed and so counts it as two values.
 func claimScopesOfBytes(t *testing.T, n int) string {
 	t.Helper()
 	// Each token costs its length plus one separator, less one for the last: n+1 = 7a + 6b.
@@ -81,6 +80,26 @@ func claimScopesOfBytes(t *testing.T, n int) string {
 	}
 	require.FailNow(t, "no scope of claim scopes has that many bytes", "%d", n)
 	return ""
+}
+
+// resourceScopesOfBytes returns a scope of n bytes, ScopeMaxBytes or one more, made of distinct
+// scopes of the resource r, which normalize to themselves, and the permissions of r that name them:
+// 255 scopes of seven bytes and a last one that brings the total to n, joined by 255 spaces.
+func resourceScopesOfBytes(t *testing.T, n int) (string, []record.Permission) {
+	t.Helper()
+	permissionList := make([]record.Permission, 0, 256)
+	scopes := make([]string, 0, 256)
+	for i := 0; i < 255; i++ {
+		identifier := fmt.Sprintf("p%04d", i)
+		scopes = append(scopes, "r:"+identifier)
+		permissionList = append(permissionList, record.Permission{PermissionIdentifier: identifier})
+	}
+	last := "p00255" + strings.Repeat("5", n-record.ScopeMaxBytes)
+	scopes = append(scopes, "r:"+last)
+	permissionList = append(permissionList, record.Permission{PermissionIdentifier: last})
+	scope := strings.Join(scopes, " ")
+	require.Len(t, scope, n, "the fixture is off the bound, so the case no longer observes the edge")
+	return scope, permissionList
 }
 
 func validCodeFlowInput() ValidateRequestInput {
@@ -257,11 +276,12 @@ func TestValidateScopes_BoundIsInBytesAndComesBeforeAnyLookup(t *testing.T) {
 // with an over-long scope is invalid_grant, exactly as with a short one, and is charged as one
 // (#137, #219).
 func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
-	setup := func(t *testing.T) (*TokenValidator, *datamocks.Database, *record.Settings) {
+	setup := func(t *testing.T) (*TokenValidator, *datamocks.Database, *protocolvalidationmocks.PermissionChecker, *record.Settings) {
 		t.Helper()
 		mockDB := datamocks.NewDatabase(t)
+		permissionChecker := protocolvalidationmocks.NewPermissionChecker(t)
 		validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
-			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+			permissionChecker, testDataCipher)
 
 		passwordHash, err := passwordhash.Hash("correctpassword")
 		require.NoError(t, err)
@@ -273,7 +293,7 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 		}
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 		mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
-		return validator, mockDB, &record.Settings{ResourceOwnerPasswordCredentialsEnabled: true}
+		return validator, mockDB, permissionChecker, &record.Settings{ResourceOwnerPasswordCredentialsEnabled: true}
 	}
 	request := func(password, scope string) *ValidateTokenRequestInput {
 		return &ValidateTokenRequestInput{
@@ -282,12 +302,19 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 		}
 	}
 
+	// The scopes are distinct: the token validator normalizes the scope before the grant counts it,
+	// as it is stored, so duplicates would count once (#905 moved the normalization from the handler
+	// into the validator).
 	t.Run("a scope filling the bound is granted whole", func(t *testing.T) {
-		validator, mockDB, settings := setup(t)
+		validator, mockDB, permissionChecker, settings := setup(t)
 		expectNoLegalDocumentsOwed(mockDB)
 		mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		scope := claimScopesOfBytes(t, record.ScopeMaxBytes)
+		scope, permissionList := resourceScopesOfBytes(t, record.ScopeMaxBytes)
+		mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "r").
+			Return(&record.Resource{ID: 1, ResourceIdentifier: "r"}, nil)
+		mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(permissionList, nil)
+		permissionChecker.On("UserHasScopePermission", mock.Anything, int64(1), mock.Anything).Return(true, nil)
 
 		result, err := validator.ValidateTokenRequest(context.Background(), settings, request("correctpassword", scope))
 
@@ -296,11 +323,11 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 	})
 
 	t.Run("one byte over the bound, with the right password, is invalid_scope", func(t *testing.T) {
-		validator, mockDB, settings := setup(t)
+		validator, mockDB, _, settings := setup(t)
 		expectNoLegalDocumentsOwed(mockDB)
 		mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		scope := claimScopesOfBytes(t, record.ScopeMaxBytes+1)
+		scope, _ := resourceScopesOfBytes(t, record.ScopeMaxBytes+1)
 
 		result, err := validator.ValidateTokenRequest(context.Background(), settings, request("correctpassword", scope))
 
@@ -309,8 +336,8 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 	})
 
 	t.Run("one byte over the bound, with a wrong password, is still invalid_grant", func(t *testing.T) {
-		validator, _, settings := setup(t)
-		scope := claimScopesOfBytes(t, record.ScopeMaxBytes+1)
+		validator, _, _, settings := setup(t)
+		scope, _ := resourceScopesOfBytes(t, record.ScopeMaxBytes+1)
 
 		result, err := validator.ValidateTokenRequest(context.Background(), settings, request("wrongpassword", scope))
 

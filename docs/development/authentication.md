@@ -69,14 +69,21 @@ Every endpoint that authenticates its calling client (RFC 6749 section 2.3) does
   revocation endpoint makes, then refuses a client set to "Require DPoP for token requests" whose
   request has no proof (`refuseWithoutRequiredProof`, 400 `invalid_dpop_proof` with the Warn record
   `token request refused: the client requires dpop`, which carries `grant_type` as given, empty or
-  unaccepted included), and only then reads `grant_type` and hands the request to its grant; the
-  four grants neither authenticate the client nor check the requirement themselves. So a
-  confidential client's wrong or missing secret is 401 `invalid_client`, and a public client's
-  secret 400 `invalid_request`, whatever else the request got wrong: a missing or unaccepted
-  `grant_type`, a grant off for the client, a missing parameter, anything about a code. RFC 6749
-  section 5.2 words `unauthorized_client` for "the authenticated client", and section 4.1.3
-  authenticates the client before it verifies the code (#437, #676, #905, #942). The DPoP proof
-  itself is still checked before, by the handler (see below)
+  unaccepted included), and only then reads `grant_type`, judges and normalizes the scope for the
+  grants that read it (a malformed one is 400 `invalid_scope`, `ErrMalformedScope`, which the scope
+  denial audit leaves out), and hands the request to its grant; the four grants neither
+  authenticate the client nor check the requirement themselves. So, once the request is past the
+  handler's own checks, a confidential client's wrong or missing secret is 401 `invalid_client`,
+  and a public client's secret 400 `invalid_request`, whatever else the request got wrong: a
+  missing or unaccepted `grant_type`, a malformed scope, a grant off for the client, a missing
+  parameter, anything about a code. RFC 6749 section 5.2 words `unauthorized_client` for "the
+  authenticated client", and section 4.1.3 authenticates the client before it verifies the code
+  (#437, #676, #905, #942). The handler's checks come before: `parseTokenRequest` refuses a body
+  that cannot be parsed, a repeated form parameter (two `grant_type` fields even when they agree),
+  two `Authorization` headers and two client authentication methods at once, 400
+  `invalid_request`, and Basic credentials that cannot be read or name no client, 401
+  `invalid_client`, before the client is found; a supplied DPoP proof is checked before that, by
+  the handler (see below)
 - No limit: no rate limit bounds a client's secret check, at the token, revocation or
   introspection endpoint. Goiabada generates every secret with `securerandom.String(60)`, about 361
   bits, far past the 2^-128 guessing bound RFC 6749 section 10.10 sets for credentials not handled

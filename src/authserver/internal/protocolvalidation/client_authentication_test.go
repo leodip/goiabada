@@ -303,6 +303,10 @@ func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Maybe()
 	}
 
+	malformedScope := refusal{"invalid_scope",
+		"The 'scope' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last.",
+		http.StatusBadRequest, ""}
+
 	ropcOff := refusal{"unauthorized_client",
 		"The client is not authorized to use the resource owner password credentials grant type. " +
 			"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
@@ -430,6 +434,35 @@ func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.
 			grant:   "urn:ietf:params:oauth:grant-type:device_code",
 			arrange: func(*record.Client, *ValidateTokenRequestInput, *record.Settings) {},
 			want:    refusal{"unsupported_grant_type", "Unsupported grant_type.", http.StatusBadRequest, ""},
+		},
+		// The scope's syntax is judged only once the client has authenticated, on each grant that
+		// reads the scope: a malformed one is a fault of the request like the ones above (#905
+		// decision 2).
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypeClientCredentials,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ClientCredentialsEnabled = true
+				input.Scope = " billing-api:read"
+			},
+			want: malformedScope,
+		},
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Username, input.Password, input.Scope = "someone@example.com", "a password", "openid  profile"
+			},
+			want: malformedScope,
+		},
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypeRefreshToken,
+			arrange: func(_ *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				input.RefreshToken, input.Scope = "a_refresh_token", "openid "
+			},
+			want: malformedScope,
 		},
 	}
 

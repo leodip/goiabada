@@ -22,7 +22,8 @@ import (
 //
 // A scope is held to its grammar where it enters: ValidateScopes judges the authorization request's
 // scope as sent, and the token endpoint judges its own before normalizing it for the three token
-// paths below (parseTokenRequest), so a run of spaces or one at an edge never reaches them. What does
+// paths below (ValidateTokenRequest, once the client has authenticated), so a run of spaces or one
+// at an edge never reaches them. What does
 // reach them is a character that is not a separator: it joins two scopes into one value, which each
 // path refuses by name. A tab, a newline, a form feed and a carriage return used to separate, and the
 // four paths granted both scopes (#244).

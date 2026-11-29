@@ -108,8 +108,9 @@ type TokenGrant interface {
 
 // ValidateTokenRequest validates a token endpoint request. It answers everything about the client
 // first, the same for every grant: the client_id, the client, whether it is enabled, its
-// authentication and its DPoP requirement. Only then does it read grant_type and hand the request to
-// the grant's own method, one per grant in token_grant_<grant>.go (#437, #905).
+// authentication and its DPoP requirement. Only then does it read grant_type and the scope's syntax,
+// and hand the request to the grant's own method, one per grant in token_grant_<grant>.go (#437,
+// #905).
 func (val *TokenValidator) ValidateTokenRequest(ctx context.Context, settings *record.Settings,
 	input *ValidateTokenRequestInput) (TokenGrant, error) {
 
@@ -151,6 +152,36 @@ func (val *TokenValidator) ValidateTokenRequest(ctx context.Context, settings *r
 		return nil, oauth.NewErrorDetailWithHTTPStatus("unsupported_grant_type", "Unsupported grant_type.",
 			http.StatusBadRequest)
 	}
+
+	// The scope, judged and normalized here, once the client has authenticated and grant_type is
+	// accepted, and before the grant's own method reads it: a malformed scope is a fault of the
+	// request like any other, so a wrong secret or a missing required proof is answered first (#905
+	// decisions 2 and 4). It reaches the validator as the request gave it.
+	//
+	// A scope that is not well formed, one space between each two values and none at either end (RFC
+	// 6749 section 3.3), is refused as invalid_scope for the grants that read it, before it is
+	// normalized, since normalizing would hide the runs of spaces it is refused for (#244). That
+	// covers a scope of spaces alone, which is refused rather than treated as omitted. An explicitly
+	// empty `scope=` is not refused: the handler cannot tell it from an absent parameter, RFC 6749
+	// section 3.1 treats a parameter sent without a value as omitted, and plenty of clients serialize
+	// empty values. The authorization code grant never reads the scope, so its scope is not judged.
+	//
+	// The refusal and the normalization stay together, and ahead of every grant's method: the client
+	// credentials grant reads an empty scope as "everything the client holds", so normalizing "   " to
+	// "" without refusing it first would turn a malformed least-privilege request into a maximal one,
+	// and judging it after that grant's `len(input.Scope) == 0` test would skip the expansion and
+	// answer a 500 from the issuer.
+	//
+	// The refusal is ErrMalformedScope, which the token handler leaves out of the scope denial audit:
+	// it comes before the grant authenticates its principal, a user's password or a refresh token.
+	// The message is grant-neutral, since the three grants that read the scope treat an omitted one
+	// differently.
+	if input.GrantType.ReadsScope() {
+		if err := ValidateSpaceDelimited("scope", "invalid_scope", input.Scope); err != nil {
+			return nil, err
+		}
+	}
+	input.Scope = oidc.NormalizeScope(input.Scope)
 
 	switch input.GrantType {
 	case oidc.GrantTypeAuthorizationCode:

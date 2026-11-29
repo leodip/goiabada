@@ -923,18 +923,16 @@ func TestHandleTokenPost_Refresh_Replay_ContainmentErrorReturns500(t *testing.T)
 	endpoint.jsonWriter.AssertNumberOfCalls(t, "JSONError", 1)
 }
 
-// TestHandleTokenPost_ScopeNormalizationWiring proves the handler normalizes the scope with
-// oidc.NormalizeScope and passes its OUTPUT to the validator, which oidc's own whitespace table
-// cannot show. That table is where the rule is pinned; the rows here are the consumer's (#116).
+// TestHandleTokenPost_ScopeReachesTheValidatorAsGiven proves the handler hands the scope to the
+// validator as the request gave it, for every grant: the validator judges its syntax and normalizes
+// it, once the client has authenticated (#905 decisions 2 and 4), and
+// TestValidateTokenRequest_ScopeSyntax pins both. A malformed scope is no longer refused here, before
+// the client is known.
 //
 // The validator is mocked with mock.MatchedBy so the scope it receives is captured rather than
-// merely type-checked. Every accepting row returns a validation error afterwards, because what is
-// under test is the input handed over, not what happens next.
-//
-// It is also the handler's consumer test for oidc.GrantType.ReadsScope, whose rows are pinned in
-// oidc's grant table test: the three refusing rows (client_credentials, refresh_token, password)
-// and the authorization_code row that must pass the malformed scope through (#437).
-func TestHandleTokenPost_ScopeNormalizationWiring(t *testing.T) {
+// merely type-checked. Each row returns a validation error afterwards, because what is under test is
+// the input handed over, not what happens next.
+func TestHandleTokenPost_ScopeReachesTheValidatorAsGiven(t *testing.T) {
 	// omittedScope distinguishes "no scope parameter in the form" from "scope=<something>".
 	const omittedScope = "\x00omitted\x00"
 
@@ -942,122 +940,18 @@ func TestHandleTokenPost_ScopeNormalizationWiring(t *testing.T) {
 		name      string
 		grantType string
 		rawScope  string
-		// wantScope is what the validator must receive. Only read when wantValidatorCalled.
-		wantScope           string
-		wantValidatorCalled bool
+		wantScope string
 	}{
-		{
-			name:                "one space between two scopes reaches the validator unchanged",
-			grantType:           "client_credentials",
-			rawScope:            "billing-api:read billing-api:write",
-			wantScope:           "billing-api:read billing-api:write",
-			wantValidatorCalled: true,
-		},
-		{
-			// The space alone separates (#244): a tab is part of the value it sits in, so the scope
-			// is one value, which the validator then refuses as an unknown scope. It used to be
-			// collapsed to two.
-			name:                "a tab is not a separator, so one joined value reaches the validator",
-			grantType:           "client_credentials",
-			rawScope:            "billing-api:read\tbilling-api:write",
-			wantScope:           "billing-api:read\tbilling-api:write",
-			wantValidatorCalled: true,
-		},
-		{
-			name:                "a duplicate scope is dropped",
-			grantType:           "client_credentials",
-			rawScope:            "billing-api:read billing-api:read",
-			wantScope:           "billing-api:read",
-			wantValidatorCalled: true,
-		},
-		{
-			// Nothing is trimmed (#244): a U+00A0 after a single space stays on its element, where
-			// #116's splitter trimmed it off.
-			name:                "a U+00A0 after a space is kept with its element",
-			grantType:           "refresh_token",
-			rawScope:            "billing-api:read \u00a0billing-api:write",
-			wantScope:           "billing-api:read \u00a0billing-api:write",
-			wantValidatorCalled: true,
-		},
-		// RFC 6749 3.3's grammar allows one space between two scopes and none at either end, so
-		// each of these is refused as malformed before the validator, for every grant that reads
-		// the scope. Each used to be collapsed or trimmed and handed on (#244).
-		{
-			name:                "surrounding spaces are refused before the validator, client credentials",
-			grantType:           "client_credentials",
-			rawScope:            "  billing-api:read  ",
-			wantValidatorCalled: false,
-		},
-		{
-			name:                "a run of spaces is refused before the validator, refresh",
-			grantType:           "refresh_token",
-			rawScope:            "billing-api:read  billing-api:write",
-			wantValidatorCalled: false,
-		},
-		{
-			name:                "a trailing space is refused before the validator, ROPC",
-			grantType:           "password",
-			rawScope:            "openid ",
-			wantValidatorCalled: false,
-		},
-		{
-			name:                "whitespace-only is rejected before the validator, client credentials",
-			grantType:           "client_credentials",
-			rawScope:            "   ",
-			wantValidatorCalled: false,
-		},
-		{
-			name:                "whitespace-only is rejected before the validator, refresh",
-			grantType:           "refresh_token",
-			rawScope:            "   ",
-			wantValidatorCalled: false,
-		},
-		{
-			// Accept-to-reject change. ROPC currently treats a whitespace-only scope as absent and
-			// issues an "openid" token, so this row is the one behaviour regression the
-			// normalization work introduces, on a deprecated grant receiving malformed input.
-			name:                "whitespace-only is rejected before the validator, ROPC",
-			grantType:           "password",
-			rawScope:            "   ",
-			wantValidatorCalled: false,
-		},
-		{
-			// LOAD-BEARING: fails if someone applies the rejection to every grant type. The
-			// authorization code grant never reads the scope parameter, so a malformed one must be
-			// ignored rather than break an otherwise valid exchange.
-			name:                "whitespace-only is ignored for the authorization code grant",
-			grantType:           "authorization_code",
-			rawScope:            "   ",
-			wantScope:           "",
-			wantValidatorCalled: true,
-		},
-		{
-			// LOAD-BEARING: fails if someone implements the rejection as "empty scope is invalid"
-			// rather than "provided-but-empty is invalid". An omitted scope must still reach the
-			// validator as "", which is what selects the client credentials all-permissions branch.
-			name:                "an omitted scope still reaches the validator as empty",
-			grantType:           "client_credentials",
-			rawScope:            omittedScope,
-			wantScope:           "",
-			wantValidatorCalled: true,
-		},
-		{
-			// LOAD-BEARING, and distinct from the row above: this one encodes an explicitly empty
-			// `scope=` in the form body, which is a DIFFERENT wire format from omitting the
-			// parameter even though PostForm.Get returns "" for both. Verified: Set("scope", "")
-			// encodes as `scope=`, where Has("scope") is true and Get("scope") is "".
-			//
-			// Decision 15 and the release note both promise `scope=` keeps working, because plenty
-			// of HTTP clients serialize empty values and rejecting them would break integrations
-			// for no security gain. Switching the rejection's presence test to PostForm.Has would
-			// honour omission while newly rejecting this, and the row above would not notice. Do
-			// not merge these two rows.
-			name:                "an explicitly empty scope= is treated as omitted",
-			grantType:           "client_credentials",
-			rawScope:            "",
-			wantScope:           "",
-			wantValidatorCalled: true,
-		},
+		{"one space between two scopes", "client_credentials", "billing-api:read billing-api:write", "billing-api:read billing-api:write"},
+		{"a duplicate scope is not dropped here", "client_credentials", "billing-api:read billing-api:read", "billing-api:read billing-api:read"},
+		{"surrounding spaces, client credentials", "client_credentials", "  billing-api:read  ", "  billing-api:read  "},
+		{"a run of spaces, refresh", "refresh_token", "billing-api:read  billing-api:write", "billing-api:read  billing-api:write"},
+		{"spaces alone, password", "password", "   ", "   "},
+		{"spaces alone, authorization code", "authorization_code", "   ", "   "},
+		{"an omitted scope", "client_credentials", omittedScope, ""},
+		// A different wire format from the row above, `scope=`, which PostForm.Get also reads as "":
+		// it is treated as omitted, as plenty of HTTP clients serialize empty values (#244).
+		{"an explicitly empty scope=", "client_credentials", "", ""},
 	}
 
 	for _, tc := range testCases {
@@ -1080,49 +974,19 @@ func TestHandleTokenPost_ScopeNormalizationWiring(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
-			if tc.wantValidatorCalled {
-				// Capture what the handler passed. Returning an error keeps the test focused on
-				// the input rather than on downstream token issuance.
-				validationError := oauth.NewErrorDetailWithHTTPStatus("invalid_request",
-					"stop here", http.StatusBadRequest)
-				tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything, mock.MatchedBy(
-					func(input *protocolvalidation.ValidateTokenRequestInput) bool {
-						return input.Scope == tc.wantScope
-					})).Return(nil, validationError).Once()
-				jsonWriter.On("JSONError", rr, req, validationError).Return()
-
-				handler.ServeHTTP(rr, req)
-
-				// AssertExpectations is what proves the scope matched: an input whose Scope differed
-				// would not satisfy MatchedBy, so the expectation would go unmet.
-				tokenValidator.AssertExpectations(t)
-				jsonWriter.AssertExpectations(t)
-				return
-			}
-
-			// Rejected before the validator runs. handlersmocks.NewTokenValidator(t) fails the
-			// test if ValidateTokenRequest is called with no expectation registered, so registering
-			// none is the assertion that it was not reached.
-			var rejection *oauth.ErrorDetail
-			jsonWriter.On("JSONError", rr, req, mock.MatchedBy(func(err error) bool {
-				var detail *oauth.ErrorDetail
-				ok := errors.As(err, &detail)
-				if !ok {
-					return false
-				}
-				rejection = detail
-				return true
-			})).Return()
+			validationError := oauth.NewErrorDetailWithHTTPStatus("invalid_request", "stop here", http.StatusBadRequest)
+			tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything, mock.MatchedBy(
+				func(input *protocolvalidation.ValidateTokenRequestInput) bool {
+					return input.Scope == tc.wantScope
+				})).Return(nil, validationError).Once()
+			jsonWriter.On("JSONError", rr, req, validationError).Return()
 
 			handler.ServeHTTP(rr, req)
 
+			// AssertExpectations is what proves the scope matched: an input whose Scope differed
+			// would not satisfy MatchedBy, so the expectation would go unmet.
+			tokenValidator.AssertExpectations(t)
 			jsonWriter.AssertExpectations(t)
-			if assert.NotNil(t, rejection, "the handler should have rejected the request") {
-				assert.Equal(t, "invalid_scope", rejection.Code())
-				assert.Equal(t, http.StatusBadRequest, rejection.HTTPStatus())
-				assert.Equal(t, "The 'scope' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last.",
-					rejection.Description())
-			}
 		})
 	}
 }
@@ -1212,11 +1076,14 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 		})
 	}
 
-	// Row 3 asserts the ABSENCE of an event, which looks like an oversight and is not: it is the
-	// guard against reintroducing an unauthenticated audit row. The provided-but-empty rejection
-	// fires before the client is authenticated, so auditing it would let anyone forge rows against a
-	// legitimate client. A second call site there passes every other row and fails only this one.
-	t.Run("the provided-but-empty rejection emits no audit event", func(t *testing.T) {
+	// Row 3 asserts the ABSENCE of an event, which looks like an oversight and is not. A malformed
+	// scope is refused before the grant authenticates its principal: on the password grant before the
+	// user's password, on the refresh grant before the token, so a public client's row would record
+	// a caller-chosen client_id that nothing proved. It was refused before the client was known until
+	// #905 moved it below client authentication, and went unaudited there too; the validator returns
+	// ErrMalformedScope for it, and the audit tells it apart by value. A predicate that drops that
+	// exclusion passes every other row and fails only this one.
+	t.Run("a malformed scope emits no audit event", func(t *testing.T) {
 		jsonWriter, tokenValidator, _, auditLogger, handler := newHandler(t)
 
 		form := url.Values{
@@ -1229,28 +1096,18 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		var rejection *oauth.ErrorDetail
-		jsonWriter.On("JSONError", rr, req, mock.MatchedBy(func(err error) bool {
-			var detail *oauth.ErrorDetail
-			ok := errors.As(err, &detail)
-			if !ok {
-				return false
-			}
-			rejection = detail
-			return true
-		})).Return()
+		tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything,
+			mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).
+			Return(nil, protocolvalidation.ErrMalformedScope).Once()
+		jsonWriter.On("JSONError", rr, req, protocolvalidation.ErrMalformedScope).Return()
 
-		// No auditLogger expectation is registered, and none is registered on the validator either.
-		// handlersmocks.NewAuditLogger(t) fails the test if Log is called without a matching
-		// expectation, so registering nothing IS the assertion.
+		// No auditLogger expectation is registered. handlersmocks.NewAuditLogger(t) fails the test
+		// if Log is called without a matching expectation, so registering nothing IS the assertion.
 		handler.ServeHTTP(rr, req)
 
 		jsonWriter.AssertExpectations(t)
+		tokenValidator.AssertExpectations(t)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-		tokenValidator.AssertNotCalled(t, "ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything)
-		if assert.NotNil(t, rejection) {
-			assert.Equal(t, "invalid_scope", rejection.Code())
-		}
 	})
 
 	// Row 4: the forensic field on the success path. Nothing asserted this payload's shape before.

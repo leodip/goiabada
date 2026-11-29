@@ -312,6 +312,31 @@ func TestToken_TheClientIsAuthenticatedBeforeGrantTypeIsRead(t *testing.T) {
 	})
 }
 
+const malformedScopeMessage = "The 'scope' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last."
+
+// A malformed scope is judged only once the client has authenticated, on each grant that reads the
+// scope: a wrong secret is invalid_client whatever the scope's syntax, and the right one is told the
+// scope is malformed (#905 decision 2).
+func TestToken_TheClientIsAuthenticatedBeforeTheScopeIsJudged(t *testing.T) {
+	client, secret := createClientWithSecret(t, func(c *record.Client) { c.ClientCredentialsEnabled = true })
+
+	for _, tc := range []struct {
+		name string
+		form url.Values
+	}{
+		{"client credentials, a leading space", url.Values{"grant_type": {"client_credentials"}, "scope": {" authserver:userinfo"}}},
+		{"password, a run of spaces", url.Values{"grant_type": {"password"}, "username": {"someone@example.com"},
+			"password": {"a password"}, "scope": {"openid  profile"}}},
+		{"refresh token, a trailing space", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"not-a-refresh-token"},
+			"scope": {"openid "}}},
+		{"client credentials, spaces alone", url.Values{"grant_type": {"client_credentials"}, "scope": {"   "}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAuthenticatedFirst(t, tc.form, client.ClientIdentifier, secret, "invalid_scope", malformedScopeMessage)
+		})
+	}
+}
+
 // A client that requires DPoP and authenticates without a proof is refused for the missing proof
 // before its grant is judged, and before grant_type is read; with a wrong secret it is still invalid_client, and with a proof it gets
 // the grant's own answer (#905 decision 4).
@@ -369,6 +394,13 @@ func TestDPoPRequirement_IsAnsweredBeforeTheGrantIsJudged(t *testing.T) {
 			form:        url.Values{"grant_type": {"urn:example:not-a-grant"}},
 			code:        "unsupported_grant_type",
 			description: "Unsupported grant_type.",
+		},
+		{
+			name:        "client credentials, a malformed scope",
+			edit:        func(c *record.Client) { c.ClientCredentialsEnabled = true },
+			form:        url.Values{"grant_type": {"client_credentials"}, "scope": {" authserver:userinfo"}},
+			code:        "invalid_scope",
+			description: malformedScopeMessage,
 		},
 	}
 

@@ -34,6 +34,12 @@ var requiresDPoPRefusal = wantRefusal{
 	status:      http.StatusBadRequest,
 }
 
+var malformedScopeRefusal = wantRefusal{
+	code:        "invalid_scope",
+	description: "The 'scope' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last.",
+	status:      http.StatusBadRequest,
+}
+
 // requirementGrant is one token request of a client requiring DPoP: the input, the reads its grant
 // makes past the requirement, which only a request that authenticates and carries a proof reaches
 // (authentication and the requirement come before grant_type and before any grant read, #905
@@ -240,6 +246,31 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
 			afterTheRequirement: wantRefusal{code: "unsupported_grant_type", description: "Unsupported grant_type.",
 				status: http.StatusBadRequest},
+		},
+		// The scope's syntax is judged after the requirement too, on each grant that reads the scope
+		// (#905 decision 4).
+		{
+			name:  "client_credentials, a malformed scope",
+			input: ValidateTokenRequestInput{GrantType: "client_credentials", Scope: " billing-api:read"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ClientCredentialsEnabled = true
+			},
+			afterTheRequirement: malformedScopeRefusal,
+		},
+		{
+			name:  "password, a malformed scope",
+			input: ValidateTokenRequestInput{GrantType: "password", Username: "someone@example.com", Password: "a password", Scope: "openid  profile"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &ropcOn
+			},
+			afterTheRequirement: malformedScopeRefusal,
+		},
+		{
+			name:                "refresh_token, a public client, a malformed scope",
+			public:              true,
+			input:               ValidateTokenRequestInput{GrantType: "refresh_token", RefreshToken: "the_refresh_token", Scope: "openid "},
+			arrange:             func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: malformedScopeRefusal,
 		},
 	}
 
