@@ -21,12 +21,13 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// The token endpoint authenticates the client before it judges the grant (#905): on the client
-// credentials, password and authorization code grants, a confidential client with a wrong or missing
-// secret is answered 401 invalid_client with the Basic challenge whatever else is wrong with the
-// request, the grant off, a parameter missing or, on the code grant, anything about the code, whether
-// the secret came by HTTP Basic or in the body; the same request with the right secret gets the
-// grant's own answer. RFC 6749 section 5.2 words unauthorized_client for "the authenticated client".
+// The token endpoint authenticates the client before it reads grant_type and before it judges the
+// grant (#905): on the client credentials, password and authorization code grants, and on a request
+// with no grant_type or one the endpoint does not accept, a confidential client with a wrong or
+// missing secret is answered 401 invalid_client with the Basic challenge whatever else is wrong with
+// the request, the grant off, a parameter missing, grant_type missing or not accepted or, on the code
+// grant, anything about the code, whether the secret came by HTTP Basic or in the body; the same
+// request with the right secret gets the request's own answer. RFC 6749 section 5.2 words unauthorized_client for "the authenticated client".
 
 // orderAnswer is what the token endpoint answered: the status, the challenge and the JSON body.
 type orderAnswer struct {

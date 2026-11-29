@@ -34,9 +34,12 @@ var requiresDPoPRefusal = wantRefusal{
 	status:      http.StatusBadRequest,
 }
 
-// requirementGrant is one grant as a client requiring DPoP asks for it: the input, the reads the
-// grant makes before it authenticates the client, and the refusal its next check gives a request
-// that carries a proof, which every case below arranges to fail.
+// requirementGrant is one token request of a client requiring DPoP: the input, the reads its grant
+// makes past the requirement, which only a request that authenticates and carries a proof reaches
+// (authentication and the requirement come before grant_type and before any grant read, #905
+// decisions 2 and 4), and the refusal its next check gives that request, which every case below
+// arranges to fail. A case without a grant_type, or with one the endpoint does not accept, arms no
+// read.
 type requirementGrant struct {
 	name    string
 	public  bool

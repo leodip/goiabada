@@ -22,9 +22,9 @@ import (
 
 // TestValidateTokenRequest_ClientAuthentication is client authentication's table, one row per grant
 // that authenticates and per way a secret can be wrong. It is driven through the exported method
-// (seam 2), so every row also proves where in its grant's order authentication sits: each grant's
-// fixture arms only the reads that come before it, and a row that passes arms the one read or
-// refusal that comes next.
+// (seam 2), so every row also proves where in its grant's order authentication sits: it comes
+// before grant_type is read and before any read of the grant (#905 decisions 1 and 2), so no grant's
+// fixture arms a read, and a row that passes arms the one read or refusal that comes next.
 //
 // Every grant answers a wrong secret with the one text, and every invalid_client carries
 // BasicChallenge. How the secret arrived reaches the validator as the method the handler read, so a
@@ -41,9 +41,9 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 		challenge   string
 	}
 
-	// A grant's fixture: arrange arms every read before authentication and fills in the request's
-	// grant-specific fields; passed arms what comes after and asserts that authentication let the
-	// request through to it.
+	// A grant's fixture: arrange fills in the client's switches and the request's grant-specific
+	// fields and arms no read, since authentication comes before any; passed asserts that
+	// authentication let the request through to what comes after, which the row's test arms.
 	type grantFixture struct {
 		grant   oidc.GrantType
 		arrange func(t *testing.T, mockDB *datamocks.Database, client *record.Client, input *ValidateTokenRequestInput)
@@ -252,10 +252,11 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 }
 
 // TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant holds the order #905 sets on the
-// client credentials, password and authorization code grants: the client's authentication is
-// answered before the grant's switch, its missing parameters and, on the code grant, everything
-// about the code, so a request wrong in both ways is answered the failed authentication, and the
-// same request with the right secret is answered the grant's fault. RFC 6749 section 5.2 words
+// client credentials, password and authorization code grants, and on a missing grant_type or one
+// the endpoint does not accept: the client's authentication is answered before grant_type is read,
+// before the grant's switch, its missing parameters and, on the code grant, everything about the
+// code, so a request wrong in both ways is answered the failed authentication, and the same request
+// with the right secret is answered the grant's fault. RFC 6749 section 5.2 words
 // unauthorized_client for "the authenticated client", and section 4.1.3 authenticates the client
 // before it verifies the code (#942). Each fault is paired with every way a secret can fail, with
 // the right secret, and with a public client with and without a superfluous secret (#905
