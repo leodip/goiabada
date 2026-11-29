@@ -203,7 +203,7 @@ const (
 	// A brand's custom CSS (#816 decision 4). Each refusal points at customCss in the error answer's
 	// error_field; line is the line of the CSS it is about, counted from 1 on the CSS as stored.
 	ErrCodeBrandCustomCSSTooLarge  = "handler.brand.custom_css_too_large" // Args: {"max": int}
-	ErrCodeBrandCustomCSSImport    = "handler.brand.custom_css_import"    // Args: {"line": int}
+	ErrCodeBrandCustomCSSImport    = "handler.brand.custom_css_import"    // Args: {"line": int, "import": "@import"}
 	ErrCodeBrandCustomCSSURL       = "handler.brand.custom_css_url"       // Args: {"line": int}
 	ErrCodeBrandCustomCSSFunction  = "handler.brand.custom_css_function"  // Args: {"line": int}
 	ErrCodeBrandCustomCSSMalformed = "handler.brand.custom_css_malformed" // Args: {"line": int}

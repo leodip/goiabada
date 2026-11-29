@@ -1103,7 +1103,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "Si ce client s’exécute dans un navigateur et appelle /auth/token, /auth/revoke, /auth/logout ou /userinfo, enregistrez son origine ici : un schéma, un hôte et un port facultatif, sans rien après, par exemple https://www.example.com ou https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "Si ce client s’exécute dans un navigateur et appelle {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} ou {{.userinfo_endpoint}}, enregistrez son origine ici : un schéma, un hôte et un port facultatif, sans rien après, par exemple https://www.example.com ou https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Origine web"
 "adminconsole.admin_clients.web_origins.add_button" = "Ajouter"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Origines web"
@@ -1870,7 +1870,7 @@
 "adminconsole.admin_branding.palette.unchecked" = "Les couleurs n’ont pas pu être vérifiées. Elles le sont à l’enregistrement de la marque."
 "adminconsole.admin_branding.palette.warnings.one" = "{{.count}} paire est sous son minimum. Le texte et les contours dessinés dans ces couleurs n’atteignent pas le contraste du niveau AA des WCAG 2.2."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} paires sont sous leur minimum. Le texte et les contours dessinés dans ces couleurs n’atteignent pas le contraste du niveau AA des WCAG 2.2."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}} : {{.foreground}} sur {{.background}}, {{.ratio}}:1. Minimum {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}} : {{.foreground}} sur {{.background}}, {{.ratio}}. Minimum {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Nom"
 "adminconsole.admin_branding.brand.name_hint" = "Jusqu’à 60 caractères, et pas le nom d’une autre marque."
 "adminconsole.admin_branding.brand.field.appearance" = "Apparence"
@@ -1922,7 +1922,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Avec l’indicatif du pays, par exemple {{.example}}. Les espaces, tirets, points et parenthèses sont retirés à l’enregistrement."
 "adminconsole.admin_branding.brand.support.phone_example" = "+33 1 42 68 53 00"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS personnalisé"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Ajouté après les styles de cette marque sur les pages du serveur d’authentification et sur les pages Compte de la console d’administration, jamais sur ses pages d’administration. Jusqu’à 64 Ko, sans @import et sans autre URL qu’une image data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Ajouté après les styles de cette marque sur les pages du serveur d’authentification et sur les pages Compte de la console d’administration, jamais sur ses pages d’administration. Jusqu’à 64 Ko, sans {{.import}} et sans autre URL qu’une image data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "L’aperçu n’affiche pas le CSS personnalisé. Pour l’essayer, attribuez cette marque à un client de test et connectez-vous à ce client. Si une page devient inutilisable, ajoutez goiabada_safe_mode=true à la demande d’autorisation, ou à une adresse de la console d’administration, pour afficher les pages sans lui."
 "adminconsole.admin_branding.asset.upload" = "Importer"
 "adminconsole.admin_branding.asset.remove" = "Retirer"
@@ -2294,7 +2294,7 @@
 "handler.brand.palette_color_not_basic" = "Une palette en mode basic ne définit que canvas, surface, ink et brand, et ses couleurs {{.mode}} nomment {{.token}}."
 "handler.brand.palette_color_invalid" = "La couleur {{.token}} {{.mode}} de la palette doit être # suivi de six chiffres hexadécimaux, par exemple #2456c4."
 "handler.brand.custom_css_too_large" = "Le CSS personnalisé ne peut pas dépasser {{.max}} octets."
-"handler.brand.custom_css_import" = "La ligne {{.line}} du CSS personnalisé contient un @import. Le CSS personnalisé ne peut pas charger une autre feuille de style."
+"handler.brand.custom_css_import" = "La ligne {{.line}} du CSS personnalisé contient un {{.import}}. Le CSS personnalisé ne peut pas charger une autre feuille de style."
 "handler.brand.custom_css_url" = "La ligne {{.line}} du CSS personnalisé contient une URL qui n'est pas une image data:. Le CSS personnalisé ne peut contenir aucune autre URL."
 "handler.brand.custom_css_function" = "La ligne {{.line}} du CSS personnalisé utilise src(), image() ou image-set(). Écrivez plutôt une image data: dans url()."
 "handler.brand.custom_css_malformed" = "La ligne {{.line}} du CSS personnalisé ne peut pas être lue comme du CSS : un commentaire, une chaîne ou un url() n'est pas fermé ou est mal écrit."

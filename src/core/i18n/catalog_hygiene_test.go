@@ -1395,7 +1395,8 @@ func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 // TestCatalog_ListSeparatorIsTheLanguagesOwn holds each catalog's list separator, what the language
 // writes between two items of a list before the sentence that joins the last, such as the kinds of
 // character a password hint names: Japanese and Simplified Chinese write the ideographic comma
-// "、" with no space, every other built-in language a Latin comma and a space (#667 decision 14).
+// "、" with no space, Arabic the Arabic comma "،" and a space, and every other built-in language a
+// Latin comma and a space (#667 decision 14).
 func TestCatalog_ListSeparatorIsTheLanguagesOwn(t *testing.T) {
 	want := map[string]string{
 		"active.ar.toml":      "، ",

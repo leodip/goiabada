@@ -1120,7 +1120,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "如果此 client 在浏览器中运行，并调用 /auth/token、/auth/revoke 或 /auth/logout，或调用 /userinfo，请在此注册其源：协议、主机和可选的端口，其后不带任何内容，例如 https://www.example.com 或 https://myapp:8080。"
+"adminconsole.admin_clients.web_origins.lead" = "如果此 client 在浏览器中运行，并调用 {{.token_endpoint}}、{{.revocation_endpoint}} 或 {{.end_session_endpoint}}，或调用 {{.userinfo_endpoint}}，请在此注册其源：协议、主机和可选的端口，其后不带任何内容，例如 https://www.example.com 或 https://myapp:8080。"
 "adminconsole.admin_clients.web_origins.field.origin" = "Web 源"
 "adminconsole.admin_clients.web_origins.add_button" = "添加"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Web 源"
@@ -1885,7 +1885,7 @@
 "adminconsole.admin_branding.palette.warnings.none" = "所有颜色对都符合最低要求。"
 "adminconsole.admin_branding.palette.unchecked" = "无法检查这些颜色。保存品牌时会进行检查。"
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}}对颜色低于最低要求。使用这些颜色绘制的文字和边界不符合 WCAG 2.2 AA 级对比度要求。"
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}：{{.background}}上的{{.foreground}}，{{.ratio}}:1。最低要求{{.minimum}}:1。"
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}：{{.background}}上的{{.foreground}}，{{.ratio}}。最低要求{{.minimum}}。"
 "adminconsole.admin_branding.brand.field.name" = "名称"
 "adminconsole.admin_branding.brand.name_hint" = "最多60个字符，且不能与其他品牌重名。"
 "adminconsole.admin_branding.brand.field.appearance" = "外观"
@@ -1937,7 +1937,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "包含国家/地区代码，例如 {{.example}}。保存时会去除空格、连字符、点和括号。"
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "自定义 CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "在认证服务器的页面和管理控制台的“账户”页面上，添加在此品牌自身样式之后，从不用于管理页面。最大64 KB，不能使用 @import，除 data: 图像外不能使用 URL。"
+"adminconsole.admin_branding.brand.custom_css.hint" = "在认证服务器的页面和管理控制台的“账户”页面上，添加在此品牌自身样式之后，从不用于管理页面。最大64 KB，不能使用 {{.import}}，除 data: 图像外不能使用 URL。"
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "预览不显示自定义 CSS。要试用它，请将此品牌分配给一个测试 client，然后登录该 client。如果页面变得无法使用，请在授权请求或管理控制台地址中添加 goiabada_safe_mode=true，以不使用自定义 CSS 绘制页面。"
 "adminconsole.admin_branding.asset.upload" = "上传"
 "adminconsole.admin_branding.asset.remove" = "移除"
@@ -2306,7 +2306,7 @@
 "handler.brand.palette_color_not_basic" = "basic 调色板只能设置 canvas、surface、ink 和 brand，而其 {{.mode}} 颜色指定了 {{.token}}。"
 "handler.brand.palette_color_invalid" = "调色板的 {{.mode}} {{.token}} 颜色必须是 # 加六位十六进制数字，例如 #2456c4。"
 "handler.brand.custom_css_too_large" = "自定义 CSS 不能超过{{.max}}字节。"
-"handler.brand.custom_css_import" = "自定义 CSS 的第{{.line}}行包含 @import。自定义 CSS 不能加载其他样式表。"
+"handler.brand.custom_css_import" = "自定义 CSS 的第{{.line}}行包含 {{.import}}。自定义 CSS 不能加载其他样式表。"
 "handler.brand.custom_css_url" = "自定义 CSS 的第{{.line}}行包含一个不是 data: 图片的 URL。自定义 CSS 不能包含其他 URL。"
 "handler.brand.custom_css_function" = "自定义 CSS 的第{{.line}}行使用了 src()、image() 或 image-set()。请改为在 url() 中写入 data: 图片。"
 "handler.brand.custom_css_malformed" = "自定义 CSS 的第{{.line}}行无法读取为 CSS：某个注释、字符串或 url() 未闭合或写法有误。"

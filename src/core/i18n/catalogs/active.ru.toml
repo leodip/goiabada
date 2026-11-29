@@ -1137,7 +1137,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "Если этот client работает в браузере и вызывает /auth/token, /auth/revoke, /auth/logout или /userinfo, зарегистрируйте здесь его источник: схему, хост и необязательный порт, без чего-либо после них, например https://www.example.com или https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "Если этот client работает в браузере и вызывает {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} или {{.userinfo_endpoint}}, зарегистрируйте здесь его источник: схему, хост и необязательный порт, без чего-либо после них, например https://www.example.com или https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Веб-источник"
 "adminconsole.admin_clients.web_origins.add_button" = "Добавить"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Веб-источники"
@@ -1908,7 +1908,7 @@
 "adminconsole.admin_branding.palette.warnings.few" = "{{.count}} пары ниже своего минимума. Текст и границы этих цветов не соответствуют контрасту WCAG 2.2 уровня AA."
 "adminconsole.admin_branding.palette.warnings.many" = "{{.count}} пар ниже своего минимума. Текст и границы этих цветов не соответствуют контрасту WCAG 2.2 уровня AA."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} пары ниже своего минимума. Текст и границы этих цветов не соответствуют контрасту WCAG 2.2 уровня AA."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} на {{.background}}, {{.ratio}}:1. Минимум {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} на {{.background}}, {{.ratio}}. Минимум {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Название"
 "adminconsole.admin_branding.brand.name_hint" = "Не более 60 символов, и не название другого бренда."
 "adminconsole.admin_branding.brand.field.appearance" = "Оформление"
@@ -1960,7 +1960,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "С кодом страны, например {{.example}}. Пробелы, дефисы, точки и скобки удаляются при сохранении."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "Свой CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Добавляется после собственных стилей этого бренда на страницах сервера аутентификации и на страницах «Аккаунт» консоли администратора, но никогда на ее страницах администрирования. Не более 64 КБ, без @import и без URL, кроме изображения data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Добавляется после собственных стилей этого бренда на страницах сервера аутентификации и на страницах «Аккаунт» консоли администратора, но никогда на ее страницах администрирования. Не более 64 КБ, без {{.import}} и без URL, кроме изображения data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Предпросмотр не показывает свой CSS. Чтобы проверить его, назначьте этот бренд тестовому client и войдите в этот client. Если страница станет непригодной, добавьте goiabada_safe_mode=true к запросу авторизации или к адресу консоли администратора, чтобы отобразить страницы без него."
 "adminconsole.admin_branding.asset.upload" = "Загрузить"
 "adminconsole.admin_branding.asset.remove" = "Удалить"
@@ -2338,7 +2338,7 @@
 "handler.brand.palette_color_not_basic" = "Базовая палитра задает только canvas, surface, ink и brand, а цвета режима {{.mode}} содержат {{.token}}."
 "handler.brand.palette_color_invalid" = "Цвет {{.token}} палитры режима {{.mode}} должен состоять из # и шести шестнадцатеричных цифр, например #2456c4."
 "handler.brand.custom_css_too_large" = "Максимальный размер пользовательского CSS в байтах: {{.max}}."
-"handler.brand.custom_css_import" = "Строка {{.line}} пользовательского CSS содержит @import. Пользовательский CSS не может загружать другую таблицу стилей."
+"handler.brand.custom_css_import" = "Строка {{.line}} пользовательского CSS содержит {{.import}}. Пользовательский CSS не может загружать другую таблицу стилей."
 "handler.brand.custom_css_url" = "Строка {{.line}} пользовательского CSS содержит URL, который не является изображением data:. Другие URL в пользовательском CSS недопустимы."
 "handler.brand.custom_css_function" = "Строка {{.line}} пользовательского CSS использует src(), image() или image-set(). Вместо этого укажите изображение data: в url()."
 "handler.brand.custom_css_malformed" = "Строку {{.line}} пользовательского CSS не удается прочитать как CSS: комментарий, строка или url() не закрыты или записаны неверно."

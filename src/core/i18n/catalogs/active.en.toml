@@ -1104,7 +1104,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "If this client runs in a browser and calls /auth/token, /auth/revoke, /auth/logout or /userinfo, register its origin here: a scheme, a host and an optional port, with nothing after them, such as https://www.example.com or https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "If this client runs in a browser and calls {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} or {{.userinfo_endpoint}}, register its origin here: a scheme, a host and an optional port, with nothing after them, such as https://www.example.com or https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Web origin"
 "adminconsole.admin_clients.web_origins.add_button" = "Add"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Web origins"
@@ -1871,7 +1871,7 @@
 "adminconsole.admin_branding.palette.unchecked" = "The colors could not be checked. They are checked when the brand is saved."
 "adminconsole.admin_branding.palette.warnings.one" = "{{.count}} pair is below its minimum. Text and boundaries drawn in it do not meet WCAG 2.2 level AA contrast."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} pairs are below their minimum. Text and boundaries drawn in them do not meet WCAG 2.2 level AA contrast."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} on {{.background}}, {{.ratio}}:1. Minimum {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} on {{.background}}, {{.ratio}}. Minimum {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Name"
 "adminconsole.admin_branding.brand.name_hint" = "Up to 60 characters, and no other brand's name."
 "adminconsole.admin_branding.brand.field.appearance" = "Appearance"
@@ -1923,7 +1923,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "With the country code, such as {{.example}}. Spaces, hyphens, dots and parentheses are removed when saved."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "Custom CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's Account pages, never on its admin pages. Up to 64 KB, with no @import and no URL but a data: image."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's Account pages, never on its admin pages. Up to 64 KB, with no {{.import}} and no URL but a data: image."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "The preview doesn't show custom CSS. To try it, give this brand to a test client and sign in to that client. If a page becomes unusable, add goiabada_safe_mode=true to the authorization request, or to an admin console address, to draw the pages without it."
 "adminconsole.admin_branding.asset.upload" = "Upload"
 "adminconsole.admin_branding.asset.remove" = "Remove"
@@ -2295,7 +2295,7 @@
 "handler.brand.palette_color_not_basic" = "A basic palette sets only canvas, surface, ink and brand, and its {{.mode}} colors name {{.token}}."
 "handler.brand.palette_color_invalid" = "The palette's {{.mode}} {{.token}} color must be # and six hexadecimal digits, such as #2456c4."
 "handler.brand.custom_css_too_large" = "The custom CSS cannot exceed {{.max}} bytes."
-"handler.brand.custom_css_import" = "Line {{.line}} of the custom CSS has an @import. Custom CSS cannot load another stylesheet."
+"handler.brand.custom_css_import" = "Line {{.line}} of the custom CSS has an {{.import}}. Custom CSS cannot load another stylesheet."
 "handler.brand.custom_css_url" = "Line {{.line}} of the custom CSS has a URL that is not a data: image. Custom CSS can hold no other URL."
 "handler.brand.custom_css_function" = "Line {{.line}} of the custom CSS uses src(), image() or image-set(). Write a data: image in url() instead."
 "handler.brand.custom_css_malformed" = "Line {{.line}} of the custom CSS cannot be read as CSS: a comment, a string or a url() is not closed or is written wrongly."

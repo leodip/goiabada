@@ -1130,7 +1130,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "Jeśli ten client działa w przeglądarce i wywołuje /auth/token, /auth/revoke, /auth/logout lub /userinfo, zarejestruj tu jego źródło: schemat, host i opcjonalny port, bez niczego dalej, np. https://www.example.com lub https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "Jeśli ten client działa w przeglądarce i wywołuje {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} lub {{.userinfo_endpoint}}, zarejestruj tu jego źródło: schemat, host i opcjonalny port, bez niczego dalej, np. https://www.example.com lub https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Źródło webowe"
 "adminconsole.admin_clients.web_origins.add_button" = "Dodaj"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Źródła webowe"
@@ -1901,7 +1901,7 @@
 "adminconsole.admin_branding.palette.warnings.few" = "{{.count}} pary są poniżej swojego minimum. Tekst i krawędzie w tych kolorach nie spełniają wymogów kontrastu WCAG 2.2 na poziomie AA."
 "adminconsole.admin_branding.palette.warnings.many" = "{{.count}} par jest poniżej swojego minimum. Tekst i krawędzie w tych kolorach nie spełniają wymogów kontrastu WCAG 2.2 na poziomie AA."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} pary jest poniżej swojego minimum. Tekst i krawędzie w tych kolorach nie spełniają wymogów kontrastu WCAG 2.2 na poziomie AA."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} na {{.background}}, {{.ratio}}:1. Minimum {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} na {{.background}}, {{.ratio}}. Minimum {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Nazwa"
 "adminconsole.admin_branding.brand.name_hint" = "Najwyżej 60 znaków, bez nazwy innej marki."
 "adminconsole.admin_branding.brand.field.appearance" = "Wygląd"
@@ -1953,7 +1953,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Z kodem kraju, na przykład {{.example}}. Spacje, łączniki, kropki i nawiasy są usuwane przy zapisie."
 "adminconsole.admin_branding.brand.support.phone_example" = "+48 22 123 45 67"
 "adminconsole.admin_branding.brand.custom_css.title" = "Własny CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Dodawany po własnych stylach tej marki na stronach serwera uwierzytelniania i na stronach Konto konsoli administracyjnej, nigdy na jej stronach administracyjnych. Do 64 KB, bez @import i bez adresów URL poza obrazami data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Dodawany po własnych stylach tej marki na stronach serwera uwierzytelniania i na stronach Konto konsoli administracyjnej, nigdy na jej stronach administracyjnych. Do 64 KB, bez {{.import}} i bez adresów URL poza obrazami data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Podgląd nie pokazuje własnego CSS. Aby go wypróbować, przypisz tę markę testowemu clientowi i zaloguj się do niego. Jeśli strona stanie się nieużywalna, dodaj goiabada_safe_mode=true do żądania autoryzacji lub do adresu konsoli administracyjnej, aby wyświetlić strony bez niego."
 "adminconsole.admin_branding.asset.upload" = "Prześlij"
 "adminconsole.admin_branding.asset.remove" = "Usuń"
@@ -2331,7 +2331,7 @@
 "handler.brand.palette_color_not_basic" = "Podstawowa paleta ustawia tylko canvas, surface, ink i brand, a jej kolory trybu {{.mode}} zawierają {{.token}}."
 "handler.brand.palette_color_invalid" = "Kolor {{.token}} trybu {{.mode}} w palecie musi mieć postać # i sześciu cyfr szesnastkowych, np. #2456c4."
 "handler.brand.custom_css_too_large" = "Niestandardowy CSS może mieć do {{.max}} bajtów."
-"handler.brand.custom_css_import" = "Wiersz {{.line}} niestandardowego CSS zawiera @import. Niestandardowy CSS nie może wczytywać innego arkusza stylów."
+"handler.brand.custom_css_import" = "Wiersz {{.line}} niestandardowego CSS zawiera {{.import}}. Niestandardowy CSS nie może wczytywać innego arkusza stylów."
 "handler.brand.custom_css_url" = "Wiersz {{.line}} niestandardowego CSS zawiera adres URL, który nie jest obrazem data:. Niestandardowy CSS nie może zawierać innych adresów URL."
 "handler.brand.custom_css_function" = "Wiersz {{.line}} niestandardowego CSS używa src(), image() lub image-set(). Zamiast tego wpisz obraz data: w url()."
 "handler.brand.custom_css_malformed" = "Wiersza {{.line}} niestandardowego CSS nie da się odczytać jako CSS: komentarz, ciąg znaków lub url() nie jest zamknięty albo jest zapisany błędnie."

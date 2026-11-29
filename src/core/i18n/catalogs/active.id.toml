@@ -1108,7 +1108,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "Jika client ini berjalan di browser dan memanggil /auth/token, /auth/revoke, /auth/logout atau /userinfo, daftarkan origin-nya di sini: skema, host, dan port opsional, tanpa apa pun setelahnya, seperti https://www.example.com atau https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "Jika client ini berjalan di browser dan memanggil {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} atau {{.userinfo_endpoint}}, daftarkan origin-nya di sini: skema, host, dan port opsional, tanpa apa pun setelahnya, seperti https://www.example.com atau https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Web origin"
 "adminconsole.admin_clients.web_origins.add_button" = "Tambah"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Web origin"
@@ -1873,7 +1873,7 @@
 "adminconsole.admin_branding.palette.warnings.none" = "Setiap pasangan memenuhi minimumnya."
 "adminconsole.admin_branding.palette.unchecked" = "Warna tidak dapat diperiksa. Warna diperiksa saat merek disimpan."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} pasangan berada di bawah minimumnya. Teks dan batas yang ditampilkan dengan pasangan itu tidak memenuhi kontras WCAG 2.2 level AA."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} di atas {{.background}}, {{.ratio}}:1. Minimum {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} di atas {{.background}}, {{.ratio}}. Minimum {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Nama"
 "adminconsole.admin_branding.brand.name_hint" = "Hingga 60 karakter, dan tidak sama dengan nama merek lain."
 "adminconsole.admin_branding.brand.field.appearance" = "Tampilan"
@@ -1925,7 +1925,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Dengan kode negara, misalnya {{.example}}. Spasi, tanda hubung, titik, dan tanda kurung dihapus saat disimpan."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS kustom"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Ditambahkan setelah gaya milik merek ini di halaman server autentikasi dan di halaman Akun konsol admin, tidak pernah di halaman adminnya. Hingga 64 KB, tanpa @import dan tanpa URL selain gambar data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Ditambahkan setelah gaya milik merek ini di halaman server autentikasi dan di halaman Akun konsol admin, tidak pernah di halaman adminnya. Hingga 64 KB, tanpa {{.import}} dan tanpa URL selain gambar data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Pratinjau tidak menampilkan CSS kustom. Untuk mencobanya, berikan merek ini ke client uji dan masuk ke client itu. Jika halaman menjadi tidak dapat digunakan, tambahkan goiabada_safe_mode=true ke permintaan otorisasi, atau ke alamat konsol admin, untuk menampilkan halaman tanpa CSS itu."
 "adminconsole.admin_branding.asset.upload" = "Unggah"
 "adminconsole.admin_branding.asset.remove" = "Hapus"
@@ -2294,7 +2294,7 @@
 "handler.brand.palette_color_not_basic" = "Palet basic hanya mengatur canvas, surface, ink, dan brand, sedangkan warna {{.mode}}-nya menyebut {{.token}}."
 "handler.brand.palette_color_invalid" = "Warna {{.mode}} {{.token}} palet harus berupa # dan enam digit heksadesimal, seperti #2456c4."
 "handler.brand.custom_css_too_large" = "CSS kustom tidak boleh lebih dari {{.max}} byte."
-"handler.brand.custom_css_import" = "Baris {{.line}} CSS kustom memiliki @import. CSS kustom tidak dapat memuat stylesheet lain."
+"handler.brand.custom_css_import" = "Baris {{.line}} CSS kustom memiliki {{.import}}. CSS kustom tidak dapat memuat stylesheet lain."
 "handler.brand.custom_css_url" = "Baris {{.line}} CSS kustom memiliki URL yang bukan gambar data:. CSS kustom tidak boleh memuat URL lain."
 "handler.brand.custom_css_function" = "Baris {{.line}} CSS kustom menggunakan src(), image(), atau image-set(). Tulis gambar data: di dalam url() sebagai gantinya."
 "handler.brand.custom_css_malformed" = "Baris {{.line}} CSS kustom tidak dapat dibaca sebagai CSS: sebuah komentar, string, atau url() tidak ditutup atau ditulis dengan salah."

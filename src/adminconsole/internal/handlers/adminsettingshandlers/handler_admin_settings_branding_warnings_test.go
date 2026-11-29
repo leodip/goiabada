@@ -86,6 +86,43 @@ func TestNewBrandContrastWarnings_WritesTheNumbersInThePagesLanguage(t *testing.
 	assert.Equal(t, "3 pares estão abaixo do seu mínimo. Textos e contornos desenhados nessas cores não atendem ao contraste do nível AA da WCAG 2.2.", warnings.CountLine)
 }
 
+// In Arabic the numbers are written in Western digits with a full stop, as every Arabic number is
+// (#667 decision 6), and each ratio is isolated whole with its ":1", so a right-to-left page draws
+// "3.91:1" rather than "1:3.91".
+func TestNewBrandContrastWarnings_ArabicWritesWesternDigitsAndIsolatesTheWholeRatio(t *testing.T) {
+	warnings := NewBrandContrastWarnings(i18n.WithLocale(context.Background(), true, "ar"), failingBrand())
+
+	require.NotNil(t, warnings)
+	require.Len(t, warnings.Items, 2)
+	assert.Equal(t, "\u2068فاتح\u2069: \u2068نص خافت\u2069 على \u2068خلفية العلامة التجارية الخفيفة\u2069، \u20663.91:1\u2069. الحد الأدنى \u20664.5:1\u2069.", warnings.Items[0].Text)
+	assert.Equal(t, "\u2068داكن\u2069: \u2068الحد\u2069 على \u2068البطاقة\u2069، \u20662.1:1\u2069. الحد الأدنى \u20663:1\u2069.", warnings.Items[1].Text)
+}
+
+// Every left-to-right language's ratio reads as it did before the whole ratio became one value.
+func TestNewBrandContrastWarnings_TheWholeRatioReadsAsBeforeInALeftToRightLanguage(t *testing.T) {
+	warnings := NewBrandContrastWarnings(i18n.WithLocale(context.Background(), true, "ja"), failingBrand())
+
+	require.NotNil(t, warnings)
+	require.Len(t, warnings.Items, 2)
+	assert.Contains(t, warnings.Items[0].Text, "、3.91:1。最小値 4.5:1。")
+}
+
+// The page's language writes its decimals, but never in digits other than Western ones: Arabic,
+// whose own default would be ٠ to ٩, writes "3.91", and every other built-in language writes what it
+// wrote before.
+func TestDecimal_WritesWesternDigitsInEveryBuiltInLanguage(t *testing.T) {
+	want := map[string]string{
+		"en": "3.91", "pt-BR": "3,91", "es": "3,91", "fr": "3,91", "it": "3,91", "de": "3,91",
+		"id": "3,91", "pl": "3,91", "ru": "3,91", "hi": "3.91", "ja": "3.91", "zh-Hans": "3.91",
+		"ko": "3.91", "ar": "3.91",
+	}
+	for _, tag := range i18n.CatalogTags() {
+		expected, ok := want[tag]
+		require.True(t, ok, "no expected decimal for %s", tag)
+		assert.Equal(t, expected, decimal(i18n.WithLocale(context.Background(), true, tag), 3.91), tag)
+	}
+}
+
 // A pair naming a color the console has no label for, as a newer auth server's could, is named by
 // its token, and a color the brand's colors do not hold draws no fill rather than a value that is not
 // a color.

@@ -1149,7 +1149,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "अगर यह client ब्राउज़र में चलता है और /auth/token, /auth/revoke, /auth/logout या /userinfo को कॉल करता है, तो इसका ऑरिजिन यहां रजिस्टर करें: एक स्कीम, एक होस्ट और एक वैकल्पिक पोर्ट, इनके बाद कुछ नहीं, जैसे https://www.example.com या https://myapp:8080।"
+"adminconsole.admin_clients.web_origins.lead" = "अगर यह client ब्राउज़र में चलता है और {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} या {{.userinfo_endpoint}} को कॉल करता है, तो इसका ऑरिजिन यहां रजिस्टर करें: एक स्कीम, एक होस्ट और एक वैकल्पिक पोर्ट, इनके बाद कुछ नहीं, जैसे https://www.example.com या https://myapp:8080।"
 "adminconsole.admin_clients.web_origins.field.origin" = "वेब ऑरिजिन"
 "adminconsole.admin_clients.web_origins.add_button" = "जोड़ें"
 "adminconsole.admin_clients.web_origins.col_authorized" = "वेब ऑरिजिन"
@@ -1916,7 +1916,7 @@
 "adminconsole.admin_branding.palette.unchecked" = "रंगों की जांच नहीं हो सकी। ब्रांड सेव होने पर उनकी जांच होती है।"
 "adminconsole.admin_branding.palette.warnings.one" = "{{.count}} जोड़ी अपने न्यूनतम से कम है। इस जोड़ी के रंगों में बना टेक्स्ट और सीमाएं WCAG 2.2 लेवल AA कंट्रास्ट को पूरा नहीं करतीं।"
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} जोड़ियां अपने न्यूनतम से कम हैं। इन जोड़ियों के रंगों में बना टेक्स्ट और सीमाएं WCAG 2.2 लेवल AA कंट्रास्ट को पूरा नहीं करतीं।"
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.background}} पर {{.foreground}}, {{.ratio}}:1। न्यूनतम {{.minimum}}:1।"
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.background}} पर {{.foreground}}, {{.ratio}}। न्यूनतम {{.minimum}}।"
 "adminconsole.admin_branding.brand.field.name" = "नाम"
 "adminconsole.admin_branding.brand.name_hint" = "अधिकतम 60 वर्ण, और किसी दूसरे ब्रांड का नाम नहीं।"
 "adminconsole.admin_branding.brand.field.appearance" = "रूप"
@@ -1968,7 +1968,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "देश के कोड के साथ, जैसे {{.example}}। सेव करते समय स्पेस, हाइफ़न, बिंदु और कोष्ठक हटा दिए जाते हैं।"
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "कस्टम CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "ऑथ सर्वर के पेजों पर और एडमिन कंसोल के खाता पेजों पर इस ब्रांड की अपनी स्टाइल के बाद जोड़ी जाती है, एडमिन पेजों पर कभी नहीं। अधिकतम 64 KB, बिना @import के और data: इमेज के सिवा बिना किसी URL के।"
+"adminconsole.admin_branding.brand.custom_css.hint" = "ऑथ सर्वर के पेजों पर और एडमिन कंसोल के खाता पेजों पर इस ब्रांड की अपनी स्टाइल के बाद जोड़ी जाती है, एडमिन पेजों पर कभी नहीं। अधिकतम 64 KB, बिना {{.import}} के और data: इमेज के सिवा बिना किसी URL के।"
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "प्रीव्यू में कस्टम CSS नहीं दिखती। इसे आज़माने के लिए यह ब्रांड किसी टेस्ट client को दें और उस client में लॉग इन करें। अगर कोई पेज इस्तेमाल के लायक न रहे, तो पेजों को इसके बिना दिखाने के लिए authorization request में, या एडमिन कंसोल के किसी पते में, goiabada_safe_mode=true जोड़ें।"
 "adminconsole.admin_branding.asset.upload" = "अपलोड करें"
 "adminconsole.admin_branding.asset.remove" = "हटाएं"
@@ -2340,7 +2340,7 @@
 "handler.brand.palette_color_not_basic" = "basic पैलेट केवल canvas, surface, ink और brand सेट करता है, और उसके {{.mode}} रंगों में {{.token}} है।"
 "handler.brand.palette_color_invalid" = "पैलेट का {{.mode}} {{.token}} रंग # और छह हेक्साडेसिमल अंकों का होना चाहिए, जैसे #2456c4।"
 "handler.brand.custom_css_too_large" = "कस्टम CSS अधिकतम {{.max}} बाइट की हो सकती है।"
-"handler.brand.custom_css_import" = "कस्टम CSS की पंक्ति {{.line}} में @import है। कस्टम CSS कोई दूसरी स्टाइलशीट लोड नहीं कर सकती।"
+"handler.brand.custom_css_import" = "कस्टम CSS की पंक्ति {{.line}} में {{.import}} है। कस्टम CSS कोई दूसरी स्टाइलशीट लोड नहीं कर सकती।"
 "handler.brand.custom_css_url" = "कस्टम CSS की पंक्ति {{.line}} में ऐसा URL है जो data: इमेज नहीं है। कस्टम CSS में कोई दूसरा URL नहीं हो सकता।"
 "handler.brand.custom_css_function" = "कस्टम CSS की पंक्ति {{.line}} में src(), image() या image-set() है। इसके बजाय url() में data: इमेज लिखें।"
 "handler.brand.custom_css_malformed" = "कस्टम CSS की पंक्ति {{.line}} CSS के रूप में पढ़ी नहीं जा सकती: कोई कमेंट, स्ट्रिंग या url() बंद नहीं है या गलत लिखा गया है।"

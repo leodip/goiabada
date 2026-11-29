@@ -22,7 +22,7 @@
     </div>
     {{ end }}
     <div class="not-empty:block hidden" id="uriListStatus" role="status"></div>
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.web_origins.lead" }}</p>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.web_origins.lead" "token_endpoint" "/auth/token" "revocation_endpoint" "/auth/revoke" "end_session_endpoint" "/auth/logout" "userinfo_endpoint" "/userinfo" }}</p>
 
     <div class="field">
       <label class="field-label" for="webOrigin">{{ T $.ctx "adminconsole.admin_clients.web_origins.field.origin" }}</label>

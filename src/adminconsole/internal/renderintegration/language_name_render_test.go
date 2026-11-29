@@ -24,10 +24,12 @@ import (
 // sentence takes the label as a plain-text value (#939, #667 decision 13).
 
 // The labels as the three places write them, the native name in its span and the English name
-// outside it, the same in every console.
+// outside it, the same in every console. The English name and its brackets are isolated in a <bdi>
+// with no lang of its own, so on a right-to-left page a label that wraps, "(Portuguese (Brazil))",
+// keeps its brackets the right way round.
 const (
-	germanLanguageName = `<span lang="de" dir="ltr">Deutsch</span> (German)`
-	arabicLanguageName = `<span lang="ar" dir="rtl">العربية</span> (Arabic)`
+	germanLanguageName = `<span lang="de" dir="ltr">Deutsch</span> <bdi>(German)</bdi>`
+	arabicLanguageName = `<span lang="ar" dir="rtl">العربية</span> <bdi>(Arabic)</bdi>`
 )
 
 // languageNameConsoles are the consoles the labels are read in: one left to right, one right to left.
