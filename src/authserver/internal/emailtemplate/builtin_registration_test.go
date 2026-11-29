@@ -113,6 +113,11 @@ func TestActivationLink_InEachLanguage(t *testing.T) {
 		{"zh-Hans", "激活您的账户", "激活账户", "您好：",
 			"要完成 Acme Portal 账户的创建，请点击下面的链接并设置密码：",
 			"该链接将在10分钟后过期。如果无法点击链接，请将其复制并粘贴到浏览器的地址栏中。"},
+		// Arabic opens "مرحبًا،" where English opens "Hello," and says how long the link lasts after خلال,
+		// each value set apart in a span of its direction (#667 decisions 4 and 8).
+		{"ar", "تفعيل حسابك", "تفعيل الحساب", "مرحبًا،",
+			`لإكمال إنشاء حسابك في <span dir="ltr">Acme Portal</span>، يرجى الضغط على الرابط أدناه واختيار كلمة المرور:`,
+			`تنتهي صلاحية الرابط خلال <span dir="rtl">10 دقائق</span>. إذا تعذر فتحه بالضغط عليه، يمكن نسخه ولصقه في متصفح الويب.`},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Equal(t, tc.button, email.BuiltIn[tc.lang].ButtonLabel)
@@ -121,7 +126,7 @@ func TestActivationLink_InEachLanguage(t *testing.T) {
 			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n"), body)
 			assert.Contains(t, body, "<p>"+tc.sentence+"</p>\n")
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
-			assert.Contains(t, body, "<p>"+linkTo(escapedLink, escapedLink)+"</p>", "the URL is written out, to copy")
+			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, "<p>"+tc.expiry+"</p>\n")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
@@ -148,6 +153,7 @@ func TestWelcome_InEachLanguage(t *testing.T) {
 		{"ko", "환영합니다!", "로그인", "축하합니다! 계정이 만들어졌습니다.", "아래 링크를 클릭하여 로그인할 수 있습니다."},
 		{"hi", "स्वागत है!", "लॉग इन करें", "बधाई हो! आपका खाता बना दिया गया है।", "नीचे दिए गए लिंक पर क्लिक करके लॉग इन करें:"},
 		{"zh-Hans", "欢迎！", "登录", "恭喜！您的账户已创建。", "您可以点击下面的链接登录："},
+		{"ar", "مرحبًا بك!", "تسجيل الدخول", "تهانينا! تم إنشاء حسابك.", "يمكنك تسجيل الدخول عبر الرابط أدناه:"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Equal(t, tc.button, email.BuiltIn[tc.lang].ButtonLabel)
@@ -155,7 +161,7 @@ func TestWelcome_InEachLanguage(t *testing.T) {
 			assert.Equal(t, tc.subject, subject)
 			assert.True(t, strings.HasPrefix(body, "<p>"+tc.first+"</p>\n<p>"+tc.second+"</p>\n"), body)
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
-			assert.Contains(t, body, "<p>"+linkTo(escapedLink, escapedLink)+"</p>", "the URL is written out, to copy")
+			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
 	}
@@ -208,6 +214,9 @@ func TestRegistrationExistingAccount_InEachLanguage(t *testing.T) {
 		{"zh-Hans", "您已有账户", "您好：",
 			"有人（可能是您本人）尝试使用此电子邮件地址创建新的 Acme Portal 账户。此地址已有账户，因此未创建新账户。",
 			"如果是您本人，请使用现有账户登录。如果您忘记了密码，可以在此重置："},
+		{"ar", "لديك حساب بالفعل", "مرحبًا،",
+			`جرت محاولة لإنشاء حساب جديد في <span dir="ltr">Acme Portal</span> بعنوان البريد الإلكتروني هذا، وربما كانت المحاولة منك. لهذا العنوان حساب بالفعل، لذا لم يتم إنشاء حساب جديد.`,
+			"إذا كان ذلك منك، يرجى تسجيل الدخول بحسابك الحالي. وإذا نسيت كلمة المرور، يمكنك إعادة تعيينها هنا: "},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Empty(t, email.BuiltIn[tc.lang].ButtonLabel, "the notice has no button")
@@ -215,7 +224,7 @@ func TestRegistrationExistingAccount_InEachLanguage(t *testing.T) {
 			assert.Equal(t, tc.subject, subject)
 			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n"), body)
 			assert.Contains(t, body, "<p>"+tc.sentence+"</p>\n")
-			assert.Contains(t, body, "<p>"+tc.linkSentence+linkTo(escapedLink, escapedLink)+"</p>\n")
+			assert.Contains(t, body, "<p>"+tc.linkSentence+writtenLink(tc.lang)+"</p>\n")
 			assert.NotContains(t, body, "<table", "no button")
 		})
 	}
@@ -256,6 +265,8 @@ func TestNewUserSetup_InEachLanguage(t *testing.T) {
 			"अपना पासवर्ड बनाने के लिए नीचे दिए गए लिंक पर क्लिक करें:", "यह लिंक 48 घंटे तक काम करेगा। अगर यह समाप्त हो गया है,"},
 		{"zh-Hans", "【Acme Portal】为您的新账户创建密码", "创建密码", "Ana，您好：",
 			"您可以点击下面的链接创建密码：", "该链接的有效期为48小时。如果链接已过期，"},
+		{"ar", "إنشاء كلمة مرور لحسابك الجديد في " + lri + "Acme Portal" + pdi, "إنشاء كلمة المرور", `مرحبًا <span dir="ltr">Ana</span>،`,
+			"يمكنك إنشاء كلمة المرور عبر الرابط أدناه:", `تنتهي صلاحية الرابط خلال <span dir="rtl">48 ساعة</span>. إذا انتهت صلاحيته،`},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Equal(t, tc.button, email.BuiltIn[tc.lang].ButtonLabel)
@@ -264,7 +275,7 @@ func TestNewUserSetup_InEachLanguage(t *testing.T) {
 			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n"), body)
 			assert.Contains(t, body, "<p>"+tc.sentence+"</p>\n")
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
-			assert.Contains(t, body, "<p>"+linkTo(escapedLink, escapedLink)+"</p>", "the URL is written out, to copy")
+			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, "<p><strong>"+tc.lasts, "the lifetime sentence stays bold")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
@@ -306,15 +317,17 @@ func TestVerificationCode_InEachLanguage(t *testing.T) {
 			"यह कोड 10 मिनट में समाप्त हो जाएगा।", "अपना कोड यहां दर्ज करें: "},
 		{"zh-Hans", "电子邮件地址验证码：482915", "Ana，您好：", "您的电子邮件地址验证码是：",
 			"该验证码将在10分钟后过期。", "您可以在此输入验证码："},
+		{"ar", "التحقق من البريد الإلكتروني - الرمز " + lri + "482915" + pdi, `مرحبًا <span dir="ltr">Ana</span>،`,
+			"هذا هو رمز التحقق من بريدك الإلكتروني:", `تنتهي صلاحية الرمز خلال <span dir="rtl">10 دقائق</span>.`, "يمكنك إدخال الرمز هنا: "},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Empty(t, email.BuiltIn[tc.lang].ButtonLabel, "the email has no button")
 			subject, body := renderedIn(t, email, tc.lang, values)
 			assert.Equal(t, tc.subject, subject)
-			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n<p>"+tc.sentence+"</p>\n<p style="), body)
+			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n<p>"+tc.sentence+"</p>\n<p "), body)
 			assert.Contains(t, body, `text-align: center;">482915</p>`, "the code is boxed")
 			assert.Contains(t, body, "<p>"+tc.expiry+"</p>\n")
-			assert.Contains(t, body, "<p>"+tc.linkSentence+linkTo(escapedLink, escapedLink)+"</p>\n")
+			assert.Contains(t, body, "<p>"+tc.linkSentence+writtenLink(tc.lang)+"</p>\n")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
 	}
@@ -354,6 +367,10 @@ func TestTestEmail_InEachLanguage(t *testing.T) {
 			"इसे ईमेल सेटिंग से यह जांचने के लिए भेजा गया था कि ईमेल भेजा जा सकता है। अगर आपको यह ईमेल दिख रहा है, तो और कुछ करने की ज़रूरत नहीं है।", ""},
 		{"zh-Hans", "【Acme Portal】测试电子邮件", "这是一封来自 Acme Portal 的测试电子邮件。",
 			"它是从电子邮件设置中发送的，用于检查能否发送电子邮件。如果您能阅读此电子邮件，则无需进行其他操作。", ""},
+		// Arabic's subject begins with an Arabic letter, so a mail client that guesses its direction
+		// from its first letter reads it right to left (#667 decision 10).
+		{"ar", "رسالة تجريبية من " + lri + "Acme Portal" + pdi, `هذه رسالة تجريبية من <span dir="ltr">Acme Portal</span>.`,
+			"تم إرسالها من إعدادات البريد الإلكتروني للتحقق من إمكانية إرسال البريد الإلكتروني. إذا أمكنك قراءتها، فلا حاجة إلى أي إجراء آخر.", ""},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			subject, body := renderedIn(t, email, tc.lang, testValues)

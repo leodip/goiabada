@@ -120,5 +120,7 @@ func TestJapanese_SubjectAndEndpointPaths(t *testing.T) {
 	assert.Equal(t, "名前、メールアドレス、ユーザー名、subject", T(ctx, "adminconsole.admin_users.list.search_placeholder"))
 	assert.Equal(t,
 		"この client がブラウザーで動作し、「/auth/token」「/auth/revoke」「/auth/logout」「/userinfo」を呼び出す場合は、ここにそのオリジンを登録してください。スキーム、ホスト、任意のポートで構成し、その後ろには何も付けません（例：https://www.example.com、https://myapp:8080）。",
-		T(ctx, "adminconsole.admin_clients.web_origins.lead"))
+		T(ctx, "adminconsole.admin_clients.web_origins.lead", map[string]any{
+			"token_endpoint": "/auth/token", "revocation_endpoint": "/auth/revoke", "end_session_endpoint": "/auth/logout",
+			"userinfo_endpoint": "/userinfo"}))
 }

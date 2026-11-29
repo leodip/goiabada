@@ -45,12 +45,10 @@ const (
 	consolePDI = "\u2069" // POP DIRECTIONAL ISOLATE
 )
 
-// consoleValueLanguages are the languages a page's marking is checked in: every built-in one, and
-// the right-to-left stand-in.
+// consoleValueLanguages are the languages a page's marking is checked in: every built-in one,
+// Arabic read right to left among them.
 func consoleValueLanguages() map[string]func(context.Context) context.Context {
-	languages := map[string]func(context.Context) context.Context{
-		"right to left": i18n.WithRightToLeftStandIn,
-	}
+	languages := map[string]func(context.Context) context.Context{}
 	for _, tag := range i18n.CatalogTags() {
 		languages[tag] = func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, tag) }
 	}
@@ -383,7 +381,8 @@ func layoutOf(page string) string {
 
 // Every card and Account page's <title> ends with the app's name, isolated in a right-to-left page
 // so a name like "Acme Portal!" keeps its punctuation at its own end, and written as it is in every
-// built-in language. A name in a right-to-left script is isolated by its first strong letter.
+// built-in language but Arabic, which isolates it too. A name in a right-to-left script is isolated
+// by its first strong letter.
 func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 	draw := func(t *testing.T, language func(context.Context) context.Context, appName, page string) string {
 		t.Helper()
@@ -395,11 +394,14 @@ func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 	}
 	for _, page := range consoleCardAndAccountPages(t) {
 		t.Run(page, func(t *testing.T) {
-			assert.Regexp(t, "<title>[^<]* – "+consoleLRI+`Acme Portal!`+consolePDI+"</title>",
-				draw(t, i18n.WithRightToLeftStandIn, "Acme Portal!", page))
 			assert.Regexp(t, "<title>[^<]* – "+consoleFSI+"متجر"+consolePDI+"</title>",
-				draw(t, i18n.WithRightToLeftStandIn, "متجر", page))
+				draw(t, inLanguage("ar"), "متجر", page))
 			for _, tag := range i18n.CatalogTags() {
+				if tag == "ar" { // read right to left, so the name is isolated
+					assert.Regexp(t, "<title>[^<]* – "+consoleLRI+`Acme Portal!`+consolePDI+"</title>",
+						draw(t, inLanguage(tag), "Acme Portal!", page), tag)
+					continue
+				}
 				assert.Regexp(t, "<title>[^<"+consoleLRI+consoleFSI+consolePDI+"]* – Acme Portal!</title>",
 					draw(t, inLanguage(tag), "Acme Portal!", page), tag)
 			}
@@ -416,7 +418,7 @@ func TestRender_TheConsolesLogoAltIsolatesTheAppsName(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			settings := acmeSettings(brand)
 			settings.AppName = "Acme Portal!"
-			rtl := drawConsoleValues(t, i18n.WithRightToLeftStandIn, p.path, p.layout, p.page, p.bind(), nil, settings)
+			rtl := drawConsoleValues(t, inLanguage("ar"), p.path, p.layout, p.page, p.bind(), nil, settings)
 			assert.Contains(t, rtl, `alt="`+consoleLRI+`Acme Portal!`+consolePDI+`"`)
 			assert.NotContains(t, rtl, `alt="Acme Portal!"`)
 			ltr := drawConsoleValues(t, inLanguage("en"), p.path, p.layout, p.page, p.bind(), nil, settings)
@@ -443,11 +445,11 @@ func TestRender_TheProfileAndPhoneOptionsIsolateTheirIdentifiers(t *testing.T) {
 			nil, acmeSettings(nil))
 	}
 
-	rtl := phone(t, i18n.WithRightToLeftStandIn)
+	rtl := phone(t, inLanguage("ar"))
 	assert.Contains(t, rtl, `(`+consoleLRI+`&#43;55`+consolePDI+`)</option>`)
 	assert.Contains(t, phone(t, inLanguage("en")), `🇧🇷 - Brazil (&#43;55)</option>`)
 
-	rtlProfile := profile(t, i18n.WithRightToLeftStandIn)
+	rtlProfile := profile(t, inLanguage("ar"))
 	assert.Contains(t, rtlProfile, `<option value="pt-BR">`+consoleLRI+`pt-BR`+consolePDI+` – `)
 	assert.Contains(t, rtlProfile, `<option value="de">`+consoleLRI+`de`+consolePDI+` – `, "a page language's tag")
 	assert.Contains(t, rtlProfile, ` - `+consoleLRI+`America/Sao_Paulo`+consolePDI+`</option>`)
@@ -463,7 +465,7 @@ func TestRender_TheSessionsTooltipIsolatesTheUserAgent(t *testing.T) {
 	bind := func() map[string]interface{} {
 		return map[string]interface{}{"sessions": []render.SessionInfo{{UserSessionID: 1, DeviceName: "Chrome 120", UserAgent: "Mozilla/5.0 (X11)"}}}
 	}
-	rtl := drawConsoleValues(t, i18n.WithRightToLeftStandIn, "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
+	rtl := drawConsoleValues(t, inLanguage("ar"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, rtl, `title="`+consoleLRI+`Mozilla/5.0 (X11)`+consolePDI+`"`)
 	ltr := drawConsoleValues(t, inLanguage("en"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, ltr, `title="Mozilla/5.0 (X11)"`)

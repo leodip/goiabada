@@ -751,6 +751,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `IsCatalogTag` | both-apps | — |
 | `core/i18n` | `Isolate` | both-apps | — |
 | `core/i18n` | `IsolateValue` | own-package | — |
+| `core/i18n` | `Key` | own-package | — |
 | `core/i18n` | `Locale` | both-apps | — |
 | `core/i18n` | `LocaleTag` | contract | The first language a request or a recipient asked for, whether or not a catalog matches it, which the auth server matches an email's language from, against the languages its text is written in (#531, #818). Only the auth server names it in production since #645, when both servers' `<html lang>` and the admin console's CLDR labels moved to `CatalogTag`, the language the page is written in; it stays because it reads the context key `WithLocale` and the locale middleware write, which this package keeps private, as `CatalogTag` and `Raw` read its localizer. |
 | `core/i18n` | `LocalizedError` | both-apps | — |
@@ -767,7 +768,6 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `WithLocale` | both-apps | — |
 | `core/i18n` | `WithPageLanguage` | both-apps | — |
 | `core/i18n` | `WithRecipientLanguage` | contract | The rule for the language of an email to a user: their page language when `IsCatalogTag` names it, else their language and region, else English, over whatever the sending request carries, a page language included (#631). Only the auth server sends email, so only it names this; it stays here because replacing a page language means writing the context keys this package keeps private, which `WithLocale` deliberately refuses to do once a page language is on the context, and because the catalog check is the one `WithPageLanguage` and both servers apply, as `LocaleTag` stays for the context key it reads. |
-| `core/i18n` | `WithRightToLeftStandIn` | test-support | Test support: no binary names it. Both servers' render tests and the email tests draw a right-to-left page or email through it before a right-to-left catalog ships (#936 decision 1); it is declared here because it builds a translator, which this package keeps private. |
 | `core/inputvalidation` | `ContainsAngleBrackets` | both-apps | — |
 | `core/inputvalidation` | `IdentifierValidator` | own-package | — |
 | `core/inputvalidation` | `NewIdentifierValidator` | both-apps | — |

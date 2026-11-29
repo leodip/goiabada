@@ -192,7 +192,7 @@ func TestTemplateFuncMap_IsThisApplicationsTwentyNine(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "RefCountry", "RefPhoneCountry",
+		"DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "ScopeList", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
@@ -245,11 +245,11 @@ func TestIsolateFuncMap(t *testing.T) {
 		value string
 		want  string
 	}{
-		{"an address right to left", i18n.WithRightToLeftStandIn(context.Background()), "user@example.com",
+		{"an address right to left", i18n.WithLocale(context.Background(), true, "ar"), "user@example.com",
 			"\u2066user@example.com\u2069"},
-		{"an Arabic name right to left", i18n.WithRightToLeftStandIn(context.Background()), "ليلى",
+		{"an Arabic name right to left", i18n.WithLocale(context.Background(), true, "ar"), "ليلى",
 			"\u2068ليلى\u2069"},
-		{"empty right to left", i18n.WithRightToLeftStandIn(context.Background()), "", ""},
+		{"empty right to left", i18n.WithLocale(context.Background(), true, "ar"), "", ""},
 		{"an address left to right", i18n.WithPageLanguage(context.Background(), "en"), "user@example.com",
 			"user@example.com"},
 		{"an Arabic name left to right", i18n.WithPageLanguage(context.Background(), "fr"), "ليلى", "ليلى"},

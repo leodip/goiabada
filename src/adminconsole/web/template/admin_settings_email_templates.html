@@ -46,7 +46,7 @@
               <span class="flex flex-wrap gap-1">
                 {{- range .Languages }}
                 {{- if .Invalid }}<span class="tag tag-caution">{{ T $.ctx "adminconsole.email_templates.list.needs_attention" "language" (LocaleLabel .Tag .Name) }}</span>
-                {{- else }}<span class="tag tag-note">{{ LocaleLabel .Tag .Name }}</span>{{ end }}
+                {{- else }}<span class="tag tag-note">{{ template "language_label" . }}</span>{{ end }}
                 {{- end }}
               </span>
               {{ else }}

@@ -23,11 +23,23 @@ import (
 // its one caller, and in core it put CLDR's display tables into the auth
 // server's binary, which renders no locale picker.
 func localeLabel(id, englishName string) string {
-	native := nativeLocaleName(id)
-	if native == "" || native == englishName {
+	native := localeOwnName(id, englishName)
+	if native == "" {
 		return englishName
 	}
 	return native + " (" + englishName + ")"
+}
+
+// localeOwnName is the native half of localeLabel: the language's name written in that language,
+// or "" when the label is the English name alone (CLDR has no endonym, or it equals the English
+// name). The partial language_label writes it in a span of its own lang and dir, before the English
+// name (#939).
+func localeOwnName(id, englishName string) string {
+	native := nativeLocaleName(id)
+	if native == englishName {
+		return ""
+	}
+	return native
 }
 
 // nativeLocaleName returns the endonym for a locale id: the language's name

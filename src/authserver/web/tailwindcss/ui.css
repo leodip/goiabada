@@ -681,6 +681,18 @@
     font-size: 0.9375rem;
   }
 
+  /* An email template's text as its editor shows it, the body field and the preview's plain-text
+     part, in the language it is written in. A monospace font sets its placeholders and markup
+     apart, but gives each joined letter of a right-to-left language, such as Arabic, a cell of its
+     own, which stretches its words, so text read right to left takes the sans font (#667). */
+  .template-text {
+    font-family: var(--font-mono);
+  }
+
+  .template-text[dir="rtl"] {
+    font-family: var(--font-sans);
+  }
+
   /* A control and the button that acts on it, side by side while both fit. */
   .input-row {
     display: flex;
@@ -1038,12 +1050,17 @@
       font-weight: 600;
     }
 
+    /* The label is isolated from the cell's value, so on a right-to-left page a label in Latin
+       letters, a kept English term such as Clients, keeps its place at the cell's start and its
+       colon at its end, where it would join a value starting with a digit or a Latin letter in one
+       left-to-right run ("Clients: 1" read backwards). A left-to-right page draws it as before. */
     .data-table-stack td[data-label]::before {
       content: attr(data-label) ": ";
       color: var(--color-ink-muted);
       font-family: var(--font-sans);
       font-size: 0.875rem;
       font-weight: 600;
+      unicode-bidi: isolate;
     }
 
     /* Chinese and Japanese write a full-width colon with no space after it: "外观：自动". A cell's
@@ -1701,6 +1718,24 @@
     line-height: 1.25rem;
     color: var(--color-ink-muted);
     overflow-wrap: anywhere;
+  }
+
+  /* An address on a line of its own, a secret key, the recovery codes and a scope's identifier read
+     left to right, so each carries dir="ltr", which also makes its own left edge the start its text
+     is aligned to. On a right-to-left page it is aligned right instead, where the lines around it
+     start (#667), and a scope's identifier stays under its description; an address centered under
+     its lead stays centered. text-align has no value that takes start from the parent's direction
+     in every browser, so each direction places it. */
+  :where([dir="ltr"]) .auth-address,
+  :where([dir="ltr"]) .secret-key,
+  :where([dir="ltr"]) .code-hint {
+    text-align: left;
+  }
+
+  :where([dir="rtl"]) .auth-address,
+  :where([dir="rtl"]) .secret-key,
+  :where([dir="rtl"]) .code-hint {
+    text-align: right;
   }
 
   /* A record's facts, each a term and its value, such as what deleting the record takes with it.
@@ -2870,6 +2905,16 @@
      word does, where its box does not already let it break. Every other language is untouched. */
   :lang(ko) {
     word-break: keep-all;
+  }
+
+  /* Arabic letters join, and spacing put between them breaks the joins: a browser may draw a
+     letter-spaced Arabic word as separate letters (#667 decision 12). The three rules that space
+     their letters, the page title, the sign-in title and the menu's section heading, are set back
+     to normal on text whose own language is Arabic, so an Arabic title keeps its joins and every
+     other language its spacing. :where() adds nothing to the rule's specificity, so it wins over
+     each spaced rule by coming after it. */
+  :where(.page-title, .auth-title, .nav-section):lang(ar) {
+    letter-spacing: normal;
   }
 
   /* Windows high-contrast mode, and any other forced palette: draw with the system's colors where

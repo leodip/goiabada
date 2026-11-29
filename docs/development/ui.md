@@ -232,9 +232,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   data carries, and the email layout writes `.emailLang` and `.emailDir`, the language the email's
   text is written in and its direction. `i18n.Direction` answers `rtl` for a tag whose script is
   written right to left (`ar`, `ar-EG`, `he`, `fa`, `ur`, `pa-PK`, `az-Arab`) and `ltr` for every
-  other, every built-in language included, so today's documents all carry `dir="ltr"`. A page is
-  drawn right to left in a test with `i18n.WithRightToLeftStandIn` (see the
-  [test guide](testing.md)).
+  other: Arabic is the one built-in language read right to left. A page is drawn right to left in a
+  test by asking for Arabic (see the [test guide](testing.md)).
 - **Sides**: a page mirrors in a right-to-left language, so `ui.css` and the templates name the
   start and end of a line, never its left or right (#936): `margin-inline-start`,
   `padding-inline`, `inset-inline-end`, `border-inline-start`, `text-align: start`, and the
@@ -273,7 +272,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   site marks a value, and a new message is covered by being one. The console's `tFormat` (and
   `tCount` through it) and `dialogMarkupFormat` apply the same rule to a script's values, reading
   the page's `dir`; `dialogMarkupFormat` wraps a value after escaping it. In a left-to-right
-  catalog, every built-in one, the output is byte for byte what the values make without the rule,
+  catalog, every built-in one but Arabic's, the output is byte for byte what the values make without the rule,
   on pages and in the admin API's `error_description`; an `error_description` answered from a
   right-to-left catalog carries the invisible characters. A value a template writes outside a
   sentence where markup cannot go, in a `<title>` or an attribute, is written
@@ -291,7 +290,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   a monospace element showing one carries `dir="ltr"` itself (`auth-address`, `secret-key`,
   `code-hint`, an inline `<code>`, a box a script fills), and one inside other text, a heading, a
   link, a list item or a table cell, a monospace cell included, is wrapped in `<bdi dir="ltr">`,
-  so its cell or line stays aligned with the page. The rows a page script adds (the redirect URIs,
+  so its cell or line stays aligned with the page. A block's own `dir="ltr"` also makes its left
+  edge the start it aligns to, so `auth-address`, `secret-key` and `code-hint` are aligned by a
+  rule for each direction (#667): right on a right-to-left page, where the lines around them
+  start, so a scope's identifier stays under its description, and left otherwise; an address
+  centered under its lead stays centered. `TestUICSS_LeftToRightBlocksLineUpWithTheirPage` holds
+  the pair. The rows a page script adds (the redirect URIs,
   web origins, permissions, groups, introspection resources and user search results) are built
   the same way, through `utils.js`'s `isolatedText(value, dir)`, and the brand sample's footer
   labels in a `<bdi>`; `TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection` holds them.
@@ -304,15 +308,50 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the page. Text in a named language other than the page's carries that language's `lang` and
   `dir="{{ DirectionOf .tag }}"` (#936 decision 6): the email template editor's subject, button
   label and body, its preview's subject and plain-text part, all in the edited language whatever
-  the console's, and each footer link label of a language in the brand editor. In a `<title>`, an attribute or an `<option>`, which hold
-  no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
+  the console's, and each footer link label of a language in the brand editor. The editor's body
+  and plain-text preview, `template-text`, draw in the monospace font, which sets placeholders and
+  markup apart, and in the sans font when their language is read right to left, since a monospace
+  font gives each joined letter of Arabic a cell of its own (#667);
+  `TestUICSS_RightToLeftTemplateTextIsNotMonospace` holds it. In a `<title>`, an attribute or an
+  `<option>`, which hold no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
   timezone labels isolate their calling code, zone id and zone comments the same way, and a
   searchable select matches its options with those isolate characters left out. `form_post.html`, which
   has no template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain
   number is not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each
   auth server page's values to their marking in every built-in language and right to left, and
   `TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection` and
-  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's.
+  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's. An example a
+  sentence gives of such a value, a date of birth or a phone number, is the sentence's value and
+  never text of the catalog (#667): after an Arabic word a number's digits are read as Arabic
+  numbers, which a hyphen or a space does not hold together, so `1980-12-22` drew as `22-12-1980`
+  and a phone number's groups in reverse. The date is passed as it is; a phone number, which each
+  language chooses, is a catalog key of its own passed through `T`. A refusal, built before its
+  reader's language is known, passes the key as an `i18n.Key`, which is rendered from the catalog
+  the refusal is rendered in: the support phone's refusal gives the hint's example so.
+  `TestRender_AHintsExampleReadsLeftToRightInArabic` holds the hints, and
+  `TestBrandFooter_ThePhoneRefusalGivesTheHintsExampleAsItsValue` the refusal. A code token with
+  punctuation at its edge, such as `https://`, `/userinfo`, `@import` or `url()`, reverses that
+  punctuation when Arabic words stand beside it, so the Arabic names a scheme or a function by
+  name (`المخطط https`, `الدالة url`), puts a Latin word before a lone path (`الـ endpoint
+  /userinfo`), and takes a token that must keep its punctuation as the sentence's value, which a
+  refusal can pass too since it is the same in every language.
+  `TestRender_ACodeTokenReadsTheRightWayRoundInArabic` and
+  `TestBrand_ARefusalNamingCodeReadsTheRightWayRoundInArabic` hold them on the pages they draw, and
+  `TestCatalog_RightToLeftLiteralsReadAsWritten` and `TestBuiltIns_RightToLeftLiteralsReadAsWritten`
+  hold every catalog and email text read right to left, outside its placeholders: no number whose
+  groups a hyphen, a plus or a space joins, or with a sign, after right-to-left text, and no slash
+  or `@` beginning a token, or scheme's colon or function's brackets ending one, beside it. A
+  stacked table's label
+  (`td[data-label]::before`) is isolated from the cell's value, so a label in Latin letters, such
+  as Clients, keeps its place at the cell's start before a number.
+- **Arabic letters**: Arabic letters join, and spacing between them breaks the joins, so no Arabic
+  text is letter-spaced (#667 decision 12): the three rules that space their letters,
+  `.page-title`, `.auth-title` and `.nav-section`, are set back to `letter-spacing: normal` on text
+  whose own language is Arabic by one `:where(…):lang(ar)` rule after them, beside the rules for
+  Japanese, Chinese and Korean. `TestUICSS_ArabicLettersAreNotSpaced` holds every letter-spaced
+  rule to that reset. A box that hides what overflows it, such as the user menu's name, keeps a
+  line height that holds the marks a name written with its vowels stacks above and below the
+  line; the menu's name draws مُحَمَّد whole.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
@@ -353,8 +392,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `static/pages/<page>.js`, attached with `addEventListener`. A template hands a script data in a
   JSON data block, `<script type="application/json" id="…">{{ . }}</script>`, or in `data-`
   attributes, and text by message ID: through `T`, except the console's `js.*` strings, which carry
-  client-side placeholders and go through `i18n.Raw` in `JSBootstrap`. ES2020 at most, with no build
-  step, for the declared floor: Chrome and Edge 111, Safari 16.4, Firefox 128.
+  client-side placeholders and go through `i18n.Raw` in `JSBootstrap`. A sentence holding a value
+  only the browser knows, such as the verification wait's duration or the global setting's in the
+  token tab's hint, is a `js.*` string filled by `tFormat`, which isolates the value by its own
+  letters on a right-to-left page; never a `T` sentence with a token for the script to replace,
+  which the server isolates left to right as a Latin value (#667 decision 17). ES2020 at most, with
+  no build step, for the declared floor: Chrome and Edge 111, Safari 16.4, Firefox 128.
   `core/guard.AssertScriptSyntax` parses every static script with acorn under Node, both pinned in
   `versions.yaml`, so each module's unit tier needs `node` on the path, as the dev container and the
   test jobs have it. The auth server's pages work with JavaScript off, except those three forms while the challenge
@@ -431,11 +474,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   Outlook for Windows, and the boxed code is `dir="ltr"`. `<bdi>` is not used: Gmail, Outlook and
   Yahoo do not support it. The codes left, a number, is not wrapped, as `T` leaves a number. The
   subject, which holds no markup, wraps each value in `i18n.IsolateValue`'s isolate characters
-  instead. A left-to-right email, every built-in one, gains `dir="ltr"` on `<html>` and its tables
-  and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
-  holds every built-in email in every language to that; the `TestDrawEmail_ARightToLeft*` tests
-  draw one right to left with the stand-in, through the unexported `drawEmail`, and
-  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `ar` directly.
+  instead. A left-to-right email, every built-in one but Arabic's, gains `dir="ltr"` on `<html>`
+  and its tables and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
+  holds every built-in email in every language to that; the `TestRenderEmail_ARightToLeft*` tests
+  send one in Arabic through the exported `RenderEmail`, and `TestRender_ARightToLeft*` in
+  `internal/emailtemplate` render an Arabic body directly.
   `TestEmails_EveryDefinedEmailIsDrawnInlineAlone` holds every built-in email, in every language, to
   these rules. There is no text template: the sender (`emaildelivery`) works every message's
   plain-text part out of the HTML, from `<main>` and then the `<footer>` outside it, so the logo and
@@ -604,4 +647,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   value, a `common.since` key, writes each space inside it as U+00A0 NO-BREAK SPACE, which the
   catalog check holds every language to, and a page draws the `Since` template function as the
   whole text of a `cell-since` span, whose `word-break: keep-all` stops a break between two
-  Chinese, Japanese or Korean characters. All built-in catalogs change together.
+  Chinese, Japanese or Korean characters. A list the code joins, such as the kinds of character a
+  password hint names, puts `common.list_separator` between its items, the language's own (`、` in
+  Japanese and Simplified Chinese, `، ` in Arabic, `, ` in the others), and the catalog's sentence joins the last. A
+  duration the console's script writes (`formatDuration`) takes its words from the browser's CLDR
+  data for the page's catalog tag and asks for Western digits by name, which a tag such as `ar-EG`
+  does not default to. All built-in catalogs change together.

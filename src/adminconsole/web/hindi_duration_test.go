@@ -25,9 +25,7 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
 		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
 		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationZeroGlobal": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero_global",
-			map[string]any{"duration": "{duration}"}),
-		"durationGlobal": "5400",
+		"durationGlobal":  "5400",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -47,6 +45,7 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		describeIn("hi", `"160000001"`, string(messages), "यह बहुत लंबी है। छोटी अवधि दर्ज करें।"),
 		describeIn("hi", `"3600"`, string(messages), "1 घंटा"),
 	}
+	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
@@ -72,7 +71,7 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		{10, "दूसरा कोड मांगने से पहले 1 घंटा रुकें।"},
 	} {
 		assert.Equal(t, tc.want,
-			i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[tc.answer].Value}))
+			waitIn(t, ctx, answer.Answers[tc.answer].Value))
 	}
 }
 

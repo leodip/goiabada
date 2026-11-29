@@ -185,8 +185,8 @@ const (
 	ErrCodeBrandSupportEmailInvalid                  = "handler.brand.support_email_invalid"
 	ErrCodeBrandSupportEmailTooLong                  = "handler.brand.support_email_too_long" // Args: {"max": int}
 	ErrCodeBrandSupportURLInvalid                    = "handler.brand.support_url_invalid"
-	ErrCodeBrandSupportURLTooLong                    = "handler.brand.support_url_too_long" // Args: {"max": int}
-	ErrCodeBrandSupportPhoneInvalid                  = "handler.brand.support_phone_invalid"
+	ErrCodeBrandSupportURLTooLong                    = "handler.brand.support_url_too_long"  // Args: {"max": int}
+	ErrCodeBrandSupportPhoneInvalid                  = "handler.brand.support_phone_invalid" // Args: {"example": Key}
 
 	// A brand's custom palette (#815 decision 2). A refusal points at the member it is about in the
 	// error answer's error_field; mode is the palette's light or dark, and token the name refused or
@@ -203,7 +203,7 @@ const (
 	// A brand's custom CSS (#816 decision 4). Each refusal points at customCss in the error answer's
 	// error_field; line is the line of the CSS it is about, counted from 1 on the CSS as stored.
 	ErrCodeBrandCustomCSSTooLarge  = "handler.brand.custom_css_too_large" // Args: {"max": int}
-	ErrCodeBrandCustomCSSImport    = "handler.brand.custom_css_import"    // Args: {"line": int}
+	ErrCodeBrandCustomCSSImport    = "handler.brand.custom_css_import"    // Args: {"line": int, "import": "@import"}
 	ErrCodeBrandCustomCSSURL       = "handler.brand.custom_css_url"       // Args: {"line": int}
 	ErrCodeBrandCustomCSSFunction  = "handler.brand.custom_css_function"  // Args: {"line": int}
 	ErrCodeBrandCustomCSSMalformed = "handler.brand.custom_css_malformed" // Args: {"line": int}

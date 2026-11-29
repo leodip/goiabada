@@ -111,7 +111,8 @@ func passwordResetLink() *api.EmailTemplateResponse {
 			{Name: "link", Required: true}, {Name: "button"}, {Name: "expiry", InSubject: true},
 		},
 		Languages: []api.EmailTemplateLanguageResponse{
-			language("en", "default", "Password reset"), language("de", "default", "Password reset"),
+			language("en", "default", "Password reset"), language("ar", "default", "Password reset"),
+			language("de", "default", "Password reset"),
 			language("es", "default", "Password reset"), language("fr", "edited", "Mot de passe oublié ?"),
 			language("id", "default", "Password reset"),
 			language("it", "default", "Password reset"), language("pl", "default", "Password reset"),

@@ -310,6 +310,8 @@ body[data-page="sign-in"] .auth-card {
 
 The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's Account pages, its home page, and its error and sign-out pages. It's never on the console's admin pages.
 
+An Arabic page is mirrored: it reads right to left, so what stands on the left of an English page stands on its right. A rule that names a side, such as `margin-left`, `text-align: left` or `left: 0`, keeps that side on an Arabic page. For a rule that should follow the page's direction, use the logical properties instead: `margin-inline-start`, `text-align: start` and `inset-inline-start`. The [styling contract](/reference/styling-contract/#right-to-left-pages) has the details.
+
 ### What custom CSS can hold
 
 Custom CSS can't make a browser load anything, so it can't send a visitor's data anywhere:
@@ -390,7 +392,7 @@ You can also turn it on:
 
 ## How the language is chosen
 
-The pages come in English, Portuguese (Brazil), Spanish, French, Italian, German, Indonesian, Polish, Russian, Hindi, Japanese, Korean and Simplified Chinese. On the auth server's pages and in the admin console, the language is the first of these that names one:
+The pages come in English, Portuguese (Brazil), Spanish, French, Italian, German, Indonesian, Polish, Russian, Hindi, Arabic, Japanese, Korean and Simplified Chinese. On the auth server's pages and in the admin console, the language is the first of these that names one:
 
 1. The user's **Page language**, which they choose under **Account**, **Profile** in the admin console. An administrator can set it too, on the user's **Profile** page.
 2. A `ui_locales` parameter: one or more language tags in order of preference, separated by single spaces, such as `ui_locales=es pt-BR`. On the auth server, it's the authorization request's or the [sign-out](/reference/endpoints/logout/)'s. It's kept for the rest of that sign-in, and applies to the error page the auth server shows when it refuses the request outright. In the admin console, it's `?ui_locales=` in the page's address.
@@ -498,7 +500,7 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 | Preview a text, saved or not, with sample values | [`POST /api/v1/admin/email-templates/{email}/{language}/preview`](/reference/api/admin/operations/previewemailtemplate/) | `authserver:admin-read`, `authserver:manage-settings` or `authserver:manage` |
 | Send a test of a text, saved or not | [`POST /api/v1/admin/email-templates/{email}/{language}/send-test`](/reference/api/admin/operations/sendemailtemplatetest/) | `authserver:manage` |
 
-`{email}` is the email's [identifier](#each-emails-placeholders), and `{language}` one of `en`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` and `zh-Hans`.
+`{email}` is the email's [identifier](#each-emails-placeholders), and `{language}` one of `en`, `ar`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` and `zh-Hans`.
 
 A save sends the whole text of the language, with `buttonLabel` only for an email with a button:
 

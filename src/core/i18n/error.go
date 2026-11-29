@@ -10,7 +10,9 @@ import (
 //
 // The Code field MUST be one of the constants in error_codes.go. Args is
 // keyed by the placeholder names used in the catalog template
-// (e.g. {"max": 60} renders against "...{{.max}}...").
+// (e.g. {"max": 60} renders against "...{{.max}}..."). A Key value is
+// rendered from the catalog the error is rendered in, so a value each
+// language chooses is given in the reader's language.
 type LocalizedError struct {
 	Code string
 	Args map[string]any

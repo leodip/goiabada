@@ -23,8 +23,9 @@ import (
 // paths (#385).
 
 // jsBootstrapKeys is the catalog-key list emitted by the JSBootstrap helper.
-// Keep in sync with the admin console's utils.js / image-upload.js, which are
-// the only consumers: every key consumed by t() or tFormat() in those files
+// Keep in sync with the admin console's scripts, utils.js, image-upload.js and
+// pages/account-email-verification.js, which are the only consumers: every key
+// consumed by t() or tFormat() in those files
 // must appear here, and every key listed here must have a corresponding entry
 // in active.en.toml. The auth server serves neither file and no longer calls
 // JSBootstrap from its layouts, its one client-side helper being
@@ -43,6 +44,8 @@ var jsBootstrapKeys = []string{
 	"js.image_upload.delete_failed",
 	"js.image_upload.unreadable",
 	"js.combobox.no_matches",
+	"js.duration.zero_global",
+	"js.email_verification.wait",
 }
 
 // jsBootstrapCountedKeys are the counted phrases JSBootstrap emits, each a family of forms that
@@ -215,6 +218,10 @@ var templateFuncMap = template.FuncMap{
 	// their language regardless of the UI's current language. The label is
 	// viewer-independent, so it takes no context.
 	"LocaleLabel": localeLabel,
+	// LocaleOwnName is the native name of a locale's label, "Deutsch" for "Deutsch (German)", or ""
+	// when the label is its English name alone, "English": the partial language_label marks it as
+	// its own language where markup can go (#939).
+	"LocaleOwnName": localeOwnName,
 	// RefTimezone takes the zone identifier plus the country code and
 	// English country name from the timezones table. The country portion
 	// of the assembled label gets localized via CLDR; the IANA zone ID

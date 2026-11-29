@@ -23,6 +23,21 @@ You can enter your code here: {{link}}
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject: "التحقق من البريد الإلكتروني - الرمز {{code}}",
+			Body: `مرحبًا {{name}}،
+
+هذا هو رمز التحقق من بريدك الإلكتروني:
+
+{{code}}
+
+تنتهي صلاحية الرمز خلال {{expiry}}.
+
+يمكنك إدخال الرمز هنا: {{link}}
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject: "E-Mail-Bestätigung – Code {{code}}",
 			Body: `Guten Tag {{name}},

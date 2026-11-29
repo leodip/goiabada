@@ -33,59 +33,61 @@ func renderLayoutIn(t *testing.T, ctx context.Context, layout, page string) stri
 }
 
 // Both page layouts write the direction of the language a page is drawn in beside its lang: left to
-// right in every built-in language, and right to left in the right-to-left stand-in.
+// right in every built-in language but Arabic, and right to left in Arabic.
 func TestRender_LayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testing.T) {
 	for _, tc := range pageLayouts {
 		for _, tag := range i18n.CatalogTags() {
 			t.Run(tc.layout+" "+tag, func(t *testing.T) {
 				out := renderLayoutIn(t, i18n.WithLocale(context.Background(), true, tag), tc.layout, tc.page)
-				assert.Contains(t, out, `<html lang="`+tag+`" dir="ltr" data-theme="dark">`)
+				dir := "ltr"
+				if tag == "ar" {
+					dir = "rtl"
+				}
+				assert.Contains(t, out, `<html lang="`+tag+`" dir="`+dir+`" data-theme="dark">`)
 			})
 		}
-		t.Run(tc.layout+" right to left", func(t *testing.T) {
-			out := renderLayoutIn(t, i18n.WithRightToLeftStandIn(context.Background()), tc.layout, tc.page)
-			assert.Contains(t, out, `<html lang="ar" dir="rtl" data-theme="dark">`)
-		})
 	}
 }
 
-// Every built-in email, in every language it is written in, is marked left to right beside its
-// lang, as the exported renderer sends it.
-func TestRenderEmail_EveryBuiltInEmailIsMarkedLeftToRight(t *testing.T) {
+// Every built-in email, in every language it is written in but Arabic, is marked left to right
+// beside its lang, as the exported renderer sends it; in Arabic, right to left.
+func TestRenderEmail_EveryBuiltInEmailButArabicIsMarkedLeftToRight(t *testing.T) {
 	for _, email := range emailtemplate.BuiltIns() {
 		for _, lang := range emailtemplate.Languages {
 			t.Run(email.ID+"/"+lang, func(t *testing.T) {
-				assert.Contains(t, renderDefinition(t, email, lang, nil).HTML, `<html lang="`+lang+`" dir="ltr">`)
+				dir := "ltr"
+				if lang == "ar" {
+					dir = "rtl"
+				}
+				assert.Contains(t, renderDefinition(t, email, lang, nil).HTML, `<html lang="`+lang+`" dir="`+dir+`">`)
 			})
 		}
 	}
 }
 
-// The exported renderer chooses an email's language among the languages the emails are written in,
-// so a recipient reading the right-to-left stand-in gets the English email, left to right.
-func TestRenderEmail_TheRightToLeftStandInGetsTheEnglishEmail(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}))
+// The exported renderers choose an email's language among the languages the emails are written in:
+// a recipient reading Hebrew, a language read right to left that no email is written in, gets the
+// English email, left to right, and a sample asked for in Hebrew is refused.
+func TestRenderEmail_ARightToLeftLanguageNoEmailIsWrittenInIsReplacedOrRefused(t *testing.T) {
+	ctx := i18n.WithRecipientLanguage(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}), "he", "he")
 	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	renderer := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL)
 
-	message, err := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL).
-		RenderEmail(req, emailtemplate.PasswordResetLink, definitionValues)
-
+	message, err := renderer.RenderEmail(req, emailtemplate.PasswordResetLink, definitionValues)
 	require.NoError(t, err)
 	assert.Contains(t, message.HTML, `<html lang="en" dir="ltr">`)
 	assert.Contains(t, message.HTML, "Hello Ana,")
+
+	_, err = renderer.RenderEmailSample(req, emailtemplate.PasswordResetLink, "he",
+		emailtemplate.PasswordResetLink.BuiltIn["en"], definitionValues, nil)
+	assert.EqualError(t, err, "the email password_reset_link has no built-in text in he")
 }
 
-// An email drawn in a right-to-left language is marked right to left on its <html>: the stand-in,
-// ar, with the English text, drawn one step below the exported renderers, which accept only the
-// languages the emails are written in.
-func TestDrawEmail_ARightToLeftEmailIsMarkedRightToLeft(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}))
-	email := emailtemplate.PasswordResetLink
+// An email sent to a recipient reading Arabic is marked right to left on its <html>, and each value
+// of its sentences is set apart by its own direction.
+func TestRenderEmail_AnArabicEmailIsMarkedRightToLeft(t *testing.T) {
+	message := renderDefinition(t, emailtemplate.PasswordResetLink, "ar-EG", nil)
 
-	message, err := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL).
-		drawEmail(ctx, email, "ar", email.BuiltIn["en"], definitionValues, DefaultPageBrand(ctx, nil))
-
-	require.NoError(t, err)
 	assert.Contains(t, message.HTML, `<html lang="ar" dir="rtl">`)
-	assert.Contains(t, message.HTML, `Hello <span dir="ltr">Ana</span>,`)
+	assert.Contains(t, message.HTML, `مرحبًا <span dir="ltr">Ana</span>،`)
 }

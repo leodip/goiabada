@@ -198,7 +198,7 @@ func (e *Email) checkButtonLabel(label string) Problems {
 // Render renders text, written in lang, one of Languages, with values, in look. A text Check would
 // refuse is refused with those Problems, and nothing is rendered.
 //
-// In a language read right to left (i18n.Direction), which no built-in one is, each value is set
+// In a language read right to left (i18n.Direction), such as Arabic, each value is set
 // apart by its direction, decided on the server by T's rule (i18n.ValueDirection), so an address, a
 // URL or a name keeps its own order and its punctuation (#936 decision 5): the body writes each value
 // it shows in a <span dir>, around the <a> of the link drawn as itself, since dir on <a> is buggy in

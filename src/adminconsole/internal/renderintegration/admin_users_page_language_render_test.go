@@ -60,6 +60,7 @@ func TestRender_AdminUserProfile_ThePageLanguageSelect(t *testing.T) {
 	assert.Equal(t, []string{
 		"||Automático",
 		"en||en – English",
+		"ar||ar – العربية (Arabic)",
 		"de||de – Deutsch (German)",
 		"es||es – español (Spanish)",
 		"fr| selected|fr – français (French)",

@@ -71,6 +71,7 @@ import {
   type SampleColors,
 } from "../../../lib/brands";
 import { expect, test } from "../../../lib/fixtures";
+import { expectAfter } from "../../../lib/reading-direction";
 import { uniqueIdentifier } from "../../../lib/unique";
 
 // The colors a sample in each theme and mode is drawn in, from the palettes approved for #810, as a
@@ -663,8 +664,10 @@ test("the uploaded font without a regular font file is refused at the font field
 // (#811 decision 1), beneath the console's header, once the page is scrolled and down to its end, in
 // every built-in language: Automatic's, whose sentence and switch make it the tallest, in English and
 // in the languages whose words run longer. A brand with a logo, a background and an uploaded font in
-// its sample fits too (#813).
-const locales = ["en", "pt-BR", "de", "es", "fr", "it", "id", "pl", "ru", "ja", "zh-Hans", "ko", "hi"];
+// its sample fits too (#813). The preview stands after the form along the line, which is to its
+// right on a page read left to right and to its left on an Arabic page, read right to left (#667).
+const locales = ["en", "pt-BR", "de", "es", "fr", "it", "id", "pl", "ru", "ja", "zh-Hans", "ko", "hi", "ar"];
+const rightToLeft = new Set(["ar"]);
 
 // Three footer links, each labelled in every built-in language, and every contact value.
 const fullFooter: BrandFooter = {
@@ -672,17 +675,17 @@ const fullFooter: BrandFooter = {
     {
       url: "https://example.com/privacy",
       label: "Privacy policy",
-      labels: { en: "Privacy policy", "pt-BR": "Política de privacidade", de: "Datenschutzerklärung", es: "Política de privacidad", fr: "Politique de confidentialité", it: "Informativa sulla privacy", id: "Kebijakan privasi", pl: "Polityka prywatności", ru: "Политика конфиденциальности", ja: "プライバシーポリシー", "zh-Hans": "隐私政策", ko: "개인정보 처리방침", hi: "गोपनीयता नीति" },
+      labels: { en: "Privacy policy", "pt-BR": "Política de privacidade", de: "Datenschutzerklärung", es: "Política de privacidad", fr: "Politique de confidentialité", it: "Informativa sulla privacy", id: "Kebijakan privasi", pl: "Polityka prywatności", ru: "Политика конфиденциальности", ja: "プライバシーポリシー", "zh-Hans": "隐私政策", ko: "개인정보 처리방침", hi: "गोपनीयता नीति", ar: "سياسة الخصوصية" },
     },
     {
       url: "https://example.com/terms",
       label: "Terms of service",
-      labels: { en: "Terms of service", "pt-BR": "Termos de serviço", de: "Nutzungsbedingungen", es: "Términos del servicio", fr: "Conditions d'utilisation", it: "Termini di servizio", id: "Ketentuan layanan", pl: "Warunki korzystania z usługi", ru: "Условия использования", ja: "利用規約", "zh-Hans": "服务条款", ko: "서비스 이용약관", hi: "सेवा की शर्तें" },
+      labels: { en: "Terms of service", "pt-BR": "Termos de serviço", de: "Nutzungsbedingungen", es: "Términos del servicio", fr: "Conditions d'utilisation", it: "Termini di servizio", id: "Ketentuan layanan", pl: "Warunki korzystania z usługi", ru: "Условия использования", ja: "利用規約", "zh-Hans": "服务条款", ko: "서비스 이용약관", hi: "सेवा की शर्तें", ar: "شروط الخدمة" },
     },
     {
       url: "https://status.example.com",
       label: "System status",
-      labels: { en: "System status", "pt-BR": "Status do sistema", de: "Systemstatus", es: "Estado del sistema", fr: "État du système", it: "Stato del sistema", id: "Status sistem", pl: "Stan systemu", ru: "Состояние системы", ja: "システムの稼働状況", "zh-Hans": "系统状态", ko: "시스템 상태", hi: "सिस्टम की स्थिति" },
+      labels: { en: "System status", "pt-BR": "Status do sistema", de: "Systemstatus", es: "Estado del sistema", fr: "État du système", it: "Stato del sistema", id: "Status sistem", pl: "Stan systemu", ru: "Состояние системы", ja: "システムの稼働状況", "zh-Hans": "系统状态", ko: "시스템 상태", hi: "सिस्टम की स्थिति", ar: "حالة النظام" },
     },
   ],
   supportEmail: "support@example.com",
@@ -693,7 +696,9 @@ const desktops = [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
 
 async function expectWholePreviewOnScreen(page: Page, viewport: { width: number; height: number }, locale: string) {
   const preview = brandPreview(page);
+  const dir = rightToLeft.has(locale) ? "rtl" : "ltr";
   await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  await expect(page.locator("html")).toHaveAttribute("dir", dir);
   await expect(page.locator("#appearance-auto")).toBeChecked();
   await expectPreviewDrawn(page);
   await expect(preview.locator(".brand-preview-switch")).toBeVisible();
@@ -715,7 +720,7 @@ async function expectWholePreviewOnScreen(page: Page, viewport: { width: number;
     const form = await page.locator(".brand-editor > form").boundingBox();
     const box = await preview.boundingBox();
     if (!header || !form || !box) throw new Error(`the header, the form or the preview is not drawn (${where})`);
-    expect(box.x, `the preview beside the form (${where})`).toBeGreaterThanOrEqual(form.x + form.width);
+    expectAfter(box, form, dir, `the preview beside the form (${where})`);
     expect(box.y, `the preview's top beneath the header (${where})`).toBeGreaterThanOrEqual(header.y + header.height);
     expect(box.y + box.height, `the preview's bottom on screen (${where})`).toBeLessThanOrEqual(viewport.height);
   }

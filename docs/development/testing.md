@@ -49,15 +49,14 @@ copies its bytes for every test after it, because migrating every test's databas
 seconds per test under the race detector. A test whose subject is a migration, or a start that
 migrates, still builds its database from empty.
 
-A page or an email drawn right to left in a test takes `i18n.WithRightToLeftStandIn`, test
-support in `core/i18n`: a page language whose catalog tag is `ar` and whose text is English, by the
-fallback every catalog has, until a right-to-left catalog ships (#936 decision 1). Both servers'
-render tests draw whole pages with it, and a later `WithLocale` leaves it in place. No user can
-choose it: `ar` is no built-in catalog. The exported email renderers choose an email's language
-among the languages the emails are written in, so given the stand-in they send the English email;
-an email test draws a right-to-left email one step below them, through `render`'s unexported
-`drawEmail` with `ar` and the English text. In a browser, the e2e suite draws English pages right to
-left by rewriting each page's `dir` on its way in (the [e2e README](../../e2e/README.md#right-to-left)).
+A page or an email drawn right to left in a test is drawn in Arabic, asked for as a reader asks for
+it: `ui_locales` (`i18n.WithLocale(ctx, true, "ar")`), the browser's `Accept-Language` or a
+stored page language of `ar`. The test writes out the Arabic sentences it expects rather than
+reading them from the catalog. An email test sends an Arabic email through the exported renderers,
+`RenderEmail` to a recipient reading `ar` or `ar-EG`, with the built-in Arabic text; the renderers
+replace a language no email is written in, such as `he`, with English, and `RenderEmailSample`
+refuses one. In a browser, the e2e suite reads the Arabic pages as a browser asking for Arabic draws
+them (the [e2e README](../../e2e/README.md#right-to-left)).
 
 A migration test seeds rows below head with the helpers in
 `authserver/tests/data/migration_seed_sql_test.go` (`seedUser`, `seedClient` and the rest), which

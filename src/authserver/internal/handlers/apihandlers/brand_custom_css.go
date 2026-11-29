@@ -39,8 +39,13 @@ func validateBrandCustomCSS(sent string) (string, error) {
 		code = i18n.ErrCodeBrandCustomCSSMalformed
 	}
 	args := map[string]any{"line": refusal.Line}
-	if refusal.Rule == customcss.RuleTooLarge {
+	switch refusal.Rule {
+	case customcss.RuleTooLarge:
 		args = map[string]any{"max": customcss.MaxBytes}
+	case customcss.RuleImport:
+		// The rule's name is the sentence's value, so a right-to-left page isolates it and draws
+		// "@import" with its "@" in place (#667).
+		args["import"] = "@import"
 	}
 	return "", refusalAt(i18n.NewLocalizedError(code, args), "customCss")
 }

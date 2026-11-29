@@ -19,7 +19,7 @@ import (
 // disclosure drawn open around a refused language label.
 
 var renderFooterLanguages = []adminsettingshandlers.FooterLanguage{
-	{Tag: "en", Name: "English"}, {Tag: "de", Name: "German"}, {Tag: "es", Name: "Spanish"},
+	{Tag: "en", Name: "English"}, {Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}, {Tag: "es", Name: "Spanish"},
 	{Tag: "fr", Name: "French"}, {Tag: "hi", Name: "Hindi"}, {Tag: "id", Name: "Indonesian"}, {Tag: "it", Name: "Italian"}, {Tag: "pl", Name: "Polish"},
 	{Tag: "pt-BR", Name: "Portuguese (Brazil)"}, {Tag: "ru", Name: "Russian"}, {Tag: "ja", Name: "Japanese"},
 	{Tag: "ko", Name: "Korean"}, {Tag: "zh-Hans", Name: "Chinese (Simplified)"},
@@ -117,9 +117,10 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 		assert.Contains(t, tag, ` lang="`+language.Tag+`"`)
 		assert.Contains(t, tag, ` autocomplete="off"`)
 		assert.Contains(t, tag, ` aria-describedby="footerLinks-0-labelsHint"`)
-		assert.Regexp(t, `<label class="field-label" for="`+regexp.QuoteMeta(id)+`">[^<]+</label>`, row)
+		assert.Regexp(t, `<label class="field-label" for="`+regexp.QuoteMeta(id)+`">(English|<span lang="`+regexp.QuoteMeta(language.Tag)+
+			`" dir="(ltr|rtl)">[^<]+</span> <bdi>\(`+regexp.QuoteMeta(language.Name)+`\)</bdi>)</label>`, row)
 	}
-	assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-de">Deutsch (German)</label>`)
+	assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-de"><span lang="de" dir="ltr">Deutsch</span> <bdi>(German)</bdi></label>`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-de"), `value="Datenschutz"`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-pt-BR"), `value="Privacidade"`)
 	assert.Contains(t, inputTag(t, row, "footerLinks-0-labels-fr"), `value=""`)

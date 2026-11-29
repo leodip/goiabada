@@ -5,7 +5,9 @@ paths. Companion to `error_codes.go` and to the auth server's
 `internal/errcode`, which holds the keys only the auth server names and no
 refusal answers as its `error_code`. Adding a new code means: add a constant
 to one of them, add an entry here with the English message and arg shape,
-and add the same key to every `active.*.toml` catalog.
+and add the same key to every `active.*.toml` catalog. An arg typed
+`i18n.Key` names a catalog key, whose text is rendered in the language the
+message is, so each language gives its own value.
 
 ## Login flow
 
@@ -340,7 +342,7 @@ cause, each a whole sentence.
 | `handler.brand.support_email_too_long` | `max` (int) | The support email address cannot exceed {{.max}} characters. |
 | `handler.brand.support_url_invalid` | (none) | The support page URL must start with https:// and name a site, with no user name or password. |
 | `handler.brand.support_url_too_long` | `max` (int) | The support page URL cannot exceed {{.max}} characters. |
-| `handler.brand.support_phone_invalid` | (none) | Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as +44 20 7946 0958. |
+| `handler.brand.support_phone_invalid` | `example` (`i18n.Key`, the example number of the console's support phone hint) | Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as {{.example}}. |
 | `handler.brand.palette_required` | (none) | The custom theme needs a palette. |
 | `handler.brand.palette_not_custom` | (none) | A palette can be set only with the custom theme. |
 | `handler.brand.palette_mode_invalid` | (none) | The palette's mode must be basic or advanced. |
@@ -350,7 +352,7 @@ cause, each a whole sentence.
 | `handler.brand.palette_color_not_basic` | `mode` (string), `token` (string) | A basic palette sets only canvas, surface, ink and brand, and its {{.mode}} colors name {{.token}}. |
 | `handler.brand.palette_color_invalid` | `mode` (string), `token` (string) | The palette's {{.mode}} {{.token}} color must be # and six hexadecimal digits, such as #2456c4. |
 | `handler.brand.custom_css_too_large` | `max` (int) | The custom CSS cannot exceed {{.max}} bytes. |
-| `handler.brand.custom_css_import` | `line` (int) | Line {{.line}} of the custom CSS has an @import. Custom CSS cannot load another stylesheet. |
+| `handler.brand.custom_css_import` | `line` (int), `import` (string) | Line {{.line}} of the custom CSS has an {{.import}}. Custom CSS cannot load another stylesheet. |
 | `handler.brand.custom_css_url` | `line` (int) | Line {{.line}} of the custom CSS has a URL that is not a data: image. Custom CSS can hold no other URL. |
 | `handler.brand.custom_css_function` | `line` (int) | Line {{.line}} of the custom CSS uses src(), image() or image-set(). Write a data: image in url() instead. |
 | `handler.brand.custom_css_malformed` | `line` (int) | Line {{.line}} of the custom CSS cannot be read as CSS: a comment, a string or a url() is not closed or is written wrongly. |

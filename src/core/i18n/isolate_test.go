@@ -16,26 +16,31 @@ const (
 	pdi = "\u2069" // POP DIRECTIONAL ISOLATE
 )
 
+// inArabic is a request asking for Arabic through ui_locales, read right to left.
+func inArabic() context.Context {
+	return i18n.WithLocale(context.Background(), true, "ar")
+}
+
 // In a right-to-left catalog, T isolates each string value it substitutes: a value holding a
 // right-to-left letter in a first-strong isolate, so a name in Arabic or Hebrew keeps its own
 // direction, and any other, a URI, a phone number or a run of Arabic-Indic digits with no letter,
 // in a left-to-right one, so it holds together left to right. An empty string and a number are
-// substituted as they are. The stand-in's text is English, by the fallback every catalog has.
+// substituted as they are. The catalog is Arabic's, asked for as ui_locales asks for it.
 func TestT_RightToLeftCatalogIsolatesEachStringValue(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(context.Background())
+	ctx := inArabic()
 	for name, c := range map[string]struct {
 		value any
 		want  string
 	}{
-		"an email address":      {"user@example.com", "We sent a code to " + lri + "user@example.com" + pdi + ". Check your inbox and spam folder."},
-		"a URI":                 {"https://example.com/callback?x=1", "We sent a code to " + lri + "https://example.com/callback?x=1" + pdi + ". Check your inbox and spam folder."},
-		"a phone number":        {"+1 555 0100", "We sent a code to " + lri + "+1 555 0100" + pdi + ". Check your inbox and spam folder."},
-		"Arabic-Indic digits":   {"٠١٢٣", "We sent a code to " + lri + "٠١٢٣" + pdi + ". Check your inbox and spam folder."},
-		"an Arabic name":        {"ليلى", "We sent a code to " + fsi + "ليلى" + pdi + ". Check your inbox and spam folder."},
-		"a Hebrew name":         {"דנה", "We sent a code to " + fsi + "דנה" + pdi + ". Check your inbox and spam folder."},
-		"a Latin and an Arabic": {"Ana ليلى", "We sent a code to " + fsi + "Ana ليلى" + pdi + ". Check your inbox and spam folder."},
-		"an empty string":       {"", "We sent a code to . Check your inbox and spam folder."},
-		"a number":              {42, "We sent a code to 42. Check your inbox and spam folder."},
+		"an email address":      {"user@example.com", "أرسلنا رمزًا إلى " + lri + "user@example.com" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"a URI":                 {"https://example.com/callback?x=1", "أرسلنا رمزًا إلى " + lri + "https://example.com/callback?x=1" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"a phone number":        {"+1 555 0100", "أرسلنا رمزًا إلى " + lri + "+1 555 0100" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"Arabic-Indic digits":   {"٠١٢٣", "أرسلنا رمزًا إلى " + lri + "٠١٢٣" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"an Arabic name":        {"ليلى", "أرسلنا رمزًا إلى " + fsi + "ليلى" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"a Hebrew name":         {"דנה", "أرسلنا رمزًا إلى " + fsi + "דנה" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"a Latin and an Arabic": {"Ana ليلى", "أرسلنا رمزًا إلى " + fsi + "Ana ليلى" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"an empty string":       {"", "أرسلنا رمزًا إلى . يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"a number":              {42, "أرسلنا رمزًا إلى 42. يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := i18n.T(ctx, "adminconsole.account.email_verification.code_sent", map[string]any{"email": c.value})
@@ -46,26 +51,24 @@ func TestT_RightToLeftCatalogIsolatesEachStringValue(t *testing.T) {
 
 // Every value of a sentence is isolated on its own, each with its own kind of isolate.
 func TestT_RightToLeftCatalogIsolatesEveryValueOfASentence(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(context.Background())
-	got := i18n.T(ctx, "consent.scope.permission_template", map[string]any{"permission": "read:all", "resource": "مخزن"})
-	assert.Equal(t, "Permission "+lri+"read:all"+pdi+" on resource "+fsi+"مخزن"+pdi, got)
+	got := i18n.T(inArabic(), "consent.scope.permission_template", map[string]any{"permission": "read:all", "resource": "مخزن"})
+	assert.Equal(t, "الإذن "+lri+"read:all"+pdi+" على المورد "+fsi+"مخزن"+pdi, got)
 }
 
 // A counted phrase isolates its other values and leaves its count, a number, as it is.
 func TestTCount_RightToLeftCatalogIsolatesTheValuesButNotTheCount(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(context.Background())
-	assert.Equal(t, "3\u00a0seconds\u00a0ago", i18n.TCount(ctx, "common.since.second", 3))
+	ctx := inArabic()
+	assert.Equal(t, "قبل\u00a03\u00a0ثوان", i18n.TCount(ctx, "common.since.second", 3))
 	got := i18n.TCount(ctx, "adminconsole.admin_branding.delete.clients", 2, map[string]any{"defaultBrand": "Acme"})
-	assert.Contains(t, got, lri+"Acme"+pdi)
+	assert.Equal(t, "عدد الـ client التي تستخدمها: 2. سينتقل كل منها إلى العلامة التجارية الافتراضية "+lri+"Acme"+pdi+".", got)
 	assert.NotContains(t, got, lri+"2")
 }
 
 // A refusal localized from a right-to-left catalog carries the invisible characters too, its number
 // left as it is, while its English fallback, which protocol surfaces answer, carries none.
 func TestLocalizedError_RightToLeftCatalogIsolatesItsValues(t *testing.T) {
-	ctx := i18n.WithRightToLeftStandIn(context.Background())
 	err := i18n.NewLocalizedError("handler.brand.footer_link_language_invalid", map[string]any{"link": 2, "language": "xx"})
-	assert.Equal(t, "Link 2 has a label for "+lri+"xx"+pdi+", which is not a built-in language.", err.Localize(ctx))
+	assert.Equal(t, "للرابط 2 تسمية بلغة "+lri+"xx"+pdi+"، وهي ليست لغة مضمنة.", err.Localize(inArabic()))
 	assert.Equal(t, "Link 2 has a label for xx, which is not a built-in language.", err.EnglishFallback())
 }
 
@@ -86,7 +89,7 @@ func TestT_LeftToRightCatalogSubstitutesValuesAsGiven(t *testing.T) {
 // go: in a right-to-left catalog it isolates the value by its letters, and in a left-to-right one it
 // answers the value unchanged, as it does an empty string in either.
 func TestIsolate_IsTsRuleForOneValue(t *testing.T) {
-	rtl := i18n.WithRightToLeftStandIn(context.Background())
+	rtl := inArabic()
 	assert.Equal(t, lri+"https://example.com"+pdi, i18n.Isolate(rtl, "https://example.com"))
 	assert.Equal(t, lri+"+1 555 0100"+pdi, i18n.Isolate(rtl, "+1 555 0100"))
 	assert.Equal(t, fsi+"ليلى"+pdi, i18n.Isolate(rtl, "ليلى"))

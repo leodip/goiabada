@@ -41,6 +41,9 @@
 "password_rules.number" = "a number"
 "password_rules.symbol" = "a symbol"
 "password_rules.list" = "{{.items}} and {{.last}}"
+# What the language writes between two items of a list, before password_rules.list joins the last
+# (#667 decision 14).
+"common.list_separator" = ", "
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10).
 "password_rules.passphrase_guidance" = "A few unrelated words make a long password that's easy to remember."
 "password_rules.common_and_account_refused" = "Common passwords, and the account's email address or the app's name, are refused."
@@ -643,7 +646,7 @@
 "adminconsole.account.profile.gender_male" = "Male"
 "adminconsole.account.profile.gender_other" = "Other"
 "adminconsole.account.profile.field.date_of_birth" = "Date of birth"
-"adminconsole.account.profile.date_of_birth_tooltip" = "Use the format YYYY-MM-DD, for example 1980-12-22."
+"adminconsole.account.profile.date_of_birth_tooltip" = "Use the format YYYY-MM-DD, for example {{.example}}."
 "adminconsole.account.profile.field.zone_info" = "Time zone"
 "adminconsole.account.profile.zone_info_tooltip" = "Applications show you dates and times in this zone."
 "adminconsole.account.profile.zone_info_blank" = "Not set"
@@ -692,7 +695,6 @@
 "adminconsole.account.email_verification.add_email" = "Add one"
 "adminconsole.account.email_verification.instructions" = "Send a code to this address, then enter it below."
 "adminconsole.account.email_verification.code_sent" = "We sent a code to {{.email}}. Check your inbox and spam folder."
-"adminconsole.account.email_verification.wait" = "Wait {{.wait}} before asking for another code."
 "adminconsole.account.email_verification.smtp_disabled" = "This server can't send email, so your address can't be verified here."
 "adminconsole.account.email_verification.field.code" = "Verification code"
 "adminconsole.account.email_verification.send_button" = "Send code"
@@ -1025,7 +1027,6 @@
 "adminconsole.admin_clients.tokens.duration_too_long" = "That's too long. Enter a shorter duration."
 "adminconsole.admin_clients.tokens.duration_invalid" = "Enter a whole number of seconds."
 "adminconsole.admin_clients.tokens.duration_zero" = "Uses the global setting"
-"adminconsole.admin_clients.tokens.duration_zero_global" = "Uses the global setting ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "OpenID Connect claims in the access token"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "Include them"
@@ -1103,7 +1104,7 @@
 
 # --- Client web origins ----------------------------------------------------
 
-"adminconsole.admin_clients.web_origins.lead" = "If this client runs in a browser and calls /auth/token, /auth/revoke, /auth/logout or /userinfo, register its origin here: a scheme, a host and an optional port, with nothing after them, such as https://www.example.com or https://myapp:8080."
+"adminconsole.admin_clients.web_origins.lead" = "If this client runs in a browser and calls {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} or {{.userinfo_endpoint}}, register its origin here: a scheme, a host and an optional port, with nothing after them, such as https://www.example.com or https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Web origin"
 "adminconsole.admin_clients.web_origins.add_button" = "Add"
 "adminconsole.admin_clients.web_origins.col_authorized" = "Web origins"
@@ -1264,7 +1265,7 @@
 "adminconsole.admin_users.profile.gender_male" = "Male"
 "adminconsole.admin_users.profile.gender_other" = "Other"
 "adminconsole.admin_users.profile.field.date_of_birth" = "Date of birth"
-"adminconsole.admin_users.profile.date_of_birth_tooltip" = "Use the format YYYY-MM-DD, for example 1980-12-22."
+"adminconsole.admin_users.profile.date_of_birth_tooltip" = "Use the format YYYY-MM-DD, for example {{.example}}."
 "adminconsole.admin_users.profile.field.zone_info" = "Time zone"
 "adminconsole.admin_users.profile.zone_info_tooltip" = "The user's time zone, which clients receive in the zoneinfo claim."
 "adminconsole.admin_users.profile.zone_info_blank" = "Not set"
@@ -1870,7 +1871,7 @@
 "adminconsole.admin_branding.palette.unchecked" = "The colors could not be checked. They are checked when the brand is saved."
 "adminconsole.admin_branding.palette.warnings.one" = "{{.count}} pair is below its minimum. Text and boundaries drawn in it do not meet WCAG 2.2 level AA contrast."
 "adminconsole.admin_branding.palette.warnings.other" = "{{.count}} pairs are below their minimum. Text and boundaries drawn in them do not meet WCAG 2.2 level AA contrast."
-"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} on {{.background}}, {{.ratio}}:1. Minimum {{.minimum}}:1."
+"adminconsole.admin_branding.palette.warning" = "{{.mode}}: {{.foreground}} on {{.background}}, {{.ratio}}. Minimum {{.minimum}}."
 "adminconsole.admin_branding.brand.field.name" = "Name"
 "adminconsole.admin_branding.brand.name_hint" = "Up to 60 characters, and no other brand's name."
 "adminconsole.admin_branding.brand.field.appearance" = "Appearance"
@@ -1919,9 +1920,10 @@
 "adminconsole.admin_branding.brand.support.url" = "Support page URL"
 "adminconsole.admin_branding.brand.support.url_hint" = "An https: address, linked as \"Support page\"."
 "adminconsole.admin_branding.brand.support.phone" = "Phone number"
-"adminconsole.admin_branding.brand.support.phone_hint" = "With the country code, such as +44 20 7946 0958. Spaces, hyphens, dots and parentheses are removed when saved."
+"adminconsole.admin_branding.brand.support.phone_hint" = "With the country code, such as {{.example}}. Spaces, hyphens, dots and parentheses are removed when saved."
+"adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "Custom CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's Account pages, never on its admin pages. Up to 64 KB, with no @import and no URL but a data: image."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's Account pages, never on its admin pages. Up to 64 KB, with no {{.import}} and no URL but a data: image."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "The preview doesn't show custom CSS. To try it, give this brand to a test client and sign in to that client. If a page becomes unusable, add goiabada_safe_mode=true to the authorization request, or to an admin console address, to draw the pages without it."
 "adminconsole.admin_branding.asset.upload" = "Upload"
 "adminconsole.admin_branding.asset.remove" = "Remove"
@@ -2283,7 +2285,7 @@
 "handler.brand.support_email_too_long" = "The support email address cannot exceed {{.max}} characters."
 "handler.brand.support_url_invalid" = "The support page URL must start with https:// and name a site, with no user name or password."
 "handler.brand.support_url_too_long" = "The support page URL cannot exceed {{.max}} characters."
-"handler.brand.support_phone_invalid" = "Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as +44 20 7946 0958."
+"handler.brand.support_phone_invalid" = "Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as {{.example}}."
 "handler.brand.palette_required" = "The custom theme needs a palette."
 "handler.brand.palette_not_custom" = "A palette can be set only with the custom theme."
 "handler.brand.palette_mode_invalid" = "The palette's mode must be basic or advanced."
@@ -2293,7 +2295,7 @@
 "handler.brand.palette_color_not_basic" = "A basic palette sets only canvas, surface, ink and brand, and its {{.mode}} colors name {{.token}}."
 "handler.brand.palette_color_invalid" = "The palette's {{.mode}} {{.token}} color must be # and six hexadecimal digits, such as #2456c4."
 "handler.brand.custom_css_too_large" = "The custom CSS cannot exceed {{.max}} bytes."
-"handler.brand.custom_css_import" = "Line {{.line}} of the custom CSS has an @import. Custom CSS cannot load another stylesheet."
+"handler.brand.custom_css_import" = "Line {{.line}} of the custom CSS has an {{.import}}. Custom CSS cannot load another stylesheet."
 "handler.brand.custom_css_url" = "Line {{.line}} of the custom CSS has a URL that is not a data: image. Custom CSS can hold no other URL."
 "handler.brand.custom_css_function" = "Line {{.line}} of the custom CSS uses src(), image() or image-set(). Write a data: image in url() instead."
 "handler.brand.custom_css_malformed" = "Line {{.line}} of the custom CSS cannot be read as CSS: a comment, a string or a url() is not closed or is written wrongly."
@@ -2587,5 +2589,10 @@
 "js.image_upload.delete_failed" = "The image couldn't be deleted. Try again."
 "js.image_upload.unreadable" = "That file couldn't be read as an image. Choose another one."
 "js.combobox.no_matches" = "No matches"
+# The two sentences a script fills with a duration the browser writes, which tFormat isolates by
+# its own letters on a right-to-left page (#667 decision 17): the token tab's hint for a 0, and
+# the wait before another verification code.
+"js.duration.zero_global" = "Uses the global setting ({{duration}})"
+"js.email_verification.wait" = "Wait {{wait}} before asking for another code."
 "js.combobox.results.one" = "{{count}} match"
 "js.combobox.results.other" = "{{count}} matches"

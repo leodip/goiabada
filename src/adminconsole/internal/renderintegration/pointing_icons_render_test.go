@@ -24,11 +24,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// renderRightToLeft draws page in layout, requested at path, in the right-to-left stand-in, signed
-// in with claims when there are any.
+// renderRightToLeft draws page in layout, requested at path, in Arabic, read right to left, asked
+// for as ui_locales asks for it, signed in with claims when there are any.
 func renderRightToLeft(t *testing.T, path, layout, page string, bind map[string]interface{}, claims jwt.MapClaims) string {
 	t.Helper()
-	ctx := reqctx.WithSettings(i18n.WithRightToLeftStandIn(context.Background()), &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
+	ctx := reqctx.WithSettings(i18n.WithLocale(context.Background(), true, "ar"), &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 	if claims != nil {
 		ctx = reqctx.WithJWTInfo(ctx, oauthclient.JWTInfo{IDToken: &oauth.JWTToken{Claims: claims}})
 	}

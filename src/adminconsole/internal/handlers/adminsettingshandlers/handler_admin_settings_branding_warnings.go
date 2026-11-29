@@ -67,8 +67,8 @@ func NewBrandContrastWarnings(ctx context.Context, brand api.BrandResponse) *Bra
 				"mode":       nameIn(ctx, brandAppearanceNames, w.Mode),
 				"foreground": paletteColorName(ctx, w.Foreground),
 				"background": paletteColorName(ctx, w.Background),
-				"ratio":      decimal(ctx, w.Ratio),
-				"minimum":    decimal(ctx, w.Minimum),
+				"ratio":      ratio(ctx, w.Ratio),
+				"minimum":    ratio(ctx, w.Minimum),
 			}),
 		})
 	}
@@ -102,12 +102,23 @@ func swatchColor(value string) string {
 	return strings.ToLower(value)
 }
 
+// ratio writes a contrast ratio whole, "4.5:1", as one value of its sentence, so a right-to-left
+// page isolates the number together with its ":1" and draws it left to right (#667).
+func ratio(ctx context.Context, value float64) string {
+	return decimal(ctx, value) + ":1"
+}
+
 // decimal writes value as the page's language writes a number, with at most the two decimals the
-// admin API cuts a ratio to: 4.5 is "4,5" in Portuguese and 3 is "3".
+// admin API cuts a ratio to: 4.5 is "4,5" in Portuguese and 3 is "3". Its digits are always the
+// Western ones, as every number the console writes (#667 decision 6): Arabic's own default would be
+// ٠ to ٩.
 func decimal(ctx context.Context, value float64) string {
 	tag, err := language.Parse(i18n.CatalogTag(ctx))
 	if err != nil {
 		tag = language.English
+	}
+	if latn, err := tag.SetTypeForKey("nu", "latn"); err == nil {
+		tag = latn
 	}
 	return message.NewPrinter(tag).Sprint(number.Decimal(value, number.MaxFractionDigits(2)))
 }

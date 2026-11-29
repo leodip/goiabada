@@ -35,12 +35,13 @@ const (
 	pdi = "\u2069" // POP DIRECTIONAL ISOLATE
 )
 
-// valueLanguages are the languages a page's marking is checked in: every built-in one, and the
-// right-to-left stand-in.
+// inArabic asks for Arabic, read right to left, as ui_locales asks for it.
+func inArabic(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "ar") }
+
+// valueLanguages are the languages a page's marking is checked in: every built-in one, Arabic read
+// right to left among them.
 func valueLanguages() map[string]func(context.Context) context.Context {
-	languages := map[string]func(context.Context) context.Context{
-		"right to left": i18n.WithRightToLeftStandIn,
-	}
+	languages := map[string]func(context.Context) context.Context{}
 	for _, tag := range i18n.CatalogTags() {
 		languages[tag] = func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, tag) }
 	}
@@ -114,7 +115,8 @@ func withBind(base map[string]interface{}, more map[string]interface{}) map[stri
 
 const accountAddress = "ana@example.com"
 
-// Each page's values, as the page shows or takes them, in every built-in language and right to left.
+// Each page's values, as the page shows or takes them, in every built-in language, Arabic right to
+// left among them.
 func TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection(t *testing.T) {
 	for _, tc := range []struct {
 		name, layout, page string
@@ -287,20 +289,23 @@ func pageTemplates(t *testing.T) []string {
 
 // Every page's <title> ends with the app's name, isolated in a right-to-left page so a name like
 // "Acme Portal!" keeps its punctuation at its own end, and written as it is in every built-in
-// language. A name in a right-to-left script is isolated by its first strong letter.
+// language but Arabic, which isolates it too. A name in a right-to-left script is isolated by its
+// first strong letter.
 func TestRender_EveryPagesTitleIsolatesTheAppsName(t *testing.T) {
 	// A legal document's page is always given its title, which its <title> names first.
 	bind := map[string]interface{}{"documentTitle": "Terms"}
 	for _, page := range pageTemplates(t) {
 		t.Run(page, func(t *testing.T) {
-			rtl := drawValuesPage(t, i18n.WithRightToLeftStandIn, "Acme Portal!", "/layouts/no_menu_layout.html", page, bind, nil)
-			assert.Regexp(t, "<title>[^<]* – "+lri+`Acme Portal!`+pdi+"</title>", rtl)
-			arabic := drawValuesPage(t, i18n.WithRightToLeftStandIn, "متجر", "/layouts/no_menu_layout.html", page, bind, nil)
+			arabic := drawValuesPage(t, inArabic, "متجر", "/layouts/no_menu_layout.html", page, bind, nil)
 			assert.Regexp(t, "<title>[^<]* – "+fsi+"متجر"+pdi+"</title>", arabic)
 			for _, tag := range i18n.CatalogTags() {
-				ltr := drawValuesPage(t, func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, tag) },
+				drawn := drawValuesPage(t, func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, tag) },
 					"Acme Portal!", "/layouts/no_menu_layout.html", page, bind, nil)
-				assert.Regexp(t, "<title>[^<"+lri+fsi+pdi+"]* – Acme Portal!</title>", ltr, tag)
+				if tag == "ar" {
+					assert.Regexp(t, "<title>[^<]* – "+lri+`Acme Portal!`+pdi+"</title>", drawn, tag)
+					continue
+				}
+				assert.Regexp(t, "<title>[^<"+lri+fsi+pdi+"]* – Acme Portal!</title>", drawn, tag)
 			}
 		})
 	}
@@ -309,7 +314,7 @@ func TestRender_EveryPagesTitleIsolatesTheAppsName(t *testing.T) {
 // A legal document's <title> isolates its title as it does the app's name.
 func TestRender_ALegalDocumentsTitleIsolatesItsTitle(t *testing.T) {
 	bind := map[string]interface{}{"shortName": "terms", "documentTitle": "Terms (2025)", "versionNumber": 1, "isCurrent": true}
-	rtl := drawValuesPage(t, i18n.WithRightToLeftStandIn, "Acme Portal", "/layouts/no_menu_layout.html", "/legal_document.html", bind, nil)
+	rtl := drawValuesPage(t, inArabic, "Acme Portal", "/layouts/no_menu_layout.html", "/legal_document.html", bind, nil)
 	assert.Contains(t, rtl, "<title>"+lri+"Terms (2025)"+pdi+" – "+lri+"Acme Portal"+pdi+"</title>")
 	ltr := drawValuesPage(t, func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "en") },
 		"Acme Portal", "/layouts/no_menu_layout.html", "/legal_document.html", bind, nil)
@@ -322,7 +327,7 @@ func TestRender_ALogosAltIsolatesTheAppsName(t *testing.T) {
 	brands := &defaultBrandStub{brand: kitPageBrand(record.BrandAppearanceLight, true, false, false, true), assets: kitAssets}
 	for _, layout := range cardLayouts {
 		t.Run(layout.layout, func(t *testing.T) {
-			rtl := drawValuesPage(t, i18n.WithRightToLeftStandIn, "Acme Portal!", layout.layout, layout.page, map[string]interface{}{}, brands)
+			rtl := drawValuesPage(t, inArabic, "Acme Portal!", layout.layout, layout.page, map[string]interface{}{}, brands)
 			assert.Contains(t, rtl, `alt="`+lri+`Acme Portal!`+pdi+`"`)
 			ltr := drawValuesPage(t, func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "en") },
 				"Acme Portal!", layout.layout, layout.page, map[string]interface{}{}, brands)

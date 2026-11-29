@@ -60,3 +60,67 @@ func TestDescribe_InThePagesLanguage(t *testing.T) {
 		"fácil de lembrar. Senhas comuns, o endereço de e-mail da conta e o nome do aplicativo são recusados.",
 		Describe(portuguese, api.PasswordRulesResponse{MinLength: 15, RefusesCommon: true, RefusesAccountWords: true}))
 }
+
+// The kinds of character a policy asks for are joined with the separator the page's language puts
+// between a list's items, before the catalog's sentence that joins the last: a Latin comma in most,
+// and "、" in Japanese and Simplified Chinese, which a Latin comma read as a foreign mark there
+// (#667 decision 14). Every other language's hint reads as it did when the code joined with a
+// literal ", ", written out here for three and four kinds.
+func TestDescribe_JoinsTheKindsWithTheLanguagesSeparator(t *testing.T) {
+	three := api.PasswordRulesResponse{MinLength: 8, RequiresLowercase: true, RequiresUppercase: true, RequiresNumber: true}
+	four := api.PasswordRulesResponse{MinLength: 10, RequiresLowercase: true, RequiresUppercase: true, RequiresNumber: true,
+		RequiresSymbol: true}
+	for _, tc := range []struct {
+		tag, three, four string
+	}{
+		{"en", "At least 8 characters, with a lowercase letter, an uppercase letter and a number.",
+			"At least 10 characters, with a lowercase letter, an uppercase letter, a number and a symbol."},
+		{"ja", "8 文字以上で、英小文字、英大文字と数字を含めてください。",
+			"10 文字以上で、英小文字、英大文字、数字と記号を含めてください。"},
+		{"zh-Hans", "至少8个字符，且包含小写字母、大写字母和数字。",
+			"至少10个字符，且包含小写字母、大写字母、数字和符号。"},
+		{"de", "Mindestens 8 Zeichen, davon ein Kleinbuchstabe, ein Großbuchstabe und eine Ziffer.",
+			"Mindestens 10 Zeichen, davon ein Kleinbuchstabe, ein Großbuchstabe, eine Ziffer und ein Sonderzeichen."},
+		{"es", "Al menos 8 caracteres, con una letra minúscula, una letra mayúscula y un número.",
+			"Al menos 10 caracteres, con una letra minúscula, una letra mayúscula, un número y un símbolo."},
+		{"fr", "Au moins 8 caractères, dont une lettre minuscule, une lettre majuscule et un chiffre.",
+			"Au moins 10 caractères, dont une lettre minuscule, une lettre majuscule, un chiffre et un symbole."},
+		{"hi", "कम से कम 8 वर्ण, एक लोअरकेस अक्षर, एक अपरकेस अक्षर और एक अंक के साथ।",
+			"कम से कम 10 वर्ण, एक लोअरकेस अक्षर, एक अपरकेस अक्षर, एक अंक और एक सिंबल के साथ।"},
+		{"id", "Minimal 8 karakter, dengan satu huruf kecil, satu huruf besar dan satu angka.",
+			"Minimal 10 karakter, dengan satu huruf kecil, satu huruf besar, satu angka dan satu simbol."},
+		{"it", "Almeno 8 caratteri, con una lettera minuscola, una lettera maiuscola e un numero.",
+			"Almeno 10 caratteri, con una lettera minuscola, una lettera maiuscola, un numero e un simbolo."},
+		{"ko", "8자 이상이어야 하며 다음을 포함해야 합니다: 영문 소문자, 영문 대문자 및 숫자.",
+			"10자 이상이어야 하며 다음을 포함해야 합니다: 영문 소문자, 영문 대문자, 숫자 및 기호."},
+		{"pl", "Liczba znaków: co najmniej 8; hasło musi zawierać małą literę, wielką literę i cyfrę.",
+			"Liczba znaków: co najmniej 10; hasło musi zawierać małą literę, wielką literę, cyfrę i symbol."},
+		{"pt-BR", "Pelo menos 8 caracteres, com uma letra minúscula, uma letra maiúscula e um número.",
+			"Pelo menos 10 caracteres, com uma letra minúscula, uma letra maiúscula, um número e um símbolo."},
+		{"ru", "Минимальное количество символов: 8; пароль должен содержать строчную букву, заглавную букву и цифру.",
+			"Минимальное количество символов: 10; пароль должен содержать строчную букву, заглавную букву, цифру и символ."},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			ctx := i18n.WithLocale(context.Background(), true, tc.tag)
+			assert.Equal(t, tc.three, Describe(ctx, three))
+			assert.Equal(t, tc.four, Describe(ctx, four))
+		})
+	}
+}
+
+// An Arabic hint joins the kinds with the Arabic comma and a space, never a Latin comma, and the
+// last with و, written onto the next word. Read right to left, each sentence isolates the values it
+// is given, the list and its parts, in U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL
+// ISOLATE, since each holds Arabic letters; the count is a number, left as it is (#667 decisions 10
+// and 14).
+func TestDescribe_ArabicJoinsTheKindsWithTheArabicComma(t *testing.T) {
+	const fsi, pdi = "\u2068", "\u2069"
+	ctx := i18n.WithLocale(context.Background(), true, "ar-EG")
+	three := Describe(ctx, api.PasswordRulesResponse{MinLength: 8, RequiresLowercase: true, RequiresUppercase: true, RequiresNumber: true})
+	assert.Equal(t, "عدد الأحرف 8 على الأقل، مع "+fsi+fsi+"حرف صغير، حرف كبير"+pdi+" و"+fsi+"رقم"+pdi+pdi+".", three)
+	assert.Equal(t, "عدد الأحرف 10 على الأقل، مع "+fsi+fsi+"حرف صغير، حرف كبير، رقم"+pdi+" و"+fsi+"رمز"+pdi+pdi+".",
+		Describe(ctx, api.PasswordRulesResponse{MinLength: 10, RequiresLowercase: true, RequiresUppercase: true,
+			RequiresNumber: true, RequiresSymbol: true}))
+	assert.NotContains(t, three, ",", "no Latin comma")
+	assert.Equal(t, "عدد الأحرف 8 على الأقل.", Describe(ctx, api.PasswordRulesResponse{MinLength: 8}))
+}

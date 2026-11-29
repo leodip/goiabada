@@ -2,19 +2,26 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/stretchr/testify/require"
 )
 
 // durationRun is the program TestUtilsJS_Durations runs under Node. For each case it loads the
-// served utils.js into a fresh bare context, whose document carries only the html element's lang
-// and data-catalog-lang, as both layouts write them, and evaluates the case's call there. It
-// answers with Node's own default language, which the test holds to German so that a fallback to
-// the runtime's default cannot pass for the fallback to English, and with what each call returned.
+// served utils.js into a fresh bare context, whose document carries only the html element's lang,
+// data-catalog-lang and dir, as both layouts write them, and the #js-i18n block of the case's
+// script strings, and evaluates the case's call there. It answers with Node's own default language,
+// which the test holds to German so that a fallback to the runtime's default cannot pass for the
+// fallback to English, with the digits Node's own data writes for Egyptian and Saudi Arabic, which
+// the test holds to be Arabic-Indic so that the Western digits asked for by name cannot pass for
+// the runtime's default, and with what each call returned.
 const durationRun = `"use strict";
 const vm = require("vm");
 let input = "";
@@ -22,13 +29,25 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", function (chunk) { input += chunk; });
 process.stdin.on("end", function () {
   const request = JSON.parse(input);
-  const answer = { defaultLanguage: new Intl.NumberFormat().resolvedOptions().locale, answers: [] };
+  const answer = { defaultLanguage: new Intl.NumberFormat().resolvedOptions().locale,
+    unpinnedDigits: [new Intl.NumberFormat("ar-EG").format(30), new Intl.NumberFormat("ar-SA").format(30)], answers: [] };
   request.cases.forEach(function (c) {
     const dataset = {};
     if (c.catalogLang !== null) {
       dataset.catalogLang = c.catalogLang;
     }
-    const context = { document: { documentElement: { lang: c.lang, dataset: dataset } }, window: {} };
+    const documentElement = { lang: c.lang, dataset: dataset };
+    if (c.dir) {
+      documentElement.dir = c.dir;
+    }
+    const block = { textContent: JSON.stringify(c.strings || {}) };
+    const context = {
+      document: {
+        documentElement: documentElement,
+        getElementById: function (id) { return id === "js-i18n" ? block : null; }
+      },
+      window: {}
+    };
     vm.createContext(context);
     try {
       vm.runInContext(request.utils, context, { filename: "utils.js" });
@@ -43,12 +62,69 @@ process.stdin.on("end", function () {
 `
 
 // durationCase is one call into utils.js: the page's lang and data-catalog-lang, nil for a page
-// that carries none, the call, and the string it must return.
+// that carries none, its dir, empty for none, the script strings its #js-i18n block holds, the
+// call, and the string it must return.
 type durationCase struct {
-	Lang        string  `json:"lang"`
-	CatalogLang *string `json:"catalogLang"`
-	Call        string  `json:"call"`
+	Lang        string            `json:"lang"`
+	CatalogLang *string           `json:"catalogLang"`
+	Dir         string            `json:"dir,omitempty"`
+	Strings     map[string]string `json:"strings,omitempty"`
+	Call        string            `json:"call"`
 	want        string
+}
+
+// with is the case on a page whose #js-i18n block holds strings.
+func (c durationCase) with(strings map[string]string) durationCase {
+	c.Strings = strings
+	return c
+}
+
+// rightToLeft is the case on a page whose html element writes dir="rtl".
+func (c durationCase) rightToLeft() durationCase {
+	c.Dir = "rtl"
+	return c
+}
+
+// withStrings is cases, each on a page whose #js-i18n block holds strings.
+func withStrings(cases []durationCase, strings map[string]string) []durationCase {
+	for i := range cases {
+		cases[i] = cases[i].with(strings)
+	}
+	return cases
+}
+
+// scriptStringsIn is the two sentences a script fills with a duration as the page hands them over
+// in the language of ctx, read with Raw as the console's JSBootstrap reads them: the token tab's
+// hint for a 0 and the verification wait (#667 decision 17).
+func scriptStringsIn(ctx context.Context) map[string]string {
+	return map[string]string{
+		"js.duration.zero_global":    i18n.Raw(ctx, "js.duration.zero_global"),
+		"js.email_verification.wait": i18n.Raw(ctx, "js.email_verification.wait"),
+	}
+}
+
+// waitIn is the verification wait for wait, a duration the browser wrote, as utils.js's tFormat
+// fills the page's script string with it under Node, on a left-to-right page rendered from the
+// catalog of ctx.
+func waitIn(t *testing.T, ctx context.Context, wait string) string {
+	t.Helper()
+	value, err := json.Marshal(wait)
+	require.NoError(t, err)
+	c := durationCase{Lang: i18n.CatalogTag(ctx), CatalogLang: tag(i18n.CatalogTag(ctx)), Dir: "ltr",
+		Strings: scriptStringsIn(ctx), Call: `tFormat("js.email_verification.wait", { wait: ` + string(value) + ` })`}
+	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": []durationCase{c}})
+	require.NoError(t, err)
+	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
+	cmd.Stdin = bytes.NewReader(input)
+	output, err := cmd.Output()
+	require.NoError(t, err)
+	var answer struct {
+		Answers []struct{ Type, Value string }
+	}
+	require.NoError(t, json.Unmarshal(output, &answer))
+	require.Len(t, answer.Answers, 1)
+	require.Equal(t, "string", answer.Answers[0].Type, answer.Answers[0].Value)
+	return answer.Answers[0].Value
 }
 
 // The two unit ranges the console's callers ask for: a settings field's readout, and the wait
@@ -65,20 +141,22 @@ func formatIn(lang, seconds, units, want string) durationCase {
 	return durationCase{Lang: lang, CatalogLang: tag(lang), Call: "formatDuration(" + seconds + ", " + units + ")", want: want}
 }
 
-// The sentences a settings form gives describeSeconds, in its data-duration-* attributes.
+// The sentences a settings form gives describeSeconds, in its data-duration-* attributes, with the
+// global setting's own duration, and the script string that says it, which the page's #js-i18n block
+// holds (#667 decision 17).
 const (
 	englishMessages = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting", durationZeroGlobal: "Uses the global setting ({duration})", ` +
-		`durationGlobal: "3600"}`
+		`durationZero: "Uses the global setting", durationGlobal: "3600"}`
 	englishNoGlobal = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting", durationZeroGlobal: "Uses the global setting ({duration})"}`
-	// A form that gives the global setting's duration but no sentence to say it in.
-	englishNoGlobalSentence = `{durationInvalid: "Enter a whole number of seconds.", ` +
-		`durationTooLong: "That is too long.", durationZero: "Uses the global setting", durationGlobal: "3600"}`
+		`durationZero: "Uses the global setting"}`
 	englishNoZero     = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long."}`
 	portugueseMessage = `{durationInvalid: "Informe um número inteiro de segundos.", durationTooLong: "Longo demais.", ` +
-		`durationZero: "Usa a configuração global", durationZeroGlobal: "Usa a configuração global ({duration})", ` +
-		`durationGlobal: "5400"}`
+		`durationZero: "Usa a configuração global", durationGlobal: "5400"}`
+)
+
+var (
+	englishStrings    = map[string]string{"js.duration.zero_global": "Uses the global setting ({{duration}})"}
+	portugueseStrings = map[string]string{"js.duration.zero_global": "Usa a configuração global ({{duration}})"}
 )
 
 // describeIn is a call of describeSeconds, as a settings field's readout makes it.
@@ -151,9 +229,9 @@ func durationCases() []durationCase {
 		formatIn("es", "90061", waitUnits, "25 horas, 1 minuto y 1 segundo"),
 		formatIn("es", "86400", settingsUnits, "1 día"),
 		formatIn("es", "172800", settingsUnits, "2 días"),
-		describeIn("es", `"0"`, `{durationZero: "Usa la configuración global", `+
-			`durationZeroGlobal: "Usa la configuración global ({duration})", durationGlobal: "5400"}`,
-			"Usa la configuración global (1 hora y 30 minutos)"),
+		describeIn("es", `"0"`, `{durationZero: "Usa la configuración global", durationGlobal: "5400"}`,
+			"Usa la configuración global (1 hora y 30 minutos)").
+			with(map[string]string{"js.duration.zero_global": "Usa la configuración global ({{duration}})"}),
 		// A settings field's readout: trimmed, digits only, zero meaning the global setting where the
 		// form says so, and the cap of about five years.
 		describeIn("en", `" 5400 "`, englishMessages, "1 hour, 30 minutes"),
@@ -161,16 +239,16 @@ func durationCases() []durationCase {
 		describeIn("en", `"1.5"`, englishMessages, "Enter a whole number of seconds."),
 		describeIn("en", `"-1"`, englishMessages, "Enter a whole number of seconds."),
 		describeIn("en", `""`, englishMessages, "Enter a whole number of seconds."),
-		describeIn("en", `"0"`, englishMessages, "Uses the global setting (1 hour)"),
-		describeIn("en", `"0"`, englishNoGlobal, "Uses the global setting"),
+		describeIn("en", `"0"`, englishMessages, "Uses the global setting (1 hour)").with(englishStrings),
+		describeIn("en", `"0"`, englishNoGlobal, "Uses the global setting").with(englishStrings),
 		// The script never punctuates the duration itself: without the sentence, the bare one.
-		describeIn("en", `"0"`, englishNoGlobalSentence, "Uses the global setting"),
+		describeIn("en", `"0"`, englishMessages, "Uses the global setting"),
 		describeIn("en", `"0"`, englishNoZero, "0 seconds"),
 		describeIn("en", `"86400"`, englishMessages, "1 day"),
 		describeIn("en", `"160000000"`, englishMessages, "1,851 days, 20 hours, 26 minutes, 40 seconds"),
 		describeIn("en", `"160000001"`, englishMessages, "That is too long."),
 		describeIn("pt-BR", `"5400"`, portugueseMessage, "1 hora e 30 minutos"),
-		describeIn("pt-BR", `"0"`, portugueseMessage, "Usa a configuração global (1 hora e 30 minutos)"),
+		describeIn("pt-BR", `"0"`, portugueseMessage, "Usa a configuração global (1 hora e 30 minutos)").with(portugueseStrings),
 		describeIn("pt-BR", `"x"`, portugueseMessage, "Informe um número inteiro de segundos."),
 		describeIn("pt-BR", `"160000000"`, portugueseMessage, "1.851 dias, 20 horas, 26 minutos e 40 segundos"),
 		describeIn("pt-BR", `"160000001"`, portugueseMessage, "Longo demais."),
@@ -184,7 +262,7 @@ func durationCases() []durationCase {
 		durationCase{Lang: "pt-BR", CatalogLang: tag("en"), Call: "formatDuration(5400, " + settingsUnits + ")",
 			want: "1 hour, 30 minutes"},
 		durationCase{Lang: "de-DE", CatalogLang: tag("en"), Call: `describeSeconds("0", ` + englishMessages + `)`,
-			want: "Uses the global setting (1 hour)"},
+			want: "Uses the global setting (1 hour)"}.with(englishStrings),
 
 		// Then English, never the runtime's default language: for a catalog tag the runtime has no
 		// data for, a malformed one, an empty one, and none at all.
@@ -199,7 +277,27 @@ func durationCases() []durationCase {
 		durationCase{Lang: "de-DE", CatalogLang: nil, Call: "formatDuration(5400, " + settingsUnits + ")",
 			want: "1 hour, 30 minutes"},
 		durationCase{Lang: "de-DE", CatalogLang: nil, Call: `describeSeconds("0", ` + englishMessages + `)`,
-			want: "Uses the global setting (1 hour)"},
+			want: "Uses the global setting (1 hour)"}.with(englishStrings),
+
+		// Western digits in every language, asked for by name (#667 decision 6): Egyptian and Saudi
+		// Arabic, whose own digits in Node's data are Arabic-Indic, write 0 to 9, with Western
+		// grouping. Arabic's words are CLDR's, as the browser writes them.
+		formatIn("ar-EG", "5400", settingsUnits, "ساعة و30 دقيقة"),
+		formatIn("ar-EG", "160000000", settingsUnits, "1,851 يومًا، و20 ساعة، و26 دقيقة، و40 ثانية"),
+		formatIn("ar-SA", "260", waitUnits, "4 دقائق و20 ثانية"),
+		formatIn("ar", "5400", settingsUnits, "ساعة و30 دقيقة"),
+
+		// The token tab's hint is the script string, filled by tFormat: on a right-to-left page the
+		// duration is isolated by its own letters, an Arabic one in U+2068 FIRST STRONG ISOLATE and
+		// a Latin one in U+2066 LEFT-TO-RIGHT ISOLATE, each closed by U+2069, and the sentence keeps
+		// no placeholder (#667 decision 17).
+		durationCase{Lang: "ar", CatalogLang: tag("ar"), Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+			want: "Uses the global setting (" + jsFSI + "ساعة و30 دقيقة" + jsPDI + ")"}.with(englishStrings).rightToLeft(),
+		durationCase{Lang: "ar", CatalogLang: tag("en"), Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+			want: "Uses the global setting (" + jsLRI + "1 hour, 30 minutes" + jsPDI + ")"}.with(englishStrings).rightToLeft(),
+		// The same page left to right writes the duration as it is.
+		durationCase{Lang: "ar", CatalogLang: tag("ar"), Dir: "ltr", Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+			want: "Uses the global setting (ساعة و30 دقيقة)"}.with(englishStrings),
 	)
 }
 
@@ -239,7 +337,8 @@ func TestUtilsJS_Durations(t *testing.T) {
 		t.Fatalf("running utils.js under Node: %v: %s", runErr, strings.TrimSpace(stderr.String()))
 	}
 	var answer struct {
-		DefaultLanguage string `json:"defaultLanguage"`
+		DefaultLanguage string    `json:"defaultLanguage"`
+		UnpinnedDigits  [2]string `json:"unpinnedDigits"`
 		Answers         []struct {
 			Type  string `json:"type"`
 			Value string `json:"value"`
@@ -247,6 +346,10 @@ func TestUtilsJS_Durations(t *testing.T) {
 	}
 	if decodeErr := json.Unmarshal(stdout.Bytes(), &answer); decodeErr != nil {
 		t.Fatalf("reading Node's answer: %v: %s", decodeErr, stdout.String())
+	}
+	if answer.UnpinnedDigits != [2]string{"٣٠", "٣٠"} {
+		t.Fatalf("Node writes %q for 30 in ar-EG and ar-SA, not Arabic-Indic digits, so the cases of Western "+
+			"digits would pass whether or not utils.js asks for them", answer.UnpinnedDigits)
 	}
 	if !strings.HasPrefix(answer.DefaultLanguage, "de") {
 		t.Fatalf("Node's default language is %q, not German, so the fallback cases would pass whatever "+

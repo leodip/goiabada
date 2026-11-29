@@ -27,6 +27,24 @@ If you didn't ask to create an account, ignore this message: no account is creat
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject:     "تفعيل حسابك",
+			ButtonLabel: "تفعيل الحساب",
+			Body: `مرحبًا،
+
+لإكمال إنشاء حسابك في {{app_name}}، يرجى الضغط على الرابط أدناه واختيار كلمة المرور:
+
+{{button}}
+
+{{link}}
+
+تنتهي صلاحية الرابط خلال {{expiry}}. إذا تعذر فتحه بالضغط عليه، يمكن نسخه ولصقه في متصفح الويب.
+
+إذا لم يكن طلب إنشاء الحساب منك، يرجى تجاهل هذه الرسالة: لا يتم إنشاء أي حساب ما لم يتم استخدام الرابط.
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject:     "Aktivieren Sie Ihr Konto",
 			ButtonLabel: "Konto aktivieren",

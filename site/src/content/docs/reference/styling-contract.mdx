@@ -199,6 +199,28 @@ The Account pages' frame: a menu beside the content.
 | `page-header` | The content's heading and the sentence under it | Admin console |
 | `page-title` | The content's heading | Admin console |
 
+## Right-to-left pages
+
+A page in Arabic is laid out right to left. Its `<html>` carries `dir="rtl"`, and the layout is mirrored: the Account pages' menu stands on the right, and a field's label lines up with its right edge.
+
+A rule that names a physical side keeps that side on a mirrored page. Write a rule that should follow the page's direction with the logical properties:
+
+| Instead of | Use |
+|---|---|
+| `margin-left`, `margin-right` | `margin-inline-start`, `margin-inline-end` |
+| `padding-left`, `padding-right` | `padding-inline-start`, `padding-inline-end` |
+| `border-left`, `border-right` | `border-inline-start`, `border-inline-end` |
+| `left`, `right` | `inset-inline-start`, `inset-inline-end` |
+| `text-align: left`, `text-align: right` | `text-align: start`, `text-align: end` |
+
+To style one direction alone, select it with `[dir="rtl"]` or `[dir="ltr"]`:
+
+```css
+[dir="rtl"] body[data-page="sign-in"] .auth-title {
+  font-size: 1.75rem;
+}
+```
+
 ## Next steps
 
 <CardGrid>

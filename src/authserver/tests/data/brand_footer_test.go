@@ -36,7 +36,7 @@ func threeFooterLinks() record.BrandFooterLinks {
 			Labels: map[string]string{
 				"de": "Datenschutz", "en": "Privacy", "es": "Privacidad",
 				"fr": "Confidentialité", "id": "Privasi", "it": "Riservatezza",
-				"pl": "Prywatność", "pt-BR": "Privacidade", "ru": "Конфиденциальность", "ja": "プライバシー", "ko": "개인정보", "hi": "गोपनीयता", "zh-Hans": "隐私",
+				"pl": "Prywatność", "pt-BR": "Privacidade", "ru": "Конфиденциальность", "ja": "プライバシー", "ko": "개인정보", "hi": "गोपनीयता", "ar": "الخصوصية", "zh-Hans": "隐私",
 			},
 		},
 		{
@@ -44,7 +44,7 @@ func threeFooterLinks() record.BrandFooterLinks {
 			Label: longLabel,
 			Labels: map[string]string{
 				"de": longLabel, "en": longLabel, "es": longLabel,
-				"fr": longLabel, "id": longLabel, "it": longLabel, "pl": longLabel, "pt-BR": longLabel, "ru": longLabel, "ja": longLabel, "ko": longLabel, "hi": longLabel, "zh-Hans": longLabel,
+				"fr": longLabel, "id": longLabel, "it": longLabel, "pl": longLabel, "pt-BR": longLabel, "ru": longLabel, "ja": longLabel, "ko": longLabel, "hi": longLabel, "ar": longLabel, "zh-Hans": longLabel,
 			},
 		},
 		{
@@ -52,7 +52,7 @@ func threeFooterLinks() record.BrandFooterLinks {
 			Label: "Status & \"uptime\"",
 			Labels: map[string]string{
 				"de": "Status", "en": "Status", "es": "Estado",
-				"fr": "État", "id": "Status", "it": "Stato", "pl": "Status", "pt-BR": "Situação", "ru": "Статус", "ja": "ステータス", "ko": "상태", "hi": "स्थिति", "zh-Hans": "状态",
+				"fr": "État", "id": "Status", "it": "Stato", "pl": "Status", "pt-BR": "Situação", "ru": "Статус", "ja": "ステータス", "ko": "상태", "hi": "स्थिति", "ar": "الحالة", "zh-Hans": "状态",
 			},
 		},
 	}

@@ -28,6 +28,26 @@ If you have trouble clicking the link, you can copy and paste it into your web b
 Best regards,
 {{app_name}}`,
 		},
+		"ar": {
+			Subject:     "إعادة تعيين كلمة المرور",
+			ButtonLabel: "إعادة تعيين كلمة المرور",
+			Body: `مرحبًا {{name}}،
+
+يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:
+
+{{button}}
+
+{{link}}
+
+تنتهي صلاحية الرابط خلال {{expiry}}.
+
+إذا تعذر فتح الرابط بالضغط عليه، يمكن نسخه ولصقه في متصفح الويب.
+
+**إذا لم يتم طلب إعادة تعيين كلمة المرور، يرجى تجاهل هذه الرسالة.**
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
 		"de": {
 			Subject:     "Passwort zurücksetzen",
 			ButtonLabel: "Passwort zurücksetzen",

@@ -237,7 +237,8 @@ func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
 		}
 	}
 	queries := []string{"zzz", "lisb", "europe", "o", "isle", "area"}
-	langs := []string{"en", "fr", "pt-BR", "es", "it", "de", "id", "pl", "ru", "hi", "ja", "ko", "zh-Hans"}
+	langs := []string{"en", "ar", "fr", "pt-BR", "es", "it", "de", "id", "pl", "ru", "hi", "ja", "ko", "zh-Hans"}
+	assert.ElementsMatch(t, i18n.CatalogTags(), langs, "every built-in language")
 	strings := map[string]map[string]string{}
 	for _, lang := range langs {
 		strings[lang] = comboboxStrings(lang)
@@ -247,6 +248,7 @@ func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
 	}
 	runPlural(t, strings, []pluralCase{
 		status("en", "0 matches", "1 match", "2 matches", "4 matches", "5 matches", "22 matches"),
+		status("ar", "0 نتيجة", "نتيجة واحدة", "نتيجتان", "4 نتائج", "5 نتائج", "22 نتيجة"),
 		status("fr", "0 résultat", "1 résultat", "2 résultats", "4 résultats", "5 résultats", "22 résultats"),
 		status("pt-BR", "0 resultado", "1 resultado", "2 resultados", "4 resultados", "5 resultados", "22 resultados"),
 		status("es", "0 resultados", "1 resultado", "2 resultados", "4 resultados", "5 resultados", "22 resultados"),

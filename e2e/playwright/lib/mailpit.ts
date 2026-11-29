@@ -106,7 +106,8 @@ async function waitFor(
   throw new Error(`${waited}. Mailpit answered, holding ${held} for the address`);
 }
 
-// The links in a message's text, in order.
+// The links in a message's text, in order. A right-to-left email's plain-text part writes each URL
+// inside Unicode isolate characters (U+2066 to U+2069), which end the link as a space does.
 export function linksIn(mail: Mail): string[] {
-  return [...(mail.text + "\n" + mail.html).matchAll(/https?:\/\/[^\s"'<>]+/g)].map((m) => m[0].replace(/&amp;/g, "&"));
+  return [...(mail.text + "\n" + mail.html).matchAll(/https?:\/\/[^\s"'<>⁦-⁩]+/g)].map((m) => m[0].replace(/&amp;/g, "&"));
 }

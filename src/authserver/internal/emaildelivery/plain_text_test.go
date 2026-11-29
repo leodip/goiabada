@@ -391,10 +391,17 @@ func TestSendEmail_EveryBuiltInEmailIsSentWithItsText(t *testing.T) {
 			if strings.Contains(html, "reset-password?code=abc") {
 				assert.Equal(t, 1, strings.Count(text, emailLink), "the link is written once, as its URL:\n%s", text)
 			}
-			assert.Contains(t, text, "\n\nPrivacy <https://acme.example/privacy> · Status <https://status.acme.example/>\n\n",
-				"the footer's links follow the body:\n%s", text)
-			assert.Contains(t, text, " help@acme.example · +442079460958 · ", "then its support contact")
-			assert.True(t, strings.HasSuffix(text, " <https://acme.example/support>\n"), "which ends the text:\n%s", text)
+			links, contact, support := "Privacy <https://acme.example/privacy> · Status <https://status.acme.example/>",
+				"help@acme.example · +442079460958", "<https://acme.example/support>"
+			if lang == "ar" {
+				// Arabic is read right to left, so each value its footer shows is isolated, left to
+				// right (#936 decision 5).
+				links = "\u2066Privacy <https://acme.example/privacy>\u2069 · \u2066Status <https://status.acme.example/>\u2069"
+				contact, support = "\u2066help@acme.example\u2069 · \u2066+442079460958\u2069", "\u2066<https://acme.example/support>\u2069"
+			}
+			assert.Contains(t, text, "\n\n"+links+"\n\n", "the footer's links follow the body:\n%s", text)
+			assert.Contains(t, text, " "+contact+" · ", "then its support contact")
+			assert.True(t, strings.HasSuffix(text, " "+support+"\n"), "which ends the text:\n%s", text)
 		})
 	}
 }
@@ -438,17 +445,17 @@ func TestPlainText_ARightToLeftEmailIsolatesItsLinksURLs(t *testing.T) {
 	for _, tc := range []struct {
 		name, html, want string
 	}{
-		{"a translated label", rtl(`<p>Need help? <a href="https://acme.example/support">Support page</a></p>`),
-			"Need help? Support page \u2066<https://acme.example/support>\u2069\n"},
+		{"a translated label", rtl(`<p>بحاجة إلى مساعدة؟ <a href="https://acme.example/support">صفحة الدعم</a></p>`),
+			"بحاجة إلى مساعدة؟ صفحة الدعم \u2066<https://acme.example/support>\u2069\n"},
 		{"a link that is its URL", rtl(`<p><a href="https://x.example/a">https://x.example/a</a></p>`),
 			"\u2066https://x.example/a\u2069\n"},
 		{"a mailto: link", rtl(`<p><a href="mailto:help@acme.example">help@acme.example</a></p>`),
 			"\u2066help@acme.example\u2069\n"},
-		{"a link with no target", rtl(`<p><a href="">Support page</a></p>`), "Support page\n"},
+		{"a link with no target", rtl(`<p><a href="">صفحة الدعم</a></p>`), "صفحة الدعم\n"},
 		{"a link its span sets apart", rtl(`<p><span dir="ltr"><a href="https://x.example/a">https://x.example/a</a></span></p>`),
 			"\u2066https://x.example/a\u2069\n"},
-		{"a left-to-right label its span sets apart", rtl(`<p><span dir="ltr"><a href="https://x.example/terms">Terms</a></span> apply</p>`),
-			"\u2066Terms <https://x.example/terms>\u2069 apply\n"},
+		{"a left-to-right label its span sets apart", rtl(`<p>تنطبق <span dir="ltr"><a href="https://x.example/terms">Terms</a></span></p>`),
+			"تنطبق \u2066Terms <https://x.example/terms>\u2069\n"},
 		{"a right-to-left label its span sets apart", rtl(`<p><span dir="rtl"><a href="https://acme.example/privacy">الخصوصية</a></span> · B</p>`),
 			"\u2068الخصوصية\u2069 \u2066<https://acme.example/privacy>\u2069 · B\n"},
 		{"a left-to-right email", `<html lang="en" dir="ltr"><body><p>Need help? <a href="https://acme.example/support">Support page</a> ` +

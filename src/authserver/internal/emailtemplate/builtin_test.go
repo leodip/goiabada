@@ -17,7 +17,7 @@ import (
 )
 
 // The built-in languages, as the catalogs built into Goiabada are tagged.
-var builtInLanguages = []string{"en", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+var builtInLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
 
 func TestLanguages_AreTheBuiltInOnes(t *testing.T) {
 	assert.Equal(t, builtInLanguages, Languages)
@@ -86,6 +86,10 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",
 			"अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:", "यह लिंक 5 मिनट में समाप्त हो जाएगा।"},
 		{"zh-Hans", "重置密码", "重置密码", "Ana，您好：", "您可以点击下面的链接重置密码：", "该链接将在5分钟后过期。"},
+		// Arabic, read right to left, sets each value apart in a span of its direction: the name and
+		// the URL left to right, the lifetime, written in Arabic, right to left (#936 decision 5).
+		{"ar", "إعادة تعيين كلمة المرور", "إعادة تعيين كلمة المرور", `مرحبًا <span dir="ltr">Ana</span>،`,
+			"يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:", `تنتهي صلاحية الرابط خلال <span dir="rtl">5 دقائق</span>.`},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			text := PasswordResetLink.BuiltIn[tc.lang]
@@ -100,7 +104,7 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			assert.Contains(t, body, "<p>"+tc.sentence+"</p>\n")
 			assert.Contains(t, body, "<p>"+tc.expiry+"</p>\n")
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
-			assert.Contains(t, body, "<p>"+linkTo(escapedLink, escapedLink)+"</p>", "the URL is written out, to copy")
+			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, "<strong>", "the warning sentence stays bold")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
@@ -239,6 +243,28 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 		{"hi", 2 * time.Hour, "2 घंटे"},
 		{"hi", 24 * time.Hour, "24 घंटे"},
 		{"hi", 48 * time.Hour, "48 घंटे"},
+		// Arabic's names follow خلال, as its sentences put them ("خلال 24 ساعة"): one and two are
+		// whole phrases with no digit, the dual in the form after a preposition, and every other count
+		// writes its digit, a space and the name of its category (#667 decision 8).
+		{"ar", time.Minute, "دقيقة واحدة"},
+		{"ar", 2 * time.Minute, "دقيقتين"},
+		{"ar", 5 * time.Minute, "5 دقائق"},
+		{"ar", 30 * time.Minute, "30 دقيقة"},
+		{"ar", 0, "0 دقيقة"},
+		{"ar", 3 * time.Minute, "3 دقائق"},
+		{"ar", 10 * time.Minute, "10 دقائق"},
+		{"ar", 11 * time.Minute, "11 دقيقة"},
+		{"ar", 90 * time.Minute, "90 دقيقة"},
+		{"ar", 100 * time.Minute, "100 دقيقة"},
+		{"ar", 101 * time.Minute, "101 دقيقة"},
+		{"ar", 102 * time.Minute, "102 دقيقة"},
+		{"ar", 103 * time.Minute, "103 دقائق"},
+		{"ar", time.Hour, "ساعة واحدة"},
+		{"ar", 2 * time.Hour, "ساعتين"},
+		{"ar", 3 * time.Hour, "3 ساعات"},
+		{"ar", 24 * time.Hour, "24 ساعة"},
+		{"ar", 48 * time.Hour, "48 ساعة"},
+		{"ar", 102 * time.Hour, "102 ساعة"},
 		// A language with no unit names reads English's, by English's rule, even where its own
 		// rule differs: French Canadian's 0 is one, English's other.
 		{"nl", time.Minute, "1 minute"},
@@ -251,8 +277,12 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 			values.Expiry = tc.duration
 			rendered, err := everything.Render(tc.lang, Text{Subject: "{{expiry}}", ButtonLabel: "Go", Body: "{{expiry}}"}, values, testLook)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, rendered.Subject)
-			assert.Equal(t, "<p>"+tc.want+"</p>\n", string(rendered.Body))
+			subject, body := tc.want, "<p>"+tc.want+"</p>\n"
+			if tc.lang == "ar" { // read right to left, so the value is set apart by its own direction (#936 decision 5)
+				subject, body = fsi+tc.want+pdi, `<p><span dir="rtl">`+tc.want+"</span></p>\n"
+			}
+			assert.Equal(t, subject, rendered.Subject)
+			assert.Equal(t, body, string(rendered.Body))
 		})
 	}
 }
@@ -275,6 +305,26 @@ func TestExpiryUnits_NameEachCategoryTheLanguagesCountsReach(t *testing.T) {
 	}
 }
 
+// Each category whose unit names are the whole phrase, with no digit, is reached by exactly one whole
+// count in its language, so its words never stand for another count: Arabic's one is 1 alone and its
+// two 2 alone, while 101 and 102 are other (#667 decision 8).
+func TestExpiryWholePhrases_AreCategoriesOneCountReaches(t *testing.T) {
+	require.NotEmpty(t, expiryWholePhrases)
+	for lang, categories := range expiryWholePhrases {
+		require.Containsf(t, expiryLanguages, lang, "%s is an email language", lang)
+		for _, category := range categories {
+			assert.Containsf(t, expiryLanguages[lang].units, category, "%s names its %s units", lang, category)
+			var reached []int
+			for count := 0; count <= 2000; count++ {
+				if i18n.PluralCategory(lang, count) == category {
+					reached = append(reached, count)
+				}
+			}
+			assert.Lenf(t, reached, 1, "%s's %s is reached by %v", lang, category, reached)
+		}
+	}
+}
+
 // The recipient's language picks one of the built-in languages as an email's copy was picked
 // before: a regional variant reads its language's text, and a language with none reads English.
 func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
@@ -289,6 +339,7 @@ func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
 		"zh": "zh-Hans", "zh-CN": "zh-Hans", "zh-SG": "zh-Hans", "zh-Hans": "zh-Hans", "zh-Hans-HK": "zh-Hans",
 		"ko": "ko", "ko-KR": "ko", "ko-KP": "ko",
 		"hi": "hi", "hi-IN": "hi",
+		"ar": "ar", "ar-EG": "ar",
 		// Marathi, Gujarati, Sanskrit, Nepali, Bhojpuri and romanized Hindi read English, not Hindi.
 		"mr": "en", "gu": "en", "sa": "en", "ne": "en", "bho": "en", "hi-Latn": "en",
 		// Traditional Chinese reads English, not Japanese or Simplified Chinese.
@@ -600,12 +651,451 @@ func TestAapStandsAlone(t *testing.T) {
 	}
 }
 
+// Every email's built-in Arabic text keeps the writing rules of #667 in its subject, its body and its
+// button's label, as the Arabic catalog does, one checker per rule: no imperative begins a sentence
+// and no word takes the reader's gender (decision 3); one word per concept, never the names decision
+// 4 rejected; no Arabic letter touches a Latin one, and a tatweel only ends a particle before a kept
+// English term (decision 5); Western digits (decision 6); Arabic's comma, question mark and
+// semicolon, the hamza written, the final yeh and the alef maqsura kept apart, NFC, Arabic's own
+// letters, no direction-control character and no mark but the tanween before an alef; and each
+// subject begins with an Arabic letter, so a mail client that guesses its direction from its first
+// letter reads it right to left (decision 10).
+func TestBuiltIns_ArabicWritingRules(t *testing.T) {
+	for _, email := range BuiltIns() {
+		text, ok := email.BuiltIn["ar"]
+		if !assert.Truef(t, ok, "%s has Arabic text", email.ID) {
+			continue
+		}
+		assert.Truef(t, beginsWithArabicLetter(text.Subject), "%s: the Arabic subject %q begins with no Arabic letter", email.ID, text.Subject)
+		for part, value := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+			assert.Emptyf(t, arabicImperativeBeginsASentence(value), "%s: the Arabic %s says %q; an instruction is يرجى with a verbal noun, never an imperative", email.ID, part, value)
+			assert.Emptyf(t, arabicGenderedWord(value), "%s: the Arabic %s says %q; no text takes the reader's gender: never أنت, تريد, ترغب or متأكد", email.ID, part, value)
+			assert.Emptyf(t, arabicOtherNames.FindString(value), "%s: the Arabic %s says %q; the emails say كلمة المرور, البريد الإلكتروني, رمز, مسؤول, تسجيل الدخول and المصادقة الثنائية", email.ID, part, value)
+			assert.Emptyf(t, arabicTouchesLatin(value), "%s: the Arabic %s says %q; a Latin word stands apart from an Arabic one", email.ID, part, value)
+			assert.Emptyf(t, strayTatweel(value), "%s: the Arabic %s says %q; a tatweel only ends the article or a particle before a kept English term", email.ID, part, value)
+			assert.Falsef(t, writesEasternDigit(value), "%s: the Arabic %s says %q; digits are Western (0 to 9)", email.ID, part, value)
+			assert.Emptyf(t, latinPunctuationAfterArabic(value), "%s: the Arabic %s says %q; Arabic writes ، ؟ and ؛", email.ID, part, value)
+			assert.Emptyf(t, hamzalessSpelling(value), "%s: the Arabic %s says %q; write the hamza (إلغاء, إعدادات, الإلكتروني, إلى, أو)", email.ID, part, value)
+			assert.Emptyf(t, egyptianYehSpelling(value), "%s: the Arabic %s says %q; write في, الذي, التي, حتى and يرجى", email.ID, part, value)
+			assert.Truef(t, inNFC(value), "%s: the Arabic %s says %q, which is not in NFC", email.ID, part, value)
+			assert.Falsef(t, writesPresentationForm(value), "%s: the Arabic %s says %q; write the letters, never their presentation forms", email.ID, part, value)
+			assert.Falsef(t, writesLookAlike(value), "%s: the Arabic %s says %q; write Arabic's ي, ك and ه, never the Persian or Urdu letters", email.ID, part, value)
+			assert.Falsef(t, writesDirectionControl(value), "%s: the Arabic %s says %q; direction comes from the markup, never a typed control", email.ID, part, value)
+			assert.Emptyf(t, strayVowelMark(value), "%s: the Arabic %s says %q; no vowel mark is written but the tanween before an alef (مرحبًا)", email.ID, part, value)
+		}
+	}
+}
+
+// beginsWithArabicLetter reports whether the first letter of s, past any digit, space or
+// punctuation, is an Arabic one; a placeholder, written in Latin letters, is a Latin one.
+func beginsWithArabicLetter(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return isArabicLetter(r)
+		}
+	}
+	return false
+}
+
+func TestBeginsWithArabicLetter(t *testing.T) {
+	for _, v := range []string{"رسالة تجريبية من {{app_name}}", "إعادة تعيين كلمة المرور", "«تنبيه» من {{app_name}}"} {
+		assert.Truef(t, beginsWithArabicLetter(v), "%q begins with an Arabic letter", v)
+	}
+	for _, v := range []string{"{{app_name}} - رسالة تجريبية", "Acme: رسالة", "", "123"} {
+		assert.Falsef(t, beginsWithArabicLetter(v), "%q does not", v)
+	}
+}
+
+// isArabicLetter reports whether r is a letter of the Arabic script, not its tatweel, its marks, its
+// punctuation or its digits.
+func isArabicLetter(r rune) bool {
+	return unicode.Is(unicode.Arabic, r) && unicode.IsLetter(r)
+}
+
+// arabicWord is a run of Arabic letters with its byte offset in the text.
+type arabicWord struct {
+	at   int
+	word string
+}
+
+// arabicWords splits s into its runs of Arabic letters; a mark, the tatweel or anything else ends
+// a run.
+func arabicWords(s string) []arabicWord {
+	var words []arabicWord
+	start := -1
+	for i, r := range s {
+		switch {
+		case isArabicLetter(r) && start < 0:
+			start = i
+		case !isArabicLetter(r) && start >= 0:
+			words = append(words, arabicWord{start, s[start:i]})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		words = append(words, arabicWord{start, s[start:]})
+	}
+	return words
+}
+
+// arabicPrefixes are the article and the one-letter particles Arabic writes joined to the word
+// after them, alone and together, longest first.
+var arabicPrefixes = []string{"وال", "فال", "بال", "كال", "ولل", "لل", "وب", "ول", "فب", "فل", "ال", "و", "ف", "ب", "ل"}
+
+// arabicStems answers word and each word left once one of arabicPrefixes is taken off its start, so
+// a rule over a word reads it with its article or a particle joined to it as well.
+func arabicStems(word string) []string {
+	stems := []string{word}
+	for _, prefix := range arabicPrefixes {
+		if stem, ok := strings.CutPrefix(word, prefix); ok && utf8.RuneCountInString(stem) > 1 {
+			stems = append(stems, stem)
+		}
+	}
+	return stems
+}
+
+// arabicImperatives are the imperatives a page would say to the reader, which take the reader's
+// gender (أدخل, أدخلي): an instruction is يرجى with a verbal noun instead (#667 decision 3).
+var arabicImperatives = []string{"أدخل", "اختر", "انقر", "اضغط", "احفظ", "احذف", "أضف", "اكتب", "استخدم", "افتح", "أغلق",
+	"ارجع", "اذهب", "انتظر", "أعد", "حدد", "امسح", "انسخ", "الصق", "تأكد", "اطلب", "قم", "اتبع", "ألغ", "راجع", "تحقق",
+	"اتصل", "جرب", "أنشئ", "اقرأ", "اسمح", "ابحث", "اترك", "أكد", "حاول", "اعرض", "أرسل", "ارفع", "أزل", "انتقل", "عد",
+	"اسحب", "ضع", "اجعل", "امنح", "تجاهل", "اقبل", "ارفض", "فعل", "عطل"}
+
+// arabicImperativeBeginsASentence answers the first of arabicImperatives that begins a sentence in
+// s, at its start, after a full stop, a question or exclamation mark, a colon, a line break or ثم,
+// past any quote, bracket, dash or bold marker, or "" when none does.
+func arabicImperativeBeginsASentence(s string) string {
+	for _, w := range arabicWords(s) {
+		if !slices.Contains(arabicImperatives, w.word) {
+			continue
+		}
+		before := strings.TrimRight(s[:w.at], " \t\"'(«*-")
+		last, _ := utf8.DecodeLastRuneInString(before)
+		if before == "" || strings.ContainsRune(".!؟:\n…", last) || strings.HasSuffix(before, "ثم") && !isArabicLetter(lastRuneBefore(before, "ثم")) {
+			return w.word
+		}
+	}
+	return ""
+}
+
+// lastRuneBefore is the rune of s before its suffix.
+func lastRuneBefore(s, suffix string) rune {
+	r, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(s, suffix))
+	return r
+}
+
+func TestArabicImperativeBeginsASentence(t *testing.T) {
+	for _, v := range []string{"أدخل الرمز", "أدخل الرمز.", "تم الحفظ. اختر مجموعة.", "هل تم الحفظ؟ انقر هنا", "الخطوة: اكتب اسمًا",
+		"افتح الرابط ثم انقر \"حفظ\"", "**احذف** هذا", "(اختر واحدًا)", "تم.\nأدخل الرمز"} {
+		assert.NotEmptyf(t, arabicImperativeBeginsASentence(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"يرجى إدخال الرمز.", "يرجى اختيار مجموعة.", "تسجيل الدخول", "حفظ", "حذف هذا الـ client؟",
+		"تم حفظ التغييرات.", "أدخلت رمزًا غير صالح.", "يمكنك اختيار مجموعة.", "عدد الـ client: 3", "سجل التدقيق"} {
+		assert.Emptyf(t, arabicImperativeBeginsASentence(v), "%q keeps the rule", v)
+	}
+}
+
+// arabicGenderedWord answers the first word of s that takes the reader's gender whatever the
+// sentence (#667 decision 3): أنت, the verbs تريد and ترغب said to the reader, and متأكد, in any of
+// their forms, or "" when there is none.
+func arabicGenderedWord(s string) string {
+	for _, w := range arabicWords(s) {
+		for _, stem := range arabicStems(w.word) {
+			if stem == "أنت" || strings.Contains(stem, "تريد") || strings.Contains(stem, "ترغب") || strings.Contains(stem, "متأكد") {
+				return w.word
+			}
+		}
+	}
+	return ""
+}
+
+func TestArabicGenderedWord(t *testing.T) {
+	for _, v := range []string{"هل أنت متأكد؟", "وأنت", "هل تريد الحذف؟", "إذا كنت ترغبين", "متأكدة من ذلك", "ما تريده"} {
+		assert.NotEmptyf(t, arabicGenderedWord(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"حذف هذا الـ client؟", "يمكنك تغييره.", "تم التأكد من العنوان.", "أنتج التطبيق رمزًا", "تأكيد", "حسابك"} {
+		assert.Emptyf(t, arabicGenderedWord(v), "%q keeps the rule", v)
+	}
+}
+
+// arabicOtherNames matches the names #667 decision 4 rejected for a concept the catalog names
+// otherwise, as a word with any article or particle joined to it: كلمة السر for كلمة المرور,
+// الإيميل for البريد الإلكتروني, كود for رمز, مشرف and أدمن for مسؤول, ولوج for تسجيل الدخول and
+// بخطوتين for المصادقة الثنائية.
+var arabicOtherNames = regexp.MustCompile(`(?:^|[^\p{Arabic}])(?:وال|بال|لل|ال|و|ب|ل)?(?:كلمة السر|كلمات السر|[إا]يميل|كود|كودات|أكواد|مشرف|مشرفة|مشرفين|مشرفون|[أا]دمن|ولوج|بخطوتين)(?:$|[^\p{Arabic}])`)
+
+func TestArabicOtherNames_MatchesOnlyTheOtherNames(t *testing.T) {
+	for _, v := range []string{"كلمة السر", "تغيير كلمة السر.", "الإيميل", "عنوان إيميل", "أدخل الكود", "الكود", "مشرف", "المشرفين",
+		"لوحة أدمن", "الولوج", "التحقق بخطوتين", "بالكود."} {
+		assert.NotEmptyf(t, arabicOtherNames.FindString(v), "%q should match", v)
+	}
+	for _, v := range []string{"كلمة المرور", "البريد الإلكتروني", "رمز التحقق", "رمز لمرة واحدة", "مسؤول", "المسؤولون", "لوحة الإدارة",
+		"تسجيل الدخول", "المصادقة الثنائية", "سرية", "ركود"} {
+		assert.Emptyf(t, arabicOtherNames.FindString(v), "%q should not match", v)
+	}
+}
+
+// arabicTouchesLatin answers the first Arabic letter and Latin letter written together in s, in
+// either order, or "": a kept English term stands apart, the article reaching it through a tatweel
+// and a space (الـ client, never الclient) (#667 decision 5).
+func arabicTouchesLatin(s string) string {
+	latin := func(r rune) bool { return r < utf8.RuneSelf && unicode.IsLetter(r) }
+	var previous rune
+	for _, r := range s {
+		if isArabicLetter(previous) && latin(r) || latin(previous) && isArabicLetter(r) {
+			return string([]rune{previous, r})
+		}
+		previous = r
+	}
+	return ""
+}
+
+func TestArabicTouchesLatin(t *testing.T) {
+	for _, v := range []string{"الclient", "بscope", "حذف هذا الclient؟", "clientجديد"} {
+		assert.NotEmptyf(t, arabicTouchesLatin(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"الـ client", "للـ client", "بالـ scope", "لـ client", "client جديد", "تدفق authorization code",
+		"Clients", "الرمز: {{.code}}", "Sign in"} {
+		assert.Emptyf(t, arabicTouchesLatin(v), "%q keeps the rule", v)
+	}
+}
+
+// tatweelParticles are the article and particles a tatweel may end, before a kept English term.
+var tatweelParticles = []string{"ال", "لل", "بال", "وال", "فال", "كال", "ولل", "ل", "ب", "ك", "و", "ف", "وب", "ول"}
+
+// strayTatweel answers the first tatweel in s, with what stands around it, that does not end one of
+// tatweelParticles written as a word of its own and stand before a space, as in الـ client: a
+// tatweel is never written to stretch a word (#667 decision 5).
+func strayTatweel(s string) string {
+	for i, r := range s {
+		if r != 'ـ' {
+			continue
+		}
+		start := i
+		for start > 0 {
+			before, size := utf8.DecodeLastRuneInString(s[:start])
+			if !isArabicLetter(before) {
+				break
+			}
+			start -= size
+		}
+		if !slices.Contains(tatweelParticles, s[start:i]) || !strings.HasPrefix(s[i+len("ـ"):], " ") {
+			end := min(len(s), i+len("ـ")+8)
+			for !utf8.ValidString(s[start:end]) {
+				end--
+			}
+			return s[start:end]
+		}
+	}
+	return ""
+}
+
+func TestStrayTatweel(t *testing.T) {
+	for _, v := range []string{"مرحـبا", "الـclient", "الـــ client", "حـذف", "ـ client", "عن الـ", "مسؤولـ client"} {
+		assert.NotEmptyf(t, strayTatweel(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"الـ client", "للـ client", "بالـ scope", "لـ client", "والـ scope", "حذف هذا الـ client؟", "مرحبًا"} {
+		assert.Emptyf(t, strayTatweel(v), "%q keeps the rule", v)
+	}
+}
+
+// writesEasternDigit reports whether s holds an Arabic-Indic digit (٠ to ٩) or a Persian one (۰ to
+// ۹): digits are Western (#667 decision 6).
+func writesEasternDigit(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= '٠' && r <= '٩' || r >= '۰' && r <= '۹' })
+}
+
+func TestWritesEasternDigit(t *testing.T) {
+	for _, v := range []string{"قبل ٣ دقائق", "٢٤/١٠/٢٠٢٦", "۵ دقائق", "٠"} {
+		assert.Truef(t, writesEasternDigit(v), "%q writes an Eastern digit", v)
+	}
+	for _, v := range []string{"قبل 3 دقائق", "24/10/2026 16:05", "حفظ"} {
+		assert.Falsef(t, writesEasternDigit(v), "%q does not", v)
+	}
+}
+
+// latinPunctuationAfterArabic answers the first Latin comma, question mark or semicolon written
+// directly after an Arabic letter in s, with the word before it, or "": Arabic writes ، ؟ and ؛
+// (#667 decision 10). One inside an address, a number or code stays.
+func latinPunctuationAfterArabic(s string) string {
+	var previous rune
+	for i, r := range s {
+		if strings.ContainsRune(",?;", r) && isArabicLetter(previous) {
+			return lastWord(s[:i+1])
+		}
+		previous = r
+	}
+	return ""
+}
+
+func TestLatinPunctuationAfterArabic(t *testing.T) {
+	for _, v := range []string{"حرف صغير, حرف كبير", "هل تم الحفظ?", "تم الحفظ; يمكنك المتابعة", "مرحبًا,"} {
+		assert.NotEmptyf(t, latinPunctuationAfterArabic(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"حرف صغير، حرف كبير", "حذف هذا الـ client؟", "تم الحفظ؛ يمكنك المتابعة", "query, fragment, form_post",
+		"https://acme.example/?a=1;b=2", "1,000", "العنوان: ana@example.com.", "مرحبًا {{name}}،"} {
+		assert.Emptyf(t, latinPunctuationAfterArabic(v), "%q keeps the rule", v)
+	}
+}
+
+// hamzalessSpellings are words of the catalog written without the hamza they take (إلغاء, إعدادات,
+// الإلكتروني, إلى, أو and their like), and مسئول, the hamza on its other seat: the catalog writes the
+// hamza (#667 decision 10). Each is read with any article or particle joined to it.
+var hamzalessSpellings = []string{"الغاء", "اعدادات", "اعداد", "الكتروني", "الكترونية", "الى", "او", "اذا", "اي", "ان", "انه", "انها",
+	"الا", "الان", "لان", "انشاء", "ادخال", "ارسال", "اعادة", "ازالة", "اغلاق", "اضافة", "اذن", "اذونات", "اخرى", "اخر", "اول", "اكثر",
+	"اقل", "تاكيد", "اصدار", "اجراء", "اجراءات", "امان", "ادارة", "اشعار", "اشعارات", "اسفل", "اعلى", "اعلاه", "ادناه", "اساسي",
+	"اسماء", "اصلي", "اخطاء", "خطا", "اعضاء", "يبدا", "تبدا", "اكد", "ايضا", "اقصى", "ادنى", "امر", "مسئول"}
+
+// hamzalessSpelling answers the first word of s spelt as one of hamzalessSpellings, or "".
+func hamzalessSpelling(s string) string {
+	for _, w := range arabicWords(s) {
+		for _, stem := range arabicStems(w.word) {
+			if slices.Contains(hamzalessSpellings, stem) {
+				return w.word
+			}
+		}
+	}
+	return ""
+}
+
+func TestHamzalessSpelling(t *testing.T) {
+	for _, v := range []string{"الغاء", "الاعدادات", "البريد الالكتروني", "الى الصفحة", "نعم او لا", "اذا تم", "والغاء", "بالاعدادات",
+		"الاول", "مسئول", "الان"} {
+		assert.NotEmptyf(t, hamzalessSpelling(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"إلغاء", "الإعدادات", "البريد الإلكتروني", "إلى الصفحة", "نعم أو لا", "إذا تم", "الأول", "مسؤول", "الآن",
+		"اسم المستخدم", "استخدام", "اختيار", "انتهاء الصلاحية", "اتصال", "كان", "الاسم", "أن", "إن", "الولاية", "ولاية"} {
+		assert.Emptyf(t, hamzalessSpelling(v), "%q keeps the rule", v)
+	}
+}
+
+// egyptianYehSpellings are words written with a dotless final yeh where they take the alef maqsura,
+// or the other way round, as Egyptian print writes them: the catalog keeps the two apart (في, الذي,
+// التي, حتى, يرجى, متى) (#667 decision 10).
+var egyptianYehSpellings = []string{"فى", "الذى", "التى", "حتي", "يرجي", "متي"}
+
+// egyptianYehSpelling answers the first word of s spelt as one of egyptianYehSpellings, or "".
+func egyptianYehSpelling(s string) string {
+	for _, w := range arabicWords(s) {
+		for _, stem := range arabicStems(w.word) {
+			if slices.Contains(egyptianYehSpellings, stem) {
+				return w.word
+			}
+		}
+	}
+	return ""
+}
+
+func TestEgyptianYehSpelling(t *testing.T) {
+	for _, v := range []string{"فى الصفحة", "الذى", "والتى", "حتي الآن", "يرجي الإدخال", "متي"} {
+		assert.NotEmptyf(t, egyptianYehSpelling(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"في الصفحة", "الذي", "والتي", "حتى الآن", "يرجى إدخال الرمز.", "متى", "على", "إلى", "لدى", "ففي"} {
+		assert.Emptyf(t, egyptianYehSpelling(v), "%q keeps the rule", v)
+	}
+}
+
+// writesPresentationForm reports whether s holds an Arabic presentation form, a letter in one of
+// its joined shapes (U+FB50 to U+FDFF, U+FE70 to U+FEFF), where the text holds the letter itself
+// and the font joins it (#667 decision 10).
+func writesPresentationForm(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= 0xFB50 && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF })
+}
+
+func TestWritesPresentationForm(t *testing.T) {
+	for _, v := range []string{"ﻻ", "ﺣﻔﻆ", "ﷲ", "ﻣﺮﺣﺒﺎ"} {
+		assert.Truef(t, writesPresentationForm(v), "%q writes a presentation form", v)
+	}
+	for _, v := range []string{"لا", "حفظ", "مرحبًا", "Sign in"} {
+		assert.Falsef(t, writesPresentationForm(v), "%q does not", v)
+	}
+}
+
+// writesLookAlike reports whether s holds a Persian or Urdu letter that looks like an Arabic one:
+// ی for ي, ک for ك, ہ for ه, ے for ي (#667 decision 10).
+func writesLookAlike(s string) bool {
+	return strings.ContainsAny(s, "یکہے")
+}
+
+func TestWritesLookAlike(t *testing.T) {
+	for _, v := range []string{"فی", "کلمة", "الحسابہ", "ے"} {
+		assert.Truef(t, writesLookAlike(v), "%q writes a look-alike", v)
+	}
+	for _, v := range []string{"في", "كلمة", "الحساب", "مرحبًا"} {
+		assert.Falsef(t, writesLookAlike(v), "%q does not", v)
+	}
+}
+
+// writesDirectionControl reports whether s holds a character that sets direction: the marks
+// (U+200E, U+200F, U+061C), the embeddings and overrides (U+202A to U+202E) and the isolates (U+2066
+// to U+2069). A page's and an email's markup, and the isolation T writes around a value, set it
+// (#667 decision 10).
+func writesDirectionControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return r == 0x200E || r == 0x200F || r == 0x061C || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
+	})
+}
+
+func TestWritesDirectionControl(t *testing.T) {
+	for _, r := range []rune{0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069} {
+		assert.Truef(t, writesDirectionControl("حفظ"+string(r)), "U+%04X sets direction", r)
+	}
+	for _, v := range []string{"حفظ", "الـ client", "مرحبًا {{name}}،", "\u00a0", "\u200b"} {
+		assert.Falsef(t, writesDirectionControl(v), "%q does not", v)
+	}
+}
+
+// isArabicMark reports whether r is a mark written on an Arabic letter: a vowel, the tanween, the
+// shadda, the sukun, the superscript alef, a Quranic or extended mark.
+func isArabicMark(r rune) bool {
+	return r >= 0x0610 && r <= 0x061A || r >= 0x064B && r <= 0x065F || r == 0x0670 || r >= 0x06D6 && r <= 0x06ED || r >= 0x08D3 && r <= 0x08FF
+}
+
+// strayVowelMark answers the first mark on an Arabic letter in s, with what stands around it, that
+// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً): no
+// other mark is written (#667 decision 10).
+func strayVowelMark(s string) string {
+	runes := []rune(s)
+	for i, r := range runes {
+		if !isArabicMark(r) {
+			continue
+		}
+		if r == 0x064B && i > 0 && isArabicLetter(runes[i-1]) && runes[i-1] != 'ا' && i+1 < len(runes) && runes[i+1] == 'ا' {
+			continue
+		}
+		return string(runes[max(0, i-3):min(len(runes), i+2)])
+	}
+	return ""
+}
+
+func TestStrayVowelMark(t *testing.T) {
+	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا"} {
+		assert.NotEmptyf(t, strayVowelMark(v), "%q breaks the rule", v)
+	}
+	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "معطل", "مكون", "Sign in", "11 يومًا"} {
+		assert.Emptyf(t, strayVowelMark(v), "%q keeps the rule", v)
+	}
+}
+
 // signature is how a body in lang signs off: a closing phrase with the app name on the next line, or
 // in Japanese and Simplified Chinese, which close with no phrase (#662 decision 3, #663 decision 5),
-// the app name alone in its paragraph.
+// the app name alone in its paragraph. In Arabic, read right to left, the app name is set apart in a
+// span of its own direction (#936 decision 5).
+// writtenLink is the link to the reset page as an email in lang writes it out, to copy: drawn as a
+// link to itself, and in Arabic, read right to left, set apart left to right around its <a>.
+func writtenLink(lang string) string {
+	if lang == "ar" {
+		return `<span dir="ltr">` + linkTo(escapedLink, escapedLink) + `</span>`
+	}
+	return linkTo(escapedLink, escapedLink)
+}
+
 func signature(lang string) string {
-	if lang == "ja" || lang == "zh-Hans" {
+	switch lang {
+	case "ja", "zh-Hans":
 		return "</p>\n<p>Acme Portal</p>"
+	case "ar":
+		return "<br>\n<span dir=\"ltr\">Acme Portal</span></p>"
 	}
 	return "<br>\nAcme Portal</p>"
 }
@@ -716,6 +1206,47 @@ func TestBuiltIns_HindiGreetsByNameAndClosesWithThanks(t *testing.T) {
 			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
 			if offersName {
 				assert.True(t, strings.HasPrefix(body, "<p>नमस्ते Ana,</p>\n"), body)
+			}
+		})
+	}
+}
+
+// Every Arabic email that offers {{name}} opens "مرحبًا {{name}}،" alone in its first paragraph, the
+// name set apart in a span of its direction and the Arabic comma after it, and the two that open
+// "Hello," in English open "مرحبًا،"; the welcome and test emails open with their text. Every email
+// but the test email closes "مع أطيب التحيات،" on its own line with the app name on the next, in
+// one paragraph, and each bold sentence is drawn bold, never as asterisks (#667 decision 4).
+func TestBuiltIns_ArabicGreetsByNameAndClosesWithBestRegards(t *testing.T) {
+	leila := testValues
+	leila.Name = "ليلى حداد"
+	for _, email := range BuiltIns() {
+		t.Run(email.ID, func(t *testing.T) {
+			text, ok := email.BuiltIn["ar"]
+			require.Truef(t, ok, "%s has Arabic text", email.ID)
+			offersName := slices.ContainsFunc(email.Placeholders, func(p Placeholder) bool { return p.Name == Name })
+			first, _, _ := strings.Cut(text.Body, "\n")
+			switch {
+			case offersName:
+				assert.Equal(t, "مرحبًا {{name}}،", first)
+			case email.ID == "activation_link" || email.ID == "registration_existing_account":
+				assert.Equal(t, "مرحبًا،", first)
+			default:
+				assert.NotContains(t, first, "مرحبًا", "the welcome and test emails open with their text")
+			}
+
+			rendered, err := email.Render("ar", text, leila, testLook)
+			require.NoError(t, err)
+			body := string(rendered.Body)
+			if email.ID == "test" { // which, as in English, does not close
+				assert.NotContains(t, text.Body, "مع أطيب التحيات")
+			} else {
+				assert.True(t, strings.HasSuffix(text.Body, "\n\nمع أطيب التحيات،\n{{app_name}}"), "closes above the app name: %q", text.Body)
+				assert.True(t, strings.HasSuffix(body, "<p>مع أطيب التحيات،<br>\n<span dir=\"ltr\">Acme Portal</span></p>\n"), body)
+			}
+			assert.NotContains(t, body, "*", "every bold sentence is drawn bold")
+			assert.Equal(t, strings.Count(text.Body, "**")/2, strings.Count(body, "<strong>"))
+			if offersName {
+				assert.True(t, strings.HasPrefix(body, "<p>مرحبًا <span dir=\"rtl\">ليلى حداد</span>،</p>\n"), body)
 			}
 		})
 	}

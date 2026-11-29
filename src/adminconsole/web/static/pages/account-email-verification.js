@@ -1,9 +1,10 @@
 // account-email-verification.js is the email verification page's behaviour: its Send code button
 // asks the console to email a code, and the answer, or why it failed, is said in the page's status
-// region, where the button's data-sent and data-wait give the sentences. data-wait names the time
-// to wait as {wait}, which only the answer knows, and which is written as a duration in the page's
-// language, such as "4 minutes, 20 seconds", by utils.js's formatDuration, counted in hours down to
-// seconds, never days.
+// region, where the button's data-sent gives the sentence for a code sent. The sentence for a wait
+// is the script string js.email_verification.wait, whose {{wait}} only the answer knows: a duration
+// in the page's language, such as "4 minutes, 20 seconds", written by utils.js's formatDuration,
+// counted in hours down to seconds, never days, and filled by tFormat, which isolates it by its own
+// letters on a right-to-left page (#667 decision 17).
 
 function sendVerificationCode(button) {
   const status = document.getElementById("verification-status");
@@ -19,7 +20,7 @@ function sendVerificationCode(button) {
         window.location.reload();
       } else if (result.TooManyRequests) {
         const wait = formatDuration(result.WaitInSeconds, ["hour", "minute", "second"]);
-        showNotice(status, "caution", button.dataset.wait.split("{wait}").join(wait));
+        showNotice(status, "caution", tFormat("js.email_verification.wait", { wait: wait }));
       } else if (result.EmailVerificationSent) {
         showNotice(status, "positive", button.dataset.sent);
         if (code) {

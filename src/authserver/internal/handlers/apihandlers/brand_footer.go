@@ -206,6 +206,11 @@ func validateSupportURL(value string) (string, error) {
 // tel: URI's global number as it stands (RFC 3966 section 5.1.4).
 var e164Number = regexp.MustCompile(`^\+[1-9][0-9]{0,14}$`)
 
+// supportPhoneExample is the catalog key of the example number the console's hint under the field
+// gives, which the refusal gives too, in the reader's language: each language chooses its own, and
+// a right-to-left sentence isolates it left to right as a value (#667).
+const supportPhoneExample i18n.Key = "adminconsole.admin_branding.brand.support.phone_example"
+
 // validateSupportPhone answers the support phone number as stored, "" for none, or its refusal. It is
 // taken as typed, with spaces, hyphens, dots and parentheses anywhere, and stored without them
 // (decision 11); what is left must be an e164Number.
@@ -222,7 +227,7 @@ func validateSupportPhone(value string) (string, error) {
 		return r
 	}, typed)
 	if !e164Number.MatchString(number) {
-		return "", i18n.NewLocalizedError(i18n.ErrCodeBrandSupportPhoneInvalid, nil)
+		return "", i18n.NewLocalizedError(i18n.ErrCodeBrandSupportPhoneInvalid, map[string]any{"example": supportPhoneExample})
 	}
 	return number, nil
 }

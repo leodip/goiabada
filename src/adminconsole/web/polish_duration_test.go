@@ -23,9 +23,7 @@ func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
 		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
 		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
 		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationZeroGlobal": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero_global",
-			map[string]any{"duration": "{duration}"}),
-		"durationGlobal": "5400",
+		"durationGlobal":  "5400",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -42,6 +40,7 @@ func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
 		describeIn("pl", `"x"`, string(messages), "Wpisz całkowitą liczbę sekund."),
 		describeIn("pl", `"160000001"`, string(messages), "To za długo. Wpisz krótszy czas."),
 	}
+	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
@@ -59,5 +58,5 @@ func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
 	assert.Equal(t, "Czas do wysłania kolejnego kodu: 1 minuta.",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[8].Value}))
+		waitIn(t, ctx, answer.Answers[8].Value))
 }

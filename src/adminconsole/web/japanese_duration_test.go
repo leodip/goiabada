@@ -24,9 +24,7 @@ func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
 		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
 		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationZeroGlobal": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero_global",
-			map[string]any{"duration": "{duration}"}),
-		"durationGlobal": "5400",
+		"durationGlobal":  "5400",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -44,6 +42,7 @@ func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 		describeIn("ja", `"x"`, string(messages), "秒数を整数で入力してください。"),
 		describeIn("ja", `"160000001"`, string(messages), "長すぎます。より短い期間を入力してください。"),
 	}
+	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
@@ -61,7 +60,7 @@ func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
 	assert.Equal(t, "1 分後に、もう一度コードをリクエストできます。",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[8].Value}))
+		waitIn(t, ctx, answer.Answers[8].Value))
 	assert.Equal(t, "11 分後に、もう一度コードをリクエストできます。",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[9].Value}))
+		waitIn(t, ctx, answer.Answers[9].Value))
 }

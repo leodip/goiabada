@@ -25,9 +25,7 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
 		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
 		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationZeroGlobal": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero_global",
-			map[string]any{"duration": "{duration}"}),
-		"durationGlobal": "5400",
+		"durationGlobal":  "5400",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -46,6 +44,7 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		describeIn("zh-Hans", `"160000001"`, string(messages), "时长过长。请输入更短的时长。"),
 		describeIn("zh-Hans", `"3600"`, string(messages), "1小时"),
 	}
+	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
@@ -63,9 +62,9 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
 	assert.Equal(t, "请等待1分钟后再请求新的验证码。",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[8].Value}))
+		waitIn(t, ctx, answer.Answers[8].Value))
 	assert.Equal(t, "请等待11分钟后再请求新的验证码。",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[9].Value}))
+		waitIn(t, ctx, answer.Answers[9].Value))
 }
 
 // A searchable select's status in Simplified Chinese has one form, the count joined to its
