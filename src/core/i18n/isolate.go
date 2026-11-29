@@ -26,8 +26,8 @@ const (
 // markup such as <bdi> cannot go, a page's <title> or an attribute (#936 decisions 2 and 3): when the
 // catalog T renders from on ctx is right to left, it answers value wrapped in U+2068 FIRST STRONG
 // ISOLATE when it holds a right-to-left letter, or U+2066 LEFT-TO-RIGHT ISOLATE otherwise, closed by
-// U+2069 POP DIRECTIONAL ISOLATE. In a left-to-right catalog, every built-in one, it answers value
-// unchanged, as it does an empty value in any catalog.
+// U+2069 POP DIRECTIONAL ISOLATE. In a left-to-right catalog, every built-in one but Arabic's, it
+// answers value unchanged, as it does an empty value in any catalog.
 func Isolate(ctx context.Context, value string) string {
 	if !localizer(ctx).rightToLeft() {
 		return value

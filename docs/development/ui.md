@@ -272,7 +272,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   site marks a value, and a new message is covered by being one. The console's `tFormat` (and
   `tCount` through it) and `dialogMarkupFormat` apply the same rule to a script's values, reading
   the page's `dir`; `dialogMarkupFormat` wraps a value after escaping it. In a left-to-right
-  catalog, every built-in one, the output is byte for byte what the values make without the rule,
+  catalog, every built-in one but Arabic's, the output is byte for byte what the values make without the rule,
   on pages and in the admin API's `error_description`; an `error_description` answered from a
   right-to-left catalog carries the invisible characters. A value a template writes outside a
   sentence where markup cannot go, in a `<title>` or an attribute, is written
