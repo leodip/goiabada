@@ -185,8 +185,8 @@ const (
 	ErrCodeBrandSupportEmailInvalid                  = "handler.brand.support_email_invalid"
 	ErrCodeBrandSupportEmailTooLong                  = "handler.brand.support_email_too_long" // Args: {"max": int}
 	ErrCodeBrandSupportURLInvalid                    = "handler.brand.support_url_invalid"
-	ErrCodeBrandSupportURLTooLong                    = "handler.brand.support_url_too_long" // Args: {"max": int}
-	ErrCodeBrandSupportPhoneInvalid                  = "handler.brand.support_phone_invalid"
+	ErrCodeBrandSupportURLTooLong                    = "handler.brand.support_url_too_long"  // Args: {"max": int}
+	ErrCodeBrandSupportPhoneInvalid                  = "handler.brand.support_phone_invalid" // Args: {"example": Key}
 
 	// A brand's custom palette (#815 decision 2). A refusal points at the member it is about in the
 	// error answer's error_field; mode is the palette's light or dark, and token the name refused or
