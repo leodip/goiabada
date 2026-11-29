@@ -150,7 +150,7 @@ func expectNotice(pageRenderer *handlersmocks.PageRenderer, emailSender *account
 func accountOTPNoticeHandler(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, jobs *heldJobs,
 	pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) http.Handler {
 	return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher,
-		accountnotice.New(pageRenderer, emailSender, jobs))
+		accountnotice.New(pageRenderer, emailSender, jobs), admitEveryClient)
 }
 
 func TestHandleAccountOTPPut_TellsTheUserTwoFactorWasSetUp(t *testing.T) {

@@ -129,7 +129,7 @@ func TestRecoveryCode_ACodeWithJapaneseHyphensSignsIn(t *testing.T) {
 }
 
 func TestAPIAccountOTPPut_Enable_AFullWidthCodeEnables(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)

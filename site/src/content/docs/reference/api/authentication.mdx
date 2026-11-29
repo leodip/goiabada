@@ -131,7 +131,7 @@ The Admin API accepts a client's token from the client credentials flow, and a u
 
 The Account API accepts only a token issued for a user. A token from the client credentials flow is answered `403`: with `INSUFFICIENT_SCOPE` when it doesn't carry `authserver:manage-account`, which is the usual case, and with `USER_CONTEXT_REQUIRED` when its client was granted that permission.
 
-Deleting the account, `POST /api/v1/account/deletion`, and downloading its data, `GET /api/v1/account/export`, accept only a token issued to the admin console's own client. Any other client's token is answered `403` with `CLIENT_NOT_ALLOWED`, whatever its scopes.
+Deleting the account, `POST /api/v1/account/deletion`, downloading its data, `GET /api/v1/account/export`, and setting up an authenticator, both starting its enrollment, `GET /api/v1/account/otp/enrollment`, and turning two-factor authentication on, `PUT /api/v1/account/otp` with `enabled: true`, accept only a token issued to the admin console's own client. Another client's user token that carries `authserver:manage-account` is answered `403` with `CLIENT_NOT_ALLOWED`, whatever other scopes it carries. The enrollment answers the secret the user's authenticator runs on, so no other app is handed it. Turning two-factor authentication off, with `enabled: false`, is open to any client that sends the user's password. To have your users set up an authenticator, require `urn:goiabada:level2_mandatory` at sign-in, or link them to **Account**, **Two-factor authentication** in the admin console, as [Setting up an authenticator](/guides/require-two-factor-authentication/#setting-up-an-authenticator) explains.
 
 ## A recent sign-in
 

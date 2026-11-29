@@ -255,13 +255,27 @@ func HandleAccountOTPEnrollmentGet(
 	}
 }
 
+// admittedBy runs guard over the request and reports whether it let the request through. When it
+// does not, the guard has written its own refusal, which the caller answers unchanged.
+func admittedBy(guard func(http.Handler) http.Handler, w http.ResponseWriter, r *http.Request) bool {
+	admitted := false
+	guard(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { admitted = true })).ServeHTTP(w, r)
+	return admitted
+}
+
 // HandleAccountOTPPut - PUT /api/v1/account/otp
+//
+// requireConsoleClient is the route guard of the console-only Account API operations,
+// RequireAdminConsoleClient. The handler runs it over an enable alone, once the body parses,
+// because the route also answers a disable, which any client may send with the password (#943
+// decision 2).
 func HandleAccountOTPPut(
 	database accountOTPDatabase,
 	auditLogger AuditLogger,
 	credentialFailures CredentialFailureRecorder,
 	dataCipher *encryption.DataCipher,
 	notifier AccountNotifier,
+	requireConsoleClient func(http.Handler) http.Handler,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, subject, ok := accountCaller(w, r)
@@ -282,6 +296,20 @@ func HandleAccountOTPPut(
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
+		var req api.UpdateAccountOTPRequest
+		reqErr := json.Unmarshal(body, &req)
+
+		// Turning two-factor authentication on is the admin console's alone, as handing out the
+		// setup key is: another client's enable is answered by the console-client guard itself, its
+		// 403 CLIENT_NOT_ALLOWED and insufficient_scope challenge, so no other application finishes
+		// an enrolment the user began on the Account page and is answered its recovery codes (#943
+		// decision 2). It comes ahead of every other check on a body that parses, the secretKey
+		// refusal included, and before the user is read or the password checked, so it spends none
+		// of the password budget and no code is looked at. A body that does not parse says nothing
+		// of what it asked for, and is refused below as before.
+		if reqErr == nil && req.Enabled && !admittedBy(requireConsoleClient, w, r) {
+			return
+		}
 
 		// This endpoint no longer accepts a secret from its caller, and a request still
 		// carrying one is refused rather than quietly ignored. The server now issues the
@@ -298,14 +326,15 @@ func HandleAccountOTPPut(
 		//
 		// It runs ahead of the user load and the password check because it is a statement
 		// about the shape of the request rather than about who sent it, and an integrator
-		// upgrading needs to see the reason rather than a password failure.
+		// upgrading needs to see the reason rather than a password failure. Only the
+		// console-client refusal of an enable above comes before it: that call is not another
+		// client's to make, however it is shaped.
 		if _, sent := rawFields["secretKey"]; sent {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountOTPSecretKeyNotAccepted, nil), "SECRET_KEY_NOT_ACCEPTED", http.StatusBadRequest)
 			return
 		}
 
-		var req api.UpdateAccountOTPRequest
-		if unmarshalErr := json.Unmarshal(body, &req); unmarshalErr != nil {
+		if reqErr != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
@@ -330,14 +359,11 @@ func HandleAccountOTPPut(
 			// The one branch here that is a guess at the password, and so the only one that
 			// spends the budget shared with PUT /api/v1/account/password. The blank check
 			// above compares nothing, and the enable branch's wrong code and replay below are
-			// deliberately unbounded: that code is checked against a seed this server issued
-			// to this same caller at GET /api/v1/account/otp/enrollment, which their own
-			// access token entitles them to fetch outright, so guessing the code gains
-			// nothing that asking for it would not. (Until #247 the reason was that the code
-			// was checked against a secret the same request carried. The conclusion survived
-			// the seed moving server-side; the premise did not, so it is restated rather than
-			// left standing as written.) This check is what guards disabling OTP, which takes
-			// no code at all (#113, #219).
+			// deliberately unbounded: only the admin console's own client reaches the enable,
+			// and its token is the one handed the seed that code is checked against, at GET
+			// /api/v1/account/otp/enrollment, so guessing the code gains nothing that asking
+			// for it would not (#247, #943 decision 2). This check is what guards disabling
+			// OTP, which takes no code at all and which any client may send (#113, #219).
 			credentialFailures.RecordCredentialFailure(r)
 
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)

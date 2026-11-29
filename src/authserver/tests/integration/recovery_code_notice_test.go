@@ -148,7 +148,8 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 		{"id-ID", "Kode pemulihan Anda telah diganti", "Kode pemulihan Anda sebelumnya tidak lagi berlaku, baik yang sudah digunakan maupun belum."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
-			accessToken, u := passwordNoticeUser(t, tc.locale, true)
+			_, u := passwordNoticeUser(t, tc.locale, true)
+			accessToken := consoleAccessToken(t, u, passwordNoticeCurrent)
 			oldCodes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
 			status, body := postRecoveryCodes(t, accessToken, passwordNoticeCurrent)
@@ -172,17 +173,20 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 func TestAPIAccountRecoveryCodesPost_SendsNothingWhereNoneMayGo(t *testing.T) {
 	useMailpitSMTP(t)
 
-	refusedToken, refused := passwordNoticeUser(t, "en", true)
+	_, refused := passwordNoticeUser(t, "en", true)
+	refusedToken := consoleAccessToken(t, refused, passwordNoticeCurrent)
 	setUpAuthenticatorOnTheAccountPages(t, refusedToken)
 	status, body := postRecoveryCodes(t, refusedToken, "Not-the-password-1")
 	require.Equal(t, http.StatusBadRequest, status, string(body))
 
-	unverifiedToken, unverified := passwordNoticeUser(t, "en", false)
+	_, unverified := passwordNoticeUser(t, "en", false)
+	unverifiedToken := consoleAccessToken(t, unverified, passwordNoticeCurrent)
 	setUpAuthenticatorOnTheAccountPages(t, unverifiedToken)
 	status, body = postRecoveryCodes(t, unverifiedToken, passwordNoticeCurrent)
 	require.Equal(t, http.StatusOK, status, string(body))
 
-	verifiedToken, verified := passwordNoticeUser(t, "en", true)
+	_, verified := passwordNoticeUser(t, "en", true)
+	verifiedToken := consoleAccessToken(t, verified, passwordNoticeCurrent)
 	setUpAuthenticatorOnTheAccountPages(t, verifiedToken)
 	status, body = postRecoveryCodes(t, verifiedToken, passwordNoticeCurrent)
 	require.Equal(t, http.StatusOK, status, string(body))

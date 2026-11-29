@@ -82,7 +82,7 @@ func newCredentialEnv(t *testing.T) *credentialEnv {
 			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, rateLimiter,
 				heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})),
 		otp: rateLimiter.LimitAccountPassword(
-			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}))),
+			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)),
 		email: rateLimiter.LimitAccountPassword(
 			HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
 				auditLogger, rateLimiter, heldNotifier(t, &heldJobs{}))),
@@ -258,9 +258,10 @@ func TestAccountCredentialBudget_SharedAcrossPasswordAndOTP(t *testing.T) {
 
 		// Well past the budget, and every one of them refused for a reason that is not the
 		// password: a wrong OTP code at the enable branch, which decision 10 leaves unbounded
-		// because it is checked against a seed the server issued to this same caller at
-		// GET /api/v1/account/otp/enrollment, which their own token entitles them to fetch, and
-		// a new password the policy rejects. A tier that counted every request, or a handler
+		// because only the admin console's own client reaches the enable, and its token is the
+		// one handed the seed that code is checked against, at GET /api/v1/account/otp/enrollment
+		// (#943 decision 2; this env admits every client in the guard's place), and a new
+		// password the policy rejects. A tier that counted every request, or a handler
 		// that charged either of these branches, would refuse the sixth.
 		for i := 0; i < budget*2; i++ {
 			rr := env.putOTP(t, credentialPassword, wrongButWellFormedCode(t))
@@ -359,3 +360,8 @@ func TestAccountCredentialBudget_TheEmailChangeSpendsTheSameBudget(t *testing.T)
 			env.putEmail(t, "wrong-password", "attacker@example.com").Code)
 	})
 }
+
+// admitEveryClient stands in for the console-client guard on HandleAccountOTPPut in the cases that
+// are not about which client sent the request: it lets every request through. The cases that are,
+// in handler_api_account_otp_client_test.go, hand the handler the production guard.
+func admitEveryClient(next http.Handler) http.Handler { return next }

@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,6 +26,73 @@ func createUserAccessTokenWithScope(t *testing.T, scope string) (string, *record
 	assert.True(t, ok)
 	assert.NotEmpty(t, accessToken)
 	return accessToken, &code.User
+}
+
+// consoleAccessToken signs user in with password through the admin console's own client, as the
+// console does, and answers the Account API access token it is issued. createUserAccessTokenWithScope
+// signs in through a client it creates, and the Account API operations only the console's own client
+// may call refuse that token: deleting the account (#783), downloading its data (#782), and being
+// handed a setup key and turning two-factor authentication on (#943).
+func consoleAccessToken(t *testing.T, user *record.User, password string) string {
+	t.Helper()
+	ctx := context.Background()
+	console, err := database.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, console)
+	secret, err := dataCipher.Decrypt(console.ClientSecretEncrypted)
+	require.NoError(t, err)
+
+	redirectURI := appConfig.AdminConsole.BaseURL + "/auth/callback"
+	state := fake.LetterN(16)
+	browser := createHTTPClient(t)
+	resp, err := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
+		"client_id":             {builtin.AdminConsoleClientIdentifier},
+		"redirect_uri":          {redirectURI},
+		"response_type":         {"code"},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+		"state":                 {state},
+		"nonce":                 {fake.LetterN(16)},
+		"scope":                 {"openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier},
+	}.Encode())
+	require.NoError(t, err)
+	location := assertRedirect(t, resp, "/auth/level1")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+	pwdPage := loadPage(t, browser, location)
+	resp = authenticateWithPassword(t, browser, location, pwdPage, user.Email, password)
+	_ = pwdPage.Body.Close()
+	location = assertRedirect(t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+		location = resp.Header.Get("Location")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+	}
+	location = assertRedirect(t, resp, "/auth/completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/issue")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	defer func() { _ = resp.Body.Close() }()
+	code, returnedState := getCodeAndStateFromURL(t, resp)
+	require.Equal(t, state, returnedState)
+
+	tokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {builtin.AdminConsoleClientIdentifier},
+		"client_secret": {secret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	accessToken, ok := tokens["access_token"].(string)
+	require.True(t, ok, "the console's client is issued an access token: %v", tokens)
+	return accessToken
 }
 
 // userTokenResponseWithScope is createUserAccessTokenWithScope for a caller that needs the whole

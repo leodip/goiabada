@@ -5416,6 +5416,14 @@ paths:
         secret and the same QR code, so reloading an enrollment page does not invalidate a code the
         user has already scanned. A pending enrollment lasts 15 minutes, after which the next call
         issues a new one.
+
+        Only a token issued to the admin console's own client may call this, since the secret is
+        the one the user's authenticator runs on. Another client's user token that carries
+        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
+        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`. To
+        have its users set up an authenticator, an app requires `urn:goiabada:level2_mandatory` at
+        sign-in, or sends them to the admin console's **Account**, **Two-factor authentication**
+        page.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -5453,6 +5461,15 @@ paths:
         is verified against the seed the server issued and that seed is what gets enrolled. Call the
         enrollment endpoint first. Returns 400 if no enrollment is pending or the one started has
         expired (`OTP_ENROLLMENT_NOT_PENDING`).
+
+        Only a token issued to the admin console's own client may enable, as only it is handed the
+        enrollment. An enable sent with another client's user token that carries
+        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
+        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
+        Once a body parses, that refusal comes ahead of the `secretKey`, password and code checks,
+        so it spends none of the `account_password` limit and no code is looked at. It still counts
+        against `account_credential_change`, and when either limit is already spent the request is
+        answered 429 instead. Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
         The code of the step after, which only a device whose clock runs ahead shows, is refused
@@ -6506,9 +6523,11 @@ components:
         resolve a resource by id and then check it belongs to the caller, so
         a valid token for the wrong user reaches this rather than a 404.
 
-        CLIENT_NOT_ALLOWED comes from the route on the two Account
-        operations only the admin console's own client may call,
-        `deleteAccount` and `exportAccount`. ACCOUNT_DELETION_DISABLED comes
+        CLIENT_NOT_ALLOWED answers a token issued to any client but the
+        admin console's own on the Account operations only that client may
+        call: `deleteAccount`, `exportAccount`, `getAccountOTPEnrollment`, and
+        `updateAccountOTP` when it turns two-factor authentication on.
+        ACCOUNT_DELETION_DISABLED comes
         from `deleteAccount` while an administrator has turned off **Let
         users delete their own account**.
 

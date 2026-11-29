@@ -206,7 +206,7 @@ func TestBackchannelLogout_DeletingAUserTellsEveryAppThatKnewThem(t *testing.T) 
 // console's own session tells nothing: its client has no back-channel logout URI.
 func TestBackchannelLogout_DeletingTheirOwnAccountTellsEveryAppThatKnewThem(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	a := newUserWideApps(t, user)
 
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})

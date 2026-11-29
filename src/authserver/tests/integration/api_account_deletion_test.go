@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +14,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
-	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,71 +45,6 @@ func consoleSignInUser(t *testing.T, locale string) *record.User {
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
 	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
 	return user
-}
-
-// consoleAccessToken signs user in through the admin console's own client, as the console does, and
-// answers the Account API access token it is issued. The helper the other Account API tests use
-// signs in through a client it creates, and this route refuses those tokens.
-func consoleAccessToken(t *testing.T, user *record.User) string {
-	t.Helper()
-	ctx := context.Background()
-	console, err := database.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
-	require.NoError(t, err)
-	require.NotNil(t, console)
-	secret, err := dataCipher.Decrypt(console.ClientSecretEncrypted)
-	require.NoError(t, err)
-
-	redirectURI := appConfig.AdminConsole.BaseURL + "/auth/callback"
-	state := fake.LetterN(16)
-	browser := createHTTPClient(t)
-	resp, err := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
-		"client_id":             {builtin.AdminConsoleClientIdentifier},
-		"redirect_uri":          {redirectURI},
-		"response_type":         {"code"},
-		"code_challenge_method": {"S256"},
-		"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
-		"state":                 {state},
-		"nonce":                 {fake.LetterN(16)},
-		"scope":                 {"openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier},
-	}.Encode())
-	require.NoError(t, err)
-	location := assertRedirect(t, resp, "/auth/level1")
-	_ = resp.Body.Close()
-	resp = loadPage(t, browser, location)
-	location = assertRedirect(t, resp, "/auth/pwd")
-	_ = resp.Body.Close()
-	pwdPage := loadPage(t, browser, location)
-	resp = authenticateWithPassword(t, browser, location, pwdPage, user.Email, deletionUserPassword)
-	_ = pwdPage.Body.Close()
-	location = assertRedirect(t, resp, "/auth/level1completed")
-	_ = resp.Body.Close()
-	resp = loadPage(t, browser, location)
-	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
-		location = resp.Header.Get("Location")
-		_ = resp.Body.Close()
-		resp = loadPage(t, browser, location)
-	}
-	location = assertRedirect(t, resp, "/auth/completed")
-	_ = resp.Body.Close()
-	resp = loadPage(t, browser, location)
-	location = assertRedirect(t, resp, "/auth/issue")
-	_ = resp.Body.Close()
-	resp = loadPage(t, browser, location)
-	defer func() { _ = resp.Body.Close() }()
-	code, returnedState := getCodeAndStateFromURL(t, resp)
-	require.Equal(t, state, returnedState)
-
-	tokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {builtin.AdminConsoleClientIdentifier},
-		"client_secret": {secret},
-		"code":          {code},
-		"redirect_uri":  {redirectURI},
-		"code_verifier": {testCodeVerifier},
-	})
-	accessToken, ok := tokens["access_token"].(string)
-	require.True(t, ok, "the console's client is issued an access token: %v", tokens)
-	return accessToken
 }
 
 // deleteAccount sends the deletion with accessToken and answers the status and the decoded body,
@@ -168,7 +100,7 @@ func TestAPIAccountDeletion_DeletesTheAccountWithThePassword(t *testing.T) {
 	useMailpitSMTP(t)
 	readerToken, _ := createAdminClientWithToken(t)
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 
 	status, body, requestID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
 
@@ -192,7 +124,7 @@ func TestAPIAccountDeletion_DeletesTheAccountWithThePassword(t *testing.T) {
 func TestAPIAccountDeletion_TellsTheUserInTheirLanguage(t *testing.T) {
 	useMailpitSMTP(t)
 	user := consoleSignInUser(t, "pt-BR")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
 
@@ -204,7 +136,7 @@ func TestAPIAccountDeletion_TellsTheUserInTheirLanguage(t *testing.T) {
 
 func TestAPIAccountDeletion_DeletesWithAnAuthenticatorCode(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	secret, _ := enableAuthenticatorOverAPI(t, accessToken)
 
 	// A password alone is refused while two-factor authentication is on, and spends nothing.
@@ -225,7 +157,7 @@ func TestAPIAccountDeletion_DeletesWithAnAuthenticatorCode(t *testing.T) {
 func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 	useMailpitSMTP(t)
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	_, codes := enableAuthenticatorOverAPI(t, accessToken)
 	// The enable's own notice, read before the deletion so the count below is the deletion's.
 	require.Len(t, awaitMailTo(t, user.Email), 1)
@@ -251,7 +183,7 @@ func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 // spends no recovery code, so the same code still deletes afterwards.
 func TestAPIAccountDeletion_RefusesAWrongOrUsedRecoveryCodeAndSpendsNone(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	_, codes := enableAuthenticatorOverAPI(t, accessToken)
 	require.True(t, claimRecoveryCodeForTest(t, user.ID, codes[0]), "a code spent at a sign-in")
 
@@ -281,7 +213,7 @@ func TestAPIAccountDeletion_RefusesAWrongOrUsedRecoveryCodeAndSpendsNone(t *test
 // allows leave the user's password change refused too, since the two share the bucket.
 func TestAPIAccountDeletion_AWrongPasswordSpendsTheSharedBudget(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 
 	// A blank password compares nothing and spends nothing.
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: ""})
@@ -324,7 +256,7 @@ func TestAPIAccountDeletion_RefusesAnotherClientsToken(t *testing.T) {
 // With the setting off, the deletion is refused before the password is read.
 func TestAPIAccountDeletion_RefusedWhileTheSettingIsOff(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	changeSettings(t, func(settings *record.Settings) { settings.AccountDeletionEnabled = false })
 
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
@@ -341,7 +273,7 @@ func TestAPIAccountDeletion_TheLastAdministratorIsRefused(t *testing.T) {
 	disableOtherAdministrators(t)
 	user := consoleSignInUser(t, "en")
 	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
-	accessToken := consoleAccessToken(t, user)
+	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 
 	for i := 0; i < 6; i++ {
 		status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})

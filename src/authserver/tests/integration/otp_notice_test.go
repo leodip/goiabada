@@ -58,7 +58,8 @@ func TestAPIAccountOTPPut_TellsTheUserTwoFactorWasSetUpAndTurnedOff(t *testing.T
 			"A autenticação de dois fatores foi desativada", "O seu aplicativo autenticador e os seus códigos de recuperação não servem mais para entrar."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
-			accessToken, u := passwordNoticeUser(t, tc.locale, true)
+			_, u := passwordNoticeUser(t, tc.locale, true)
+			accessToken := consoleAccessToken(t, u, passwordNoticeCurrent)
 
 			codes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
@@ -90,8 +91,10 @@ func TestAPIAccountOTPPut_TellsTheUserTwoFactorWasSetUpAndTurnedOff(t *testing.T
 func TestAPIAccountOTPPut_SendsNoNoticeToAnUnverifiedAddress(t *testing.T) {
 	useMailpitSMTP(t)
 
-	unverifiedToken, unverified := passwordNoticeUser(t, "en", false)
-	verifiedToken, verified := passwordNoticeUser(t, "en", true)
+	_, unverified := passwordNoticeUser(t, "en", false)
+	unverifiedToken := consoleAccessToken(t, unverified, passwordNoticeCurrent)
+	_, verified := passwordNoticeUser(t, "en", true)
+	verifiedToken := consoleAccessToken(t, verified, passwordNoticeCurrent)
 
 	setUpAuthenticatorOnTheAccountPages(t, unverifiedToken)
 	setUpAuthenticatorOnTheAccountPages(t, verifiedToken)
