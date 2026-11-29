@@ -1708,6 +1708,24 @@
     overflow-wrap: anywhere;
   }
 
+  /* An address on a line of its own, a secret key, the recovery codes and a scope's identifier read
+     left to right, so each carries dir="ltr", which also makes its own left edge the start its text
+     is aligned to. On a right-to-left page it is aligned right instead, where the lines around it
+     start (#667), and a scope's identifier stays under its description; an address centered under
+     its lead stays centered. text-align has no value that takes start from the parent's direction
+     in every browser, so each direction places it. */
+  :where([dir="ltr"]) .auth-address,
+  :where([dir="ltr"]) .secret-key,
+  :where([dir="ltr"]) .code-hint {
+    text-align: left;
+  }
+
+  :where([dir="rtl"]) .auth-address,
+  :where([dir="rtl"]) .secret-key,
+  :where([dir="rtl"]) .code-hint {
+    text-align: right;
+  }
+
   /* A record's facts, each a term and its value, such as what deleting the record takes with it.
      The terms sit above their values on a narrow screen and beside them on a wide one. */
   .detail-list {

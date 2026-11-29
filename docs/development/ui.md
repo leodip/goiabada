@@ -290,7 +290,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   a monospace element showing one carries `dir="ltr"` itself (`auth-address`, `secret-key`,
   `code-hint`, an inline `<code>`, a box a script fills), and one inside other text, a heading, a
   link, a list item or a table cell, a monospace cell included, is wrapped in `<bdi dir="ltr">`,
-  so its cell or line stays aligned with the page. The rows a page script adds (the redirect URIs,
+  so its cell or line stays aligned with the page. A block's own `dir="ltr"` also makes its left
+  edge the start it aligns to, so `auth-address`, `secret-key` and `code-hint` are aligned by a
+  rule for each direction (#667): right on a right-to-left page, where the lines around them
+  start, so a scope's identifier stays under its description, and left otherwise; an address
+  centered under its lead stays centered. `TestUICSS_LeftToRightBlocksLineUpWithTheirPage` holds
+  the pair. The rows a page script adds (the redirect URIs,
   web origins, permissions, groups, introspection resources and user search results) are built
   the same way, through `utils.js`'s `isolatedText(value, dir)`, and the brand sample's footer
   labels in a `<bdi>`; `TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection` holds them.

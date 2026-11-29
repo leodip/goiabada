@@ -1513,6 +1513,12 @@
     color: var(--color-ink-muted);
     overflow-wrap: anywhere;
   }
+  :where([dir="ltr"]) .auth-address, :where([dir="ltr"]) .secret-key, :where([dir="ltr"]) .code-hint {
+    text-align: left;
+  }
+  :where([dir="rtl"]) .auth-address, :where([dir="rtl"]) .secret-key, :where([dir="rtl"]) .code-hint {
+    text-align: right;
+  }
   .detail-list {
     display: grid;
     gap: 0.125rem 1.5rem;
