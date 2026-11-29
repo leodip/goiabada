@@ -353,8 +353,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `static/pages/<page>.js`, attached with `addEventListener`. A template hands a script data in a
   JSON data block, `<script type="application/json" id="…">{{ . }}</script>`, or in `data-`
   attributes, and text by message ID: through `T`, except the console's `js.*` strings, which carry
-  client-side placeholders and go through `i18n.Raw` in `JSBootstrap`. ES2020 at most, with no build
-  step, for the declared floor: Chrome and Edge 111, Safari 16.4, Firefox 128.
+  client-side placeholders and go through `i18n.Raw` in `JSBootstrap`. A sentence holding a value
+  only the browser knows, such as the verification wait's duration or the global setting's in the
+  token tab's hint, is a `js.*` string filled by `tFormat`, which isolates the value by its own
+  letters on a right-to-left page; never a `T` sentence with a token for the script to replace,
+  which the server isolates left to right as a Latin value (#667 decision 17). ES2020 at most, with
+  no build step, for the declared floor: Chrome and Edge 111, Safari 16.4, Firefox 128.
   `core/guard.AssertScriptSyntax` parses every static script with acorn under Node, both pinned in
   `versions.yaml`, so each module's unit tier needs `node` on the path, as the dev container and the
   test jobs have it. The auth server's pages work with JavaScript off, except those three forms while the challenge
@@ -604,4 +608,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   value, a `common.since` key, writes each space inside it as U+00A0 NO-BREAK SPACE, which the
   catalog check holds every language to, and a page draws the `Since` template function as the
   whole text of a `cell-since` span, whose `word-break: keep-all` stops a break between two
-  Chinese, Japanese or Korean characters. All built-in catalogs change together.
+  Chinese, Japanese or Korean characters. A list the code joins, such as the kinds of character a
+  password hint names, puts `common.list_separator` between its items, the language's own (`、` in
+  Japanese and Simplified Chinese, `, ` in the others), and the catalog's sentence joins the last. A
+  duration the console's script writes (`formatDuration`) takes its words from the browser's CLDR
+  data for the page's catalog tag and asks for Western digits by name, which a tag such as `ar-EG`
+  does not default to. All built-in catalogs change together.

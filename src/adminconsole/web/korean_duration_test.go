@@ -25,9 +25,7 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
 		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
 		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationZeroGlobal": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero_global",
-			map[string]any{"duration": "{duration}"}),
-		"durationGlobal": "5400",
+		"durationGlobal":  "5400",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -46,6 +44,7 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		describeIn("ko", `"160000001"`, string(messages), "너무 깁니다. 더 짧은 기간을 입력하세요."),
 		describeIn("ko", `"3600"`, string(messages), "1시간"),
 	}
+	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
@@ -63,9 +62,9 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
 	assert.Equal(t, "1분 후에 코드를 다시 요청하세요.",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[8].Value}))
+		waitIn(t, ctx, answer.Answers[8].Value))
 	assert.Equal(t, "11분 후에 코드를 다시 요청하세요.",
-		i18n.T(ctx, "adminconsole.account.email_verification.wait", map[string]any{"wait": answer.Answers[9].Value}))
+		waitIn(t, ctx, answer.Answers[9].Value))
 }
 
 // A searchable select's status in Korean has one form, the count joined to its counter, at zero as

@@ -336,7 +336,16 @@ export function walkPagesIn(translation: Translation, dir: "ltr" | "rtl" = "ltr"
       await signedIn.page.goto(`${env.adminUrl}/account/email-verification?ui_locales=${tag}`);
       await signedIn.page.route("**/account/email-send-verification*", (route) => route.fulfill({ json: { TooManyRequests: true, WaitInSeconds: 90 } }));
       await signedIn.page.getByRole("button", { name: wording.sendCode, exact: true }).click();
-      await expect(signedIn.page.locator("#verification-status")).toHaveText(wording.verificationWait);
+      // The script fills the wait with the duration and isolates it by its own letters on a
+      // right-to-left page, a Latin one in U+2066 LEFT-TO-RIGHT ISOLATE closed by U+2069 POP
+      // DIRECTIONAL ISOLATE (#667 decision 17), so English drawn right to left holds the two around it.
+      const status = signedIn.page.locator("#verification-status");
+      if (dir === "rtl") {
+        await expect(status).toHaveText(/\u2066[^\u2069]+\u2069/);
+        expect((await status.textContent())?.replace(/[\u2066\u2069]/g, "")).toBe(wording.verificationWait);
+      } else {
+        await expect(status).toHaveText(wording.verificationWait);
+      }
       await fitsIn(signedIn.page, translation, dir);
       await signedIn.page.goto(`${env.adminUrl}/unauthorized?ui_locales=${tag}`);
       await expect(signedIn.page.getByRole("heading", { level: 1 })).toHaveText(wording.adminOnly);

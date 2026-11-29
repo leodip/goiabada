@@ -845,9 +845,11 @@ function makeSearchable(select) {
 // for a value that is not a whole number of seconds and for one too long to be meant, the form's
 // data-duration-invalid and data-duration-too-long, and, where zero means something other than no
 // time at all, such as the global setting, data-duration-zero. Where data-duration-global gives
-// the global setting's own duration, the form's data-duration-zero-global says it instead, with
-// the duration in place of {duration}, as "Uses the global setting (1 hour)": the sentence, not
-// the script, punctuates it, so a Japanese page writes "グローバル設定を使用（1 時間）".
+// the global setting's own duration, the script string js.duration.zero_global says it instead,
+// filled by tFormat, as "Uses the global setting (1 hour)": the sentence, not the script,
+// punctuates it, so a Japanese page writes "グローバル設定を使用（1 時間）", and on a right-to-left
+// page the duration is isolated by its own letters (#667 decision 17). Without that string the
+// bare data-duration-zero is said.
 function describeSeconds(value, messages) {
   const text = String(value).trim();
   if (!/^[0-9]+$/.test(text)) {
@@ -855,9 +857,10 @@ function describeSeconds(value, messages) {
   }
   const seconds = Number(text);
   if (seconds === 0 && messages.durationZero) {
-    if (messages.durationZeroGlobal && /^[0-9]+$/.test(messages.durationGlobal || "")) {
+    if (/^[0-9]+$/.test(messages.durationGlobal || "") &&
+        Object.prototype.hasOwnProperty.call(i18nStrings(), "js.duration.zero_global")) {
       const globalDuration = formatDuration(Number(messages.durationGlobal), settingsDurationUnits);
-      return messages.durationZeroGlobal.split("{duration}").join(globalDuration);
+      return tFormat("js.duration.zero_global", { duration: globalDuration });
     }
     return messages.durationZero;
   }
@@ -877,17 +880,19 @@ const durationUnitSeconds = { day: 86400, hour: 3600, minute: 60, second: 1 };
 // formatDuration writes a number of seconds as a duration a person reads, such as "1 hour, 30
 // minutes", counted in units, the largest first and the last "second": each unit in its long form,
 // those whose count is zero left out, and 0 written in seconds, joined as the language joins a list
-// of units, with its own plural rules and digit grouping (#645 decision 2). A fraction of a second
-// counts as a whole second, the one direction that never says a wait is shorter than it is, and
-// anything that is not a finite number of zero or more writes nothing rather than a false duration
-// (decision 3). The language is the one durationLanguage names.
+// of units, with its own plural rules and digit grouping (#645 decision 2), in Western digits asked
+// for by name, which the language's own data may not default to, as Egyptian Arabic's does not, so
+// a duration's digits are those of every count and date the server writes (#667 decision 6). A
+// fraction of a second counts as a whole second, the one direction that never says a wait is
+// shorter than it is, and anything that is not a finite number of zero or more writes nothing
+// rather than a false duration (#645 decision 3). The language is the one durationLanguage names.
 function formatDuration(seconds, units) {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
     return "";
   }
   const language = durationLanguage();
   const unitText = function (count, unit) {
-    return new Intl.NumberFormat(language, { style: "unit", unit: unit, unitDisplay: "long" }).format(count);
+    return new Intl.NumberFormat(language, { style: "unit", unit: unit, unitDisplay: "long", numberingSystem: "latn" }).format(count);
   };
   let rest = Math.ceil(seconds);
   const parts = [];

@@ -41,7 +41,9 @@ func Describe(ctx context.Context, rules api.PasswordRulesResponse) string {
 }
 
 // describeLengthAndKinds is the sentence naming the length and the kinds of character rules
-// requires.
+// requires. All but the last kind are joined with the separator the page's language writes between
+// a list's items, "、" in Japanese and Simplified Chinese, and the catalog's list sentence joins the
+// last (#667 decision 14).
 func describeLengthAndKinds(ctx context.Context, rules api.PasswordRulesResponse) string {
 	var kinds []string
 	for _, kind := range []struct {
@@ -64,7 +66,7 @@ func describeLengthAndKinds(ctx context.Context, rules api.PasswordRulesResponse
 	requirements := kinds[0]
 	if len(kinds) > 1 {
 		requirements = i18n.T(ctx, "password_rules.list", map[string]any{
-			"items": strings.Join(kinds[:len(kinds)-1], ", "),
+			"items": strings.Join(kinds[:len(kinds)-1], i18n.T(ctx, "common.list_separator")),
 			"last":  kinds[len(kinds)-1],
 		})
 	}

@@ -813,3 +813,32 @@ func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalog_ListSeparatorIsTheLanguagesOwn holds each catalog's list separator, what the language
+// writes between two items of a list before the sentence that joins the last, such as the kinds of
+// character a password hint names: Japanese and Simplified Chinese write the ideographic comma
+// "、" with no space, every other built-in language a Latin comma and a space (#667 decision 14).
+func TestCatalog_ListSeparatorIsTheLanguagesOwn(t *testing.T) {
+	want := map[string]string{
+		"active.de.toml":      ", ",
+		"active.en.toml":      ", ",
+		"active.es.toml":      ", ",
+		"active.fr.toml":      ", ",
+		"active.hi.toml":      ", ",
+		"active.id.toml":      ", ",
+		"active.it.toml":      ", ",
+		"active.ja.toml":      "、",
+		"active.ko.toml":      ", ",
+		"active.pl.toml":      ", ",
+		"active.pt-BR.toml":   ", ",
+		"active.ru.toml":      ", ",
+		"active.zh-Hans.toml": "、",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its separator here")
+	for _, name := range catalogNames(t) {
+		got, ok := loadCatalogFlat(t, name)["common.list_separator"]
+		if assert.Truef(t, ok, "%s carries no common.list_separator", name) {
+			assert.Equalf(t, want[name], got, "%s: common.list_separator", name)
+		}
+	}
+}
