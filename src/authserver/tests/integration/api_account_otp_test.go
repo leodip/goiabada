@@ -371,6 +371,90 @@ func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientBeforeReadingTheAccount(
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "the console's token reaches the account and is told it is enrolled")
 }
 
+// Turning two-factor authentication on is the console's alone too (#943 decision 2): another
+// client's enable is answered as the setup key is, so no other application can finish an enrolment
+// the user began on the Account page and be answered its recovery codes. Its disable is not.
+
+// requireEnableRefused sends an enable with accessToken and requires the console-client refusal:
+// 403, CLIENT_NOT_ALLOWED and the insufficient_scope challenge, with no recovery codes in the answer.
+func requireEnableRefused(t *testing.T, accessToken string, reqBody interface{}) {
+	t.Helper()
+
+	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/otp", accessToken, reqBody)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusForbidden, resp.StatusCode, "body: %s", raw)
+	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to the admin console's own client."`,
+		resp.Header.Get("WWW-Authenticate"))
+	var refusal api.ErrorResponse
+	require.NoError(t, json.Unmarshal(raw, &refusal), "body: %s", raw)
+	assert.Equal(t, "CLIENT_NOT_ALLOWED", refusal.ErrorCode)
+	assert.Equal(t, "This endpoint accepts only access tokens issued to the admin console's own client.", refusal.ErrorDescription)
+	assert.NotContains(t, string(raw), "recoveryCodes")
+}
+
+// Another client's enable, sent while the console has an enrolment pending, with the right password
+// and a right code, is refused and leaves two-factor authentication off. It looked at no code: the
+// console then enables with that same code. Another client's disable still goes through with the
+// password.
+func TestAPIAccountOTPPut_RefusesAnotherClientsEnable(t *testing.T) {
+	otherToken, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, "Correct1!")
+	resetOTPStateForTest(t, user.ID)
+	consoleToken := consoleAccessToken(t, user, "Correct1!")
+
+	secret := getOTPEnrollment(t, consoleToken).SecretKey
+	code := otptest.Code(t, secret, time.Now())
+
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code})
+	// Ahead of the secretKey refusal too: the call is not the application's to make.
+	requireEnableRefused(t, otherToken, map[string]interface{}{
+		"enabled": true, "password": "Correct1!", "otpCode": code, "secretKey": secret,
+	})
+	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.OTPEnabled, "a refused enable turns nothing on")
+	assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
+
+	skipIfOTPCodeOutsideWindow(t, secret, code)
+	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code})
+	require.Equal(t, http.StatusOK, status, "the console enables with the code the refused request carried: %s", answer)
+	enrolled, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	decrypted, err := dataCipher.Decrypt(enrolled.OTPSecretEncrypted)
+	require.NoError(t, err)
+	assert.Equal(t, strings.ToUpper(secret), decrypted, "the console enrols the key it was handed")
+
+	status, answer = putAccountOTP(t, otherToken, api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"})
+	require.Equal(t, http.StatusOK, status, "another client turns two-factor authentication off with the password: %s", answer)
+	disabled, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.False(t, disabled.OTPEnabled)
+}
+
+// The refusal comes before the account is read: a user with two-factor authentication on is
+// answered CLIENT_NOT_ALLOWED, not the "already enabled" the console's token is answered, and a
+// wrong password is not checked.
+func TestAPIAccountOTPPut_RefusesAnotherClientsEnableBeforeReadingTheAccount(t *testing.T) {
+	otherToken, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, "Correct1!")
+	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	stored.OTPEnabled = true
+	stored.OTPSecretEncrypted = encryptOTPSecretForTest(t, newOTPSecretForTest(t, user.Email))
+	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
+
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: "123456"})
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "wrong", OTPCode: "123456"})
+
+	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: "123456"})
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Contains(t, answer, "OTP_ALREADY_ENABLED", "the console's token reaches the account and is told it is enrolled")
+}
+
 func TestAPIAccountOTPPut_Enable_Success(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)

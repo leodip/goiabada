@@ -998,10 +998,10 @@ func (m *RateLimiter) LimitAccountExport(next http.Handler) http.Handler {
 // disable branch takes no OTP code, so guessing the password there is enough to strip 2FA
 // (#113, #219).
 //
-// The OTP code on the enable branch is deliberately outside this bound. It is verified against
-// the seed this server issued to the same caller at GET /api/v1/account/otp/enrollment, which
-// their own access token entitles them to fetch outright, so guessing the code gains nothing that
-// asking for it would not, and only the password check spends the budget (#247).
+// The OTP code on the enable branch is deliberately outside this bound. Only the admin console's
+// own client reaches the enable, and its token is the one handed the seed the code is verified
+// against, at GET /api/v1/account/otp/enrollment, so guessing the code gains nothing that asking
+// for it would not, and only the password check spends the budget (#247, #943 decision 2).
 //
 // The subject rather than the client IP, for LimitEmailVerification's reason: the budget has
 // to follow the account being attacked, and reaching any of them needs a valid access token

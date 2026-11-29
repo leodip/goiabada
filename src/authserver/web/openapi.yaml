@@ -5461,6 +5461,12 @@ paths:
         enrollment endpoint first. Returns 400 if no enrollment is pending or the one started has
         expired (`OTP_ENROLLMENT_NOT_PENDING`).
 
+        Only a token issued to the admin console's own client may enable, as only it is handed the
+        enrollment. Any other client's enable is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever
+        its scopes, and the `WWW-Authenticate` header says `error="insufficient_scope"`. That
+        refusal comes before every other check of a body that parses, so the password and the code
+        are not looked at. Disabling is open to any client's token that sends the password.
+
         The code is accepted from the authenticator's current 30-second step or the one before it.
         The code of the step after, which only a device whose clock runs ahead shows, is refused
         with 400 (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's
@@ -6513,9 +6519,10 @@ components:
         resolve a resource by id and then check it belongs to the caller, so
         a valid token for the wrong user reaches this rather than a 404.
 
-        CLIENT_NOT_ALLOWED comes from the route on the three Account
-        operations only the admin console's own client may call,
-        `deleteAccount`, `exportAccount` and `getAccountOTPEnrollment`.
+        CLIENT_NOT_ALLOWED answers a token issued to any client but the
+        admin console's own on the Account operations only that client may
+        call: `deleteAccount`, `exportAccount`, `getAccountOTPEnrollment`, and
+        `updateAccountOTP` when it turns two-factor authentication on.
         ACCOUNT_DELETION_DISABLED comes
         from `deleteAccount` while an administrator has turned off **Let
         users delete their own account**.

@@ -1023,6 +1023,11 @@ have plain names, which section 2.2.2 allows.
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
     the authenticator generation the code was accepted for; a recovery code is claimed in the
     deletion's transaction (#783).
+  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient`, and
+    `PUT /api/v1/account/otp` runs it from its handler over an enable alone, once the body parses
+    and ahead of the `secretKey` refusal, the user read and the password check. A disable stays
+    open to any client that sends the password. Wrong enable codes stay uncounted, since only the
+    console's token, which is handed the setup key, reaches them (#943).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses

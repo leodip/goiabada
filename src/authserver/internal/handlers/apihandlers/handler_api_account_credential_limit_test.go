@@ -82,7 +82,7 @@ func newCredentialEnv(t *testing.T) *credentialEnv {
 			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, rateLimiter,
 				heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})),
 		otp: rateLimiter.LimitAccountPassword(
-			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}))),
+			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)),
 		email: rateLimiter.LimitAccountPassword(
 			HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
 				auditLogger, rateLimiter, heldNotifier(t, &heldJobs{}))),
@@ -359,3 +359,8 @@ func TestAccountCredentialBudget_TheEmailChangeSpendsTheSameBudget(t *testing.T)
 			env.putEmail(t, "wrong-password", "attacker@example.com").Code)
 	})
 }
+
+// admitEveryClient stands in for the console-client guard on HandleAccountOTPPut in the cases that
+// are not about which client sent the request: it lets every request through. The cases that are,
+// in handler_api_account_otp_client_test.go, hand the handler the production guard.
+func admitEveryClient(next http.Handler) http.Handler { return next }

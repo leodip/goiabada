@@ -71,7 +71,7 @@ func TestHandleAccountOTPPut_Enable_ReadsTheDigitsOfAnyScript(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{})).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
 				ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, tc.code(currentOTPCode(t))))
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -115,7 +115,7 @@ func TestHandleAccountOTPPut_Enable_RefusesWhatItRefusedInAnyScript(t *testing.T
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{})).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
 				ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, tc.code(t)))
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)

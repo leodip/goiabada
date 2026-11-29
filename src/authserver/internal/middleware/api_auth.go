@@ -253,6 +253,7 @@ func (ActingUser) ActingUserID(ctx context.Context) (int64, bool) {
 // whatever else the token carries. It is the route guard of the Account API operations that only the
 // console's own pages may call, such as deleting the account (#783 decision 3): a client the user
 // granted authserver:manage-account still reaches the rest of the Account API, but not these.
+// PUT /api/v1/account/otp runs it from its handler, over an enable alone (#943 decision 2).
 //
 // It reads the token's client_id claim, which every access token carries (RFC 9068 section 2.2),
 // matched exactly as the token endpoint matches a client identifier. Mounted after

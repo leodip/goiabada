@@ -570,8 +570,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		// The guard comes before the handler, so another client's token reads and issues nothing.
 		r.With(apiBearer.RequireAdminConsoleClient()).Get("/otp/enrollment",
 			apihandlers.HandleAccountOTPEnrollmentGet(s.database, otpSecretGenerator, s.dataCipher))
+		// The handler runs the console-client guard over an enable alone: turning two-factor
+		// authentication on is the console's, as the setup key is, and the disable stays open to any
+		// client that sends the password (#943 decision 2). The change limit counts a refused enable too.
 		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/otp",
-			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
+			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier,
+				apiBearer.RequireAdminConsoleClient()))
 		// The count of unused recovery codes checks no credential; a new set takes the password,
 		// so it spends the same bucket as the changes above (#257 decision 8).
 		r.Get("/otp/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
