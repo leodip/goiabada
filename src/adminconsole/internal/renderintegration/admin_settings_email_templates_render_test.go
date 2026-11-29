@@ -230,13 +230,13 @@ func TestRender_AdminSettingsEmailTemplate(t *testing.T) {
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/en">English</a>`)
 
 	assert.Contains(t, out, `<form class="panel" id="emailTemplateForm" method="post" action="/admin/settings/email/templates/password_reset_link/fr" novalidate>`)
-	assert.Regexp(t, `<input class="control" id="subject" type="text" name="subject" value="Redefinição de senha"`, out)
-	assert.Regexp(t, `<input class="control" id="buttonLabel" type="text" name="buttonLabel" value="Redefinir senha"`, out)
+	assert.Regexp(t, `<input class="control" id="subject" type="text" lang="fr" dir="ltr" name="subject" value="Redefinição de senha"`, out)
+	assert.Regexp(t, `<input class="control" id="buttonLabel" type="text" lang="fr" dir="ltr" name="buttonLabel" value="Redefinir senha"`, out)
 	assert.Contains(t, out, ">Olá {{name}},\n\n{{button}}\n\n{{link}}</textarea>")
 	assert.Contains(t, out, `data-placeholder="link" data-in-subject="false"`)
 	assert.Contains(t, out, `data-placeholder="app_name" data-in-subject="true"`)
 	assert.Equal(t, 5, strings.Count(out, `data-placeholder="`), "a button for each placeholder the email offers")
-	assert.Regexp(t, `(?s)data-placeholder="link"[^>]*>\s*<span class="font-mono">\{\{link\}\}</span>\s*<span class="cell-secondary">obrigatório</span>`, out)
+	assert.Regexp(t, `(?s)data-placeholder="link"[^>]*>\s*<span class="font-mono"><bdi dir="ltr">\{\{link\}\}</bdi></span>\s*<span class="cell-secondary">obrigatório</span>`, out)
 	assert.NotRegexp(t, `(?s)data-placeholder="name"[^>]*>\s*<span class="font-mono">\{\{name\}\}</span>\s*<span class="cell-secondary">`, out)
 	assert.Contains(t, out, "**negrito**, *itálico*, [texto do link](endereço)")
 	assert.Contains(t, out, `src="/static/pages/email-template-editor.js`)
@@ -301,7 +301,7 @@ func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
 
 	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="emailTemplate-error">`)
 	assert.Contains(t, out, refusal)
-	assert.Regexp(t, `<input class="control" id="subject" type="text" name="subject" value="Clique {{link}}"[^>]*aria-describedby="emailTemplate-error subjectHint" aria-invalid="true" autofocus>`, out)
+	assert.Regexp(t, `<input class="control" id="subject" type="text" lang="fr" dir="ltr" name="subject" value="Clique {{link}}"[^>]*aria-describedby="emailTemplate-error subjectHint" aria-invalid="true" autofocus>`, out)
 	assert.NotRegexp(t, `<textarea[^>]*id="body"[^>]*aria-invalid`, out)
 	assert.Contains(t, out, ">Corpo</textarea>")
 }

@@ -138,7 +138,7 @@ func assertDefinedEmailsFollowTheRecipient(t *testing.T, locales []string, lang 
 			t.Run(locale+"/"+tc.email.ID, func(t *testing.T) {
 				message := renderDefinition(t, tc.email, locale, nil)
 				assert.Equal(t, tc.subject, message.Subject)
-				assert.Contains(t, message.HTML, `<html lang="`+lang+`">`)
+				assert.Contains(t, message.HTML, `<html lang="`+lang+`" dir="ltr">`)
 				assert.Contains(t, message.HTML, tc.sentence)
 				if tc.email == emailtemplate.VerificationCode {
 					assert.Contains(t, message.HTML, `">482915</p>`, "the code is drawn")

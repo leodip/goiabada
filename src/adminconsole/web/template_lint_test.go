@@ -9,7 +9,7 @@ import (
 	"github.com/leodip/goiabada/core/stylingcontract"
 )
 
-// The four rules below run in both servers and live once, in core/guard/template_lint.go, which
+// The three rules below run in both servers and live once, in core/guard/template_lint.go, which
 // carries each one's reasoning and the shared walk (#333). What stays here is this module's own
 // evidence for them and the FS they are held against: templateFS, the //go:embed set this binary
 // renders from. #105's check on the redirect URI and web origin cells was here too, until #120's
@@ -31,12 +31,6 @@ func TestTemplates_NoCSRFField(t *testing.T) {
 	guard.AssertTemplatesNoCSRFField(t, templateFS, "template")
 }
 
-// TestTemplates_HTMLLangNotHardcoded guards the <html lang="en"> bug: page layouts must render the
-// lang attribute from the active locale. This module sends no email, so it has no email layout.
-func TestTemplates_HTMLLangNotHardcoded(t *testing.T) {
-	guard.AssertTemplatesHTMLLangNotHardcoded(t, templateFS, "template")
-}
-
 // TestTemplates_NewTabLinksSaySo holds every link on this server's pages that opens a new tab to
 // saying so to assistive technology, in built-in text: today the authenticator apps on the Account pages' two-factor setup page (#814 decision 13).
 func TestTemplates_NewTabLinksSaySo(t *testing.T) {
@@ -47,8 +41,13 @@ func TestTemplates_NewTabLinksSaySo(t *testing.T) {
 // accessibility rules a template can be held to unrendered, through
 // core/guard.AssertWellFormedTemplates, which carries each rule and its reasoning (#617). Each page
 // is read as served, in the layouts the handlers under ../internal render it in.
+// Its direction rules read what is monospace from the served main.css (#936).
 func TestTemplates_AreWellFormed(t *testing.T) {
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", nil)
+	css, err := staticFS.ReadFile("static/main.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the
@@ -60,6 +59,20 @@ func TestPages_NameOnlyClassesMainCSSDraws(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard.AssertClassesAreDrawn(t, css, nil, templateFS)
+}
+
+// TestMainCSS_NamesNoPhysicalSide holds the served main.css, ui.css and every utility a template or
+// a script names, to logical sides, through core/guard.AssertNoPhysicalSides, so a page mirrors in a
+// right-to-left language: a side with no logical form inside the browser floor is written as a rule
+// for each direction (#936).
+func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
+	css, err := staticFS.ReadFile("static/main.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.AssertNoPhysicalSides(t, css, []guard.PhysicalSide{
+		{Selector: ".spinner", Property: "border-right-color", Reason: "the spinner's transparent arc turns, so it stands on no side"},
+	})
 }
 
 // TestTemplates_KeepTheStylingContract holds this server's end-user pages to the styling contract,

@@ -98,7 +98,7 @@ func findNamedClasses(fsys fs.FS, outOfScope []string, listed map[string]bool) (
 			return nil
 		}
 		for _, entry := range outOfScope {
-			if matchesTemplateList(p, []string{entry}) {
+			if p == entry || (strings.HasSuffix(entry, "/") && strings.HasPrefix(p, entry)) {
 				listed[entry] = true
 				return nil
 			}
@@ -121,7 +121,7 @@ func findNamedClasses(fsys fs.FS, outOfScope []string, listed map[string]bool) (
 // pageClasses reads the classes of every class attribute in a page, each tree of the file walked as
 // the markup guard walks it, a class read once wherever two trees reach the same attribute.
 func pageClasses(path, src string) ([]namedClass, error) {
-	set := newTemplateSet("", map[string]string{path: src}, nil, nil)
+	set := newTemplateSet("", map[string]string{path: src}, nil)
 	f := set.files[path]
 	if f.err != nil {
 		return nil, errs.Wrapf(f.err, "%s does not parse", path)

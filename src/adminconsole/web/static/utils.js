@@ -25,14 +25,51 @@ function t(key) {
   return i18nStrings()[key] || key;
 }
 
+// The scripts written right to left whose letters make a value a right-to-left one, the scripts
+// core/i18n's rightToLeftScripts names: a letter of one of them, and not a digit, such as an
+// Arabic-Indic one. Yezidi is its block, U+10E80 to U+10EBF, since its script name is newer than the
+// ES2020 syntax cap.
+const RIGHT_TO_LEFT_LETTER = /(?=\p{L})[\p{Script=Adlam}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Mandaic}\p{Script=Mende_Kikakui}\p{Script=Nko}\p{Script=Hanifi_Rohingya}\p{Script=Samaritan}\p{Script=Syriac}\p{Script=Thaana}\u{10E80}-\u{10EBF}]/u;
+
+// isolateInSentence is the text a catalog sentence substitutes for one of its string values, by the
+// rule core/i18n's T follows (#936 decision 2). In a right-to-left page, the html element's dir
+// being rtl, a non-empty value is wrapped in U+2068 FIRST STRONG ISOLATE when it holds a
+// right-to-left letter, so a name in Arabic keeps its own direction, and in U+2066 LEFT-TO-RIGHT
+// ISOLATE otherwise, so an address or a phone number holds together left to right, either closed by
+// U+2069 POP DIRECTIONAL ISOLATE. In a left-to-right page it is the value as given.
+function isolateInSentence(text) {
+  if (text === "" || document.documentElement.dir !== "rtl") {
+    return text;
+  }
+  const open = RIGHT_TO_LEFT_LETTER.test(text) ? "\u2068" : "\u2066";
+  return open + text + "\u2069";
+}
+
+// isolatedText is value drawn as text in a <bdi>, as the templates draw a value in a row, a cell or
+// a line: with dir "ltr" it reads left to right, as an identifier, a scope, a URL or an email does,
+// and with no dir it takes the direction of its first strong letter, as a name or a description
+// does; either way its cell or line stays aligned with the page (#936 decisions 3 and 4).
+function isolatedText(value, dir) {
+  const bdi = document.createElement("bdi");
+  if (dir) {
+    bdi.dir = dir;
+  }
+  bdi.textContent = value;
+  return bdi;
+}
+
 // tFormat substitutes {{name}} placeholders in the catalog value with the
 // supplied params. Plain string-replace — does NOT HTML-escape values, so its
-// result is text: show it as text, or use dialogMarkupFormat for a dialog.
+// result is text: show it as text, or use dialogMarkupFormat for a dialog. In a
+// right-to-left page each string value is isolated (isolateInSentence); a number
+// is substituted as it is.
 function tFormat(key, params) {
   let s = t(key);
   if (params) {
     for (const k in params) {
-      s = s.split("{{" + k + "}}").join(String(params[k]));
+      const value = params[k];
+      const text = typeof value === "string" ? isolateInSentence(value) : String(value);
+      s = s.split("{{" + k + "}}").join(text);
     }
   }
   return s;
@@ -180,11 +217,14 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
 
   // dialogMarkupFormat is dialogMarkup for a client-side catalog sentence: it substitutes the
   // {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
-  // sentence's own markup (#120).
+  // sentence's own markup (#120). In a right-to-left page each string value is isolated after it
+  // is escaped, as tFormat isolates it, and a number is substituted as it is (#936 decision 2).
   function dialogMarkupFormat(key, params) {
     let html = t(key);
     for (const name in params) {
-      html = html.split("{{" + name + "}}").join(escapeHtml(params[name]));
+      const escaped = escapeHtml(params[name]);
+      const text = typeof params[name] === "string" ? isolateInSentence(escaped) : escaped;
+      html = html.split("{{" + name + "}}").join(text);
     }
     return seal(html);
   }
@@ -439,13 +479,21 @@ function setUpSearchableSelects() {
   document.querySelectorAll("select[data-searchable]").forEach(makeSearchable);
 }
 
+// searchableText folds a searchable option's text, or text a person or a fill put in its field, to
+// the form the list is searched in: accents and case aside, and without the characters U+2066 to
+// U+2069 that a right-to-left catalog puts around an option's calling code, zone or language tag
+// (i18n.Isolate), which nobody types: "البرازيل (\u2066+55\u2069)" is found by
+// "(+55)" and named by "البرازيل (+55)".
+function searchableText(text) {
+  return text.replace(/[\u2066-\u2069]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 // searchableName folds a searchable option's text, or text a person or a fill put in its field, to
-// the form names are compared in: accents and case aside, and without a leading flag and any dash
-// after it, since a country reads "🇵🇹 Portugal" and a phone country "🇵🇹 - Portugal (+351)" while
-// a person, or a browser, writes "Portugal". A flag is a pair of regional indicator symbols.
+// the form names are compared in: searchableText's, and without a leading flag and any dash after
+// it, since a country reads "🇵🇹 Portugal" and a phone country "🇵🇹 - Portugal (+351)" while a
+// person, or a browser, writes "Portugal". A flag is a pair of regional indicator symbols.
 function searchableName(text) {
-  return text.trim().replace(/^(?:\uD83C[\uDDE6-\uDDFF]){2}\s*(?:[-–—]\s*)?/, "")
-    .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return searchableText(text).trim().replace(/^(?:\uD83C[\uDDE6-\uDDFF]){2}\s*(?:[-–—]\s*)?/, "");
 }
 
 // namedOption returns the index of the first of a searchable list's options, each {value, text,
@@ -515,9 +563,6 @@ function isCompositionKey(event) {
 }
 
 function makeSearchable(select) {
-  const fold = function (text) {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  };
   const id = select.id;
   const listId = id + "-options";
   const label = document.querySelector('label[for="' + id + '"]');
@@ -571,7 +616,7 @@ function makeSearchable(select) {
     item.setAttribute("role", "option");
     item.textContent = option.textContent.trim();
     list.appendChild(item);
-    return { option: option, item: item, key: fold(item.textContent) };
+    return { option: option, item: item, key: searchableText(item.textContent) };
   });
   const blank = entries.find(function (entry) {
     return entry.option.value === "";
@@ -617,7 +662,7 @@ function makeSearchable(select) {
 
   function filter() {
     setActive(-1);
-    const query = fold(input.value.trim());
+    const query = searchableText(input.value).trim();
     shown = entries.filter(function (entry) {
       const match = query === "" || entry.key.includes(query);
       entry.item.hidden = !match;

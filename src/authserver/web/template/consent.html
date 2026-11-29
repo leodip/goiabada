@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "consent.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "consent.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}consent{{end}}
 {{define "head"}}{{end}}
 
@@ -9,13 +9,13 @@
   <img class="auth-client-logo" src="{{ .clientLogoUrl }}" alt="" data-hide-on-error>
   {{ end }}
   {{ if .clientName }}
-  <p class="auth-client-name">{{ .clientName }}</p>
+  <p class="auth-client-name"><bdi>{{ .clientName }}</bdi></p>
   {{ end }}
   {{ if .clientDescription }}
-  <p class="auth-client-description">{{ .clientDescription }}</p>
+  <p class="auth-client-description"><bdi>{{ .clientDescription }}</bdi></p>
   {{ end }}
   {{ if .clientWebsiteUrl }}
-  <a class="text-link text-sm" href="{{ .clientWebsiteUrl }}" target="_blank" rel="noopener noreferrer">{{ .clientWebsiteUrl }}<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>
+  <a class="text-link text-sm" href="{{ .clientWebsiteUrl }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ .clientWebsiteUrl }}</bdi><span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>
   {{ end }}
 </div>
 {{ end }}
@@ -41,7 +41,7 @@
         <input type="checkbox" id="consent{{ $i }}" name="consent{{ $i }}" checked>
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label">{{ .Description }}</span>
-          <span class="code-hint">{{ .Scope }}</span>
+          <span class="code-hint" dir="ltr">{{ .Scope }}</span>
         </span>
       </label>
       {{ end }}

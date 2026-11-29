@@ -59,7 +59,7 @@ func TestRender_AdminSettingsAuditLogViewer(t *testing.T) {
 	// Each event names its request id, localized: pt-BR, like every other page in this package.
 	// The id links to that request's events, as one query parameter whatever it holds, and an entry
 	// written off a request names none.
-	assert.Contains(t, out, `Id da requisição: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" `+
+	assert.Contains(t, out, `Id da requisição: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" `+
 		`href="/admin/settings/audit-log-viewer?requestId=host%2fPpg6bHPK5f-000012">host/Ppg6bHPK5f-000012`+
 		`<span class="sr-only"> – mostrar todos os eventos desta requisição</span></a>`)
 	assert.Contains(t, out, `href="/admin/settings/audit-log-viewer?requestId=x%22%3e%3cb%3ey%3c%2fb%3e%26page%3d9">`+
@@ -67,11 +67,11 @@ func TestRender_AdminSettingsAuditLogViewer(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(out, "Id da requisição: <a"), "the entry written off a request names no id")
 
 	// An event's name may break after each underscore, and nowhere else.
-	assert.Contains(t, out, ">revoked_<wbr>user_<wbr>auth_<wbr>state</span>")
+	assert.Contains(t, out, "><bdi dir=\"ltr\">revoked_<wbr>user_<wbr>auth_<wbr>state</bdi></span>")
 
 	// The details as keys and values, a value's markup escaped; an empty object says so.
-	assert.Contains(t, out, `<dt class="shrink-0 font-semibold">email</dt><dd class="min-w-0 wrap-anywhere">alice@example.com</dd>`)
-	assert.Contains(t, out, `<dd class="min-w-0 wrap-anywhere">&lt;b&gt;x&lt;/b&gt;</dd>`)
+	assert.Contains(t, out, `<dt class="shrink-0 font-semibold"><bdi dir="ltr">email</bdi></dt><dd class="min-w-0 wrap-anywhere"><bdi>alice@example.com</bdi></dd>`)
+	assert.Contains(t, out, `<dd class="min-w-0 wrap-anywhere"><bdi>&lt;b&gt;x&lt;/b&gt;</bdi></dd>`)
 	assert.NotContains(t, out, "<b>x</b>")
 	assert.Equal(t, 2, strings.Count(out, `<span class="text-ink-muted">Nenhum</span>`))
 
@@ -90,7 +90,7 @@ func TestRender_AdminSettingsAuditLogViewer(t *testing.T) {
 	// The text a reader sees is localized, in pt-BR's layout; the <time> element's datetime
 	// attribute is the machine value the HTML element defines and stays RFC3339 under every
 	// locale, which is what a later localization sweep must not "finish" (#373, decision 11).
-	assert.Contains(t, out, `<time datetime="2026-09-12T10:00:00Z">12/09/2026 10:00</time>`)
+	assert.Contains(t, out, `<time dir="ltr" datetime="2026-09-12T10:00:00Z">12/09/2026 10:00</time>`)
 	assert.NotContains(t, out, ">2026-09-12T10:00:00Z<",
 		"the ISO string is the attribute, never the text the page shows")
 
@@ -132,7 +132,7 @@ func TestRender_AdminSettingsKeysLocalizesTheCreatedAtCell(t *testing.T) {
 		}},
 	})
 
-	assert.Contains(t, out, `<td data-label="Criada">16/09/2026 12:00</td>`, "the created-at cell is not localized")
+	assert.Contains(t, out, `<td data-label="Criada"><bdi dir="ltr">16/09/2026 12:00</bdi></td>`, "the created-at cell is not localized")
 	assert.NotContains(t, out, "16 Sep 2026", "an English month name is what the old layout produced")
 }
 
@@ -168,9 +168,9 @@ func TestRender_AdminSettingsAuditLogViewerNamesEachRowsUsers(t *testing.T) {
 		"auditLogsInDatabase": true,
 	})
 
-	assert.Contains(t, out, `Usuário: <a class="text-link inline-block font-mono" href="/admin/settings/audit-log-viewer?userId=42">42`+
+	assert.Contains(t, out, `Usuário: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=42">42`+
 		`<span class="sr-only"> – mostrar todos os eventos sobre este usuário ou feitos por ele</span></a>`)
-	assert.Contains(t, out, `Feito por: <a class="text-link inline-block font-mono" href="/admin/settings/audit-log-viewer?userId=7">7`+
+	assert.Contains(t, out, `Feito por: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=7">7`+
 		`<span class="sr-only"> – mostrar todos os eventos sobre este usuário ou feitos por ele</span></a>`)
 	assert.Equal(t, 2, strings.Count(out, "Usuário: <a"), "the row about no user names none")
 	assert.Equal(t, 1, strings.Count(out, "Feito por: <a"), "only the row made with a user's token names who acted")

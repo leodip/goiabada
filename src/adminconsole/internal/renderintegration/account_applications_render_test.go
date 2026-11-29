@@ -24,7 +24,7 @@ func applicationRows(t *testing.T, out string) []string {
 // scopeHints is the scopes a fragment of a row lists, in order, each the code-hint under its words.
 func scopeHints(fragment string) []string {
 	var scopes []string
-	for _, m := range regexp.MustCompile(`<span class="code-hint">([^<]*)</span>`).FindAllStringSubmatch(fragment, -1) {
+	for _, m := range regexp.MustCompile(`<span class="code-hint" dir="ltr">([^<]*)</span>`).FindAllStringSubmatch(fragment, -1) {
 		scopes = append(scopes, m[1])
 	}
 	return scopes

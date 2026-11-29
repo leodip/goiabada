@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.draft" }} – {{ .doc.Title }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.draft" }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/legal-document-preview.js" }}" defer></script>
@@ -41,10 +41,10 @@
       <div class="field">
         <label class="field-label" for="shortName">{{ T $.ctx "adminconsole.admin_legal_documents.common.field_short_name" }}</label>
         {{ if or .shortNameFixed .doc.Retired }}
-        <input class="control control-mono" id="shortName" type="text" value="{{ .shortName }}" readonly aria-describedby="shortNameHint">
+        <input class="control control-mono" id="shortName" type="text" dir="ltr" value="{{ .shortName }}" readonly aria-describedby="shortNameHint">
         <p class="field-hint" id="shortNameHint">{{ T $.ctx "adminconsole.admin_legal_documents.draft.short_name_fixed_hint" }}</p>
         {{ else }}
-        <input class="control control-mono" id="shortName" type="text" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}draft-error {{ end }}{{ end }}shortNameHint"
+        <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}draft-error {{ end }}{{ end }}shortNameHint"
           {{- if .error }}{{ if eq .errorField "shortName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="shortNameHint">{{ T $.ctx "adminconsole.admin_legal_documents.common.short_name_hint" }}</p>
         {{ end }}
@@ -57,7 +57,7 @@
       </div>
       <div class="field">
         <label class="field-label" for="markdown">{{ T $.ctx "adminconsole.admin_legal_documents.draft.field_markdown" }}</label>
-        <textarea class="control control-mono" id="markdown" name="markdown" rows="20" spellcheck="true"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "markdown" }}draft-error {{ end }}{{ end }}markdownHint"
+        <textarea class="control control-mono" id="markdown" dir="auto" name="markdown" rows="20" spellcheck="true"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "markdown" }}draft-error {{ end }}{{ end }}markdownHint"
           {{- if .error }}{{ if eq .errorField "markdown" }} aria-invalid="true" autofocus{{ end }}{{ end }}>{{ .markdown }}</textarea>
         <p class="field-hint" id="markdownHint">{{ T $.ctx "adminconsole.admin_legal_documents.draft.markdown_hint" }}</p>
       </div>
@@ -76,7 +76,7 @@
         <p class="field-hint">{{ T $.ctx "adminconsole.admin_legal_documents.common.preview_hint" }}</p>
       </div>
       <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
-      <div class="legal-text" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="markdown"></div>
+      <div class="legal-text" dir="auto" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="markdown"></div>
     </div>
   </section>
 </div>

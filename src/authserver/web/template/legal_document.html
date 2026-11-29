@@ -1,4 +1,4 @@
-{{define "title"}}{{ .documentTitle }} – {{ .appName }}{{end}}
+{{define "title"}}{{ Isolate $.ctx .documentTitle }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}legal-document{{end}}
 {{define "head"}}{{end}}
 
@@ -7,8 +7,8 @@
      version says it is no longer in effect and links the current one. Reached from a sign-in, every
      link names that sign-in, so each version is drawn in its client's brand (#812). */}}
 {{define "body"}}
-<h1 class="auth-title">{{ .documentTitle }}</h1>
-<p class="auth-lead" id="legal-document-version">{{ T $.ctx "legal_documents.page.version" "version" .versionNumber }} · {{ T $.ctx "legal_documents.page.published" }} <time datetime="{{ .publishedAt }}">{{ .publishedAt }}</time></p>
+<h1 class="auth-title"><bdi>{{ .documentTitle }}</bdi></h1>
+<p class="auth-lead" id="legal-document-version">{{ T $.ctx "legal_documents.page.version" "version" .versionNumber }} · {{ T $.ctx "legal_documents.page.published" }} <time dir="ltr" datetime="{{ .publishedAt }}">{{ .publishedAt }}</time></p>
 
 {{ if not .isCurrent }}
 <div class="notice notice-note mb-6" id="legal-document-superseded">
@@ -17,7 +17,7 @@
 </div>
 {{ end }}
 
-<div class="legal-text">{{ .documentHTML }}</div>
+<div class="legal-text" dir="auto">{{ .documentHTML }}</div>
 
 <h2 class="auth-section-title">{{ T $.ctx "legal_documents.page.versions" }}</h2>
 <ul class="legal-links" id="legal-document-versions">

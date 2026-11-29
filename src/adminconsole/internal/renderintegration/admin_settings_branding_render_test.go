@@ -56,15 +56,15 @@ func TestRender_AdminSettingsBrandingListMarksTheDefault(t *testing.T) {
 	assert.NotContains(t, out, "/admin/settings/ui-theme")
 
 	assert.Contains(t, out, `href="/admin/settings/branding/new"`)
-	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/branding/4/edit">&lt;b&gt;Autumn&lt;/b&gt;</a>`)
-	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/branding/5/edit">Default</a>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/branding/4/edit"><bdi>&lt;b&gt;Autumn&lt;/b&gt;</bdi></a>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/branding/5/edit"><bdi>Default</bdi></a>`)
 	assert.NotContains(t, out, "<b>Autumn</b>", "a brand's name is text")
 	assert.Contains(t, out, ">Escuro</td>")
 	assert.Contains(t, out, ">Ameixa</span></td>")
 
 	// The default is marked, once, and is the one brand with no Delete.
-	assert.Equal(t, 1, strings.Count(out, `<span class="tag tag-note ml-1">Padrão</span>`))
-	assert.Regexp(t, `branding/5/edit">Default</a>\s*<span class="tag tag-note ml-1">Padrão</span>`, out)
+	assert.Equal(t, 1, strings.Count(out, `<span class="tag tag-note ms-1">Padrão</span>`))
+	assert.Regexp(t, `branding/5/edit"><bdi>Default</bdi></a>\s*<span class="tag tag-note ms-1">Padrão</span>`, out)
 	assert.Contains(t, out, `href="/admin/settings/branding/4/delete"`)
 	assert.NotContains(t, out, `href="/admin/settings/branding/5/delete"`)
 }
@@ -87,7 +87,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheSwatchesFromThePalettes(t *test
 		"clientsNote":     "1 cliente usa esta marca.",
 	})
 
-	assert.Contains(t, out, `<h1 class="page-title">Autumn</h1>`)
+	assert.Contains(t, out, `<h1 class="page-title"><bdi>Autumn</bdi></h1>`)
 	assert.Contains(t, out, `value="Autumn"`)
 
 	// Appearance and theme are option cards, the stored ones checked.
@@ -222,7 +222,7 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	// (#812 decision 3).
 	assert.Contains(t, out, `<p class="page-lead">A marca será excluída. 2 clientes a usam. Eles passarão para a marca padrão, Default.</p>`) //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 	assert.NotContains(t, out, "Nenhuma página")
-	assert.Contains(t, out, "<dd>Autumn</dd>")
+	assert.Contains(t, out, "<dd><bdi>Autumn</bdi></dd>")
 	assert.Contains(t, out, "<dd>Escuro</dd>")
 	assert.Contains(t, out, "<dd>Ameixa</dd>")
 	assert.Contains(t, out, `<input class="control" id="name" type="text" name="name" value=""`)
@@ -318,11 +318,11 @@ func TestRender_AdminSettingsBrandingFormDrawsThePreview(t *testing.T) {
 				// A refused sign-in, in the sign-in page's own words: the app name, the title, the
 				// lead, the missing password said in a danger notice, the address filled, the
 				// password marked invalid with no error line, Cancel beside Sign in, and the link.
-				assert.Contains(t, sample, `<p class="auth-brand">Test</p>`)
+				assert.Contains(t, sample, `<p class="auth-brand"><bdi>Test</bdi></p>`)
 				assert.Contains(t, sample, `<p class="auth-title">Entrar</p>`)
 				assert.Contains(t, sample, `<p class="auth-lead">Digite seu e-mail e sua senha para continuar.</p>`)
 				assert.Regexp(t, `(?s)<div class="notice notice-danger">\s*<svg[^>]*>.*</svg>\s*<p>A senha é obrigatória\.</p>`, sample)
-				assert.Regexp(t, `<span class="field-label">E-mail</span>\s*<span class="control">alex@example\.com</span>`, sample)
+				assert.Regexp(t, `<span class="field-label">E-mail</span>\s*<span class="control" dir="ltr">alex@example\.com</span>`, sample)
 				assert.Regexp(t, `<span class="field-label">Senha</span>\s*<span class="control" aria-invalid="true"></span>`, sample)
 				assert.Contains(t, sample, `<span class="text-link">Esqueceu sua senha?</span>`)
 				assert.NotContains(t, sample, "field-error", "a sign-in page draws no error line under a field")
@@ -346,7 +346,7 @@ func TestRender_AdminSettingsBrandingFormDrawsThePreview(t *testing.T) {
 					`(?s)<span class="link-row brand-sample-hover">\s*<svg[^>]*>.*?</svg>\s*<span class="link-row-text">\s*` +
 						`<span class="link-row-title">Sua conta</span>\s*<span class="link-row-hint">Perfil, e-mail e senha</span>\s*</span>\s*<svg[^>]*>.*?</svg>\s*</span>`,
 					`<span class="nav-link" aria-current="page">Sessões</span>`,
-					`<span class="control brand-sample-focus">alex@example\.com</span>`,
+					`<span class="control brand-sample-focus" dir="ltr">alex@example\.com</span>`,
 					`<div class="brand-sample-buttons">\s*<span class="button button-sm button-primary">Salvar</span>\s*` +
 						`<span class="button button-sm button-primary brand-sample-hover">Salvar</span>\s*` +
 						`<span class="button button-sm button-danger">Excluir</span>\s*` +
@@ -823,8 +823,8 @@ func TestRender_AdminSettingsBrandingSampleHasARoomForTheFooter(t *testing.T) {
 			`<ul class="brand-footer-links" hidden></ul>\s*`+
 			`<p class="brand-footer-contact" hidden>\s*`+
 			`<span>Precisa de ajuda\?</span>\s*`+
-			`<span class="brand-footer-link" data-brand-sample-contact="email" hidden></span>\s*`+
-			`<span class="brand-footer-link" data-brand-sample-contact="phone" hidden></span>\s*`+
+			`<span class="brand-footer-link" dir="ltr" data-brand-sample-contact="email" hidden></span>\s*`+
+			`<span class="brand-footer-link" dir="ltr" data-brand-sample-contact="phone" hidden></span>\s*`+
 			`<span class="brand-footer-link" data-brand-sample-contact="url" hidden>Página de suporte</span>\s*`+
 			`</p>\s*</div>\s*</div>\s*$`, sample, "the %s sample's footer, under its card", mode)
 		assert.NotContains(t, sample, "Privacy", "the script draws the links")

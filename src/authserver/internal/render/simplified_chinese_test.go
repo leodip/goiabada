@@ -103,7 +103,7 @@ func TestSimplifiedChinese_ARecipientReadingTraditionalChineseGetsEnglish(t *tes
 			require.NoError(t, err)
 
 			assert.Equal(t, "Password reset", message.Subject)
-			assert.Contains(t, message.HTML, `<html lang="en">`)
+			assert.Contains(t, message.HTML, `<html lang="en" dir="ltr">`)
 			assert.Contains(t, message.HTML, "Hello Ana,")
 			assert.NotContains(t, message.HTML, "您好")
 		})

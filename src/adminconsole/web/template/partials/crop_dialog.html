@@ -3,17 +3,21 @@
      titled title, its buttons cancel and confirm. The cropper fills #cropArea; the sliders below
      it do what dragging does, for a keyboard or a single tap: zoom, move the crop left and right
      and up and down, and with free set, for a crop of any shape, its width and height.
-     image-upload.js enables them, and the confirm button, once the image is ready. */ -}}
+     image-upload.js enables them, and the confirm button, once the image is ready. A picture's left
+     is its left in any language (#936 decision 9): the crop area and the left-right slider are left
+     to right, so in a right-to-left page the cropper still draws its frame on the picture and the
+     thumb moved left still moves the crop left. The other sliders, the labels and the buttons follow
+     the page. */ -}}
 {{- $ctx := index . 0 }}
 <dialog class="dialog dialog-wide" id="cropDialog" aria-labelledby="cropDialogTitle">
   <div class="dialog-panel">
     <h2 class="dialog-title" id="cropDialogTitle">{{ index . 1 }}</h2>
-    <div class="crop-area" id="cropArea"></div>
+    <div class="crop-area" id="cropArea" dir="ltr"></div>
     <div class="crop-controls">
       <label class="field-label" for="cropZoom">{{ T $ctx "adminconsole.image_crop.zoom" }}</label>
       <input class="crop-slider" id="cropZoom" type="range" min="0" max="100" step="1" value="0" disabled>
       <label class="field-label" for="cropX">{{ T $ctx "adminconsole.image_crop.left_right" }}</label>
-      <input class="crop-slider" id="cropX" type="range" min="0" max="100" step="1" value="50" disabled>
+      <input class="crop-slider" id="cropX" dir="ltr" type="range" min="0" max="100" step="1" value="50" disabled>
       <label class="field-label" for="cropY">{{ T $ctx "adminconsole.image_crop.up_down" }}</label>
       <input class="crop-slider" id="cropY" type="range" min="0" max="100" step="1" value="50" disabled>
       {{- if index . 4 }}

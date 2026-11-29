@@ -355,7 +355,9 @@ func TestUtilsJS_DialogMarkupEscapesEveryValue(t *testing.T) {
 		reads []string
 	}{
 		{"dialogMarkup", "values", []string{"escapeHtml(values[", "values.length"}},
-		{"dialogMarkupFormat", "params", []string{"escapeHtml(params[", "in params)"}},
+		// typeof reads a value's type, not the value: a string one is isolated after it is
+		// escaped, in a right-to-left page (#936 decision 2).
+		{"dialogMarkupFormat", "params", []string{"escapeHtml(params[", "in params)", "typeof params["}},
 	} {
 		params, body, ok := functionBody(content, b.fn)
 		if !ok {

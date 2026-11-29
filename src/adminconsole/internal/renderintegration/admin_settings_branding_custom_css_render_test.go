@@ -59,7 +59,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheCustomCSSField(t *testing.T) {
 	const css = "\n/* <b> & \"quotes\" </style> */\nbody[data-page=\"sign-in\"] > .auth-card {\n  border: 2px solid var(--color-brand);\n}\n"
 	form := renderCustomCSSForm(t, "en", css, "")
 
-	assert.Equal(t, `<textarea class="control control-mono" id="customCss" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="customCssHint customCssPreviewNote">`+
+	assert.Equal(t, `<textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="customCssHint customCssPreviewNote">`+
 		"\n\n/* &lt;b&gt; &amp; &#34;quotes&#34; &lt;/style&gt; */\nbody[data-page=&#34;sign-in&#34;] &gt; .auth-card {\n  border: 2px solid var(--color-brand);\n}\n</textarea>",
 		customCSSTextarea(t, form))
 
@@ -88,7 +88,7 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedCustomCSS(t *testing.T) 
 	form := renderCustomCSSForm(t, "en", ".a {}\n@import \"x.css\";\n", "customCss")
 
 	assert.True(t, strings.HasPrefix(customCSSTextarea(t, form),
-		`<textarea class="control control-mono" id="customCss" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="brand-error customCssHint customCssPreviewNote" aria-invalid="true" autofocus>`+"\n.a {}\n@import &#34;x.css&#34;;\n</textarea>"))
+		`<textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="brand-error customCssHint customCssPreviewNote" aria-invalid="true" autofocus>`+"\n.a {}\n@import &#34;x.css&#34;;\n</textarea>"))
 	assert.Equal(t, 1, strings.Count(form, `aria-invalid="true"`))
 	assert.Equal(t, 1, strings.Count(form, "autofocus"))
 

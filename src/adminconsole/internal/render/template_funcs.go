@@ -16,8 +16,8 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// This file is one of two. The auth server's copy declares the four entries its templates call --
-// T, Lang, args and versionComment -- and the twenty-five below include those four. The one map
+// This file is one of two. The auth server's copy declares the six entries its templates call --
+// T, Lang, Dir, Isolate, args and versionComment -- and the twenty-nine below include those six. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -163,6 +163,22 @@ var templateFuncMap = template.FuncMap{
 	// refusal in that page's dialog is in the page's language whatever the browser or the profile
 	// says (#559 decisions 3 and 7).
 	"Lang": i18n.CatalogTag,
+	// Dir is the direction the language Lang names is read in, rtl or ltr, for the <html dir="...">
+	// attribute beside lang, so a page drawn in a right-to-left language lays out right to left
+	// (#936).
+	"Dir": func(ctx context.Context) string {
+		return i18n.Direction(i18n.CatalogTag(ctx))
+	},
+	// DirectionOf is the direction the language tag names is read in, rtl or ltr, for text the page
+	// shows in a named language other than its own, beside that language's lang: the email template
+	// editor's fields and previews, written in the language being edited whatever the console's,
+	// and the brand editor's footer link label of each language (#936 decision 6).
+	"DirectionOf": i18n.Direction,
+	// Isolate writes a value where markup such as <bdi> cannot go, a page's <title> or an
+	// attribute, by T's rule for an interpolated value: isolated in a right-to-left page, as it is in
+	// a left-to-right one (#936 decisions 2 and 3):
+	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
+	"Isolate": i18n.Isolate,
 
 	// DateTime renders an instant as an absolute date and time in the active
 	// locale's numeric layout, which lives in the catalog because Go's

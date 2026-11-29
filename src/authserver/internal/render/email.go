@@ -87,7 +87,8 @@ func (h *Renderer) RenderEmailSample(r *http.Request, email *emailtemplate.Email
 
 // drawEmail draws email in lang with text and values, whose app name is the settings', inside the
 // email layout, which writes the frame inline from brand's look, and marks the email with the
-// language its text is written in.
+// language its text is written in and that language's direction, the values of a right-to-left one
+// set apart by theirs.
 func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, lang string, text emailtemplate.Text,
 	values emailtemplate.Values, brand PageBrand) (emailtemplate.Message, error) {
 	settings, ok := reqctx.SettingsFrom(ctx)
@@ -106,11 +107,14 @@ func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, la
 	if err != nil {
 		return emailtemplate.Message{}, err
 	}
+	dir := i18n.Direction(lang)
 	var buf bytes.Buffer
 	err = frameSet.templ.ExecuteTemplate(&buf, filepath.Base(emailLayout), map[string]interface{}{
 		"ctx":             ctx,
 		"appName":         settings.AppName,
 		"emailLang":       lang,
+		"emailDir":        dir,
+		"emailAlign":      emailAlign[dir],
 		"emailKeepsWords": keepsWordsWhole(lang),
 		"emailFrame":      frame,
 		"emailSubject":    rendered.Subject,
@@ -121,6 +125,15 @@ func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, la
 	}
 	return emailtemplate.Message{Subject: rendered.Subject, HTML: buf.String()}, nil
 }
+
+// emailAlign is the side the card's text is aligned to in an email of each direction, written as the
+// physical side, since Outlook for Windows, Yahoo and AOL ignore text-align: start (#936 decision 5).
+var emailAlign = map[string]string{"ltr": "left", "rtl": "right"}
+
+// emailFuncMap is what the email layout calls beyond a page's functions: ValueDir, the direction a
+// right-to-left email sets a value apart in, "rtl" for one holding a right-to-left letter and "ltr"
+// for any other (#936 decision 5).
+var emailFuncMap = template.FuncMap{"ValueDir": i18n.ValueDirection}
 
 // keepsWordsWhole answers whether text in lang, one of the built-in emails' languages, breaks a
 // line at a space alone, which the email layout writes on the body's cell as word-break: keep-all:
@@ -135,7 +148,7 @@ func keepsWordsWhole(lang string) bool {
 // email is drawn and kept. What fills them, the subject and the body, is a value of each email's.
 func (h *Renderer) emailFrameSet() (*templateSet, error) {
 	return h.sets.get(emailLayout, func() (*templateSet, error) {
-		templ, err := template.New(filepath.Base(emailLayout)).Funcs(templateFuncMap).ParseFS(h.templateFS, emailLayout)
+		templ, err := template.New(filepath.Base(emailLayout)).Funcs(templateFuncMap).Funcs(emailFuncMap).ParseFS(h.templateFS, emailLayout)
 		if err != nil {
 			return nil, errs.Wrap(err, "unable to parse the email layout")
 		}

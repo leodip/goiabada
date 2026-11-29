@@ -1,11 +1,11 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_branding.delete.page_title" }} – {{ .brand.Name }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_branding.delete.page_title" }} – {{ Isolate $.ctx .brand.Name }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/branding"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.settings_branding" }}</a></p>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/branding"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.settings_branding" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_branding.delete.page_title" }}</h1>
     {{ if not .brand.IsDefault }}<p class="page-lead">{{ T $.ctx "adminconsole.admin_branding.delete.lead" }} {{ .clientsNote }}</p>{{ end }}
   </div>
@@ -46,7 +46,7 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.name" }}</dt>
-      <dd>{{ .brand.Name }}</dd>
+      <dd><bdi>{{ .brand.Name }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.appearance" }}</dt>
       <dd>{{ .brand.AppearanceName }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.theme" }}</dt>

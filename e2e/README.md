@@ -153,12 +153,13 @@ real proxy (`rfc9449/`, proofs signed by `lib/dpop.ts` with Node's built-in cryp
 itself where no page reaches it (`oauth/`), the Turnstile challenge on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,
-the main journeys by keyboard, and the focused field kept clear of the console's header). Every spec
-runs in Chromium; `tests/accessibility/focus-not-obscured.spec.ts`,
+every page in every translation and [right to left](#right-to-left), the main journeys by keyboard,
+and the focused field kept clear of the console's header). Every spec runs in Chromium;
+`tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
 `tests/admin-console/branding/preview.spec.ts` and `tests/admin-console/branding/font-and-logo.spec.ts`
 run in Firefox and WebKit too, as the `firefox` and `webkit` projects, since how a browser scrolls a
-focused field into view, how it restores a form after Back, and how it reads a font and picks a
-picture's source, is its engine's own code. They run eight at a time against an
+focused field into view, how it restores a form after Back, how it reads a font and picks a
+picture's source, and how it lays a page out right to left, is its engine's own code. They run eight at a time against an
 environment that stays up between runs, so every test keeps to these rules, which is what lets the
 suite run again and again without a reset:
 
@@ -198,6 +199,33 @@ suite run again and again without a reset:
   Pages of the test app and Mailpit are not watched. `tests/csp-violations.spec.ts` checks the watcher
   against pages of its own and needs no environment:
   `npx playwright test tests/csp-violations.spec.ts --project chromium --no-deps`.
+
+### Right to left
+
+No built-in language is read right to left until Arabic (#667), so no page the servers draw is. The
+suite draws them right to left anyway, in English: a browser context given `rewriteRightToLeft`
+(`lib/right-to-left.ts`) receives every page of the auth server and the admin console with
+`dir="rtl"` in place of the `dir="ltr"` its `<html>` carries, so the page is right to left from its
+first byte. English laid out right to left puts a sentence's full stop on its left; that is not a
+defect. What the servers write, the direction and the isolated values, is the Go tests'.
+
+- `tests/accessibility/right-to-left.spec.ts` and `right-to-left.system.ts` walk every page the
+  translations walk visits (`lib/translations-walk.ts`), right to left, at 320 pixels in the light
+  and the dark scheme, and hold each to the walk's fit check, `fitsIn`, which skips what lies wholly
+  beyond the edge a line starts from, where the console's closed drawer waits, on either side.
+- `tests/accessibility/right-to-left-components.spec.ts` checks the components in every engine: the
+  sidebar and its drawer at the right, the user menu inside the window, the current page's marker,
+  the pager's and a back link's arrows, a switch, a searchable select, a wrapped tab bar, a stacked
+  table, a left-to-right value in a cell and in a field, and the crop dialog, whose picture keeps its
+  own left and right.
+
+Playwright routes a navigation's first request and none of those a redirect leads to, so the rewrite
+answers a redirect as a page of its own that sends the browser on at once, with the redirect's
+cookies, and the browser's next request is rewritten too. Until it has, the tab shows that page: wait
+for what the next page shows, as for any navigation, before reading it. WebKit sends a request the
+route sees with no FormData body, so a test stops the rewrite (`stopRewritingRightToLeft`) before a
+page's script uploads a file; the page stays as it was drawn. A frame keeps the direction its server
+wrote, as the email template editor's preview, a document in the email's direction, must.
 
 ## Screenshots
 

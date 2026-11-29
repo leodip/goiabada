@@ -124,7 +124,7 @@ func TestRender_AdminSettingsBrandingListMarksFailingPairsAndDrawsTheColors(t *t
 		},
 	})
 
-	assert.Regexp(t, `branding/8/edit">Custom</a>\s*<span class="tag tag-caution ml-1">2 pares abaixo do mínimo de contraste</span>`, out)
+	assert.Regexp(t, `branding/8/edit"><bdi>Custom</bdi></a>\s*<span class="tag tag-caution ms-1">2 pares abaixo do mínimo de contraste</span>`, out)
 	assert.Equal(t, 1, strings.Count(out, "tag-caution"), "a brand with none is not marked")
 
 	rows := regexp.MustCompile(`(?s)<tr>.*?</tr>`).FindAllString(out, -1)

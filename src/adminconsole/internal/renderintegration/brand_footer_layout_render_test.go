@@ -54,13 +54,13 @@ func footersOf(out string) []string {
 // link, the number as a tel: link and the URL under "Support page".
 const (
 	threeLinksMarkup = `<ul class="brand-footer-links">` +
-		`<li><a class="brand-footer-link" href="https://acme.example/privacy" target="_blank" rel="noopener noreferrer">Privacy<span class="sr-only"> (opens in a new tab)</span></a></li>` +
-		`<li><a class="brand-footer-link" href="https://status.acme.example/" target="_blank" rel="noopener noreferrer">Status<span class="sr-only"> (opens in a new tab)</span></a></li>` +
-		`<li><a class="brand-footer-link" href="https://acme.example/" target="_blank" rel="noopener noreferrer">Acme<span class="sr-only"> (opens in a new tab)</span></a></li>` +
+		`<li><a class="brand-footer-link" href="https://acme.example/privacy" target="_blank" rel="noopener noreferrer"><bdi>Privacy</bdi><span class="sr-only"> (opens in a new tab)</span></a></li>` +
+		`<li><a class="brand-footer-link" href="https://status.acme.example/" target="_blank" rel="noopener noreferrer"><bdi>Status</bdi><span class="sr-only"> (opens in a new tab)</span></a></li>` +
+		`<li><a class="brand-footer-link" href="https://acme.example/" target="_blank" rel="noopener noreferrer"><bdi>Acme</bdi><span class="sr-only"> (opens in a new tab)</span></a></li>` +
 		`</ul>`
 	fullContactMarkup = `<p class="brand-footer-contact"><span>Need help?</span>` +
-		`<a class="brand-footer-link" href="mailto:help@acme.example">help@acme.example</a>` +
-		`<a class="brand-footer-link" href="tel:&#43;442079460958">&#43;442079460958</a>` +
+		`<a class="brand-footer-link" href="mailto:help@acme.example"><bdi dir="ltr">help@acme.example</bdi></a>` +
+		`<a class="brand-footer-link" href="tel:&#43;442079460958"><bdi dir="ltr">&#43;442079460958</bdi></a>` +
 		`<a class="brand-footer-link" href="https://acme.example/support" target="_blank" rel="noopener noreferrer">Support page<span class="sr-only"> (opens in a new tab)</span></a>` +
 		`</p>`
 )
@@ -132,11 +132,11 @@ func TestRender_TheConsolesFooterDrawsWhatTheBrandSets(t *testing.T) {
 		want  string
 	}{
 		{"links alone", footerBrand(footerLinks[1:2], "", "", ""), `<ul class="brand-footer-links">` +
-			`<li><a class="brand-footer-link" href="https://status.acme.example/" target="_blank" rel="noopener noreferrer">Status<span class="sr-only"> (opens in a new tab)</span></a></li></ul>`},
+			`<li><a class="brand-footer-link" href="https://status.acme.example/" target="_blank" rel="noopener noreferrer"><bdi>Status</bdi><span class="sr-only"> (opens in a new tab)</span></a></li></ul>`},
 		{"the address alone", footerBrand(nil, "help@acme.example", "", ""), `<p class="brand-footer-contact"><span>Need help?</span>` +
-			`<a class="brand-footer-link" href="mailto:help@acme.example">help@acme.example</a></p>`},
+			`<a class="brand-footer-link" href="mailto:help@acme.example"><bdi dir="ltr">help@acme.example</bdi></a></p>`},
 		{"the number alone", footerBrand(nil, "", "", "+14155550123"), `<p class="brand-footer-contact"><span>Need help?</span>` +
-			`<a class="brand-footer-link" href="tel:&#43;14155550123">&#43;14155550123</a></p>`},
+			`<a class="brand-footer-link" href="tel:&#43;14155550123"><bdi dir="ltr">&#43;14155550123</bdi></a></p>`},
 		{"the support page alone", footerBrand(nil, "", "https://help.acme.example/", ""), `<p class="brand-footer-contact"><span>Need help?</span>` +
 			`<a class="brand-footer-link" href="https://help.acme.example/" target="_blank" rel="noopener noreferrer">Support page<span class="sr-only"> (opens in a new tab)</span></a></p>`},
 	} {
@@ -186,8 +186,8 @@ func TestRender_TheConsolesFooterIsInThePagesLanguage(t *testing.T) {
 				footers := footersOf(out)
 				require.Len(t, footers, 1)
 				notice := `<span class="sr-only"> ` + tc.wantNotice + `</span>`
-				assert.Contains(t, footers[0], `rel="noopener noreferrer">`+tc.wantFirst+notice+`</a></li>`)
-				assert.Contains(t, footers[0], `rel="noopener noreferrer">Status`+notice+`</a></li>`, "a link with no label for the language takes its fallback")
+				assert.Contains(t, footers[0], `rel="noopener noreferrer"><bdi>`+tc.wantFirst+`</bdi>`+notice+`</a></li>`)
+				assert.Contains(t, footers[0], `rel="noopener noreferrer"><bdi>Status</bdi>`+notice+`</a></li>`, "a link with no label for the language takes its fallback")
 				assert.Contains(t, footers[0], `<span>`+tc.wantNeedHelp+`</span>`)
 				assert.Contains(t, footers[0], `rel="noopener noreferrer">`+tc.wantSupport+notice+`</a></p>`)
 			})
@@ -200,8 +200,8 @@ func TestRender_TheConsolesFooterIsInThePagesLanguage(t *testing.T) {
 // "50%41off" as "50Aoff".
 func TestRender_TheConsolesMailtoLinkEncodesTheAddress(t *testing.T) {
 	for _, tc := range []struct{ address, wantLink string }{
-		{"100%pure@acme.example", `<a class="brand-footer-link" href="mailto:100%25pure@acme.example">100%pure@acme.example</a>`},
-		{"50%41off@acme.example", `<a class="brand-footer-link" href="mailto:50%2541off@acme.example">50%41off@acme.example</a>`},
+		{"100%pure@acme.example", `<a class="brand-footer-link" href="mailto:100%25pure@acme.example"><bdi dir="ltr">100%pure@acme.example</bdi></a>`},
+		{"50%41off@acme.example", `<a class="brand-footer-link" href="mailto:50%2541off@acme.example"><bdi dir="ltr">50%41off@acme.example</bdi></a>`},
 	} {
 		footers := footersOf(renderConsolePage(t, homeConsolePage, footerBrand(nil, tc.address, "", "")))
 
@@ -228,6 +228,6 @@ func TestRender_TheConsolesFooterEscapesEveryValue(t *testing.T) {
 	assert.Contains(t, footers[0], `href="https://acme.example/terms?a=1&amp;b=2"`)
 	assert.Contains(t, footers[0], `&lt;b&gt;Terms&lt;/b&gt; &amp; &#34;more&#34;`)
 	assert.NotContains(t, footers[0], `href="javascript:`)
-	assert.Contains(t, footers[0], `&lt;i&gt;x&lt;/i&gt;@acme.example</a>`)
-	assert.Contains(t, footers[0], `&#43;1&lt;script&gt;</a>`)
+	assert.Contains(t, footers[0], `&lt;i&gt;x&lt;/i&gt;@acme.example</bdi></a>`)
+	assert.Contains(t, footers[0], `&#43;1&lt;script&gt;</bdi></a>`)
 }

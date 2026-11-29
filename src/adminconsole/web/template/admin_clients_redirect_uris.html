@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.redirect_uris" }} – {{ .client.ClientIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.redirect_uris" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 {{ if .client.CanManageRedirectURIs }}<script src="{{ asset "/static/pages/client-uri-list.js" }}" defer></script>{{ end }}
@@ -36,7 +36,7 @@
     <div class="field">
       <label class="field-label" for="redirectURI">{{ T $.ctx "adminconsole.admin_clients.redirect_uris.field.uri" }}</label>
       <div class="input-row">
-        <input class="control control-mono" id="redirectURI" type="url" value="" placeholder="https://app.example.com/callback" autocomplete="off" autocapitalize="none" spellcheck="false" data-list-input aria-describedby="redirectURI-error">
+        <input class="control control-mono" id="redirectURI" type="url" dir="ltr" value="" placeholder="https://app.example.com/callback" autocomplete="off" autocapitalize="none" spellcheck="false" data-list-input aria-describedby="redirectURI-error">
         <button class="button" type="button" id="addURIBtn" data-list-add>{{ T $.ctx "adminconsole.admin_clients.redirect_uris.add_button" }}</button>
       </div>
       <p class="field-error" id="redirectURI-error" data-list-error hidden></p>
@@ -54,7 +54,7 @@
           <tbody data-list-rows>
             {{ range .client.RedirectURIs }}
             <tr data-value="{{ . }}">
-              <td class="cell-mono cell-wrap">{{ . }}</td>
+              <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ . }}</bdi></td>
               <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.redirect_uris.remove_label" }}<span class="sr-only"> {{ . }}</span></button></td>
             </tr>
             {{ end }}

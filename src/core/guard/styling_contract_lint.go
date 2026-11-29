@@ -80,7 +80,7 @@ func assertStylingContract(r Reporter, fsys fs.FS, root string, handlers fs.FS, 
 		r.Fatalf("the stylesheet declares no variable; this guard is checking nothing")
 	}
 
-	found, checked := findStylingContractProblems(newTemplateSet(root, files, nil, bindings), contract)
+	found, checked := findStylingContractProblems(newTemplateSet(root, files, bindings), contract)
 	if checked == 0 {
 		r.Fatalf("every page under %s is outside the contract; this guard is checking nothing", root)
 	}

@@ -1,11 +1,11 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_resources.delete.page_title_prefix" }} – {{ .resource.ResourceIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_resources.delete.page_title_prefix" }} – {{ Isolate $.ctx .resource.ResourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/resources"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.resources" }}</a></p>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/resources"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.resources" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_resources.delete.page_title_prefix" }}</h1>
     {{ if not .isSystemLevelResource }}<p class="page-lead">{{ T $.ctx "adminconsole.admin_resources.delete.lead" }}</p>{{ end }}
   </div>
@@ -28,16 +28,16 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.identifier" }}</dt>
-      <dd class="font-mono text-sm break-words">{{ .resource.ResourceIdentifier }}</dd>
+      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resource.ResourceIdentifier }}</bdi></dd>
       {{ if .resource.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.description" }}</dt>
-      <dd>{{ .resource.Description }}</dd>
+      <dd><bdi>{{ .resource.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.permissions" }}</dt>
       <dd>
         {{ if .permissions }}
         <ul class="grid gap-1">
-          {{ range .permissions }}<li class="font-mono text-sm">{{ .PermissionIdentifier }}</li>{{ end }}
+          {{ range .permissions }}<li class="font-mono text-sm"><bdi dir="ltr">{{ .PermissionIdentifier }}</bdi></li>{{ end }}
         </ul>
         {{ else }}
         <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_resources.delete.none" }}</span>
@@ -48,7 +48,7 @@
     {{ if not .isSystemLevelResource }}
     <div class="field max-w-md">
       <label class="field-label" for="resourceIdentifier">{{ T $.ctx "adminconsole.admin_resources.delete.confirm_field_label" }}</label>
-      <input class="control control-mono" id="resourceIdentifier" type="text" name="resourceIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
+      <input class="control control-mono" id="resourceIdentifier" type="text" dir="ltr" name="resourceIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
     </div>
     {{ end }}
   </div>

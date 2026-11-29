@@ -69,6 +69,49 @@ the package and reads `types.Info.Uses` and `Defs`, as the auth server's discard
 import aliases need no code of their own. A workflow guard reads the file as YAML through
 `readWorkflowJobs` in `core/guard`, never by matching lines.
 
+## Template markup guard
+
+Both servers' unit tiers run `TestTemplates_AreWellFormed`, which holds every template to
+`core/guard.AssertWellFormedTemplates`; the comment above it lists the rules. The email layout is
+read as every layout is, alone, so its `<html>` is held with the pages'. An `<html>` writes `lang`
+and `dir` in every branch, each from an action, because a literal marks a document with a language
+or a direction it may not be drawn in (#645, #936). The rule replaced a narrower guard that read
+only the layouts and only the literal `lang="en"`, leaving `form_post.html` and
+`settings_unavailable.html` unguarded. Two more rules hold a value read left to right by nature
+to its direction, as far as a template shows it (#936 decision 3). A field of type or input mode
+`email`, `url` or `tel`, or one whose `autocomplete` takes a `one-time-code`, writes `dir="ltr"` in
+every branch. A monospace element states a direction: it writes `dir` in every branch, any value,
+or holds its text only inside elements that do, as a table cell keeping its alignment with the
+page holds its value in a `<bdi dir="ltr">`; one that holds no text, a box a script fills, writes
+it itself. What is monospace is read from the server's `main.css`, which the caller passes: each
+rule setting `font-family` to a monospace font names, by its last compound selector, an element or
+the classes an element carries, its ancestors ignored, so a new monospace class is held with no
+list kept by hand. A monospace rule whose selector is not an element and classes, one with a
+pseudo-class or an attribute, is reported rather than left unread. An email or an identifier in a
+heading or a link is not something the guard can recognize; the UI guide says how it is marked.
+Its rule tests cover a template refused for each rule, one admitted, the stylesheet read for what
+it draws in a monospace font, and the walks that reach nothing.
+
+## Physical-side guard
+
+The auth server and admin console unit tiers each run `TestMainCSS_NamesNoPhysicalSide`, holding
+the server's generated `main.css` to logical sides through `core/guard.AssertNoPhysicalSides`
+(#936). `main.css` is what a browser loads, `ui.css` and every utility a template or a script names,
+so one reading of its declarations holds all three and keeps no list of utility names. Nested rules
+are resolved as a browser resolves them, and each selector of a list is read on its own. A
+declaration is physical when its property or its value names left or right, outside strings and
+`url()`; when it is a four-value box shorthand (`margin`, `padding`, `inset`, `scroll-margin`,
+`scroll-padding`, `border-width`, `border-color`, `border-style`) whose right and left differ, or a
+`border-radius` that is not symmetric; and when it translates sideways (`translateX`,
+`translate`, `translate3d`, the `translate` property and Tailwind's `--tw-translate-x`). Other
+custom properties are not read. One is allowed in a rule scoped to `[dir="ltr"]` or `[dir="rtl"]`
+when the rule scoped to the other direction, in the same at-rules, declares the same property, or
+when the caller's list names its selector and property with a reason: today the spinner's
+transparent arc, which turns. An entry with no reason, or one no rule declares, is reported. The
+message names the selector and the property; the template that names a utility is one search away.
+Its rule tests cover a stylesheet naming a side in each form, one written logically and in pairs,
+the list, and a stylesheet it cannot read or that declares nothing.
+
 ## Styling contract guard
 
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,

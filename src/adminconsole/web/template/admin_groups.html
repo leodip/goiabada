@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_groups.list.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_groups.list.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -25,8 +25,8 @@
       {{ range .groups }}
       <tr>
         <td class="cell-wrap">
-          <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings">{{ .GroupIdentifier }}</a>
-          {{ if .Description }}<span class="cell-secondary">{{ .Description }}</span>{{ end }}
+          <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>
+          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_groups.list.col_members" }}">{{ .MemberCount }}</td>
         <td data-label="{{ T $.ctx "adminconsole.admin_groups.list.col_tokens" }}">

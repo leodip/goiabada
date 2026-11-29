@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.legal_documents" }} – {{ .user.Email }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.legal_documents" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -23,11 +23,11 @@
       {{ range .acceptances }}
       <tr>
         <td class="cell-wrap">
-          <span class="font-semibold">{{ .Title }}</span>{{ if .Retired }} <span class="tag">{{ T $.ctx "adminconsole.admin_legal_documents.common.status_retired" }}</span>{{ end }}
-          <span class="cell-secondary font-mono text-sm">{{ .ShortName }}</span>
+          <span class="font-semibold"><bdi>{{ .Title }}</bdi></span>{{ if .Retired }} <span class="tag">{{ T $.ctx "adminconsole.admin_legal_documents.common.status_retired" }}</span>{{ end }}
+          <span class="cell-secondary font-mono text-sm"><bdi dir="ltr">{{ .ShortName }}</bdi></span>
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_version" }}">{{ .Version }}</td>
-        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_accepted_at" }}">{{ DateTime $.ctx .AcceptedAt }}</td>
+        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_accepted_at" }}">{{ with DateTime $.ctx .AcceptedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</td>
         <td class="cell-actions">
           <a class="button button-sm" href="/admin/legal-documents/{{ .LegalDocumentID }}/versions/{{ .Version }}">{{ T $.ctx "adminconsole.admin_users.legal_documents.view_text" }}<span class="sr-only"> {{ .Title }}, {{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .Version }}</span></a>
         </td>

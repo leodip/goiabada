@@ -74,18 +74,18 @@ func TestRender_UserConnectedClientsTabNamesEachClient(t *testing.T) {
 	require.Len(t, rows, 3)
 
 	named := rows[0]
-	assert.Contains(t, named, `<span class="font-semibold">Review calendar</span>`)
-	assert.Contains(t, named, `<span class="cell-secondary font-mono text-sm">review-calendar</span>`,
+	assert.Contains(t, named, `<span class="font-semibold"><bdi>Review calendar</bdi></span>`)
+	assert.Contains(t, named, `<span class="cell-secondary font-mono text-sm"><bdi dir="ltr">review-calendar</bdi></span>`,
 		"the identifier stays visible beside the name")
-	assert.Contains(t, named, `<span class="cell-secondary">Team calendar</span>`)
+	assert.Contains(t, named, `<span class="cell-secondary"><bdi>Team calendar</bdi></span>`)
 
 	unnamed := rows[1]
-	assert.Contains(t, unnamed, `<span class="font-mono text-sm">portal</span>`)
+	assert.Contains(t, unnamed, `<span class="font-mono text-sm"><bdi dir="ltr">portal</bdi></span>`)
 	assert.NotContains(t, unnamed, "font-semibold", "a name that is the identifier is not shown twice")
 	assert.Equal(t, 1, strings.Count(unnamed, ">portal<"))
 
 	selfNamed := rows[2]
-	assert.Contains(t, selfNamed, `<span class="font-mono text-sm">dcr_a3f9</span>`)
+	assert.Contains(t, selfNamed, `<span class="font-mono text-sm"><bdi dir="ltr">dcr_a3f9</bdi></span>`)
 	assert.NotContains(t, selfNamed, "font-semibold")
 	assert.Equal(t, 1, strings.Count(selfNamed, ">Payroll Portal<"), "the self-given name is the description, shown once")
 }
@@ -93,7 +93,7 @@ func TestRender_UserConnectedClientsTabNamesEachClient(t *testing.T) {
 // scopeItems is the scopes a fragment of a row of the tab lists, in order, one list item each.
 func scopeItems(fragment string) []string {
 	var scopes []string
-	for _, m := range regexp.MustCompile(`<li>([^<]*)</li>`).FindAllStringSubmatch(fragment, -1) {
+	for _, m := range regexp.MustCompile(`<li><bdi dir="ltr">([^<]*)</bdi></li>`).FindAllStringSubmatch(fragment, -1) {
 		scopes = append(scopes, m[1])
 	}
 	return scopes

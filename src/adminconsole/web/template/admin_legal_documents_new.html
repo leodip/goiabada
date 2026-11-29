@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_legal_documents.new.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_legal_documents.new.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/legal-document-new.js" }}" defer></script>
@@ -7,7 +7,7 @@
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/legal-documents"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.legal_documents" }}</a></p>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/legal-documents"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.legal_documents" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_legal_documents.new.page_title" }}</h1>
     <p class="page-lead">{{ T $.ctx "adminconsole.admin_legal_documents.new.lead" }}</p>
   </div>
@@ -57,7 +57,7 @@
       </div>
       <div class="field">
         <label class="field-label" for="shortName">{{ T $.ctx "adminconsole.admin_legal_documents.common.field_short_name" }}</label>
-        <input class="control control-mono" id="shortName" type="text" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}legal-document-error {{ end }}{{ end }}shortNameHint"
+        <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}legal-document-error {{ end }}{{ end }}shortNameHint"
           {{- if .error }}{{ if eq .errorField "shortName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="shortNameHint">{{ T $.ctx "adminconsole.admin_legal_documents.common.short_name_hint" }}</p>
       </div>

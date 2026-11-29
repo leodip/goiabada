@@ -1,6 +1,7 @@
-// The table the phone-width translation checks walk (tests/accessibility/translations.spec.ts and
-// translations.system.ts): a row for each language they check, holding its tag, a regional tag
-// that reaches it, and the wording the walk expects, written out as the language's readers see it.
+// The table the phone-width translation checks walk (lib/translations-walk.ts, run by
+// tests/accessibility/translations.spec.ts and translations.system.ts): a row for each language they
+// check, holding its tag, a regional tag that reaches it, and the wording the walk expects, written
+// out as the language's readers see it.
 // Nothing here is read from the catalogs or the email definitions, so a changed translation fails
 // the walk until its row says the new wording.
 import type { Page } from "@playwright/test";
@@ -907,22 +908,95 @@ export const translations: readonly Translation[] = [
   }),
 ];
 
-// The page is in the row's language and fits the viewport: the page does not scroll sideways, and
-// no visible button, tab, table header, page title, open dialog or alert overflows, except one
-// inside a table that scrolls sideways by design. No untranslated message key shows.
-export async function fitsIn(page: Page, translation: Translation) {
+// English, the source language, which the walk of each translation leaves out: the right-to-left
+// walk (tests/accessibility/right-to-left.spec.ts) draws its pages right to left in it (#936).
+export const english: Translation = row({
+  name: "English",
+  tag: "en",
+  regionalTag: "en-GB",
+  region: { typed: "English (United Kingdom)", option: /English \(United Kingdom\)/ },
+  console: {
+    attributeValue: "Research",
+    renamedSuffix: "new",
+    cancel: "Cancel",
+    tokenLifetime: "1 hour, 30 minutes",
+    wholeSecondsRefusal: "Enter a whole number of seconds.",
+    deleteResource: "Delete resource",
+    wrongResourceIdentifier: "That isn't this resource's identifier.",
+    defaultBrandTag: "Default",
+    siteKey: "Site key",
+    secretKey: "Secret key",
+    filter: "Filter",
+  },
+  signIn: {
+    signIn: "Sign in",
+    emailRequired: "Email is required.",
+    verifyOtp: "Verify",
+    saveRecoveryCodes: "Save your recovery codes",
+    recoveryCodesShown: "Your recovery codes were already shown",
+    continue: "Continue",
+    consentTitle: "Allow access",
+    allow: "Allow",
+    notRedirected: "You have not been sent anywhere",
+    backToApplication: "Returning you to the application",
+    twoFactor: "Two-factor authentication",
+    useRecoveryCodeLink: "Use a recovery code instead",
+    useRecoveryCodeTitle: "Use a recovery code",
+    verifyRecoveryCode: "Verify",
+    wrongRecoveryCode: "That recovery code isn't right, or it was already used.",
+    signOut: "Sign out",
+    signedOut: "Signed out",
+  },
+  accountRecoveryCodes: {
+    profileSaved: "Profile saved.",
+    saveRecoveryCodes: "Save your recovery codes",
+    recoveryCodes: "Recovery codes",
+    tenOfTenUnused: "10 of your 10 recovery codes are unused.",
+    newRecoveryCodesQuestion: "Get new recovery codes?",
+  },
+  passwordReset: {
+    sendLink: "Send reset link",
+    checkEmail: "Check your email",
+    subject: "Password reset",
+    sentence: "You can reset your password",
+    setPassword: "Set password",
+    passwordSet: "Password set",
+    sendCode: "Send code",
+    verificationWait: "Wait 1 minute, 30 seconds before asking for another code.",
+    adminOnly: "Administrators only",
+  },
+  registration: {
+    title: "Create an account",
+    register: "Create account",
+    checkEmail: "Check your email",
+    activationSubject: "Activate your account",
+    choosePassword: "Choose your password",
+    activate: "Create account",
+    accountActivated: "Account activated",
+    accountCreated: "Account created",
+  },
+});
+
+// The page is in the row's language, read in the direction given, and fits the viewport: the page
+// does not scroll sideways, and no visible button, tab, table header, page title, open dialog or
+// alert overflows, except one inside a table that scrolls sideways by design, or one wholly beyond
+// the edge a line starts from, where the console's closed drawer waits: the left edge of a page read
+// left to right, the right edge of one read right to left. No untranslated message key shows.
+export async function fitsIn(page: Page, translation: Translation, dir: "ltr" | "rtl" = "ltr") {
   await expect(page.locator("html")).toHaveAttribute("lang", translation.tag);
+  await expect(page.locator("html")).toHaveAttribute("dir", dir);
   await expect(page.locator("h1")).toBeVisible();
   // Let tab-bar wrapping and searchable selects finish their initial layout.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const overflow = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
+    const rightToLeft = getComputedStyle(document.documentElement).direction === "rtl";
     const problems: string[] = [];
     if (document.documentElement.scrollWidth > width) problems.push("page scrolls horizontally");
     for (const element of document.querySelectorAll<HTMLElement>("button, .tab-item, th, .page-title, dialog[open], [role=alert]")) {
       if (!element.checkVisibility() || element.closest(".table-scroll") || element.classList.contains("sr-only")) continue;
       const box = element.getBoundingClientRect();
-      if (box.right <= 0 || box.width <= 1) continue;
+      if ((rightToLeft ? box.left >= width : box.right <= 0) || box.width <= 1) continue;
       if (box.left < -1 || box.right > width + 1 || element.scrollWidth > element.clientWidth + 1) {
         problems.push(`${element.tagName}: ${element.textContent?.trim().slice(0, 90)}`);
       }

@@ -8,6 +8,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 // emailButtonAttr marks the email layout's button: its URL is written under it, so the text gives
@@ -20,8 +21,13 @@ const emailButtonAttr = "data-email-button"
 // other inline elements are plain words. A link is its URL, or its label then its URL in angle
 // brackets when the two differ, a mailto: or tel: link's URL being its address or number. Images,
 // the head, scripts and the button are left out, and with them the logo and the app name above the
-// body, which are outside <main>. An email with no text to read is an error: none is sent without
-// its text.
+// body, which are outside <main>. A value a right-to-left email sets apart in a <span> or a <p> of
+// its own direction, ltr or rtl, is isolated by its letters with i18n.IsolateValue's characters,
+// the plain text holding no markup (#936 decision 5); a table's direction, which every email states,
+// adds nothing. In an email whose <html> is right to left, a link's URL is isolated too, with its
+// angle brackets when it follows a label, as is the URL after a right-to-left label a value's span
+// sets apart, the label in an isolate of its own. An email with no text to read is an error: none is
+// sent without its text.
 //
 // The sender sends it beside the HTML, and an email template's preview answers it (#818 decision 11),
 // so the preview's plain text is the one a recipient gets.
@@ -32,6 +38,9 @@ func PlainText(source string) (string, error) {
 	}
 
 	w := &textWriter{}
+	if root := findElement(doc, atom.Html); root != nil {
+		w.rightToLeft = strings.EqualFold(strings.TrimSpace(attr(root, "dir")), "rtl")
+	}
 	if main := findElement(doc, atom.Main); main != nil {
 		w.children(main)
 		for _, footer := range findElements(doc, atom.Footer) {
@@ -75,6 +84,8 @@ type textWriter struct {
 	line       strings.Builder
 	// space is whether whitespace was met since the line's last word.
 	space bool
+	// rightToLeft is whether the text is of a right-to-left email, whose links' URLs it isolates.
+	rightToLeft bool
 }
 
 func (w *textWriter) word(s string) {
@@ -166,6 +177,8 @@ func (w *textWriter) node(n *html.Node) {
 			w.breakLine()
 		case n.DataAtom == atom.A:
 			w.link(n)
+		case setApart(n):
+			w.isolated(n)
 		case blockElements[n.DataAtom]:
 			w.block(n)
 		default:
@@ -174,14 +187,79 @@ func (w *textWriter) node(n *html.Node) {
 	}
 }
 
-// link writes a link as its URL, or as its label and its URL when the label is something else.
+// setApart reports whether n is a value a right-to-left email sets apart by its direction: a
+// <span>, or the code's <p>, of dir ltr or rtl.
+func setApart(n *html.Node) bool {
+	if n.DataAtom != atom.Span && n.DataAtom != atom.P {
+		return false
+	}
+	dir := strings.ToLower(attr(n, "dir"))
+	return dir == "ltr" || dir == "rtl"
+}
+
+// isolated writes the text of n, a value set apart, isolated as one word: inline for a <span>, and
+// as a paragraph of its own for a <p>. A <span> holding only a link whose label is right to left and
+// is not its URL is two words instead, the label and the URL each isolated, so the URL reads left to
+// right after it. The value is isolated whole otherwise, the links inside it with it.
+func (w *textWriter) isolated(n *html.Node) {
+	if a := onlyLink(n); a != nil && n.DataAtom == atom.Span {
+		label, target := linkParts(a)
+		if target != "" && label != "" && label != target && i18n.ValueDirection(label) == "rtl" {
+			w.word(i18n.IsolateValue(label))
+			w.space = true
+			w.word(i18n.IsolateValue("<" + target + ">"))
+			return
+		}
+	}
+	value := &textWriter{}
+	value.children(n)
+	text := i18n.IsolateValue(strings.TrimSpace(strings.ReplaceAll(value.String(), "\n", " ")))
+	if text == "" {
+		return
+	}
+	if n.DataAtom == atom.P {
+		w.endParagraph()
+		w.word(text)
+		w.endParagraph()
+		return
+	}
+	w.word(text)
+}
+
+// link writes a link as its URL, or as its label and its URL when the label is something else, the
+// URL isolated in a right-to-left email.
 func (w *textWriter) link(n *html.Node) {
-	label := &textWriter{}
-	label.children(n)
-	labelText := strings.TrimSpace(strings.ReplaceAll(label.String(), "\n", " "))
+	labelText, target := linkParts(n)
+	switch {
+	case target == "":
+		w.text(labelText)
+	case labelText == "" || labelText == target:
+		w.word(w.isolatedURL(target))
+	default:
+		w.text(labelText)
+		w.space = true
+		w.word(w.isolatedURL("<" + target + ">"))
+	}
+}
+
+// isolatedURL answers a link's URL as the text writes it: isolated in a right-to-left email, as it
+// is otherwise.
+func (w *textWriter) isolatedURL(target string) string {
+	if w.rightToLeft {
+		return i18n.IsolateValue(target)
+	}
+	return target
+}
+
+// linkParts answers a link's label, its text with its whitespace collapsed, and its target: its
+// URL, or a mailto: or tel: link's address or number, "" for none.
+func linkParts(n *html.Node) (label, target string) {
+	labelWriter := &textWriter{}
+	labelWriter.children(n)
+	label = strings.TrimSpace(strings.ReplaceAll(labelWriter.String(), "\n", " "))
 
 	href := strings.TrimSpace(attr(n, "href"))
-	target := href
+	target = href
 	for _, scheme := range []string{"mailto:", "tel:"} {
 		if len(href) >= len(scheme) && strings.EqualFold(href[:len(scheme)], scheme) {
 			target, _, _ = strings.Cut(href[len(scheme):], "?")
@@ -192,17 +270,22 @@ func (w *textWriter) link(n *html.Node) {
 			target = strings.TrimSpace(target)
 		}
 	}
+	return label, target
+}
 
-	switch {
-	case target == "":
-		w.text(labelText)
-	case labelText == "" || labelText == target:
-		w.word(target)
-	default:
-		w.text(labelText)
-		w.space = true
-		w.word("<" + target + ">")
+// onlyLink answers the link that is n's one child, whitespace aside, or nil.
+func onlyLink(n *html.Node) *html.Node {
+	var link *html.Node
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch {
+		case c.Type == html.TextNode && strings.TrimLeft(c.Data, " \t\n\r\f") == "":
+		case c.Type == html.ElementNode && c.DataAtom == atom.A && link == nil:
+			link = c
+		default:
+			return nil
+		}
 	}
+	return link
 }
 
 func attr(n *html.Node, key string) string {

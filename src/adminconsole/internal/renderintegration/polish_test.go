@@ -80,8 +80,8 @@ func TestPolish_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)
 		sessions = append(sessions, render.SessionInfo{UserSessionID: int64(i + 1), Started: &started, LastAccessed: &last})
 		cells = append(cells,
-			`">`+started.Format("02.01.2006 15:04")+`<span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
-			`">`+last.Format("02.01.2006 15:04")+`<span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
+			`"><bdi dir="ltr">`+started.Format("02.01.2006 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
+			`"><bdi dir="ltr">`+last.Format("02.01.2006 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
 	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "pl", true)
@@ -159,7 +159,7 @@ func TestPolish_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"5 par poniżej minimalnego kontrastu",
 		"22 pary poniżej minimalnego kontrastu",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

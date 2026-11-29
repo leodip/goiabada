@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/core/buildinfo"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 func TestArgsFuncMap(t *testing.T) {
@@ -169,9 +170,9 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsTwentySix pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsTwentyNine pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
-// call four: T, Lang, args and versionComment, which are also here. The other nineteen -- the
+// call six: T, Lang, Dir, Isolate, args and versionComment, which are also here. The other twenty-three -- the
 // five page predicates over this console's own URL paths, the JS bootstrap catalog, the
 // reference-data formatters -- are this application's alone, and a new entry here means one of its
 // templates calls it. marshal, which typed the keys page's JSON as already safe, went in #120, the
@@ -180,8 +181,10 @@ func TestInstantOf(t *testing.T) {
 // isAdminLegalDocumentPage came in #622, the sidebar's Legal documents section, and
 // isAdminBrandingPage in #810, the sidebar's Branding pages. TCount came in #665, the counted phrase
 // a template draws in its language's plural form; the auth server's templates draw none. FullName
-// came in #662, the users lists' full name, written by core/personname.
-func TestTemplateFuncMap_IsThisApplicationsTwentySix(t *testing.T) {
+// came in #662, the users lists' full name, written by core/personname. Dir came in #936, the
+// direction the layouts write beside lang, and Isolate with it, a value isolated where markup cannot
+// go, and DirectionOf, the direction of text in a named language other than the page's.
+func TestTemplateFuncMap_IsThisApplicationsTwentyNine(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -189,7 +192,7 @@ func TestTemplateFuncMap_IsThisApplicationsTwentySix(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"DateTime", "FullName", "JSBootstrap", "Lang", "LocaleLabel", "RefCountry", "RefPhoneCountry",
+		"DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "ScopeList", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
@@ -225,6 +228,39 @@ func TestTemplateFuncMap_TheSectionPredicatesCoverEveryPageOfARecord(t *testing.
 			if in(path) {
 				t.Errorf("%s(%q) is true", name, path)
 			}
+		}
+	}
+}
+
+// Isolate applies T's rule where markup cannot go, a page's <title> or an attribute: in a
+// right-to-left page it wraps a value with no right-to-left letter in U+2066 LEFT-TO-RIGHT ISOLATE
+// and one with such a letter in U+2068 FIRST STRONG ISOLATE, each closed by U+2069 POP DIRECTIONAL
+// ISOLATE, and in a left-to-right page it writes the value as it is (#936 decisions 2 and 3).
+func TestIsolateFuncMap(t *testing.T) {
+	tmpl := template.Must(template.New("p").Funcs(templateFuncMap).Parse(
+		`<title>{{ Isolate .ctx .value }}</title><a href="/" title="{{ Isolate .ctx .value }}">x</a>`))
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		value string
+		want  string
+	}{
+		{"an address right to left", i18n.WithRightToLeftStandIn(context.Background()), "user@example.com",
+			"\u2066user@example.com\u2069"},
+		{"an Arabic name right to left", i18n.WithRightToLeftStandIn(context.Background()), "ليلى",
+			"\u2068ليلى\u2069"},
+		{"empty right to left", i18n.WithRightToLeftStandIn(context.Background()), "", ""},
+		{"an address left to right", i18n.WithPageLanguage(context.Background(), "en"), "user@example.com",
+			"user@example.com"},
+		{"an Arabic name left to right", i18n.WithPageLanguage(context.Background(), "fr"), "ليلى", "ليلى"},
+	} {
+		var out strings.Builder
+		if err := tmpl.Execute(&out, map[string]any{"ctx": tc.ctx, "value": tc.value}); err != nil {
+			t.Fatalf("%s: execute: %v", tc.name, err)
+		}
+		want := `<title>` + tc.want + `</title><a href="/" title="` + tc.want + `">x</a>`
+		if out.String() != want {
+			t.Errorf("%s: got %+q, want %+q", tc.name, out.String(), want)
 		}
 	}
 }

@@ -25,7 +25,7 @@
   <div class="panel auth-card" data-brand-sample-view="signin">
     <div class="panel-body">
       <div class="auth-logo" hidden></div>
-      <p class="auth-brand">{{ index . 2 }}</p>
+      <p class="auth-brand"><bdi>{{ index . 2 }}</bdi></p>
       <p class="auth-title">{{ T $ctx "auth.pwd.title" }}</p>
       <p class="auth-lead">{{ T $ctx "adminconsole.admin_branding.preview.sample_lead" }}</p>
       <div class="stacked">
@@ -35,12 +35,12 @@
         </div>
         <div class="field">
           <span class="field-label">{{ T $ctx "auth.pwd.email_label" }}</span>
-          <span class="control">alex@example.com</span>
+          <span class="control" dir="ltr">alex@example.com</span>
         </div>
         <div class="field">
           <span class="field-label">{{ T $ctx "auth.pwd.password_label" }}</span>
           <span class="control" aria-invalid="true"></span>
-          <p class="text-right text-sm"><span class="text-link">{{ T $ctx "auth.pwd.forgot_password" }}</span></p>
+          <p class="text-end text-sm"><span class="text-link">{{ T $ctx "auth.pwd.forgot_password" }}</span></p>
         </div>
         <div class="auth-actions">
           <span class="button">{{ T $ctx "common.button.cancel" }}</span>
@@ -69,10 +69,10 @@
           <span class="link-row-title">{{ T $ctx "adminconsole.admin_branding.preview.sample_row_title" }}</span>
           <span class="link-row-hint">{{ T $ctx "adminconsole.admin_branding.preview.sample_row_hint" }}</span>
         </span>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
       </span>
       <span class="nav-link" aria-current="page">{{ T $ctx "adminconsole.admin_branding.preview.sample_selected" }}</span>
-      <span class="control brand-sample-focus">alex@example.com</span>
+      <span class="control brand-sample-focus" dir="ltr">alex@example.com</span>
       <div class="brand-sample-buttons">
         <span class="button button-sm button-primary">{{ T $ctx "adminconsole.admin_branding.preview.sample_save" }}</span>
         <span class="button button-sm button-primary brand-sample-hover">{{ T $ctx "adminconsole.admin_branding.preview.sample_save" }}</span>
@@ -85,8 +85,8 @@
     <ul class="brand-footer-links" hidden></ul>
     <p class="brand-footer-contact" hidden>
       <span>{{ T $ctx "common.footer.need_help" }}</span>
-      <span class="brand-footer-link" data-brand-sample-contact="email" hidden></span>
-      <span class="brand-footer-link" data-brand-sample-contact="phone" hidden></span>
+      <span class="brand-footer-link" dir="ltr" data-brand-sample-contact="email" hidden></span>
+      <span class="brand-footer-link" dir="ltr" data-brand-sample-contact="phone" hidden></span>
       <span class="brand-footer-link" data-brand-sample-contact="url" hidden>{{ T $ctx "common.footer.support_page" }}</span>
     </p>
   </div>

@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "auth.otp_recovery.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "auth.otp_recovery.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}recovery-code{{end}}
 {{define "head"}}{{end}}
 
@@ -21,7 +21,7 @@
 
   <div class="field">
     <label class="field-label" for="recoveryCode">{{ T $.ctx "auth.otp_recovery.code_label" }}</label>
-    <input class="control control-mono" id="recoveryCode" type="text" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="recovery-code-error"{{ end }}>
+    <input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="recovery-code-error"{{ end }}>
   </div>
 
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "auth.otp_recovery.button" }}</button>

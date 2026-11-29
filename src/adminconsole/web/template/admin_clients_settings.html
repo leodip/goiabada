@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.settings" }} – {{ .storedClient.ClientIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.settings" }} – {{ Isolate $.ctx .storedClient.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
@@ -38,7 +38,7 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="clientIdentifier">{{ T $.ctx "adminconsole.admin_clients.settings.field.identifier" }}</label>
-        <input class="control control-mono" id="clientIdentifier" type="text" name="clientIdentifier" value="{{ .client.ClientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}client-error {{ end }}{{ end }}clientIdentifierHint"
+        <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="{{ .client.ClientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}client-error {{ end }}{{ end }}clientIdentifierHint"
           data-confirm="{{ T $.ctx "adminconsole.admin_clients.settings.modal.identifier_change" }}" data-stored-value="{{ .storedClient.ClientIdentifier }}"
           {{- if or .client.IsSystemLevelClient .client.CreatedViaDCR }} readonly{{ end }}
           {{- if .error }}{{ if eq .errorField "clientIdentifier" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
@@ -58,7 +58,7 @@
       </div>
       <div class="field">
         <label class="field-label" for="websiteUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</label>
-        <input class="control" id="websiteUrl" type="url" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}client-error {{ end }}{{ end }}websiteUrlHint"
+        <input class="control" id="websiteUrl" type="url" dir="ltr" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}client-error {{ end }}{{ end }}websiteUrlHint"
           {{- if .error }}{{ if eq .errorField "websiteUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="websiteUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url_tooltip" }}</p>
       </div>
@@ -66,13 +66,13 @@
            below (#622 decision 12). */}}
       <div class="field">
         <label class="field-label" for="privacyPolicyUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url" }}</label>
-        <input class="control" id="privacyPolicyUrl" type="url" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}client-error {{ end }}{{ end }}privacyPolicyUrlHint"
+        <input class="control" id="privacyPolicyUrl" type="url" dir="ltr" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}client-error {{ end }}{{ end }}privacyPolicyUrlHint"
           {{- if .error }}{{ if eq .errorField "privacyPolicyUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="privacyPolicyUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="termsOfServiceUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url" }}</label>
-        <input class="control" id="termsOfServiceUrl" type="url" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}client-error {{ end }}{{ end }}termsOfServiceUrlHint"
+        <input class="control" id="termsOfServiceUrl" type="url" dir="ltr" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}client-error {{ end }}{{ end }}termsOfServiceUrlHint"
           {{- if .error }}{{ if eq .errorField "termsOfServiceUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <p class="field-hint" id="termsOfServiceUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url_tooltip" }}</p>
       </div>
@@ -92,7 +92,7 @@
           {{- if .brandError }} aria-invalid="true" autofocus{{ end }}>
           <option value=""{{ if eq .client.BrandID 0 }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_clients.settings.field.brand_default" "name" .defaultBrandName }}</option>
           {{- range .brands }}
-          <option value="{{ .ID }}"{{ if eq .ID $.client.BrandID }} selected{{ end }}>{{ .Name }}</option>
+          <option value="{{ .ID }}"{{ if eq .ID $.client.BrandID }} selected{{ end }}>{{ Isolate $.ctx .Name }}</option>
           {{- end }}
         </select>
         <p class="field-hint" id="brandIdHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.brand_hint" }}</p>

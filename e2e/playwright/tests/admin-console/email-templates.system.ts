@@ -284,7 +284,7 @@ test("an edit in German reaches a user who reads German, and a user who reads En
     await askForReset(browser, german.email);
     const inGerman = await waitForMail(request, german.email);
     expect(inGerman.subject).toBe(`Passwort zurücksetzen ${mark}`);
-    expect(inGerman.html).toContain(`<html lang="de">`);
+    expect(inGerman.html).toContain(`<html lang="de" dir="ltr">`);
     expect(inGerman.text).toContain(`Hallo Playwright Tester, ${mark}.`);
 
     await askForReset(browser, english.email);

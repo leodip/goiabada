@@ -1,4 +1,4 @@
-{{define "title"}}{{ if .linkHasExpired }}{{ T $.ctx "account.activation_result.expired_title" }}{{ else }}{{ T $.ctx "account.activation_result.page_title" }}{{ end }} – {{ .appName }}{{end}}
+{{define "title"}}{{ if .linkHasExpired }}{{ T $.ctx "account.activation_result.expired_title" }}{{ else }}{{ T $.ctx "account.activation_result.page_title" }}{{ end }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}activation-result{{end}}
 {{define "head"}}{{end}}
 
@@ -23,11 +23,11 @@
        app, which this page cannot link, and My Account is the secondary way on. */}}
   {{ if .returnToApp }}
   <p>{{ T $.ctx "account.activation_result.return_to_app_body" }}</p>
-  <code class="auth-address">{{ .email }}</code>
+  <code class="auth-address" dir="ltr">{{ .email }}</code>
   <p><a class="text-link" href="{{ .adminConsoleBaseUrl }}/account/profile">{{ T $.ctx "common.link.sign_in_to_account" }}</a></p>
   {{ else }}
   <p>{{ T $.ctx "account.activation_result.success_body" }}</p>
-  <code class="auth-address">{{ .email }}</code>
+  <code class="auth-address" dir="ltr">{{ .email }}</code>
   <a class="button button-primary button-block" href="{{ .adminConsoleBaseUrl }}/account/profile">{{ T $.ctx "common.link.sign_in_to_account" }}</a>
   {{ end }}
 </div>

@@ -1,11 +1,11 @@
-{{define "title"}}{{ T $.ctx "adminconsole.admin_legal_documents.delete.page_title" }} – {{ .doc.Title }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.admin_legal_documents.delete.page_title" }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/legal-documents"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.legal_documents" }}</a></p>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/legal-documents"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.legal_documents" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_legal_documents.delete.page_title" }}</h1>
     {{ if not .published }}<p class="page-lead">{{ T $.ctx "adminconsole.admin_legal_documents.delete.lead" }}</p>{{ end }}
   </div>
@@ -37,16 +37,16 @@
 
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_legal_documents.common.field_short_name" }}</dt>
-      <dd class="font-mono text-sm break-words">{{ .doc.ShortName }}</dd>
+      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .doc.ShortName }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_legal_documents.common.field_title" }}</dt>
-      <dd>{{ .doc.Title }}</dd>
+      <dd><bdi>{{ .doc.Title }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_legal_documents.delete.field_kind" }}</dt>
       <dd>{{ if .mustAccept }}{{ T $.ctx "adminconsole.admin_legal_documents.common.kind_must_accept" }}{{ else }}{{ T $.ctx "adminconsole.admin_legal_documents.common.kind_for_information" }}{{ end }}</dd>
     </dl>
 
     <div class="field max-w-md">
       <label class="field-label" for="shortName">{{ T $.ctx "adminconsole.admin_legal_documents.delete.confirm_field_label" }}</label>
-      <input class="control control-mono" id="shortName" type="text" name="shortName" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
+      <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
     </div>
   </div>
   <div class="panel-footer">

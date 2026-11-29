@@ -56,7 +56,7 @@ func TestRender_AdminUsersGroups_SendsTheLoadedList(t *testing.T) {
 
 	assert.Contains(t, out, `<tr data-id="3">`)
 	assert.Contains(t, out, `<tr data-id="4">`)
-	assert.Contains(t, out, `<a class="text-link" href="/admin/groups/4/settings">auditors</a>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/groups/4/settings"><bdi dir="ltr">auditors</bdi></a>`)
 	assert.Contains(t, out, `data-list-key="assignedGroupsIds" data-expected-key="expectedGroupIds"`)
 	assert.Contains(t, out, `src="/static/pages/user-groups.js`)
 	assertListScriptSendsTheLoadedList(t, "pages/user-groups.js", "loadedGroupIds", "memberOf()")
@@ -152,7 +152,7 @@ func TestRender_AdminUserDetails(t *testing.T) {
 
 	// The user's id, the number the audit log names users by, is the list's first entry, under
 	// the label the audit log's User id box carries (#780).
-	assert.Regexp(t, `<dl class="detail-list">\s*<dt>Id do usuário</dt>\s*<dd class="font-mono text-sm">7</dd>`, out)
+	assert.Regexp(t, `<dl class="detail-list">\s*<dt>Id do usuário</dt>\s*<dd class="font-mono text-sm"><bdi dir="ltr">7</bdi></dd>`, out)
 
 	// Both cells render through DateTime, in pt-BR's catalog layout: this page's dates were
 	// "02 Jan 2026 03:04:05 UTC" under every locale, month name and all, because the layout

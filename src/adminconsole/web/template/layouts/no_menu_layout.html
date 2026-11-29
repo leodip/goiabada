@@ -1,6 +1,6 @@
 {{- $theme := "" }}{{ with .brandDataTheme }}{{ if eq . "light" "dark" }}{{ $theme = . }}{{ end }}{{ end -}}
 <!DOCTYPE html>
-<html lang="{{ Lang $.ctx }}" data-catalog-lang="{{ Lang $.ctx }}"{{ with $theme }} data-theme="{{ . }}"{{ end }}>
+<html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}" data-catalog-lang="{{ Lang $.ctx }}"{{ with $theme }} data-theme="{{ . }}"{{ end }}>
 
 <head>
   <meta charset="utf-8">
@@ -39,7 +39,7 @@
           <div class="auth-logo">{{ if .brandHideAppName }}{{ template "brand_logo_named" . }}{{ else }}{{ template "brand_logo" . }}{{ end }}</div>
           {{- end }}
           {{- if not .brandHideAppName }}
-          <p class="auth-brand">{{ .appName }}</p>
+          <p class="auth-brand"><bdi>{{ .appName }}</bdi></p>
           {{- end }}
           {{ template "body" . }}
         </div>

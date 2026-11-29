@@ -379,7 +379,7 @@ func loadActivationForm(t *testing.T, client *http.Client, cleanURL string, emai
 	require.Contains(t, body, activationFormTitle)
 	// Unescaped, because html/template writes the '+' of these addresses as &#43;.
 	assert.Contains(t, html.UnescapeString(body), "Choose a password for your new account:")
-	assert.Contains(t, html.UnescapeString(body), `<code class="auth-address">`+email+`</code>`)
+	assert.Contains(t, html.UnescapeString(body), `<code class="auth-address" dir="ltr">`+email+`</code>`)
 	assert.Contains(t, body, `name="password"`)
 	assert.Contains(t, body, `name="passwordConfirmation"`)
 	assert.Contains(t, body, "Create account")

@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.attributes" }} – {{ .user.Email }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.attributes" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
@@ -28,8 +28,8 @@
     <tbody>
       {{ range .attributes }}
       <tr>
-        <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/users/{{ $.user.ID }}/attributes/edit/{{ .ID }}?page={{ $.page }}{{ if $.query }}&query={{ $.query }}{{ end }}">{{ .Key }}</a></td>
-        <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_users.attributes.col_value" }}">{{ .Value }}</td>
+        <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/users/{{ $.user.ID }}/attributes/edit/{{ .ID }}?page={{ $.page }}{{ if $.query }}&query={{ $.query }}{{ end }}"><bdi dir="ltr">{{ .Key }}</bdi></a></td>
+        <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_users.attributes.col_value" }}"><bdi>{{ .Value }}</bdi></td>
         <td data-label="{{ T $.ctx "adminconsole.admin_users.attributes.col_tokens" }}">
           {{ if or .IncludeInAccessToken .IncludeInIDToken }}
           <span class="flex flex-wrap gap-1">

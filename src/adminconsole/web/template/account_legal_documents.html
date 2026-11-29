@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.account.legal_documents.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.account.legal_documents.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}account-legal-documents{{end}}
 {{define "menu"}}{{ template "account_menu" . }}{{end}}
 {{define "head"}}{{end}}
@@ -28,12 +28,12 @@
       {{ range .acceptances }}
       <tr>
         <td class="cell-wrap">
-          {{ if .URL }}<a class="text-link" href="{{ .URL }}">{{ .Title }}</a>
-          {{ else }}<span class="font-semibold">{{ .Title }}</span>
+          {{ if .URL }}<a class="text-link" href="{{ .URL }}"><bdi>{{ .Title }}</bdi></a>
+          {{ else }}<span class="font-semibold"><bdi>{{ .Title }}</bdi></span>
           <span class="cell-secondary">{{ T $.ctx "adminconsole.account.legal_documents.no_longer_in_effect" }}</span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.account.legal_documents.col_version" }}">{{ .Version }}</td>
-        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.account.legal_documents.col_accepted_at" }}">{{ DateTime $.ctx .AcceptedAt }}</td>
+        <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.account.legal_documents.col_accepted_at" }}">{{ with DateTime $.ctx .AcceptedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</td>
       </tr>
       {{ end }}
     </tbody>

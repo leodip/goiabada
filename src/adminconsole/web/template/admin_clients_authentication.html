@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.authentication" }} – {{ .storedClient.ClientIdentifier }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.authentication" }} – {{ Isolate $.ctx .storedClient.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/admin-clients-authentication.js" }}" defer></script>
@@ -50,7 +50,7 @@
     <div class="field" id="confidentialClientPanel"{{ if .client.IsPublic }} hidden{{ end }}>
       <label class="field-label" for="clientSecret">{{ T $.ctx "adminconsole.admin_clients.authentication.field.client_secret" }}</label>
       <div class="input-row">
-        <input class="control control-mono" type="password" readonly id="clientSecret" name="clientSecret" value="{{ .client.ClientSecret }}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientSecret" }}authentication-error {{ end }}{{ end }}clientSecretHint"
+        <input class="control control-mono" type="password" dir="ltr" readonly id="clientSecret" name="clientSecret" value="{{ .client.ClientSecret }}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientSecret" }}authentication-error {{ end }}{{ end }}clientSecretHint"
           {{- if .error }}{{ if eq .errorField "clientSecret" }} aria-invalid="true" autofocus{{ end }}{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_clients.authentication.modal.secret_change" }}" data-stored-value="{{ .storedClient.ClientSecret }}">
         <button class="button" type="button" id="showSecretBtn" data-password-toggle aria-controls="clientSecret" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_client_secret" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_client_secret" }}" data-hide-label="{{ T $.ctx "adminconsole.admin_clients.authentication.hide_link" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.admin_clients.authentication.reveal_link" }}</button>

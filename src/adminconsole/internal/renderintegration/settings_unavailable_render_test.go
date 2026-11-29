@@ -35,11 +35,11 @@ func TestRender_SettingsUnavailable(t *testing.T) {
 	assert.Equal(t, "text/html; charset=UTF-8", w.Header().Get("Content-Type"))
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	out := w.Body.String()
-	assert.Contains(t, out, `<html lang="pt-BR">`)
+	assert.Contains(t, out, `<html lang="pt-BR" dir="ltr">`)
 	assert.Contains(t, out, `<title>Não foi possível acessar o servidor de autenticação</title>`)
 	assert.Contains(t, out, `<h1 class="auth-title">Não foi possível acessar o servidor de autenticação</h1>`)
 	assert.Contains(t, out, "<p>"+html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), true, "pt-BR"), "adminconsole.error.settings_unavailable"))+"</p>")
-	assert.Contains(t, out, `<code class="break-all font-mono text-ink">`+requestID+`</code>`)
+	assert.Contains(t, out, `<code class="break-all font-mono text-ink" dir="ltr">`+requestID+`</code>`)
 	assert.Regexp(t, `<link rel="stylesheet" href="/static/main.css\?v=[0-9a-f]+">`, out)
 }
 
@@ -61,7 +61,7 @@ func TestRender_SettingsUnavailableIsMarkedWithTheCatalogLanguage(t *testing.T) 
 			})).ServeHTTP(w, req)
 
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
-			assert.Contains(t, w.Body.String(), `<html lang="`+want+`">`)
+			assert.Contains(t, w.Body.String(), `<html lang="`+want+`" dir="ltr">`)
 		})
 	}
 }

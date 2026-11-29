@@ -152,7 +152,7 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 			out := postClientAuthentication(t, apiClient, tc.form)
 
 			assert.Contains(t, out, "The client secret is invalid.")
-			assert.Contains(t, out, `<h1 class="page-title" id="page-title">portal</h1>`, "the page heading names the stored client")
+			assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "the page heading names the stored client")
 			assert.Equal(t, tc.wantSecretReads, apiClient.secretReads, "a public client holds no secret to read")
 
 			publicRadio := inputRe("publicClientRadio").FindString(out)
@@ -207,7 +207,7 @@ func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T)
 
 	assert.Contains(t, out, "The group identifier is already in use.")
 	assert.Contains(t, out, `<title>Configurações – sales – Test</title>`)
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title">sales</h1>`, "the heading names the stored group")
+	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">sales</bdi></h1>`, "the heading names the stored group")
 	assert.NotContains(t, out, `id="page-title">marketing</h1>`)
 	assert.Contains(t, out, `data-stored-value="sales"`, "the rename question compares against the stored identifier")
 
@@ -247,7 +247,7 @@ func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *test
 
 	assert.Contains(t, out, "The resource identifier is already in use.")
 	assert.Contains(t, out, `<title>Configurações – billing-api – Test</title>`)
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title">billing-api</h1>`, "the heading names the stored resource")
+	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">billing-api</bdi></h1>`, "the heading names the stored resource")
 	assert.NotContains(t, out, `id="page-title">invoices-api</h1>`)
 	assert.Contains(t, out, `data-stored-value="billing-api"`, "the rename question compares against the stored identifier")
 
@@ -341,7 +341,7 @@ func TestRender_AdminGroupAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing
 
 			assert.Contains(t, out, "The attribute key is invalid.")
 			assert.Contains(t, out, `<title>Editar atributo department – sales – Test</title>`)
-			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono">department</span></h2>`, "the heading names the stored key")
+			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`, "the heading names the stored key")
 
 			key := inputRe("attributeKey").FindString(out)
 			require.NotEmpty(t, key)
@@ -398,7 +398,7 @@ func TestRender_AdminUserAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing.
 
 			assert.Contains(t, out, tc.wantRefusal)
 			assert.Contains(t, out, `<title>Editar atributo employee-id – ana@example.com – Test</title>`)
-			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono">employee-id</span></h2>`, "the heading names the stored key")
+			assert.Contains(t, out, `<h2 class="panel-title">Editar atributo <span class="font-mono"><bdi dir="ltr">employee-id</bdi></span></h2>`, "the heading names the stored key")
 
 			key := inputRe("attributeKey").FindString(out)
 			require.NotEmpty(t, key)
@@ -425,7 +425,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 				&authenticationTabAPI{stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal"}, storedSecret: "s3cret"}),
 			target:  "/admin/clients/7/authentication",
 			options: []handlertest.Option{handlertest.WithPathValue("clientId", "7")},
-			want: []string{`<h1 class="page-title" id="page-title">portal</h1>`, `data-stored-checked="false"`,
+			want: []string{`<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, `data-stored-checked="false"`,
 				`data-stored-value="s3cret"`, `value="s3cret"`},
 		},
 		{
@@ -434,7 +434,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 				&groupSettingsTabAPI{stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales"}}),
 			target:  "/admin/groups/4/settings",
 			options: []handlertest.Option{handlertest.WithPathValue("groupId", "4")},
-			want: []string{`<h1 class="page-title" id="page-title">sales</h1>`, `data-stored-value="sales"`,
+			want: []string{`<h1 class="page-title" id="page-title"><bdi dir="ltr">sales</bdi></h1>`, `data-stored-value="sales"`,
 				`name="groupIdentifier" value="sales"`},
 		},
 		{
@@ -443,7 +443,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 				&resourceSettingsTabAPI{stored: &api.ResourceResponse{ID: 3, ResourceIdentifier: "billing-api"}}),
 			target:  "/admin/resources/3/settings",
 			options: []handlertest.Option{handlertest.WithPathValue("resourceId", "3")},
-			want: []string{`<h1 class="page-title" id="page-title">billing-api</h1>`,
+			want: []string{`<h1 class="page-title" id="page-title"><bdi dir="ltr">billing-api</bdi></h1>`,
 				`data-stored-value="billing-api"`, `name="resourceIdentifier" value="billing-api"`},
 		},
 		{
@@ -462,7 +462,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 			target: "/admin/groups/4/attributes/edit/11",
 			options: []handlertest.Option{handlertest.WithPathValue("groupId", "4"),
 				handlertest.WithPathValue("attributeId", "11")},
-			want: []string{`Editar atributo <span class="font-mono">department</span></h2>`, `name="attributeKey" value="department"`},
+			want: []string{`Editar atributo <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`, `name="attributeKey" value="department"`},
 		},
 		{
 			name: "user attribute edit",
@@ -472,7 +472,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 			target: "/admin/users/9/attributes/edit/12",
 			options: []handlertest.Option{handlertest.WithPathValue("userId", "9"),
 				handlertest.WithPathValue("attributeId", "12")},
-			want: []string{`Editar atributo <span class="font-mono">employee-id</span></h2>`, `name="attributeKey" value="employee-id"`},
+			want: []string{`Editar atributo <span class="font-mono"><bdi dir="ltr">employee-id</bdi></span></h2>`, `name="attributeKey" value="employee-id"`},
 		},
 	}
 

@@ -225,11 +225,105 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   reference page, and removing or renaming a listed variable, value or hook class, or no longer
   drawing a hook class on a server it is promised on, needs the list, the page and the release
   notes changed with it. Tailwind utilities and a class one page draws are never promised.
+- **Direction**: every document either server draws states the direction it is read in beside its
+  language, `dir` beside `lang` on `<html>`, both from the same tag (#936): the layouts write
+  `lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"`, `form_post.html` and
+  `settings_unavailable.html`, parsed without template functions, write the `Lang` and `Dir` their
+  data carries, and the email layout writes `.emailLang` and `.emailDir`, the language the email's
+  text is written in and its direction. `i18n.Direction` answers `rtl` for a tag whose script is
+  written right to left (`ar`, `ar-EG`, `he`, `fa`, `ur`, `pa-PK`, `az-Arab`) and `ltr` for every
+  other, every built-in language included, so today's documents all carry `dir="ltr"`. A page is
+  drawn right to left in a test with `i18n.WithRightToLeftStandIn` (see the
+  [test guide](testing.md)).
+- **Sides**: a page mirrors in a right-to-left language, so `ui.css` and the templates name the
+  start and end of a line, never its left or right (#936): `margin-inline-start`,
+  `padding-inline`, `inset-inline-end`, `border-inline-start`, `text-align: start`, and the
+  utilities `ms-*`, `ps-*`, `pe-*` and `text-end` rather than `ml-*`, `pl-*`, `pr-*` and
+  `text-right`. A four-value box shorthand whose right and left differ is written as its block and
+  inline halves (`padding-block: 0.5rem; padding-inline: 1.25rem 0.75rem`). A side with no logical
+  form inside the browser floor (`background-position`, a `translateX`, `float`) is a pair of
+  rules, one under `:where([dir="ltr"])` and one under `:where([dir="rtl"])`, declaring the same
+  property: the select's chevron, the switch's thumb, the console's closed drawer and the brand
+  preview's legends are written so. `:where()` keeps the rule's specificity what it was, so a
+  later rule, the forced-colors block or a brand's custom CSS still overrides it; the pair follows
+  the page's `dir`, not an element's own, since `:dir()` is outside the floor. The console's shell
+  follows from these: the sidebar and its drawer stand at the start, the header's end controls and
+  the user menu's panel at the end, and the current page's marker on each link's start side.
+  `TestMainCSS_NamesNoPhysicalSide` holds each server's served `main.css` to it (see the
+  [guards guide](guards.md#physical-side-guard)).
+- **Icons and pictures that point**: an icon that points sideways carries `flip-in-rtl`, which
+  `ui.css` mirrors under `:where([dir="rtl"])`, so back points right and next left in a
+  right-to-left page (#936): the back link above a record's title, the pager's previous and next
+  arrows, the chevron at the end of a row link and the sign-out arrow, and `brand_swatch`'s picture
+  of a page, so a theme card shows the page as its reader sees it. An icon that depicts a thing
+  carries none: a check mark, a warning, the down chevron, the spinner, the Rotate keys arrows,
+  which show a turn. The class goes on each icon, not on a place, so a check mark later put in a
+  back link is not flipped. `TestTemplates_IconsThatPointFlipInRightToLeft` holds every back or
+  next chevron and sign-out arrow a template draws to the class, and every other icon but the
+  picture to its absence. A picture keeps its own left and right: the crop dialog's `crop-area`
+  and its left-right slider are `dir="ltr"`, so the cropper draws its frame on the picture and the
+  thumb moved left moves the crop left; its zoom, up-down, width and height sliders, its labels and
+  its buttons follow the page.
+- **Sentences and their values**: a catalog sentence isolates the values it interpolates by itself,
+  and only when its catalog is right to left (#936): `i18n.T`, `TCount` and
+  `LocalizedError.Localize` wrap each non-empty string value in U+2068 FIRST STRONG ISOLATE when it
+  holds a right-to-left letter, so a name in Arabic keeps its own direction, or in U+2066
+  LEFT-TO-RIGHT ISOLATE otherwise, so an address, a URL or a phone number holds together left to
+  right, each closed by U+2069 POP DIRECTIONAL ISOLATE. A number is substituted as it is. No call
+  site marks a value, and a new message is covered by being one. The console's `tFormat` (and
+  `tCount` through it) and `dialogMarkupFormat` apply the same rule to a script's values, reading
+  the page's `dir`; `dialogMarkupFormat` wraps a value after escaping it. In a left-to-right
+  catalog, every built-in one, the output is byte for byte what the values make without the rule,
+  on pages and in the admin API's `error_description`; an `error_description` answered from a
+  right-to-left catalog carries the invisible characters. A value a template writes outside a
+  sentence where markup cannot go, in a `<title>` or an attribute, is written
+  `{{ Isolate $.ctx .value }}`, which both servers' templates can call and which applies the same
+  rule. `TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven`
+  holds every built-in catalog's messages to their unchanged output, and
+  `TestUtilsJS_SentencesIsolateTheirValues` the two script formatters to the rule.
+- **Values a page shows or takes**: a template marks each value by its direction (#936 decisions 3
+  and 4). Every page of both servers and `form_post.html` is marked so. A value left to right by
+  nature (an email address, a URL, a username, a client, group or resource identifier, a scope, an
+  attribute key, a user's subject or id, a one-time, recovery or secret code, a request id, a key
+  id or key text, an IP address, an audit event name, a hex color, a hostname, a phone number, a
+  version, a formatted date, the custom CSS) reads left to right wherever it appears: a field
+  taking one carries `dir="ltr"` (`type="email"`, a URL, phone, date or code field, hidden or not),
+  a monospace element showing one carries `dir="ltr"` itself (`auth-address`, `secret-key`,
+  `code-hint`, an inline `<code>`, a box a script fills), and one inside other text, a heading, a
+  link, a list item or a table cell, a monospace cell included, is wrapped in `<bdi dir="ltr">`,
+  so its cell or line stays aligned with the page. The rows a page script adds (the redirect URIs,
+  web origins, permissions, groups, introspection resources and user search results) are built
+  the same way, through `utils.js`'s `isolatedText(value, dir)`, and the brand sample's footer
+  labels in a `<bdi>`; `TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection` holds them.
+  Free text in any script (an app's, a client's or a brand's name, a person's name, a
+  description, a legal document's title, a footer link's label, a device) is wrapped in a bare
+  `<bdi>`, which gives it the direction of its first strong letter and leaves its line aligned
+  with the page; a block of it, a legal document's text, carries `dir="auto"`, and so do the
+  monospace places holding free text: a version's label, the legal document editor and its
+  source, and the audit log's raw details. A field taking free text carries no `dir` and follows
+  the page. Text in a named language other than the page's carries that language's `lang` and
+  `dir="{{ DirectionOf .tag }}"` (#936 decision 6): the email template editor's subject, button
+  label and body, its preview's subject and plain-text part, all in the edited language whatever
+  the console's, and each footer link label of a language in the brand editor. In a `<title>`, an attribute or an `<option>`, which hold
+  no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
+  timezone labels isolate their calling code, zone id and zone comments the same way, and a
+  searchable select matches its options with those isolate characters left out. `form_post.html`, which
+  has no template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain
+  number is not marked. `TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection` holds each
+  auth server page's values to their marking in every built-in language and right to left, and
+  `TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection` and
+  `TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection` the console's.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
   accessibility rules readable from a template: every element closed explicitly and in order, what a
   branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
   control, alt on every image, a name on every link and button, one `<h1>`, no skipped heading
-  level. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
+  level, and an `<html>` writing `lang` and `dir` from the document's language, never as a
+  literal, the email layout's included. It also holds the marking a machine can recognize: a field
+  of type or input mode `email`, `url` or `tel`, or whose `autocomplete` takes a `one-time-code`,
+  carries `dir="ltr"`, and an element `main.css` draws in a monospace font (`code`, `pre`, `kbd`,
+  `samp`, `font-mono`, `cell-mono`, `control-mono` and the other monospace classes) states a
+  direction, on itself or on the elements holding its text. An email or an identifier in a
+  heading, a link or a line is not recognizable, so it is marked by hand. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
   decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
   `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
   inside the link, so it is part of the link's name and nothing visible moves;
@@ -325,12 +419,32 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   around a link in `OnBrand`, rounded as a page's control (`0`, `8px` or `9999px`). No other link is
   a button. The verification code is drawn in `CodeFamily`, main.css's `--font-mono` unquoted,
   larger, in a `Subtle` box rounded as a page's multi-line box. Both are drawn by
-  `internal/emailtemplate` (below).
+  `internal/emailtemplate` (below). An email carries its direction as mail clients honor it
+  (#936 decision 5): the layout writes `.emailDir` on `<html>` and again on each of its tables,
+  since webmail clients discard `<html>` and `<body>`, and aligns the card's text by `.emailAlign`,
+  `right` in a right-to-left email and `left` otherwise, the physical side, since Outlook for
+  Windows, Yahoo and AOL ignore `text-align: start`. In a right-to-left email, each value the body
+  or the layout writes (the name, the app name, the link, the expiry, a code in a sentence, the
+  footer's link labels, address and number) is wrapped in `<span dir="ltr">`, or `<span dir="rtl">`
+  when it holds a right-to-left letter, decided on the server by `i18n.ValueDirection`, the layout
+  calling it as `ValueDir`; a link's span goes around its `<a>`, since `dir` on `<a>` is buggy in
+  Outlook for Windows, and the boxed code is `dir="ltr"`. `<bdi>` is not used: Gmail, Outlook and
+  Yahoo do not support it. The codes left, a number, is not wrapped, as `T` leaves a number. The
+  subject, which holds no markup, wraps each value in `i18n.IsolateValue`'s isolate characters
+  instead. A left-to-right email, every built-in one, gains `dir="ltr"` on `<html>` and its tables
+  and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
+  holds every built-in email in every language to that; the `TestDrawEmail_ARightToLeft*` tests
+  draw one right to left with the stand-in, through the unexported `drawEmail`, and
+  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `ar` directly.
   `TestEmails_EveryDefinedEmailIsDrawnInlineAlone` holds every built-in email, in every language, to
   these rules. There is no text template: the sender (`emaildelivery`) works every message's
   plain-text part out of the HTML, from `<main>` and then the `<footer>` outside it, so the logo and
   the app name above the body stay out of it. A block element is a paragraph and `<br>` a line
-  break; a link is its URL, or its label then `<URL>` when they differ. The button's table carries
+  break; a link is its URL, or its label then `<URL>` when they differ. A `<span>` or `<p>` of
+  `dir` `ltr` or `rtl`, a value a right-to-left email sets apart, is isolated by its letters with
+  `i18n.IsolateValue`, as the subject's values are; in an email whose `<html>` is right to left a
+  link's URL, or its `<URL>` after a label, is isolated too, and a span holding a link with a
+  right-to-left label isolates the label and the `<URL>` apart. The button's table carries
   `data-email-button`, which the sender leaves out, the URL under it being in the text already.
 - **Email templates**: every email is sent from its built-in definition, and has no template file and
   no catalog message (#818). Its definition in `internal/emailtemplate`
@@ -437,7 +551,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   auth server, a form (`auth_pwd.html`): the title, an `auth-lead` saying what the page asks when
   the title does not, the notice at the top of the form, the fields, and one `button-block` primary
   button; a page that reports (`auth_error.html`): an `auth-status` with a `status-icon` in the
-  outcome's tone, the title and the icon centered, the message left-aligned, an address it names in
+  outcome's tone, the title and the icon centered, the message start-aligned, an address it names in
   an `auth-address`, and at most one action, a `button-block`. A list whose rows a person ends or
   revokes (`account_user_sessions.html`): each row's button asks in a `confirm` dialog with the
   row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes

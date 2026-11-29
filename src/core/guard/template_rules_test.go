@@ -1,7 +1,7 @@
 package guard
 
-// Seam 3: the rule table the four shared template guards enforce, over fstest.MapFS fixtures walked
-// through the same functions the eight real callers reach, four in each server.
+// Seam 3: the rule table the three shared template guards enforce, over fstest.MapFS fixtures walked
+// through the same functions the six real callers reach, three in each server.
 //
 // The synthetic half exists because the real half cannot fail informatively. Both servers' templates
 // are green on arrival and have been for releases, so the real callers would pass identically
@@ -106,47 +106,6 @@ func TestTemplates_TheCSRFFieldTable(t *testing.T) {
 	assert.Equal(t, 6, n)
 }
 
-// TestTemplates_TheHTMLLangTable holds the hardcoded-lang rule, which is scoped by path: only under a
-// layouts/ directory. An email layout is held to it like any other: the bodies are per-locale sibling
-// files, but the one layout they are drawn in is shared, so a hardcoded "en" marked every pt-BR email
-// English (#645 decision 10).
-//
-// The last admitted row is the rule's stated boundary rather than an oversight. It matches the one
-// spelling <html lang="en", so a layout hardcoding some other language passes. That is where both
-// copies drew it before this lift and the lift does not move it: "en" is the value a copied layout
-// actually carries, and widening to any literal lang would need the locale-driven spelling
-// enumerated instead, which is a different rule.
-func TestTemplates_TheHTMLLangTable(t *testing.T) {
-	hardcoded := []byte(`<html lang="en" class="h-full">`)
-	driven := []byte(`<html lang="{{ Lang $.ctx }}" class="h-full">`)
-
-	fsys := fstest.MapFS{
-		// Rejected: a layout advertising a language it does not necessarily render in, an email
-		// layout among them.
-		"template/layouts/auth_layout.html":     {Data: hardcoded},
-		"template/layouts/nested/deep.html":     {Data: hardcoded},
-		"template/layouts/email_layout.html":    {Data: hardcoded},
-		"template/layouts/email_layout_pt.html": {Data: hardcoded},
-		// Admitted: driven by the locale; an email layout driven by its body copy; outside
-		// layouts/ entirely; and a hardcoded language that is not the one spelling this rule
-		// matches.
-		"template/layouts/no_menu_layout.html": {Data: driven},
-		"template/layouts/email_driven.html":   {Data: []byte(`<html lang="{{ .emailLang }}">`)},
-		"template/account_profile.html":        {Data: hardcoded},
-		"template/layouts/other_language.html": {Data: []byte(`<html lang="pt">`)},
-	}
-
-	found, n := runRule(t, fsys, findHardcodedHTMLLang)
-
-	assert.Equal(t, []string{
-		"template/layouts/auth_layout.html",
-		"template/layouts/email_layout.html",
-		"template/layouts/email_layout_pt.html",
-		"template/layouts/nested/deep.html",
-	}, found)
-	assert.Equal(t, 8, n)
-}
-
 // TestTemplates_TheNewTabTable holds the new-tab rule: a link whose start tag opens a new tab must
 // carry the built-in new-tab text among its contents, however it is spelled around it, and a link
 // that opens in place is not this rule's business.
@@ -206,7 +165,7 @@ func TestTemplates_TheNewTabTable(t *testing.T) {
 //
 // The non-.html rows matter because each rule is a substring scan. A .txt or .go file carrying the
 // banned spelling is not a page and must never be a finding, and asserting that here is what lets
-// the four tables above stay about their own rule.
+// the three tables above stay about their own rule.
 func TestTemplates_TheWalkReachesEveryHTMLFileAndNothingElse(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/index.html":             {Data: []byte("a")},
@@ -233,7 +192,7 @@ func TestTemplates_TheWalkReachesEveryHTMLFileAndNothingElse(t *testing.T) {
 // TestTemplates_AWalkThatReachesNothingIsVisible pins the count walkOrFail turns into a
 // t.Fatalf. A directory that exists and holds no .html file is not an error from fs.WalkDir, so
 // zero is the only signal there is, and every rule here passes vacuously over it: a //go:embed
-// pattern narrowed by a rename would otherwise leave four guards reporting nothing and reading as
+// pattern narrowed by a rename would otherwise leave three guards reporting nothing and reading as
 // green.
 func TestTemplates_AWalkThatReachesNothingIsVisible(t *testing.T) {
 	fsys := fstest.MapFS{"template/readme.txt": {Data: []byte("no pages here")}}
@@ -256,22 +215,20 @@ func TestTemplates_AMissingRootIsAnError(t *testing.T) {
 	assert.Equal(t, 0, n)
 }
 
-// Seam 4: the reporting halves. Everything above asserts on what the four matchers returned and on
+// Seam 4: the reporting halves. Everything above asserts on what the three matchers returned and on
 // the count the walk reached, which leaves the lines that turn those into a failure untested across
-// four real call sites -- both servers' template tiers.
+// three real call sites -- both servers' template tiers.
 
-// TestTemplates_TheGuardsFailOnATreeThatBreaksEachRule drives all four reporting halves over one
-// fixture that violates all four, so a guard whose report loop has been blinded is caught here
+// TestTemplates_TheGuardsFailOnATreeThatBreaksEachRule drives all three reporting halves over one
+// fixture that violates all three, so a guard whose report loop has been blinded is caught here
 // rather than trusted. They are one test because the failure they share is the interesting one: the
-// walk is common to all four, and a rule silently reporting through the wrong one of them would
-// otherwise still look like four passes.
+// walk is common to all three, and a rule silently reporting through the wrong one of them would
+// otherwise still look like three passes.
 func TestTemplates_TheGuardsFailOnATreeThatBreaksEachRule(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/page.html": {Data: []byte(`{{define "title"}}<b>Users</b>{{end}}` + "\n" +
 			`<form>{{ csrfField }}</form>`)},
-		"template/layouts/base.html":         {Data: []byte(`<html lang="en">`)},
-		"template/layouts/email_layout.html": {Data: []byte(`<html lang="en">`)},
-		"template/otp.html":                  {Data: []byte("<p>\n<a href=\"https://freeotp.github.io/\" target=\"_blank\">FreeOTP</a></p>")},
+		"template/otp.html": {Data: []byte("<p>\n<a href=\"https://freeotp.github.io/\" target=\"_blank\">FreeOTP</a></p>")},
 	}
 
 	title := Run(func(r Reporter) { assertTemplatesNoHTMLInTitle(r, fsys, "template") })
@@ -285,12 +242,6 @@ func TestTemplates_TheGuardsFailOnATreeThatBreaksEachRule(t *testing.T) {
 	assert.Contains(t, csrf.Text(), "template/page.html")
 	assert.Contains(t, csrf.Text(), "#155")
 
-	lang := Run(func(r Reporter) { assertTemplatesHTMLLangNotHardcoded(r, fsys, "template") })
-	require.True(t, lang.Failed(), "a hardcoded lang attribute passed the guard")
-	assert.Contains(t, lang.Text(), "template/layouts/base.html")
-	assert.Contains(t, lang.Text(), "template/layouts/email_layout.html")
-	assert.Contains(t, lang.Text(), "{{ Lang $.ctx }}")
-
 	newTab := Run(func(r Reporter) { assertTemplatesNewTabLinksSaySo(r, fsys, "template") })
 	require.True(t, newTab.Failed(), "a new-tab link that does not say so passed the guard")
 	assert.Contains(t, newTab.Text(), `template/otp.html: line 2: <a href="https://freeotp.github.io/" target="_blank">`)
@@ -299,11 +250,10 @@ func TestTemplates_TheGuardsFailOnATreeThatBreaksEachRule(t *testing.T) {
 }
 
 // TestTemplates_TheGuardsPassACleanTree is the other direction, over a fixture carrying the admitted
-// shape of each rule: a text-only title, no csrfField, and a layout rendering the locale.
+// shape of each rule: a text-only title, no csrfField, and a new-tab link that says so.
 func TestTemplates_TheGuardsPassACleanTree(t *testing.T) {
 	fsys := fstest.MapFS{
-		"template/page.html":         {Data: []byte(`{{define "title"}}Users{{end}}`)},
-		"template/layouts/base.html": {Data: []byte(`<html lang="{{ Lang $.ctx }}">`)},
+		"template/page.html": {Data: []byte(`{{define "title"}}Users{{end}}`)},
 		"template/otp.html": {Data: []byte(`<a href="https://freeotp.github.io/" target="_blank">FreeOTP` +
 			`<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>`)},
 	}
@@ -311,9 +261,6 @@ func TestTemplates_TheGuardsPassACleanTree(t *testing.T) {
 	for name, guard := range map[string]func(Reporter, fstest.MapFS, string){
 		"title": func(r Reporter, f fstest.MapFS, root string) { assertTemplatesNoHTMLInTitle(r, f, root) },
 		"csrf":  func(r Reporter, f fstest.MapFS, root string) { assertTemplatesNoCSRFField(r, f, root) },
-		"lang": func(r Reporter, f fstest.MapFS, root string) {
-			assertTemplatesHTMLLangNotHardcoded(r, f, root)
-		},
 		"newTab": func(r Reporter, f fstest.MapFS, root string) {
 			assertTemplatesNewTabLinksSaySo(r, f, root)
 		},

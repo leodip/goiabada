@@ -286,6 +286,11 @@ func (l *translator) renderOrMiss(key string, data map[string]any) (string, bool
 	if m.tmpl == nil {
 		return m.raw, true
 	}
+	if l.rightToLeft() {
+		// A right-to-left catalog's sentence isolates each string value it substitutes, so an
+		// address keeps its own order and a name its own direction inside it (#936 decision 2).
+		data = isolatedValues(data)
+	}
 	var sb strings.Builder
 	if err := m.tmpl.Execute(&sb, data); err != nil {
 		return key, true
@@ -308,6 +313,12 @@ func (l *translator) render(key string, data map[string]any) string {
 //
 // args[0], when present, must be a map[string]any holding template data
 // for parameterized messages. Other arg shapes are silently ignored.
+//
+// When the catalog it renders from is right to left, T wraps each non-empty
+// string value it substitutes in Unicode isolate characters, by the rule
+// Isolate states, and leaves numbers as they are. In a left-to-right catalog,
+// every built-in one, values are substituted exactly as given (#936
+// decision 2). TCount and LocalizedError.Localize follow the same rule.
 func T(ctx context.Context, key string, args ...any) string {
 	var data map[string]any
 	if len(args) > 0 {

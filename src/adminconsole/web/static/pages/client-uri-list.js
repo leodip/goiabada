@@ -46,13 +46,14 @@ function clearRefusal() {
   listInput.removeAttribute("aria-invalid");
 }
 
-// The row an entry is drawn in, built with DOM calls, so an entry is shown as text (#105).
+// The row an entry is drawn in, built with DOM calls, so an entry is shown as text (#105), left to
+// right in a <bdi dir="ltr"> as the template draws it (#936).
 function rowFor(value) {
   const row = document.createElement("tr");
   row.dataset.value = value;
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
-  cell.textContent = value;
+  cell.appendChild(isolatedText(value, "ltr"));
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");

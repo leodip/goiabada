@@ -388,6 +388,7 @@ command itself and fails on a tree it changed.
 | `core/guard` | `AssertNoLegacyErrors` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoLiteralStackSecrets` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoParentImport` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
+| `core/guard` | `AssertNoPhysicalSides` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoStaleDeferredBodyCloses` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNotCalledArity` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertRequestPathContext` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
@@ -396,13 +397,13 @@ command itself and fails on a tree it changed.
 | `core/guard` | `AssertSlogConvention` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertStylingContract` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertSymbolOwnership` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertTemplatesHTMLLangNotHardcoded` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNewTabLinksSaySo` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNoCSRFField` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNoHTMLInTitle` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertWellFormedTemplates` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `ContextValueExemption` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `HTMLSinkAllowance` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
+| `core/guard` | `PhysicalSide` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `ReadScripts` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `Report` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `Reporter` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
@@ -443,6 +444,7 @@ command itself and fails on a tree it changed.
 | `core/httpmw/statuswriter` | `Writer` | own-package | — |
 | `core/i18n` | `CatalogTag` | both-apps | The cross-process half of a refusal's language: the admin console sends it as `Accept-Language` on every admin API call, and the auth server resolves it against the same catalogs, so its answer is in the language of the console's page (#559 decision 3). The auth server names it in its own right too: the two registration mails read it to take the language the registration page was matched to, rather than the first `Accept-Language` tag alone (#607). It stays because it reads the localizer this package keeps private, as `Raw` does, and exporting the localizer to move it would undo #385 decision 11. |
 | `core/i18n` | `CatalogTags` | contract | The languages a user can choose as their page language: both servers offer and accept the same list, the admin console in My Account's and an administrator's Profile forms and the auth server when it checks a submitted `pageLanguage`, so it is read once here, off the bundle this package keeps private (#631 decision 3). Only the admin console names it in production, listing it in My Account's Profile form; the auth server checks a submitted value with `IsCatalogTag`, which reads the same list. |
+| `core/i18n` | `Direction` | both-apps | — |
 | `core/i18n` | `ErrCodeAddressAngleBrackets` | contract | Wire `error_code` value. `openapi.yaml` publishes it as a stable identifier, so a third-party client can switch on it although the admin console does not (#385 decision 10). |
 | `core/i18n` | `ErrCodeAddressCountryInvalid` | both-apps | — |
 | `core/i18n` | `ErrCodeAddressLine1TooLong` | both-apps | — |
@@ -747,6 +749,8 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `ErrCodeUserPasswordRequired` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeUserSetPasswordTypeInvalid` | contract | Catalog key of an admin API refusal that answers it as its `error_code`, its `error_description` written in the request's language (#559). Only the auth server writes it, and it is a stable identifier because it is the refusal's wire `error_code`. |
 | `core/i18n` | `IsCatalogTag` | both-apps | — |
+| `core/i18n` | `Isolate` | both-apps | — |
+| `core/i18n` | `IsolateValue` | own-package | — |
 | `core/i18n` | `Locale` | both-apps | — |
 | `core/i18n` | `LocaleTag` | contract | The first language a request or a recipient asked for, whether or not a catalog matches it, which the auth server matches an email's language from, against the languages its text is written in (#531, #818). Only the auth server names it in production since #645, when both servers' `<html lang>` and the admin console's CLDR labels moved to `CatalogTag`, the language the page is written in; it stays because it reads the context key `WithLocale` and the locale middleware write, which this package keeps private, as `CatalogTag` and `Raw` read its localizer. |
 | `core/i18n` | `LocalizedError` | both-apps | — |
@@ -759,9 +763,11 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `T` | kernel | — |
 | `core/i18n` | `TCount` | contract | `T` for a counted phrase: the form of a key for its count's plural category in the page's catalog, then that catalog's other form, then English's (#665 decision 1). Only the admin console names it in production, its pages drawing the counted phrases and the auth server's none; it stays beside `T` because it reads the localizer and the bundle this package keeps private, to tell a form the page's own catalog holds from one English supplies, as `Raw` reads them. |
 | `core/i18n` | `UILocalesReader` | reachable | — |
+| `core/i18n` | `ValueDirection` | own-package | — |
 | `core/i18n` | `WithLocale` | both-apps | — |
 | `core/i18n` | `WithPageLanguage` | both-apps | — |
 | `core/i18n` | `WithRecipientLanguage` | contract | The rule for the language of an email to a user: their page language when `IsCatalogTag` names it, else their language and region, else English, over whatever the sending request carries, a page language included (#631). Only the auth server sends email, so only it names this; it stays here because replacing a page language means writing the context keys this package keeps private, which `WithLocale` deliberately refuses to do once a page language is on the context, and because the catalog check is the one `WithPageLanguage` and both servers apply, as `LocaleTag` stays for the context key it reads. |
+| `core/i18n` | `WithRightToLeftStandIn` | test-support | Test support: no binary names it. Both servers' render tests and the email tests draw a right-to-left page or email through it before a right-to-left catalog ships (#936 decision 1); it is declared here because it builds a translator, which this package keeps private. |
 | `core/inputvalidation` | `ContainsAngleBrackets` | both-apps | — |
 | `core/inputvalidation` | `IdentifierValidator` | own-package | — |
 | `core/inputvalidation` | `NewIdentifierValidator` | both-apps | — |

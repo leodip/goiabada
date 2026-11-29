@@ -1,4 +1,4 @@
-{{define "title"}}{{ if .known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .email) }}{{ else }}{{ .email }}{{ end }} – {{ T $.ctx "adminconsole.email_tabs.templates" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ if .known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .email) }}{{ else }}{{ Isolate $.ctx .email }}{{ end }} – {{ T $.ctx "adminconsole.email_tabs.templates" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 <script src="{{ asset "/static/pages/email-template-editor.js" }}" defer></script>
@@ -8,8 +8,8 @@
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/email/templates"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.email_tabs.templates" }}</a></p>
-    <h1 class="page-title" id="page-title">{{ if .known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .email) }}{{ else }}{{ .email }}{{ end }}</h1>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/email/templates"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.email_tabs.templates" }}</a></p>
+    <h1 class="page-title" id="page-title">{{ if .known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .email) }}{{ else }}<bdi dir="ltr">{{ .email }}</bdi>{{ end }}</h1>
     {{ if .known }}<p class="page-lead">{{ T $.ctx (printf "adminconsole.email_templates.email.%s.sent" .email) }}</p>{{ end }}
   </div>
   {{/* Reset removes this language's edit, so the email is sent with the built-in text; it is a
@@ -64,7 +64,7 @@
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <div class="stacked">
         <p>{{ T $.ctx "adminconsole.email_templates.editor.invalid_notice" }}</p>
-        <ul class="list-disc pl-5">
+        <ul class="list-disc ps-5">
           {{- range .problems }}
           <li>{{ .Message }}</li>
           {{- end }}
@@ -75,7 +75,7 @@
 
     <div class="field">
       <label class="field-label" for="subject">{{ T $.ctx "adminconsole.email_templates.editor.field_subject" }}</label>
-      <input class="control" id="subject" type="text" name="subject" value="{{ .form.Subject }}" autocomplete="off" spellcheck="true"
+      <input class="control" id="subject" type="text" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="subject" value="{{ .form.Subject }}" autocomplete="off" spellcheck="true"
         {{- if .error }} aria-describedby="{{ if eq .errorField "subject" }}emailTemplate-error {{ end }}subjectHint"{{ if eq .errorField "subject" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "subject" }}emailTemplateProblems {{ end }}subjectHint"{{ if index .problemIn "subject" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="subjectHint"{{ end }}>
@@ -84,7 +84,7 @@
     {{ if .hasButton }}
     <div class="field">
       <label class="field-label" for="buttonLabel">{{ T $.ctx "adminconsole.email_templates.editor.field_button_label" }}</label>
-      <input class="control" id="buttonLabel" type="text" name="buttonLabel" value="{{ .form.ButtonLabel }}" autocomplete="off" spellcheck="true"
+      <input class="control" id="buttonLabel" type="text" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="buttonLabel" value="{{ .form.ButtonLabel }}" autocomplete="off" spellcheck="true"
         {{- if .error }} aria-describedby="{{ if eq .errorField "buttonLabel" }}emailTemplate-error {{ end }}buttonLabelHint"{{ if eq .errorField "buttonLabel" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "buttonLabel" }}emailTemplateProblems {{ end }}buttonLabelHint"{{ if index .problemIn "buttonLabel" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="buttonLabelHint"{{ end }}>
@@ -93,7 +93,7 @@
     {{ end }}
     <div class="field">
       <label class="field-label" for="body">{{ T $.ctx "adminconsole.email_templates.editor.field_body" }}</label>
-      <textarea class="control control-mono" id="body" name="body" rows="16" spellcheck="true"
+      <textarea class="control control-mono" id="body" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="body" rows="16" spellcheck="true"
         {{- if .error }} aria-describedby="{{ if eq .errorField "body" }}emailTemplate-error {{ end }}bodyHint"{{ if eq .errorField "body" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "body" }}emailTemplateProblems {{ end }}bodyHint"{{ if index .problemIn "body" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="bodyHint"{{ end }}>{{ .form.Body }}</textarea>
@@ -108,7 +108,7 @@
       <div class="flex flex-wrap gap-2">
         {{- range .placeholders }}
         <button class="button button-sm" type="button" data-placeholder="{{ .Name }}" data-in-subject="{{ .InSubject }}">
-          <span class="font-mono">{{ .Written }}</span>
+          <span class="font-mono"><bdi dir="ltr">{{ .Written }}</bdi></span>
           {{- if .Required }} <span class="cell-secondary">{{ T $.ctx "adminconsole.email_templates.editor.required" }}</span>{{ end }}
         </button>
         {{- end }}
@@ -138,7 +138,7 @@
         <select class="control" id="previewBrand" name="brandId" aria-describedby="previewBrandHint">
           <option value="" selected>{{ T $.ctx "adminconsole.email_templates.editor.preview_brand_default" "name" .defaultBrandName }}</option>
           {{- range .brands }}
-          <option value="{{ .ID }}">{{ .Name }}</option>
+          <option value="{{ .ID }}">{{ Isolate $.ctx .Name }}</option>
           {{- end }}
         </select>
         <p class="field-hint" id="previewBrandHint">{{ T $.ctx "adminconsole.email_templates.editor.preview_brand_hint" }}</p>
@@ -146,12 +146,12 @@
       <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
       <div>
         <p class="field-label">{{ T $.ctx "adminconsole.email_templates.editor.preview_subject" }}</p>
-        <p class="break-words" id="previewSubject"></p>
+        <p class="break-words" id="previewSubject" lang="{{ .language }}" dir="{{ DirectionOf .language }}"></p>
       </div>
       <iframe class="block h-[36rem] w-full rounded-md border border-line" name="emailTemplatePreviewFrame" sandbox="" title="{{ T $.ctx "adminconsole.email_templates.editor.preview_frame_title" }}"></iframe>
       <div>
         <p class="field-label">{{ T $.ctx "adminconsole.email_templates.editor.preview_text" }}</p>
-        <pre class="max-h-[50vh] overflow-auto rounded-md border border-line bg-subtle p-3 font-mono text-sm whitespace-pre-wrap break-words" id="previewText"></pre>
+        <pre class="max-h-[50vh] overflow-auto rounded-md border border-line bg-subtle p-3 font-mono text-sm whitespace-pre-wrap break-words" id="previewText" lang="{{ .language }}" dir="{{ DirectionOf .language }}"></pre>
       </div>
     </div>
   </section>
@@ -169,7 +169,7 @@
       <div class="not-empty:block hidden" id="sendTestStatus" role="status"></div>
       <div class="field">
         <label class="field-label" for="testAddress">{{ T $.ctx "adminconsole.admin_settings.email_sendtest.field.destination" }}</label>
-        <input class="control" id="testAddress" type="email" inputmode="email" name="to" value="{{ .testAddress }}" autocomplete="email" spellcheck="false">
+        <input class="control" id="testAddress" type="email" dir="ltr" inputmode="email" name="to" value="{{ .testAddress }}" autocomplete="email" spellcheck="false">
       </div>
     </div>
     <div class="panel-footer">

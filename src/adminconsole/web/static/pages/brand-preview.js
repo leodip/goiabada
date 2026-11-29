@@ -270,7 +270,10 @@ function drawFooter(sample, footer, shown) {
       const item = document.createElement("li");
       const text = document.createElement("span");
       text.setAttribute("class", "brand-footer-link");
-      text.textContent = label;
+      // A label in any script is isolated, as the auth server's footer draws it (#936).
+      const isolated = document.createElement("bdi");
+      isolated.textContent = label;
+      text.appendChild(isolated);
       item.appendChild(text);
       return item;
     }));

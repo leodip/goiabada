@@ -97,8 +97,8 @@ func TestSimplifiedChinese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.
 		last := now.Add(-time.Duration(tc.count)*time.Minute - 30*time.Second)
 		sessions = append(sessions, render.SessionInfo{UserSessionID: int64(i + 1), Started: &started, LastAccessed: &last})
 		cells = append(cells,
-			`">`+started.Format("2006-01-02 15:04")+`<span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
-			`">`+last.Format("2006-01-02 15:04")+`<span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
+			`"><bdi dir="ltr">`+started.Format("2006-01-02 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.started+`</span></td>`,
+			`"><bdi dir="ltr">`+last.Format("2006-01-02 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
 	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "zh-Hans", true)
@@ -171,7 +171,7 @@ func TestSimplifiedChinese_TheBrandListCountsTheFailingPairs(t *testing.T) {
 		"2对颜色低于对比度最低要求",
 		"11对颜色低于对比度最低要求",
 	} {
-		assert.Contains(t, out, `<span class="tag tag-caution ml-1">`+want+`</span>`)
+		assert.Contains(t, out, `<span class="tag tag-caution ms-1">`+want+`</span>`)
 	}
 }
 

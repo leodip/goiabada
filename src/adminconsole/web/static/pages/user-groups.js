@@ -47,12 +47,16 @@ function clearGroupRefusal() {
   groupSelect.removeAttribute("aria-invalid");
 }
 
+// showGroupDescription writes the chosen group's description under the field, isolated in a <bdi>
+// as the templates show a description (#936 decision 4).
 function showGroupDescription() {
   const option = groupSelect.selectedOptions[0];
-  groupHint.textContent = option && option.value !== "" ? option.dataset.description || "" : "";
+  const description = option && option.value !== "" ? option.dataset.description || "" : "";
+  groupHint.replaceChildren(...(description ? [isolatedText(description)] : []));
 }
 
-// The row a group is drawn in, built with DOM calls, so its identifier is shown as text (#120).
+// The row a group is drawn in, built with DOM calls, so its identifier is shown as text (#120), left
+// to right in a <bdi dir="ltr"> as the template draws it (#936).
 function groupRow(id, identifier) {
   const row = document.createElement("tr");
   row.dataset.id = String(id);
@@ -61,7 +65,7 @@ function groupRow(id, identifier) {
   const link = document.createElement("a");
   link.className = "text-link";
   link.href = "/admin/groups/" + id + "/settings";
-  link.textContent = identifier;
+  link.appendChild(isolatedText(identifier, "ltr"));
   cell.appendChild(link);
   const actions = document.createElement("td");
   actions.className = "cell-actions";

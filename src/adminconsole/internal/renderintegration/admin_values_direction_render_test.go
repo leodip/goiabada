@@ -1,0 +1,236 @@
+package renderintegration
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The console's admin pages classify every value they show or take by its direction, as its
+// Account pages do (#936 decisions 3, 4 and 6): an identifier, an email, a username, a subject, an
+// IP address, a key, an event name or a formatted date reads left to right in an inline
+// <bdi dir="ltr">, so its cell or line stays aligned with the page; a name, a description or a
+// title is isolated in a <bdi> of its own; a value in a <title>, a tooltip or an option goes
+// through Isolate; and text in a named language other than the page's, the email template editor's
+// and each footer link label's, carries that language's lang and dir. The fields and the monospace
+// elements are held by the markup guard (TestTemplates_AreWellFormed).
+
+// Each admin page's values as it shows them, in every built-in language and right to left.
+func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
+	at := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
+	userID := int64(42)
+	rania := api.UserResponse{ID: 9, Email: "rania@example.com", Username: "rania",
+		Subject: "1f0c6b4a-0000-4000-8000-000000000009", CreatedAt: &at, UpdatedAt: &at}
+	raniaNamed := rania
+	raniaNamed.GivenName, raniaNamed.FamilyName = "رانيا", "حداد"
+	for _, tc := range []struct {
+		name, path, page string
+		bind             map[string]interface{}
+		shown            []string
+		shownLike        []string
+	}{
+		{"the clients list", "/admin/clients", "/admin_clients.html",
+			map[string]interface{}{"clients": []api.ClientResponse{{ID: 7, ClientIdentifier: "orders-web", Description: "طلبات (الويب)"}}},
+			[]string{
+				`<a class="text-link" href="/admin/clients/7/settings"><bdi dir="ltr">orders-web</bdi></a>`,
+				`<span class="cell-secondary"><bdi>طلبات (الويب)</bdi></span>`,
+			}, nil},
+		{"the users list", "/admin/users", "/admin_users.html",
+			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{raniaNamed}, Total: 1, Page: 1, PageSize: 20},
+				"paginator": pagination.New(1, 20, 1, 5), "paginatorLink": "/admin/users"},
+			[]string{
+				`<bdi dir="ltr">rania@example.com</bdi></a>`,
+				`<bdi>رانيا حداد</bdi>`,
+				`<span class="cell-secondary"><bdi dir="ltr">rania</bdi></span>`,
+			},
+			[]string{`<td class="cell-mono" data-label="[^"]+"><bdi dir="ltr">1f0c6b4a-0000-4000-8000-000000000009</bdi></td>`}},
+		{"a user's details", "/admin/users/9/details", "/admin_users_details.html",
+			map[string]interface{}{"user": &rania, "userFullName": "رانيا حداد", "page": "1", "query": ""},
+			[]string{
+				`<dd class="font-mono text-sm"><bdi dir="ltr">9</bdi></dd>`,
+				`<dd class="font-mono text-sm"><bdi dir="ltr">1f0c6b4a-0000-4000-8000-000000000009</bdi></dd>`,
+				`<dd><bdi>رانيا حداد</bdi></dd>`,
+				`<dd class="break-words"><bdi dir="ltr">rania@example.com</bdi></dd>`,
+				`<dd><bdi dir="ltr">rania</bdi></dd>`,
+			},
+			[]string{`<dd><bdi dir="ltr">[^<]*2026[^<]*</bdi></dd>`}},
+		{"a user's sessions", "/admin/users/9/sessions", "/admin_users_sessions.html",
+			map[string]interface{}{"user": &rania, "page": "1", "query": "", "sessions": []render.SessionInfo{{
+				UserSessionID: 1, DeviceName: "Firefox", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0 (X11)",
+				IPAddress: "203.0.113.7", Started: &at, LastAccessed: &at, Clients: []string{"orders-web"},
+			}}},
+			[]string{
+				"<bdi>Firefox Desktop Linux</bdi>",
+				`<li><bdi dir="ltr">orders-web</bdi></li>`,
+				`"><bdi dir="ltr">203.0.113.7</bdi></td>`,
+			},
+			[]string{`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`}},
+		{"the signing keys", "/admin/settings/keys", "/admin_settings_keys.html",
+			map[string]interface{}{"keys": []adminsettingshandlers.SettingsKey{{ID: 1, CreatedAt: &at, State: "current",
+				KeyIdentifier: "c0ffee-1", Type: "RSA", Algorithm: "RS256"}}},
+			[]string{
+				`<td class="cell-mono cell-wrap"><bdi dir="ltr">c0ffee-1</bdi></td>`,
+				`"><bdi dir="ltr">RS256 (RSA)</bdi></td>`,
+				`id="publicKeyDialogKeyId" dir="ltr"></span>`,
+				`id="publicKeyContent" dir="ltr"`,
+			}, nil},
+		{"the audit log", "/admin/settings/audit-log-viewer", "/admin_settings_audit_log_viewer.html",
+			map[string]interface{}{"pageResult": adminsettingshandlers.AuditLogsPageResult{Rows: []adminsettingshandlers.AuditLogRow{
+				{AuditLogResponse: api.AuditLogResponse{ID: 1, CreatedAt: at, AuditEvent: "user_login", RequestID: "host/abc-1", UserID: &userID},
+					DetailsParsed: true, DetailPairs: []adminsettingshandlers.AuditLogDetail{{Key: "client_identifier", Value: "طلبات"}}},
+				{AuditLogResponse: api.AuditLogResponse{ID: 2, CreatedAt: at, AuditEvent: "user_login", Details: "not json"}},
+			}, Total: 2, Page: 1, PageSize: 20},
+				"paginator": pagination.New(2, 20, 1, 5), "paginatorLink": "/admin/settings/audit-log-viewer", "auditLogsInDatabase": true},
+			[]string{
+				`<time dir="ltr" datetime="2026-10-21T14:05:00Z">`,
+				`<span class="font-mono text-sm wrap-anywhere sm:whitespace-nowrap"><bdi dir="ltr">user_<wbr>login</bdi></span>`,
+				`<a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId=host%2fabc-1">host/abc-1`,
+				`<a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=42">42`,
+				`<dt class="shrink-0 font-semibold"><bdi dir="ltr">client_identifier</bdi></dt><dd class="min-w-0 wrap-anywhere"><bdi>طلبات</bdi></dd>`,
+				`<span class="font-mono text-sm wrap-anywhere" dir="auto">not json</span>`,
+			}, nil},
+		{"a legal document's draft", "/admin/legal-documents/7/draft", "/admin_legal_documents_draft.html",
+			map[string]interface{}{"doc": legalDocumentAt(7, "terms-of-use", "must_accept", "سياسة الخصوصية", 2),
+				"shortName": "terms-of-use", "title": "سياسة الخصوصية", "markdown": "# سياسة", "hasDraft": true,
+				"shortNameFixed": true, "nextVersion": 3, "mustAccept": true},
+			[]string{`<div class="legal-text" dir="auto" id="legalDocumentPreview"`}, nil},
+		{"a legal document's version", "/admin/legal-documents/7/versions/1", "/admin_legal_documents_version.html",
+			map[string]interface{}{"doc": legalDocumentAt(7, "terms-of-use", "must_accept", "سياسة الخصوصية", 2),
+				"version": api.LegalDocumentVersionResponse{Version: 1, Title: "سياسة الخصوصية", Markdown: "# سياسة", PublishedAt: &at}},
+			[]string{
+				`<div class="legal-text" dir="auto" id="legalDocumentPreview"`,
+				`<pre class="legal-source" id="versionMarkdown" dir="auto"># سياسة</pre>`,
+			}, nil},
+	} {
+		for language, attach := range consoleValueLanguages() {
+			t.Run(tc.name+", "+language, func(t *testing.T) {
+				out := drawConsoleValues(t, attach, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil, acmeSettings(nil))
+				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
+			})
+		}
+	}
+}
+
+// An admin page's <title> and a session's tooltip, where markup cannot go, isolate their values right
+// to left, by T's rule: an address or an identifier as left to right, a title in Arabic by its first
+// strong letter. In a built-in language they are the values as given.
+func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T) {
+	at := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
+	user := &api.UserResponse{ID: 9, Email: "rania@example.com"}
+	for _, tc := range []struct {
+		name, path, page string
+		bind             map[string]interface{}
+		// want is a pattern the page must match, with LRI, FSI and PDI standing for the isolate
+		// characters, which are written only right to left.
+		want string
+	}{
+		{"a user's page", "/admin/users/9/details", "/admin_users_details.html",
+			map[string]interface{}{"user": user, "page": "1", "query": ""},
+			`<title>[^<–]+ – LRIrania@example\.comPDI – LRIAcme PortalPDI</title>`},
+		{"a client's page", "/admin/clients/7/user-sessions", "/admin_clients_usersessions.html",
+			map[string]interface{}{"client": &api.ClientResponse{ID: 7, ClientIdentifier: "orders-web"}},
+			`<title>[^<–]+ – LRIorders-webPDI – LRIAcme PortalPDI</title>`},
+		{"a legal document's page", "/admin/legal-documents/3/versions", "/admin_legal_documents_versions.html",
+			map[string]interface{}{"doc": &api.LegalDocumentResponse{ID: 3, Title: "سياسة الخصوصية", ShortName: "privacy"}},
+			`<title>[^<–]+ – FSIسياسة الخصوصيةPDI – LRIAcme PortalPDI</title>`},
+		{"a session's device tooltip", "/admin/users/9/sessions", "/admin_users_sessions.html",
+			map[string]interface{}{"user": user, "page": "1", "query": "", "sessions": []render.SessionInfo{{
+				UserSessionID: 1, UserAgent: "Mozilla/5.0 (X11)", Started: &at, LastAccessed: &at}}},
+			`<td class="cell-wrap sm:min-w-40" title="LRIMozilla/5.0 \(X11\)PDI">`},
+		{"the audit log's event filter", "/admin/settings/audit-log-viewer", "/admin_settings_audit_log_viewer.html",
+			map[string]interface{}{"auditEventTypes": []string{"user_login"}, "selectedEvent": "",
+				"pageResult": adminsettingshandlers.AuditLogsPageResult{Page: 1, PageSize: 20},
+				"paginator":  pagination.New(0, 20, 1, 5), "paginatorLink": "/admin/settings/audit-log-viewer"},
+			`<option value="user_login">LRIuser_loginPDI</option>`},
+	} {
+		for language, attach := range map[string]func(context.Context) context.Context{
+			"right to left": i18n.WithRightToLeftStandIn, "en": inLanguage("en"), "pt-BR": inLanguage("pt-BR"),
+		} {
+			t.Run(tc.name+", "+language, func(t *testing.T) {
+				lri, fsi, pdi := "", "", ""
+				if language == "right to left" {
+					lri, fsi, pdi = consoleLRI, consoleFSI, consolePDI
+				}
+				want := strings.NewReplacer("LRI", lri, "FSI", fsi, "PDI", pdi).Replace(tc.want)
+				out := drawConsoleValues(t, attach, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil, acmeSettings(nil))
+				assert.Regexp(t, want, out)
+			})
+		}
+	}
+}
+
+// openingTagOf is the opening tag of the element whose id is id.
+func openingTagOf(t *testing.T, out, id string) string {
+	t.Helper()
+	tag := regexp.MustCompile(`<[a-z]+ [^>]*\bid="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindString(out)
+	require.NotEmpty(t, tag, "no element with id %q", id)
+	return tag
+}
+
+// The email template editor edits one language whatever the console's (#936 decision 6): its
+// subject, button label and body fields, and the preview's subject and plain-text part, carry the
+// edited language's lang and its dir, an Arabic text right to left in a console read left to right
+// and a German one left to right in a console read right to left. The page itself keeps the
+// console's direction.
+func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *testing.T) {
+	for _, tc := range []struct {
+		name, console, edited, dir, page string
+		attach                           func(context.Context) context.Context
+	}{
+		{"Arabic edited in an English console", "en", "ar", "rtl", "ltr", inLanguage("en")},
+		{"German edited in a console read right to left", "right to left", "de", "ltr", "rtl", i18n.WithRightToLeftStandIn},
+		{"French edited in a Portuguese console", "pt-BR", "fr", "ltr", "ltr", inLanguage("pt-BR")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := drawConsoleValues(t, tc.attach, "/admin/settings/email/templates/password_reset_link/"+tc.edited,
+				"/layouts/menu_layout.html", "/admin_settings_email_template.html", map[string]interface{}{
+					"email": "password_reset_link", "known": true, "language": tc.edited, "hasButton": true,
+					"form":     adminsettingshandlers.EmailTemplateText{Subject: "Reset", ButtonLabel: "Reset", Body: "Hello"},
+					"pagePath": "/admin/settings/email/templates/password_reset_link/" + tc.edited,
+				}, nil, acmeSettings(nil))
+
+			assert.Contains(t, out, ` dir="`+tc.page+`" data-catalog-lang=`, "the page keeps the console's direction")
+			for _, id := range []string{"subject", "buttonLabel", "body", "previewSubject", "previewText"} {
+				assert.Contains(t, openingTagOf(t, out, id), ` lang="`+tc.edited+`" dir="`+tc.dir+`"`, "#%s", id)
+			}
+		})
+	}
+}
+
+// Each footer link label of a language carries that language's dir beside its lang (#936 decision
+// 6), whatever the console's direction.
+func TestRender_TheBrandEditorsFooterLabelsCarryTheirLanguagesDir(t *testing.T) {
+	for language, attach := range map[string]func(context.Context) context.Context{
+		"right to left": i18n.WithRightToLeftStandIn, "en": inLanguage("en"),
+	} {
+		t.Run(language, func(t *testing.T) {
+			out := drawConsoleValues(t, attach, "/admin/settings/branding/4/edit", "/layouts/menu_layout.html", "/admin_settings_branding_brand.html",
+				map[string]interface{}{
+					"isNew":       false,
+					"storedBrand": api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+					"brand": adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
+						Corners: "rounded", Font: "system-ui", BackgroundFit: "cover",
+						FooterLinks: [3]adminsettingshandlers.BrandFooterLinkRow{{Label: "Privacy", URL: "https://autumn.example/privacy",
+							Labels: map[string]string{"ar": "الخصوصية", "de": "Datenschutz"}}}},
+					"brandThemes": renderThemes, "appearanceTheme": renderThemes[1],
+					"footerLanguages": []adminsettingshandlers.FooterLanguage{{Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}},
+				}, nil, acmeSettings(nil))
+
+			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-ar"), ` value="الخصوصية" lang="ar" dir="rtl" `)
+			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-de"), ` value="Datenschutz" lang="de" dir="ltr" `)
+			assert.NotContains(t, openingTagOf(t, out, "footerLinks-0-label"), " dir=", "the label for every language follows the page")
+		})
+	}
+}

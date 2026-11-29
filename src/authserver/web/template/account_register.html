@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "account.register.page_title" }} – {{ .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "account.register.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "data-page"}}register{{end}}
 {{define "head"}}{{ if .turnstileSiteKey }}<script src="{{ asset "/static/turnstile-widget.js" }}" data-widget-script="{{ .turnstileScriptURL }}" defer></script>{{ end }}{{end}}
 
@@ -23,7 +23,7 @@
 
   <div class="field">
     <label class="field-label" for="email">{{ T $.ctx "common.field.email" }}</label>
-    <input class="control" id="email" type="email" name="email" value="{{ .email }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="register-error" autofocus{{ end }}{{ else }} autofocus{{ end }}>
+    <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="register-error" autofocus{{ end }}{{ else }} autofocus{{ end }}>
   </div>
 
   {{ if not .requiresEmailVerification }}
@@ -56,7 +56,7 @@
     <p class="field-hint">{{ T $.ctx "account.register.legal_documents" }}</p>
     <ul class="legal-links">
       {{ range .legalDocuments }}
-      <li><a class="text-link" href="/legal/{{ .ShortName }}{{ if $.ceremonyId }}?ceremony={{ $.ceremonyId }}{{ end }}">{{ .Title }}</a></li>
+      <li><a class="text-link" href="/legal/{{ .ShortName }}{{ if $.ceremonyId }}?ceremony={{ $.ceremonyId }}{{ end }}"><bdi>{{ .Title }}</bdi></a></li>
       {{ end }}
     </ul>
   </div>

@@ -53,23 +53,43 @@ import (
 //   - every <img> has alt, every <svg> is hidden from assistive technology or named, and every link
 //     and button has a name in every branch: text, an action, or aria-label or aria-labelledby;
 //   - a page has an <h1> on every branch and one at most where several can render, heading levels
-//     never skip on the way down on any branch, <html> has lang, and no tabindex is positive;
+//     never skip on the way down on any branch, and no tabindex is positive;
+//   - <html> writes lang and dir in every branch, each from the language the document is drawn in,
+//     never as a literal (#645, #936): a screen reader picks its voice by lang, and a browser lays
+//     the page out by dir, so a literal marks a page in a language it may not be written in;
 //   - every id that for, aria-labelledby or aria-describedby names is declared wherever the reference
 //     renders, and an id written without an action is neither repeated inside {{range}} nor declared
 //     twice where both can render.
 //
-// outOfScope names the files no rule reads, a path or a directory ending in "/": the email
-// templates, which are not pages.
-func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, outOfScope []string) {
+// Direction (#936):
+//   - a field of type or input mode email, url or tel, or one whose autocomplete takes a one-time
+//     code, writes dir="ltr" in every branch: its value reads left to right in any page;
+//   - a monospace element, which css, the server's generated main.css, draws in a monospace font by
+//     its element or its classes, states its direction: it writes dir in every branch, or holds its
+//     text only inside elements that do, as a cell holding its value in a <bdi dir="ltr"> stays
+//     aligned with the page. A monospace selector the guard cannot read is reported.
+func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte) {
 	t.Helper()
 
-	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), outOfScope)
+	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css)
 }
 
 // assertWellFormedTemplates is the reporting half, failing through a Reporter so a rule test can
 // drive it against fixture trees. See Reporter in guard.go.
-func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, outOfScope []string) {
+func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte) {
 	r.Helper()
+
+	mono, unread, err := monospaceOf(css)
+	if err != nil {
+		r.Fatalf("reading main.css for what it draws in a monospace font: %v", err)
+	}
+	if len(mono.compounds) == 0 {
+		r.Fatalf("main.css draws nothing in a monospace font; the monospace rule is checking nothing")
+	}
+	for _, selector := range unread {
+		r.Errorf("main.css: %s: draws text in a monospace font on a selector this guard cannot read; "+
+			"name what it draws by an element or classes, after its ancestors", selector)
+	}
 
 	bindings, unresolved, err := findRenderBindings(handlers)
 	if err != nil {
@@ -93,31 +113,13 @@ func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.
 		r.Fatalf("walked no .html files under %s; this guard is checking nothing", root)
 	}
 
-	set := newTemplateSet(root, files, outOfScope, bindings)
-	checked := 0
+	set := newTemplateSet(root, files, bindings)
+	set.monospace = mono
 	for _, path := range set.order {
-		checked++
 		for _, f := range set.problems(path) {
 			r.Errorf("%s: %s", f.path, f.detail)
 		}
 	}
-	for _, entry := range outOfScope {
-		if _, ok := files[root+"/"+entry]; !strings.HasSuffix(entry, "/") && !ok {
-			r.Errorf("%s/%s: listed, and no such template exists; remove it from the list", root, entry)
-		}
-	}
-	if checked == 0 {
-		r.Fatalf("every .html file under %s is out of scope; this guard is checking nothing", root)
-	}
-}
-
-func matchesTemplateList(rel string, list []string) bool {
-	for _, entry := range list {
-		if rel == entry || (strings.HasSuffix(entry, "/") && strings.HasPrefix(rel, entry)) {
-			return true
-		}
-	}
-	return false
 }
 
 // renderMethods are the renderer's two methods and where each takes its layout; the page follows.
@@ -300,9 +302,10 @@ func stringLiteral(lit *ast.BasicLit) (string, bool) {
 }
 
 // findMarkupProblems checks one template file on its own, as a rule test reads it: each tree's
-// structure and the rules about a page, but no <h1> owed.
-func findMarkupProblems(path, content string) []templateFinding {
-	set := newTemplateSet("", map[string]string{path: content}, nil, nil)
+// structure and the rules about a page, but no <h1> owed, with mono as what is monospace.
+func findMarkupProblems(path, content string, mono monospace) []templateFinding {
+	set := newTemplateSet("", map[string]string{path: content}, nil)
+	set.monospace = mono
 	f := set.files[path]
 	if f.err != nil {
 		return []templateFinding{{path: path, detail: "does not parse: " + f.err.Error()}}
@@ -333,15 +336,14 @@ type templateSet struct {
 	files    map[string]*templateFile
 	order    []string
 	bindings map[string][]string
+	// monospace is what the stylesheet draws in a monospace font, which the direction rules read.
+	monospace monospace
 }
 
-func newTemplateSet(root string, contents map[string]string, outOfScope []string, bindings map[string][]string) *templateSet {
+func newTemplateSet(root string, contents map[string]string, bindings map[string][]string) *templateSet {
 	set := &templateSet{root: root, files: map[string]*templateFile{}, bindings: bindings}
 	for path, content := range contents {
 		rel := set.rel(path)
-		if matchesTemplateList(rel, outOfScope) {
-			continue
-		}
 		f := &templateFile{path: path, lines: newlineOffsets(content), trees: map[string]*parse.Tree{}}
 		switch {
 		case strings.HasPrefix(rel, "layouts/"):
@@ -728,6 +730,10 @@ type openElement struct {
 	foreign bool
 	named   bool // it holds text, an action or a named image, or carries a name of its own
 	script  string
+	stated  bool // it writes dir in every branch
+	mono    bool // it is monospace and writes no dir, so its text is owed to elements that do
+	held    bool // a monospace element holds text inside an element stating its direction
+	bare    bool // a monospace element holds text outside one, which is reported
 }
 
 type markupState struct {
@@ -953,6 +959,12 @@ func (w *markupWalk) call(s *markupState, n *parse.TemplateNode) {
 		if w.kind == pageReading {
 			w.report(int(n.Pos), "calls template %q, which neither the page, its layout nor a partial defines", n.Name)
 		}
+		if w.kind != pageReading && s.mode == modeText {
+			// A partial the reading cannot follow: the page readings hold what it writes.
+			s.markName()
+			w.content(s, true)
+			return
+		}
 		w.action(s, n.String(), int(n.Pos))
 		return
 	}
@@ -1118,6 +1130,8 @@ func (w *markupWalk) branches(s *markupState, node branching, body, otherwise *p
 		all := true
 		for _, b := range ends {
 			all = all && b.stack[i].named
+			s.stack[i].held = s.stack[i].held || b.stack[i].held
+			s.stack[i].bare = s.stack[i].bare || b.stack[i].bare
 		}
 		s.stack[i].named = s.stack[i].named || all
 	}
@@ -1236,6 +1250,7 @@ func (w *markupWalk) action(s *markupState, spelled string, pos int) {
 	switch s.mode {
 	case modeText:
 		s.markName()
+		w.content(s, false)
 	case modeTagOpen:
 		w.report(pos, "an action writes a tag's name; write the name")
 		s.tag = &markupTag{name: "?", where: w.at(pos)}
@@ -1290,6 +1305,7 @@ func (w *markupWalk) text(s *markupState, text string, base int) {
 				s.mode = modeTagOpen
 			case !isMarkupSpace(ch):
 				s.markName()
+				w.content(s, false)
 				if top := s.top(); top != nil && !top.foreign && textForbiddenIn[top.name] {
 					w.report(pos, "text directly in a <%s>, which a browser moves out of it", top.name)
 				}
@@ -1607,8 +1623,18 @@ func (w *markupWalk) startElement(s *markupState, t *markupTag, foreign bool) {
 	named := t.dynamic || t.has("aria-label") || t.has("aria-labelledby")
 	switch name {
 	case "html":
-		if !t.has("lang") && !t.dynamic {
-			w.reportAt(where, "<html> has no lang")
+		// Both are written from the language the document is drawn in, in every branch, so neither
+		// can name a language the text is not written in. Attributes an action writes are no lang.
+		for _, attr := range []string{"lang", "dir"} {
+			if !t.has(attr) {
+				w.reportAt(where, "<html> has no %s", attr)
+				continue
+			}
+			for _, v := range t.texts(attr) {
+				if !strings.Contains(v, "{{") {
+					w.reportAt(where, "<html> writes %s=%q, a literal: write it from the language the document is drawn in", attr, v)
+				}
+			}
 		}
 	case "img":
 		if !t.has("alt") && !t.dynamic {
@@ -1656,10 +1682,11 @@ func (w *markupWalk) startElement(s *markupState, t *markupTag, foreign bool) {
 		}
 	}
 
+	el := openElement{name: name, where: where, named: named}
+	w.directionRules(t, &el)
 	if voidElements[name] {
 		return
 	}
-	el := openElement{name: name, where: where, named: named}
 	if name == "script" {
 		el.script = w.scriptKind(t)
 	}
@@ -1759,6 +1786,9 @@ func (w *markupWalk) closeElement(s *markupState, t *markupTag) {
 	s.stack = s.stack[:at]
 	if el.named {
 		s.markName()
+	}
+	if el.mono && !el.held && !el.bare {
+		w.reportAt(el.where, "<%s> is monospace and states no direction: write dir on it", name)
 	}
 	if (name == "a" || name == "button") && !el.named && !el.foreign {
 		w.reportAt(el.where, "<%s> has no name in every branch: give it text, or aria-label if it shows only an icon", name)

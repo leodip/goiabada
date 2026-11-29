@@ -246,7 +246,8 @@ function sampleFooter(footer) {
       return {
         text: item.textContent,
         element: item.tagName.toLowerCase() + ">" + item.children.map(function (c) {
-          return c.tagName.toLowerCase() + "." + (c.getAttribute("class") || "").split(/\s+/).join(".") + (c.children.length ? ">" + c.children.length : "");
+          return c.tagName.toLowerCase() + "." + (c.getAttribute("class") || "").split(/\s+/).join(".") +
+            (c.children.length ? ">" + c.children.map(function (g) { return g.tagName.toLowerCase() + (g.children.length ? ">" + g.children.length : ""); }).join(",") : "");
         }).join(","),
       };
     }),
@@ -442,7 +443,8 @@ type previewSample struct {
 }
 
 // previewFooterLink is a link of a sample's footer: its text, and the elements holding it, such as
-// "li>span.brand-footer-link", an item holding one span of that class with no element in it.
+// "li>span.brand-footer-link>bdi", an item holding one span of that class, which holds a <bdi> with no
+// element in it.
 type previewFooterLink struct {
 	Text    string `json:"text"`
 	Element string `json:"element"`

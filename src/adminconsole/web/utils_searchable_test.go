@@ -12,8 +12,10 @@ import (
 
 // searchableRun is the program TestUtilsJS_SearchableListsMatch runs under Node. It loads the served
 // utils.js into a bare context and, for each case, asks filledOption which option a browser's
-// autofill of the field names, or namedOption which one the text a person leaves in the field
-// names. It answers with that option's value, or null for none.
+// autofill of the field names, namedOption which one the text a person leaves in the field
+// names, or which option the list shows first, its blank one aside, for a query typed in the field,
+// folded by searchableText as makeSearchable's filter folds each option and the query. It answers
+// with that option's value, or null for none.
 const searchableRun = `"use strict";
 const vm = require("vm");
 let input = "";
@@ -28,9 +30,20 @@ process.stdin.on("end", function () {
   const none = function () { return -1; };
   const filledOption = vm.runInContext("typeof filledOption === 'function' ? filledOption : null", context) || none;
   const namedOption = vm.runInContext("typeof namedOption === 'function' ? namedOption : null", context) || none;
+  const fold = vm.runInContext("typeof searchableText === 'function' ? searchableText : null", context);
+  const shownFirst = function (options, query) {
+    if (!fold) {
+      return -1;
+    }
+    const folded = fold(query).trim();
+    return options.findIndex(function (option) {
+      return option.value !== "" && fold(option.text).includes(folded);
+    });
+  };
   const answers = request.cases.map(function (c) {
     const options = request.lists[c.list];
-    const index = c.kind === "fill" ? filledOption(options, c.value, c.purpose) : namedOption(options, c.value);
+    const index = c.kind === "fill" ? filledOption(options, c.value, c.purpose) :
+      c.kind === "search" ? shownFirst(options, c.value) : namedOption(options, c.value);
     return index >= 0 ? options[index].value : null;
   });
   process.stdout.write(JSON.stringify(answers));
@@ -48,6 +61,9 @@ type searchableOption struct {
 // The lists the cases search, written as the account pages draw them: a country by its flag and
 // name, a language by its tag and name, a phone country by its flag, a dash, its name and calling
 // code. The UK and its three Crown Dependencies share +44, and the United States and Canada +1.
+// The right-to-left lists are drawn from a right-to-left catalog, whose labels isolate a calling
+// code, a zone and a language tag in U+2066 LEFT-TO-RIGHT ISOLATE and U+2069 POP DIRECTIONAL
+// ISOLATE (#936 decision 3).
 var searchableLists = map[string][]searchableOption{
 	"countries": {
 		{Value: "", Text: "Choose a country"},
@@ -72,6 +88,21 @@ var searchableLists = map[string][]searchableOption{
 		{Value: "GBR_0", Text: "🇬🇧 - UK (+44)", CallingCode: "+44"},
 		{Value: "USA_0", Text: "🇺🇸 - United States (+1)", CallingCode: "+1"},
 	},
+	"phones right to left": {
+		{Value: "", Text: "Choose a country"},
+		{Value: "BRA_0", Text: "🇧🇷 - البرازيل (\u2066+55\u2069)", CallingCode: "+55"},
+		{Value: "PRT_0", Text: "🇵🇹 - البرتغال (\u2066+351\u2069)", CallingCode: "+351"},
+	},
+	"timezones right to left": {
+		{Value: "", Text: "Choose a timezone"},
+		{Value: "America/Sao_Paulo", Text: "البرازيل - \u2066America/Sao_Paulo\u2069 - \u2066Brazil (southeast: GO, DF, MG, ES, RJ, SP, PR, SC, RS)\u2069"},
+		{Value: "Europe/Lisbon", Text: "البرتغال - \u2066Europe/Lisbon\u2069 - \u2066Portugal (mainland)\u2069"},
+	},
+	"languages right to left": {
+		{Value: "", Text: "Choose a language and region"},
+		{Value: "pt-BR", Text: "\u2066pt-BR\u2069 – português (Brasil) (Portuguese (Brazil))"},
+		{Value: "pt-PT", Text: "\u2066pt-PT\u2069 – português (Portugal) (Portuguese (Portugal))"},
+	},
 }
 
 // searchableCase is one question to utils.js: a fill of the list's field with value under the
@@ -93,15 +124,22 @@ func leftAs(list, text string, want *string) searchableCase {
 	return searchableCase{Kind: "name", List: list, Value: text, want: want}
 }
 
+func searched(list, query string, want *string) searchableCase {
+	return searchableCase{Kind: "search", List: list, Value: query, want: want}
+}
+
 // A browser's autofill names a country by its ISO 3166-1 alpha-2 code, which the HTML Standard's
 // autofill table (4.10.19.7.1) defines for the country purpose, or in practice by its name; a
 // language by its BCP 47 tag; a phone country by the "+NN" country code tel-country-code defines.
 // A fill commits the option whose value equals it, case aside, and then the one its name names,
 // accents, case and the leading flag aside; a calling code commits only the one country that has
 // it. Text a person leaves in the field keeps the option it names by name, never by code, since a
-// few typed letters are a search (#722 decisions 3, 5 and 6).
+// few typed letters are a search (#722 decisions 3, 5 and 6). An isolate character in an option's
+// label is none of the text a person or a fill writes: the option is named and found without it,
+// and the label the field shows once chosen, isolates included, still names it.
 func searchableCases() []searchableCase {
 	pt, ci, de, ptBR, prt := tag("PT"), tag("CI"), tag("DE"), tag("pt-BR"), tag("PRT_0")
+	bra, saoPaulo, lisbon, ptPT := tag("BRA_0"), tag("America/Sao_Paulo"), tag("Europe/Lisbon"), tag("pt-PT")
 	return []searchableCase{
 		filled("countries", "country", "PT", pt),
 		filled("countries", "country", "pt", pt),
@@ -142,6 +180,26 @@ func searchableCases() []searchableCase {
 		leftAs("phones", "Portugal (+351)", prt),
 		leftAs("phones", "🇵🇹 - Portugal (+351)", prt),
 		leftAs("phones", "+351", nil),
+
+		filled("phones right to left", "tel-country-code", "+55", bra),
+		filled("languages right to left", "language", "pt-BR", ptBR),
+		leftAs("phones right to left", "البرازيل (+55)", bra),
+		leftAs("phones right to left", "🇧🇷 - البرازيل (+55)", bra),
+		leftAs("phones right to left", "🇧🇷 - البرازيل (\u2066+55\u2069)", bra),
+		leftAs("phones right to left", "+55", nil),
+		leftAs("timezones right to left", "البرازيل - America/Sao_Paulo - Brazil (southeast: GO, DF, MG, ES, RJ, SP, PR, SC, RS)", saoPaulo),
+		leftAs("languages right to left", "pt-BR – português (Brasil) (Portuguese (Brazil))", ptBR),
+		leftAs("languages right to left", "\u2066pt-PT\u2069 – português (Portugal) (Portuguese (Portugal))", ptPT),
+		leftAs("languages right to left", "pt-BR", nil),
+
+		searched("phones", "(+351)", prt),
+		searched("phones right to left", "(+55)", bra),
+		searched("phones right to left", "البرتغال (+351", prt),
+		searched("timezones right to left", "- Europe/Lisbon -", lisbon),
+		searched("timezones right to left", "Sao_Paulo - Brazil", saoPaulo),
+		searched("languages right to left", "pt-BR –", ptBR),
+		searched("languages right to left", "PORTUGUÊS (PORTUGAL)", ptPT),
+		searched("languages right to left", "pt-BR (", nil),
 	}
 }
 
@@ -188,8 +246,11 @@ func TestUtilsJS_SearchableListsMatch(t *testing.T) {
 		got, want := answers[i], c.want
 		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
 			what := "text left in the field"
-			if c.Kind == "fill" {
+			switch c.Kind {
+			case "fill":
 				what = "a " + c.Purpose + " fill"
+			case "search":
+				what = "the first option shown for the query"
 			}
 			t.Errorf("%s list, %s %q: got %s, want %s", c.List, what, c.Value, show(got), show(want))
 		}
@@ -212,6 +273,25 @@ func TestUtilsJS_SearchableListsReadThePurposeAndCallingCode(t *testing.T) {
 	}
 	if !strings.Contains(string(page), `data-calling-code="{{ .CallingCode }}"`) {
 		t.Error("account_phone.html writes no data-calling-code on its options")
+	}
+}
+
+// makeSearchable's filter folds each option and the query with searchableText, the fold
+// TestUtilsJS_SearchableListsMatch runs, so an isolated label is found by what a person types.
+func TestUtilsJS_SearchableFilterFoldsWithSearchableText(t *testing.T) {
+	script := utilsJS(t)
+	start := strings.Index(script, "function makeSearchable(select) {")
+	if start < 0 {
+		t.Fatal("utils.js has no makeSearchable")
+	}
+	body := script[start:]
+	if end := strings.Index(body, "\n}\n"); end >= 0 {
+		body = body[:end]
+	}
+	for _, want := range []string{`key: searchableText(item.textContent)`, `const query = searchableText(input.value).trim();`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("makeSearchable does not fold with %s", want)
+		}
 	}
 }
 

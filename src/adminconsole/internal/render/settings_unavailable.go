@@ -17,6 +17,7 @@ import (
 // answers the want of.
 type settingsUnavailablePage struct {
 	Lang           string
+	Dir            string
 	Stylesheet     string
 	Title          string
 	Message        string
@@ -34,6 +35,7 @@ func (h *Renderer) SettingsUnavailable(w http.ResponseWriter, r *http.Request, t
 	ctx := r.Context()
 	page := settingsUnavailablePage{
 		Lang:           i18n.CatalogTag(ctx),
+		Dir:            i18n.Direction(i18n.CatalogTag(ctx)),
 		Title:          i18n.T(ctx, titleKey),
 		Message:        i18n.T(ctx, messageKey),
 		RequestIDLabel: i18n.T(ctx, "adminconsole.error.request_id_label"),

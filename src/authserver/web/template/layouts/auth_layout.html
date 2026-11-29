@@ -1,6 +1,6 @@
 {{- $theme := "" }}{{ with .brandDataTheme }}{{ if eq . "light" "dark" }}{{ $theme = . }}{{ end }}{{ end -}}
 <!DOCTYPE html>
-<html lang="{{ Lang $.ctx }}"{{ with $theme }} data-theme="{{ . }}"{{ end }}>
+<html lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"{{ with $theme }} data-theme="{{ . }}"{{ end }}>
 
 <head>
   <meta charset="utf-8">
@@ -39,31 +39,31 @@
           {{- $alt := "" }}{{ if .brandHideAppName }}{{ $alt = .appName }}{{ end }}
           <div class="auth-logo">
             {{- if and .brandDarkLogo (eq $theme "dark") }}
-            <img src="{{ .brandDarkLogo }}" alt="{{ $alt }}">
+            <img src="{{ .brandDarkLogo }}" alt="{{ Isolate $.ctx $alt }}">
             {{- else if and .brandDarkLogo (not $theme) }}
             <picture>
               <source srcset="{{ .brandDarkLogo }}" media="(prefers-color-scheme: dark)">
-              <img src="{{ .brandLogo }}" alt="{{ $alt }}">
+              <img src="{{ .brandLogo }}" alt="{{ Isolate $.ctx $alt }}">
             </picture>
             {{- else }}
-            <img src="{{ .brandLogo }}" alt="{{ $alt }}">
+            <img src="{{ .brandLogo }}" alt="{{ Isolate $.ctx $alt }}">
             {{- end }}
           </div>
           {{- end }}
           {{- if not .brandHideAppName }}
-          <p class="auth-brand">{{ .appName }}</p>
+          <p class="auth-brand"><bdi>{{ .appName }}</bdi></p>
           {{- end }}
           {{ if .layoutShowClientSection }}
           <div class="auth-client">
             {{ if .layoutHasClientLogo }}
             <img class="auth-client-logo" src="{{ .layoutClientLogoUrl }}" alt="" data-hide-on-error>
             {{ end }}
-            <p class="auth-client-name">{{ .layoutClientName }}</p>
+            <p class="auth-client-name"><bdi>{{ .layoutClientName }}</bdi></p>
             {{ if .layoutClientDescription }}
-            <p class="auth-client-description">{{ .layoutClientDescription }}</p>
+            <p class="auth-client-description"><bdi>{{ .layoutClientDescription }}</bdi></p>
             {{ end }}
             {{ if .layoutClientWebsiteUrl }}
-            <a class="text-link text-sm" href="{{ .layoutClientWebsiteUrl }}" target="_blank" rel="noopener noreferrer">{{ .layoutClientWebsiteUrl }}<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>
+            <a class="text-link text-sm" href="{{ .layoutClientWebsiteUrl }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ .layoutClientWebsiteUrl }}</bdi><span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>
             {{ end }}
           </div>
           {{ end }}
@@ -79,7 +79,7 @@
       {{- if .Links }}
       <ul class="brand-footer-links">
         {{- range .Links }}
-        <li><a class="brand-footer-link" href="{{ .URL }}" target="_blank" rel="noopener noreferrer">{{ .Label }}<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a></li>
+        <li><a class="brand-footer-link" href="{{ .URL }}" target="_blank" rel="noopener noreferrer"><bdi>{{ .Label }}</bdi><span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a></li>
         {{- end }}
       </ul>
       {{- end }}
@@ -87,10 +87,10 @@
       <p class="brand-footer-contact">
         <span>{{ T $.ctx "common.footer.need_help" }}</span>
         {{- if .SupportEmail }}
-        <a class="brand-footer-link" href="mailto:{{ .SupportMailto }}">{{ .SupportEmail }}</a>
+        <a class="brand-footer-link" href="mailto:{{ .SupportMailto }}"><bdi dir="ltr">{{ .SupportEmail }}</bdi></a>
         {{- end }}
         {{- if .SupportPhone }}
-        <a class="brand-footer-link" href="tel:{{ .SupportPhone }}">{{ .SupportPhone }}</a>
+        <a class="brand-footer-link" href="tel:{{ .SupportPhone }}"><bdi dir="ltr">{{ .SupportPhone }}</bdi></a>
         {{- end }}
         {{- if .SupportURL }}
         <a class="brand-footer-link" href="{{ .SupportURL }}" target="_blank" rel="noopener noreferrer">{{ T $.ctx "common.footer.support_page" }}<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>

@@ -34,14 +34,14 @@ func TestRender_AccountLegalDocuments(t *testing.T) {
 
 		assert.Contains(t, out, `href="/account/legal-documents" aria-current="page">`, "the menu marks the page")
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title">Documentos legais</h1>`)
-		assert.Contains(t, out, `<a class="text-link" href="https://auth.example/legal/terms/versions/2">Termos de uso</a>`,
+		assert.Contains(t, out, `<a class="text-link" href="https://auth.example/legal/terms/versions/2"><bdi>Termos de uso</bdi></a>`,
 			"a document in effect links the accepted version's public page")
-		assert.Contains(t, out, `<span class="font-semibold">Regras da casa</span>`)
+		assert.Contains(t, out, `<span class="font-semibold"><bdi>Regras da casa</bdi></span>`)
 		assert.Contains(t, out, `<span class="cell-secondary">Não está mais em vigor</span>`,
 			"a retired document's pages answer not found, so it says so instead of linking")
 		assert.NotContains(t, out, `/legal/house`)
 		assert.Contains(t, out, `<td data-label="Versão">2</td>`)
-		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em">21/10/2026 14:05</td>`)
+		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em"><bdi dir="ltr">21/10/2026 14:05</bdi></td>`)
 		assert.Less(t, strings.Index(out, "Regras da casa"), strings.Index(out, "Termos de uso"), "in the order the API answers, the latest first")
 		assert.NotContains(t, out, "<form", "the page only reads")
 	})
@@ -70,10 +70,10 @@ func TestRender_AdminUserLegalDocuments(t *testing.T) {
 		assert.Contains(t, out, `href="/admin/legal-documents/8/versions/1">Ver texto`,
 			"a retired document's accepted version opens in the console")
 		assert.Contains(t, out, `href="/admin/legal-documents/7/versions/2">Ver texto`)
-		assert.Contains(t, out, `<span class="font-semibold">Regras da casa</span> <span class="tag">Retirado</span>`)
+		assert.Contains(t, out, `<span class="font-semibold"><bdi>Regras da casa</bdi></span> <span class="tag">Retirado</span>`)
 		assert.NotContains(t, out, `Termos de uso</span> <span class="tag">`, "a document in effect is not marked retired")
-		assert.Contains(t, out, `<span class="cell-secondary font-mono text-sm">terms</span>`)
-		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em">20/10/2026 09:30</td>`)
+		assert.Contains(t, out, `<span class="cell-secondary font-mono text-sm"><bdi dir="ltr">terms</bdi></span>`)
+		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em"><bdi dir="ltr">20/10/2026 09:30</bdi></td>`)
 		assert.NotContains(t, out, "https://auth.example", "the console opens the text itself")
 		assert.Equal(t, 1, strings.Count(out, "<form"), "the tab only reads: its one form is the header's Download data")
 		assert.Contains(t, out, `<form method="post" action="/admin/users/5/export">`)

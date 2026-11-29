@@ -86,9 +86,9 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 
 			assert.Contains(t, out, `<p>`+tc.message+`</p>`)
 			assert.Contains(t, out, `<title>Excluir cliente – portal – Test</title>`, "the page title names the client")
-			assert.Contains(t, out, `<dd class="font-mono text-sm">portal</dd>`)
+			assert.Contains(t, out, `<dd class="font-mono text-sm"><bdi dir="ltr">portal</bdi></dd>`)
 			assert.Contains(t, out, `The customer portal`)
-			assert.Contains(t, out, `<li class="font-mono text-sm">orders:read</li>`, "the permissions the page warns about")
+			assert.Contains(t, out, `<li class="font-mono text-sm"><bdi dir="ltr">orders:read</bdi></li>`, "the permissions the page warns about")
 			assert.Contains(t, out, `id="btnDelete"`, "and the button to try again")
 			assert.Contains(t, out, `autofocus aria-invalid="true" aria-describedby="delete-error">`,
 				"the field is marked invalid, described by the notice, and focused")
