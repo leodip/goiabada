@@ -308,8 +308,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the page. Text in a named language other than the page's carries that language's `lang` and
   `dir="{{ DirectionOf .tag }}"` (#936 decision 6): the email template editor's subject, button
   label and body, its preview's subject and plain-text part, all in the edited language whatever
-  the console's, and each footer link label of a language in the brand editor. In a `<title>`, an attribute or an `<option>`, which hold
-  no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
+  the console's, and each footer link label of a language in the brand editor. The editor's body
+  and plain-text preview, `template-text`, draw in the monospace font, which sets placeholders and
+  markup apart, and in the sans font when their language is read right to left, since a monospace
+  font gives each joined letter of Arabic a cell of its own (#667);
+  `TestUICSS_RightToLeftTemplateTextIsNotMonospace` holds it. In a `<title>`, an attribute or an
+  `<option>`, which hold no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
   timezone labels isolate their calling code, zone id and zone comments the same way, and a
   searchable select matches its options with those isolate characters left out. `form_post.html`, which
   has no template functions, takes the app's name isolated as `.page.IsolatedAppName`. A plain

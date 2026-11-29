@@ -681,6 +681,18 @@
     font-size: 0.9375rem;
   }
 
+  /* An email template's text as its editor shows it, the body field and the preview's plain-text
+     part, in the language it is written in. A monospace font sets its placeholders and markup
+     apart, but gives each joined letter of a right-to-left language, such as Arabic, a cell of its
+     own, which stretches its words, so text read right to left takes the sans font (#667). */
+  .template-text {
+    font-family: var(--font-mono);
+  }
+
+  .template-text[dir="rtl"] {
+    font-family: var(--font-sans);
+  }
+
   /* A control and the button that acts on it, side by side while both fit. */
   .input-row {
     display: flex;

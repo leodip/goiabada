@@ -1026,6 +1026,12 @@
     font-family: var(--font-mono);
     font-size: 0.9375rem;
   }
+  .template-text {
+    font-family: var(--font-mono);
+  }
+  .template-text[dir="rtl"] {
+    font-family: var(--font-sans);
+  }
   .input-row {
     display: flex;
     flex-wrap: wrap;
