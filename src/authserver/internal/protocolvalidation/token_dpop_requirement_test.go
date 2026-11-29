@@ -213,6 +213,31 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required password parameter.",
 				status: http.StatusBadRequest},
 		},
+		// grant_type is read only after the requirement, so a missing one and one the endpoint does
+		// not accept are answered after it, and the Warn record carries grant_type as the request gave
+		// it: empty, or a value the endpoint does not accept (#905 decision 4).
+		{
+			name:    "no grant_type",
+			input:   ValidateTokenRequestInput{GrantType: ""},
+			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required grant_type parameter.",
+				status: http.StatusBadRequest},
+		},
+		{
+			name:    "a grant_type the token endpoint does not accept",
+			input:   ValidateTokenRequestInput{GrantType: "urn:example:not-a-grant"},
+			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: wantRefusal{code: "unsupported_grant_type", description: "Unsupported grant_type.",
+				status: http.StatusBadRequest},
+		},
+		{
+			name:    "a grant_type the token endpoint does not accept, a public client",
+			public:  true,
+			input:   ValidateTokenRequestInput{GrantType: "implicit"},
+			arrange: func(*datamocks.Database, *protocolvalidationmocks.TokenParser, *record.Client) {},
+			afterTheRequirement: wantRefusal{code: "unsupported_grant_type", description: "Unsupported grant_type.",
+				status: http.StatusBadRequest},
+		},
 	}
 
 	attempts := []struct {

@@ -209,6 +209,23 @@ test("an unknown or wrongly cased grant_type is unsupported_grant_type", async (
   }
 });
 
+// The client is authenticated before grant_type is read: a wrong secret with a grant_type the endpoint
+// does not accept is invalid_client, by Basic and in the body, and only the right one learns the
+// grant_type is unsupported.
+test("a wrong secret is invalid_client whatever the grant_type", async ({ page, clients, request }) => {
+  const client = await clientCredentialsClient(page, clients);
+  const form = { grant_type: "foo", scope };
+
+  expectInvalidClient(await postToken(request, form, { headers: { Authorization: basicAuth(client.id, `${client.secret}x`) } }), {
+    viaBasic: true,
+  });
+  expectInvalidClient(await postToken(request, { ...form, client_id: client.id, client_secret: `${client.secret}x` }), {
+    viaBasic: false,
+  });
+  expectTokenError(await postToken(request, form, { headers: { Authorization: basicAuth(client.id, client.secret) } }), "unsupported_grant_type");
+  expectTokenError(await postToken(request, { ...form, client_id: client.id, client_secret: client.secret }), "unsupported_grant_type");
+});
+
 test("a missing grant_type is invalid_request", async ({ page, clients, request }) => {
   const client = await clientCredentialsClient(page, clients);
 

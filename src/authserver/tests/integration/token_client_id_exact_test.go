@@ -15,15 +15,16 @@ import (
 // that an upper-cased spelling of it is a different string on every engine rather than a different
 // string on some of them. Created through the data layer, the way token_general_test.go already
 // does, because what is under test is how the token endpoint compares the identifier and not how
-// it was stored.
+// it was stored. It is public, so it authenticates by its identifier alone and the control below
+// reaches the grant type, which is read only once the client has authenticated (#905 decision 2).
 func createClientForClientIDComparison(t *testing.T) *record.Client {
 	t.Helper()
 
 	client := &record.Client{
 		ClientIdentifier:         strings.ToLower("test-client-" + fake.LetterN(8)),
 		Enabled:                  true,
+		IsPublic:                 true,
 		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: true,
 		DefaultACRLevel:          record.ACRLevel2Optional,
 	}
 	err := database.CreateClient(context.Background(), nil, client)

@@ -97,6 +97,8 @@ When the client can't be authenticated, the answer is `401 Unauthorized` with `i
 
 The auth server's log has a `client authentication refused at the token endpoint` warning for each, with the same reason, the client identifier the request named and how its credentials came. See [Logs](/deploy/logs/#records-worth-knowing).
 
+The client is authenticated before the rest of the request is judged, so a wrong secret gets `invalid_client` whatever else the request got wrong, such as a missing `grant_type` or a grant that's off for the client.
+
 A request with no `Authorization: Basic` header and no `client_id` in the body is refused with `invalid_request`, "Missing required client_id parameter.", before `grant_type` is read.
 
 ## Authorization code grant

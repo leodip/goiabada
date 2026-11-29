@@ -61,26 +61,15 @@ type PasswordGrant struct {
 func (*PasswordGrant) GrantType() oidc.GrantType { return oidc.GrantTypePassword }
 
 // validatePasswordGrant validates a resource owner password credentials request (RFC 6749
-// section 4.3.2) for a client ValidateTokenRequest has already found and found enabled.
+// section 4.3.2) for a client ValidateTokenRequest has already found, authenticated, as section
+// 4.3.2 requires of a confidential client, and held to its DPoP requirement. So the grant's switch
+// and its parameters are answered only to the authenticated client, and no password is compared,
+// charged to the account's rate-limit budget or audited as a failed guess for a request refused
+// before this method (#905, #42 decision 12).
 func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *record.Settings,
 	client *record.Client, input *ValidateTokenRequestInput) (*PasswordGrant, error) {
 	// RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks.
-
-	// Confidential clients MUST authenticate (RFC 6749 Section 4.3.2), and do so before the grant's
-	// switch and its parameters are judged: section 5.2 words unauthorized_client for "the
-	// authenticated client", and a caller without the secret must not learn whether the grant is on
-	// (#905 decision 1).
-	if err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod); err != nil {
-		return nil, err
-	}
-
-	// Right after the client authenticates and before the grant is judged (#905 decision 4), so no
-	// password is compared, charged to the account's rate-limit budget or audited as a failed guess
-	// for a request refused here (#42 decision 12).
-	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
-	}
 
 	// Check if ROPC is enabled for this client
 	ropcEnabled := client.IsResourceOwnerPasswordCredentialsEnabled(settings.ResourceOwnerPasswordCredentialsEnabled)

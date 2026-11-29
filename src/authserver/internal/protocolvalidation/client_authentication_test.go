@@ -415,6 +415,21 @@ func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.
 			want: refusal{"invalid_grant", "The client_id provided does not match the client_id from code.",
 				http.StatusBadRequest, ""},
 		},
+		// grant_type is read only once the client has authenticated: a missing one and one the token
+		// endpoint does not accept are answered after the secret, like a fault of the grant (#905
+		// decision 2).
+		{
+			name:    "no grant_type",
+			grant:   "",
+			arrange: func(*record.Client, *ValidateTokenRequestInput, *record.Settings) {},
+			want:    refusal{"invalid_request", "Missing required grant_type parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:    "a grant_type the token endpoint does not accept",
+			grant:   "urn:ietf:params:oauth:grant-type:device_code",
+			arrange: func(*record.Client, *ValidateTokenRequestInput, *record.Settings) {},
+			want:    refusal{"unsupported_grant_type", "Unsupported grant_type.", http.StatusBadRequest, ""},
+		},
 	}
 
 	required := &refusal{"invalid_client", "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed.",
@@ -449,8 +464,12 @@ func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.
 	}
 
 	for _, f := range faults {
+		label := f.name
+		if f.grant != "" {
+			label = f.grant.String() + ", " + f.name
+		}
 		for _, c := range credentials {
-			t.Run(f.grant.String()+", "+f.name+": "+c.name, func(t *testing.T) {
+			t.Run(label+": "+c.name, func(t *testing.T) {
 				mockDB := datamocks.NewDatabase(t)
 				validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
 					protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
@@ -507,6 +526,10 @@ func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.
 // none failed to authenticate (#437 decision 9).
 func TestValidateTokenRequest_PreludeInvalidClient(t *testing.T) {
 	const basicChallenge = `Basic realm="goiabada"`
+	// The secret every request below sends, and the one the passing control's client holds, so that
+	// client authenticates and reaches grant_type, read only once it has (#905 decision 2).
+	encryptedSecret, err := testDataCipher.Encrypt("a_secret")
+	require.NoError(t, err)
 
 	grants := []oidc.GrantType{
 		oidc.GrantTypeAuthorizationCode,
@@ -533,9 +556,10 @@ func TestValidateTokenRequest_PreludeInvalidClient(t *testing.T) {
 		// A public client has no secret to fail, and is still refused the same way when disabled.
 		{"disabled public client", &record.Client{ClientIdentifier: "the_client", Enabled: false, IsPublic: true},
 			"invalid_client", "Client is disabled.", http.StatusUnauthorized, basicChallenge},
-		// The passing control: the same client enabled gets past the prelude, to the grant check
-		// for a grant the endpoint does not accept.
-		{"enabled client, unaccepted grant", &record.Client{ClientIdentifier: "the_client", Enabled: true},
+		// The passing control: the same client enabled, with the secret the request sends, gets past
+		// the prelude, to the grant check for a grant the endpoint does not accept.
+		{"enabled client, unaccepted grant",
+			&record.Client{ClientIdentifier: "the_client", Enabled: true, ClientSecretEncrypted: encryptedSecret},
 			"unsupported_grant_type", "Unsupported grant_type.", http.StatusBadRequest, ""},
 	}
 

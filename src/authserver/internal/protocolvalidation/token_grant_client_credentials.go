@@ -22,22 +22,10 @@ type ClientCredentialsGrant struct {
 func (*ClientCredentialsGrant) GrantType() oidc.GrantType { return oidc.GrantTypeClientCredentials }
 
 // validateClientCredentialsGrant validates a client credentials request (RFC 6749 section 4.4.2)
-// for a client ValidateTokenRequest has already found and found enabled.
+// for a client ValidateTokenRequest has already found, authenticated and held to its DPoP
+// requirement, so the switch below is answered only to the authenticated client (#905).
 func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, client *record.Client,
 	input *ValidateTokenRequestInput) (*ClientCredentialsGrant, error) {
-	// The client is authenticated, and then held to its DPoP requirement, before the grant is
-	// judged: RFC 6749 section 5.2 words unauthorized_client for "the authenticated client", and a
-	// caller without the secret must not learn whether the flow is on (#905 decisions 1 and 4). A
-	// public client that sends a secret is told to remove it here, as on every grant (decision 3).
-	err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
-	}
-
 	if !client.ClientCredentialsEnabled {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("unauthorized_client",
 			"The client associated with the provided client_id does not support client credentials flow.",
@@ -50,7 +38,7 @@ func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, c
 			http.StatusBadRequest)
 	}
 
-	err = val.database.ClientLoadPermissions(ctx, nil, client)
+	err := val.database.ClientLoadPermissions(ctx, nil, client)
 	if err != nil {
 		return nil, err
 	}

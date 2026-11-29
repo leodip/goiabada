@@ -274,8 +274,45 @@ func TestToken_AuthCode_TheClientIsAuthenticatedFirst(t *testing.T) {
 	})
 }
 
+// grant_type is read only once the client has authenticated: a missing one and one the token
+// endpoint does not accept are answered after the secret, as a fault of the grant is, and a public
+// client that sends a secret is told to remove it first (#905 decisions 2 and 3).
+func TestToken_TheClientIsAuthenticatedBeforeGrantTypeIsRead(t *testing.T) {
+	client, secret := createClientWithSecret(t, func(*record.Client) {})
+
+	t.Run("no grant_type", func(t *testing.T) {
+		assertAuthenticatedFirst(t, url.Values{"scope": {"openid"}}, client.ClientIdentifier, secret,
+			"invalid_request", "Missing required grant_type parameter.")
+	})
+	t.Run("a grant_type the token endpoint does not accept", func(t *testing.T) {
+		assertAuthenticatedFirst(t, url.Values{"grant_type": {"implicit"}}, client.ClientIdentifier, secret,
+			"unsupported_grant_type", "Unsupported grant_type.")
+	})
+
+	t.Run("a public client", func(t *testing.T) {
+		public := &record.Client{
+			ClientIdentifier:         "public-client-" + fake.LetterN(8),
+			Enabled:                  true,
+			IsPublic:                 true,
+			AuthorizationCodeEnabled: true,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, public))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, public.ID) })
+
+		for _, form := range []url.Values{{}, {"grant_type": {"implicit"}}} {
+			answer := postClientRequest(t, form, public.ClientIdentifier, "a-secret-it-does-not-have", inBody)
+			assertOrderAnswer(t, answer, http.StatusBadRequest, "", "invalid_request", superfluousSecretMessage)
+		}
+		answer := postClientRequest(t, url.Values{}, public.ClientIdentifier, "", noSecret)
+		assertOrderAnswer(t, answer, http.StatusBadRequest, "", "invalid_request", "Missing required grant_type parameter.")
+		answer = postClientRequest(t, url.Values{"grant_type": {"implicit"}}, public.ClientIdentifier, "", noSecret)
+		assertOrderAnswer(t, answer, http.StatusBadRequest, "", "unsupported_grant_type", "Unsupported grant_type.")
+	})
+}
+
 // A client that requires DPoP and authenticates without a proof is refused for the missing proof
-// before its grant is judged; with a wrong secret it is still invalid_client, and with a proof it gets
+// before its grant is judged, and before grant_type is read; with a wrong secret it is still invalid_client, and with a proof it gets
 // the grant's own answer (#905 decision 4).
 func TestDPoPRequirement_IsAnsweredBeforeTheGrantIsJudged(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
@@ -317,6 +354,20 @@ func TestDPoPRequirement_IsAnsweredBeforeTheGrantIsJudged(t *testing.T) {
 			form:        url.Values{"grant_type": {"password"}, "username": {user.Email}, "password": {password}, "scope": {"openid"}},
 			code:        "unauthorized_client",
 			description: ropcOffMessage,
+		},
+		{
+			name:        "no grant_type",
+			edit:        func(*record.Client) {},
+			form:        url.Values{"scope": {"openid"}},
+			code:        "invalid_request",
+			description: "Missing required grant_type parameter.",
+		},
+		{
+			name:        "a grant_type the token endpoint does not accept",
+			edit:        func(*record.Client) {},
+			form:        url.Values{"grant_type": {"urn:example:not-a-grant"}},
+			code:        "unsupported_grant_type",
+			description: "Unsupported grant_type.",
 		},
 	}
 

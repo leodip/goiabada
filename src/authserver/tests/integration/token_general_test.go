@@ -41,14 +41,16 @@ func TestToken_ClientDoesNotExist(t *testing.T) {
 	assert.Equal(t, "Client does not exist.", data["error_description"])
 }
 
+// The client is public, so it authenticates by its identifier alone: grant_type is read only once
+// the client has authenticated (#905 decision 2).
 func TestToken_InvalidGrantType(t *testing.T) {
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
 	client := &record.Client{
 		ClientIdentifier:         "test-client-" + fake.LetterN(8),
 		Enabled:                  true,
+		IsPublic:                 true,
 		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: true,
 		DefaultACRLevel:          record.ACRLevel2Optional,
 	}
 	err := database.CreateClient(context.Background(), nil, client)

@@ -127,8 +127,10 @@ func TestValidateTokenRequest(t *testing.T) {
 
 	// The rows below consult oidc's grant table through the exported method; the table's own rows
 	// are pinned in oidc/grant_type_test.go (#437). Before the table, unsupported_grant_type was
-	// asserted only by the integration tier.
-	enabledClient := &record.Client{ID: 42, ClientIdentifier: "grant_table_client", Enabled: true}
+	// asserted only by the integration tier. The client is public, so it authenticates by its
+	// identifier alone and these requests reach grant_type, which is read only once the client has
+	// authenticated (#905 decision 2).
+	enabledClient := &record.Client{ID: 42, ClientIdentifier: "grant_table_client", Enabled: true, IsPublic: true}
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "grant_table_client").Return(enabledClient, nil)
 
 	for _, grantType := range []string{"implicit", "PASSWORD", "urn:ietf:params:oauth:grant-type:device_code"} {
@@ -147,8 +149,8 @@ func TestValidateTokenRequest(t *testing.T) {
 	}
 
 	// The table and the validator's arms agree: every grant the table accepts reaches an arm,
-	// which refuses this otherwise empty request on its own terms (a flow switched off, or no
-	// client secret), never as an unsupported grant and never as the no-arm internal error.
+	// which refuses this otherwise empty request on its own terms (a flow switched off, or a missing
+	// refresh token), never as an unsupported grant and never as the no-arm internal error.
 	for _, grantType := range []oidc.GrantType{oidc.GrantTypeAuthorizationCode, oidc.GrantTypeRefreshToken,
 		oidc.GrantTypeClientCredentials, oidc.GrantTypePassword} {
 		t.Run("grant the table accepts reaches its arm: "+grantType.String(), func(t *testing.T) {
