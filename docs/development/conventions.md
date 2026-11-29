@@ -135,11 +135,13 @@ for an error, `client_identifier` for the wire string against `client_id` for th
 `request_id` is the handler's, injected from the context, so a site with a `context.Context` or
 `*http.Request` in scope at any depth uses the `*Context` variant. A log line names a person by
 `user_id`, never by their address, so no record keeps an address after the account is deleted
-(#779). Error means someone must act,
+(#779), and never carries what a person typed into a search, which is a name or an address as
+often as not: a record says at most whether a search text was sent, as `query_present` (#913).
+Error means someone must act,
 Warn a refused or handled request, Info lifecycle and configuration, Debug per-request tracing. Two
 guards hold it. `sloglint`, enabled in `.golangci.yml` and run by `./run-tests.sh --type lint` and
 CI's Lint job over type-checked code, holds the lowercase message, the snake_case keys, the refused
-`err`, `request_id` and `email`, and the `*Context` rule; a function that hands its caller's key/value run to
+`err`, `request_id`, `email` and `query`, and the `*Context` rule; a function that hands its caller's key/value run to
 a record is registered there under `custom-funcs` so the keys are read at its call sites.
 `TestSlogConvention` in `core/guard/slog_lint.go`, called from all three module tiers, holds what
 sloglint cannot express: that the message is a literal at the call rather than a constant, the

@@ -1,6 +1,8 @@
 package apihandlers
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,6 +30,9 @@ import (
 // Folded into #328 at the final review gate: the request-id filter this change added was bounded
 // from the start, and the audit_event and query values beside it on the same records were not, so
 // one record read half bounded and half not. Nothing here changes what an ordinary request logs.
+//
+// The user search's records carried their search text the same way until #913 took it off them,
+// so the cases at the end of this file hold its absence rather than its bound.
 
 // A value long enough to be clipped, whose first bytes carry a line break: raw on a record it ends
 // the line and starts one the reader cannot tell from a record the server wrote.
@@ -104,30 +109,6 @@ func TestHandleAuditLogsGet_ErrorRecordBoundsBothFilters(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// TestHandleUsersSearchGet_ErrorRecordBoundsTheQuery is the same property on the other endpoint
-// that logs a client-chosen filter, and the reason the fix was four call sites rather than one.
-func TestHandleUsersSearchGet_ErrorRecordBoundsTheQuery(t *testing.T) {
-	rawQuery, wantQuery := oversized(t, forgedLine)
-
-	database := datamocks.NewDatabase(t)
-	database.On("SearchUsersPaginated", mock.Anything, mock.Anything, rawQuery, 1, 10).
-		Return([]record.User(nil), 0, errs.New("engine is down"))
-
-	capture := logtest.CaptureSlog(t)
-	rr := httptest.NewRecorder()
-
-	HandleUsersSearchGet(database).ServeHTTP(rr, errorLogRequest(t, "/api/v1/admin/users/search",
-		url.Values{"query": {rawQuery}}))
-
-	require.Equal(t, http.StatusInternalServerError, rr.Code)
-	attrs := oneErrorRecord(t, capture)
-
-	assert.Equal(t, wantQuery, attrs["query"])
-	assert.NotContains(t, capture.Text(), rawQuery,
-		"the search term never reaches the record whole, however long the caller makes it")
-	database.AssertExpectations(t)
-}
-
 // TestErrorRecordFiltersOfOrdinaryLengthAreUnchanged is the other half: the bound is invisible to
 // every value an operator actually sends, so the record still shows the filter they used.
 func TestErrorRecordFiltersOfOrdinaryLengthAreUnchanged(t *testing.T) {
@@ -152,64 +133,213 @@ func TestErrorRecordFiltersOfOrdinaryLengthAreUnchanged(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// The group-annotation branch fails after the search has already succeeded, so its two records are
-// the only ones on this handler a case reaches by getting further in rather than by failing sooner.
-// Each binds the query at its own call, which is why the case above does not hold them: removing
-// either bound leaves every test before this line green.
+// The user search is the other endpoint whose 500s were reached with a client-chosen filter, and
+// that filter is what an administrator typed to find a person: a name or an email address. Its
+// records carried it as query, clipped, and a log line names a person by user_id, never by what
+// identifies them (#779), so none of its five records carries it any more (#913 decision 1). The
+// search's own record says only whether a search text was sent, because a search with one runs a
+// different statement from a search without; the four that fail after the search succeeded say
+// nothing about it. All five carry the page.
+
+// searchTexts are what an administrator types, and the long value with a line break the cases above
+// use, whose clipped and escaped form is what these records wrote before #913.
+var searchTexts = []struct {
+	name, raw string
+}{
+	{"an email address", "ana.souza@example.com"},
+	{"a name", "Ana Souza"},
+	{"a long value with a line break", forgedLine + strings.Repeat("z", padTo4096-len(forgedLine))},
+}
+
+// clippedForgedLine is the start of the form FieldForLog gave forgedLine on these records, as the
+// text handler prints it, written out so the old attribute cannot come back unnoticed.
+const clippedForgedLine = "user_login%0Alevel=INFO msg="
+
+// searchPage is the page every case asks for: not the default, so a record whose page reads it
+// reads the request rather than the handler's fallback.
+const searchPage = 3
+
+// userSearchErrorRecord asserts the one ERROR record a failed user search writes, with the
+// attributes every one of the five carries, and that nothing on it, any attribute or the line as
+// the reader of the log sees it, holds the search text.
+func userSearchErrorRecord(t *testing.T, capture *logtest.SlogCapture, operation, searchText string) map[string]any {
+	t.Helper()
+	records := capture.Records()
+	require.Len(t, records, 1, "one 500 writes one record")
+	assert.Equal(t, slog.LevelError, records[0].Level)
+	attrs := oneErrorRecord(t, capture)
+
+	logged, isError := attrs["error"].(error)
+	require.True(t, isError, "the error attribute carries the error value itself")
+	assert.Contains(t, logged.Error(), operation, "the record says which step failed")
+	assert.Equal(t, requestIDOf, attrs["request_id"])
+	assert.Equal(t, int64(searchPage), attrs["page"], "the page the request asked for")
+	assert.NotContains(t, attrs, "query", "the search text is never an attribute")
+
+	line := capture.Text()
+	if strings.TrimSpace(searchText) != "" {
+		assert.NotContains(t, line, searchText, "the record never holds what was typed")
+		for key, value := range attrs {
+			assert.NotContains(t, fmt.Sprint(value), searchText, "attribute %s holds the search text", key)
+		}
+	}
+	assert.NotContains(t, line, clippedForgedLine, "nor its clipped form")
+	return attrs
+}
+
+func userSearchRequest(t *testing.T, searchText string, extra url.Values) *http.Request {
+	t.Helper()
+	query := url.Values{"query": {searchText}, "page": {strconv.Itoa(searchPage)}}
+	for key, values := range extra {
+		query[key] = values
+	}
+	return errorLogRequest(t, "/api/v1/admin/users/search", query)
+}
 
 // searchThatSucceeds lets the search itself pass with one user, which is what carries a case past
-// the first error record and into the annotation branch.
-func searchThatSucceeds(database *datamocks.Database, rawQuery string) {
-	database.On("SearchUsersPaginated", mock.Anything, mock.Anything, rawQuery, 1, 10).
+// the first error record and into an annotation branch.
+func searchThatSucceeds(database *datamocks.Database, searchText string) {
+	database.On("SearchUsersPaginated", mock.Anything, mock.Anything, searchText, searchPage, 10).
 		Return([]record.User{{ID: 42}}, 1, nil)
 }
 
-func TestHandleUsersSearchGet_ErrorRecordBoundsTheQueryWhenTheGroupLookupFails(t *testing.T) {
-	rawQuery, wantQuery := oversized(t, forgedLine)
+// TestHandleUsersSearchGet_ErrorRecordSaysWhetherASearchTextWasSent covers the search failing: the
+// record carries query_present in place of the text, true exactly when the text as it arrived is
+// not empty, the test that picks the statement the search runs, so spaces alone count as sent.
+func TestHandleUsersSearchGet_ErrorRecordSaysWhetherASearchTextWasSent(t *testing.T) {
+	cases := []struct {
+		name        string
+		query       url.Values
+		searchText  string
+		wantPresent bool
+	}{
+		{"no query parameter", url.Values{}, "", false},
+		{"an empty query parameter", url.Values{"query": {""}}, "", false},
+		{"spaces only", url.Values{"query": {"   "}}, "   ", true},
+	}
+	for _, text := range searchTexts {
+		cases = append(cases, struct {
+			name        string
+			query       url.Values
+			searchText  string
+			wantPresent bool
+		}{text.name, url.Values{"query": {text.raw}}, text.raw, true})
+	}
 
-	database := datamocks.NewDatabase(t)
-	searchThatSucceeds(database, rawQuery)
-	database.On("GetGroupByID", mock.Anything, mock.Anything, int64(7)).
-		Return(nil, errs.New("engine is down"))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("SearchUsersPaginated", mock.Anything, mock.Anything, tc.searchText, searchPage, 10).
+				Return([]record.User(nil), 0, errs.New("engine is down"))
 
-	capture := logtest.CaptureSlog(t)
-	rr := httptest.NewRecorder()
+			capture := logtest.CaptureSlog(t)
+			rr := httptest.NewRecorder()
 
-	HandleUsersSearchGet(database).ServeHTTP(rr, errorLogRequest(t, "/api/v1/admin/users/search",
-		url.Values{"query": {rawQuery}, "annotateGroupMembership": {"7"}}))
+			tc.query.Set("page", strconv.Itoa(searchPage))
+			HandleUsersSearchGet(database).ServeHTTP(rr, errorLogRequest(t, "/api/v1/admin/users/search", tc.query))
 
-	require.Equal(t, http.StatusInternalServerError, rr.Code)
-	attrs := oneErrorRecord(t, capture)
-
-	assert.Equal(t, wantQuery, attrs["query"])
-	assert.Equal(t, int64(7), attrs["group_id"],
-		"the group the caller named is the server's own parsed int64 and is bounded by that")
-	assert.NotContains(t, capture.Text(), rawQuery,
-		"the search term never reaches the record whole, on this branch either")
-	database.AssertExpectations(t)
+			require.Equal(t, http.StatusInternalServerError, rr.Code)
+			attrs := userSearchErrorRecord(t, capture, "failed to search users", tc.searchText)
+			assert.Equal(t, tc.wantPresent, attrs["query_present"])
+			database.AssertExpectations(t)
+		})
+	}
 }
 
-func TestHandleUsersSearchGet_ErrorRecordBoundsTheQueryWhenLoadingGroupsFails(t *testing.T) {
-	rawQuery, wantQuery := oversized(t, forgedLine)
+// The four records past the search: by then it has succeeded, so whether a text was sent explains
+// nothing, and they carry neither the text nor the flag.
 
-	database := datamocks.NewDatabase(t)
-	searchThatSucceeds(database, rawQuery)
-	database.On("GetGroupByID", mock.Anything, mock.Anything, int64(7)).Return(&record.Group{ID: 7}, nil)
-	database.On("UsersLoadGroups", mock.Anything, mock.Anything, mock.Anything).
-		Return(errs.New("engine is down"))
+func TestHandleUsersSearchGet_ErrorRecordWithoutTheSearchTextWhenTheGroupLookupFails(t *testing.T) {
+	for _, text := range searchTexts {
+		t.Run(text.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			searchThatSucceeds(database, text.raw)
+			database.On("GetGroupByID", mock.Anything, mock.Anything, int64(7)).
+				Return(nil, errs.New("engine is down"))
 
-	capture := logtest.CaptureSlog(t)
-	rr := httptest.NewRecorder()
+			capture := logtest.CaptureSlog(t)
+			rr := httptest.NewRecorder()
 
-	HandleUsersSearchGet(database).ServeHTTP(rr, errorLogRequest(t, "/api/v1/admin/users/search",
-		url.Values{"query": {rawQuery}, "annotateGroupMembership": {"7"}}))
+			HandleUsersSearchGet(database).ServeHTTP(rr, userSearchRequest(t, text.raw,
+				url.Values{"annotateGroupMembership": {"7"}}))
 
-	require.Equal(t, http.StatusInternalServerError, rr.Code)
-	attrs := oneErrorRecord(t, capture)
+			require.Equal(t, http.StatusInternalServerError, rr.Code)
+			attrs := userSearchErrorRecord(t, capture, "failed to get group by ID", text.raw)
+			assert.Equal(t, int64(7), attrs["group_id"])
+			assert.NotContains(t, attrs, "query_present")
+			database.AssertExpectations(t)
+		})
+	}
+}
 
-	assert.Equal(t, wantQuery, attrs["query"])
-	assert.Equal(t, int64(1), attrs["user_count"],
-		"the one user the search returned; slog widens every integer, so the count reads int64")
-	assert.NotContains(t, capture.Text(), rawQuery)
-	database.AssertExpectations(t)
+func TestHandleUsersSearchGet_ErrorRecordWithoutTheSearchTextWhenLoadingGroupsFails(t *testing.T) {
+	for _, text := range searchTexts {
+		t.Run(text.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			searchThatSucceeds(database, text.raw)
+			database.On("GetGroupByID", mock.Anything, mock.Anything, int64(7)).Return(&record.Group{ID: 7}, nil)
+			database.On("UsersLoadGroups", mock.Anything, mock.Anything, mock.Anything).
+				Return(errs.New("engine is down"))
+
+			capture := logtest.CaptureSlog(t)
+			rr := httptest.NewRecorder()
+
+			HandleUsersSearchGet(database).ServeHTTP(rr, userSearchRequest(t, text.raw,
+				url.Values{"annotateGroupMembership": {"7"}}))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code)
+			attrs := userSearchErrorRecord(t, capture, "failed to load user groups", text.raw)
+			assert.Equal(t, int64(1), attrs["user_count"],
+				"the one user the search returned; slog widens every integer, so the count reads int64")
+			assert.NotContains(t, attrs, "query_present")
+			database.AssertExpectations(t)
+		})
+	}
+}
+
+func TestHandleUsersSearchGet_ErrorRecordWithoutTheSearchTextWhenThePermissionLookupFails(t *testing.T) {
+	for _, text := range searchTexts {
+		t.Run(text.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			searchThatSucceeds(database, text.raw)
+			database.On("GetPermissionByID", mock.Anything, mock.Anything, int64(9)).
+				Return(nil, errs.New("engine is down"))
+
+			capture := logtest.CaptureSlog(t)
+			rr := httptest.NewRecorder()
+
+			HandleUsersSearchGet(database).ServeHTTP(rr, userSearchRequest(t, text.raw,
+				url.Values{"annotatePermissionId": {"9"}}))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code)
+			attrs := userSearchErrorRecord(t, capture, "failed to get permission by ID", text.raw)
+			assert.Equal(t, int64(9), attrs["permission_id"])
+			assert.NotContains(t, attrs, "query_present")
+			database.AssertExpectations(t)
+		})
+	}
+}
+
+func TestHandleUsersSearchGet_ErrorRecordWithoutTheSearchTextWhenLoadingPermissionsFails(t *testing.T) {
+	for _, text := range searchTexts {
+		t.Run(text.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			searchThatSucceeds(database, text.raw)
+			database.On("GetPermissionByID", mock.Anything, mock.Anything, int64(9)).Return(&record.Permission{ID: 9}, nil)
+			database.On("UsersLoadPermissions", mock.Anything, mock.Anything, mock.Anything).
+				Return(errs.New("engine is down"))
+
+			capture := logtest.CaptureSlog(t)
+			rr := httptest.NewRecorder()
+
+			HandleUsersSearchGet(database).ServeHTTP(rr, userSearchRequest(t, text.raw,
+				url.Values{"annotatePermissionId": {"9"}}))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code)
+			attrs := userSearchErrorRecord(t, capture, "failed to load user permissions", text.raw)
+			assert.Equal(t, int64(1), attrs["user_count"])
+			assert.NotContains(t, attrs, "query_present")
+			database.AssertExpectations(t)
+		})
+	}
 }
