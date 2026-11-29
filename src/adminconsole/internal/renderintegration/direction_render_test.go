@@ -38,7 +38,7 @@ func TestRender_ConsoleLayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testin
 		}
 		t.Run(tc.layout+" right to left", func(t *testing.T) {
 			out := renderConsoleLayoutIn(t, i18n.WithRightToLeftStandIn(context.Background()), tc.path, tc.layout, tc.page, tc.bind)
-			assert.Contains(t, out, `<html lang="ar" dir="rtl" data-catalog-lang="ar"`)
+			assert.Contains(t, out, `<html lang="he" dir="rtl" data-catalog-lang="he"`)
 		})
 	}
 }
@@ -60,6 +60,6 @@ func TestRender_SettingsUnavailableIsMarkedWithTheDirectionOfItsLanguage(t *test
 		})
 	}
 	t.Run("right to left", func(t *testing.T) {
-		assert.Contains(t, draw(t, i18n.WithRightToLeftStandIn(context.Background())), `<html lang="ar" dir="rtl">`)
+		assert.Contains(t, draw(t, i18n.WithRightToLeftStandIn(context.Background())), `<html lang="he" dir="rtl">`)
 	})
 }

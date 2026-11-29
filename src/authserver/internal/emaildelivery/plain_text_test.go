@@ -434,7 +434,7 @@ func TestPlainText_AValueSetApartByItsDirectionIsIsolated(t *testing.T) {
 // right to left: the label then keeps its own direction and the URL after it reads left to right,
 // each in an isolate of its own. A left-to-right email's links are as before.
 func TestPlainText_ARightToLeftEmailIsolatesItsLinksURLs(t *testing.T) {
-	rtl := func(body string) string { return `<html lang="ar" dir="rtl"><body>` + body + `</body></html>` }
+	rtl := func(body string) string { return `<html lang="he" dir="rtl"><body>` + body + `</body></html>` }
 	for _, tc := range []struct {
 		name, html, want string
 	}{

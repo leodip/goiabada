@@ -21,7 +21,7 @@ import (
 // An email carries its direction on its layout, each value it interpolates in a <span dir>, and
 // isolate characters in its subject and its plain-text part, where markup cannot go (#936 decision
 // 5). A left-to-right email gains dir="ltr" on <html> and its tables and nothing else. A
-// right-to-left one is drawn with the stand-in, ar with the English text, one step below the
+// right-to-left one is drawn with the stand-in, he with the English text, one step below the
 // exported renderers, which accept only the languages the emails are written in (decision 1).
 
 // emailDirectionBrand is a light brand with footer links and the three contact values, and no logo,
@@ -36,7 +36,7 @@ func drawRightToLeft(t *testing.T, email *emailtemplate.Email, values emailtempl
 	t.Helper()
 	ctx := i18n.WithRightToLeftStandIn(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}))
 	message, err := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL).
-		drawEmail(ctx, email, "ar", email.BuiltIn["en"], values, DefaultPageBrand(ctx, &defaultBrandStub{brand: emailDirectionBrand()}))
+		drawEmail(ctx, email, "he", email.BuiltIn["en"], values, DefaultPageBrand(ctx, &defaultBrandStub{brand: emailDirectionBrand()}))
 	require.NoError(t, err)
 	return message
 }
@@ -198,7 +198,7 @@ func TestDrawEmail_EveryBuiltInEmailRightToLeftIsDrawnInlineAlone(t *testing.T) 
 
 	for _, email := range emailtemplate.BuiltIns() {
 		t.Run(email.ID, func(t *testing.T) {
-			message, err := renderer.drawEmail(ctx, email, "ar", email.BuiltIn["en"], definitionValues, page)
+			message, err := renderer.drawEmail(ctx, email, "he", email.BuiltIn["en"], definitionValues, page)
 			require.NoError(t, err)
 			assertDrawnInlineAlone(t, message.HTML)
 			assert.Contains(t, message.HTML, "<span dir=\"ltr\">", "its values are set apart")

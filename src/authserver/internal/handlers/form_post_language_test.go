@@ -58,6 +58,6 @@ func TestFormPost_ThePageIsMarkedWithTheDirectionOfItsLanguage(t *testing.T) {
 	t.Run("right to left", func(t *testing.T) {
 		r := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/issue?ceremony="+testCeremonyID, nil))
 		r = r.WithContext(i18n.WithRightToLeftStandIn(r.Context()))
-		assert.Contains(t, post(t, r), `<html lang="ar" dir="rtl">`)
+		assert.Contains(t, post(t, r), `<html lang="he" dir="rtl">`)
 	})
 }

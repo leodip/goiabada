@@ -36,7 +36,7 @@ func renderRightToLeft(t *testing.T, path, layout, page string, bind map[string]
 	w := httptest.NewRecorder()
 	require.NoError(t, render.New(web.TemplateFS(), web.StaticFS()).RenderTemplate(w, req, layout, page, bind))
 	out := w.Body.String()
-	require.Contains(t, out, `<html lang="ar" dir="rtl"`)
+	require.Contains(t, out, `<html lang="he" dir="rtl"`)
 	return out
 }
 

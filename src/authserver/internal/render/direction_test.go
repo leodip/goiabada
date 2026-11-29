@@ -44,7 +44,7 @@ func TestRender_LayoutsAreMarkedWithTheDirectionOfTheirLanguage(t *testing.T) {
 		}
 		t.Run(tc.layout+" right to left", func(t *testing.T) {
 			out := renderLayoutIn(t, i18n.WithRightToLeftStandIn(context.Background()), tc.layout, tc.page)
-			assert.Contains(t, out, `<html lang="ar" dir="rtl" data-theme="dark">`)
+			assert.Contains(t, out, `<html lang="he" dir="rtl" data-theme="dark">`)
 		})
 	}
 }
@@ -76,16 +76,16 @@ func TestRenderEmail_TheRightToLeftStandInGetsTheEnglishEmail(t *testing.T) {
 }
 
 // An email drawn in a right-to-left language is marked right to left on its <html>: the stand-in,
-// ar, with the English text, drawn one step below the exported renderers, which accept only the
+// he, with the English text, drawn one step below the exported renderers, which accept only the
 // languages the emails are written in.
 func TestDrawEmail_ARightToLeftEmailIsMarkedRightToLeft(t *testing.T) {
 	ctx := i18n.WithRightToLeftStandIn(reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"}))
 	email := emailtemplate.PasswordResetLink
 
 	message, err := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL).
-		drawEmail(ctx, email, "ar", email.BuiltIn["en"], definitionValues, DefaultPageBrand(ctx, nil))
+		drawEmail(ctx, email, "he", email.BuiltIn["en"], definitionValues, DefaultPageBrand(ctx, nil))
 
 	require.NoError(t, err)
-	assert.Contains(t, message.HTML, `<html lang="ar" dir="rtl">`)
+	assert.Contains(t, message.HTML, `<html lang="he" dir="rtl">`)
 	assert.Contains(t, message.HTML, `Hello <span dir="ltr">Ana</span>,`)
 }

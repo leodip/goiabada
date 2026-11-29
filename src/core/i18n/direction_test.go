@@ -48,17 +48,17 @@ func TestDirection_EveryBuiltInLanguageIsLeftToRight(t *testing.T) {
 	}
 }
 
-// The right-to-left stand-in is Arabic written in English: a page drawn with it is marked ar, read
+// The right-to-left stand-in is Hebrew written in English: a page drawn with it is marked he, read
 // right to left, and its text is English. It is no built-in catalog, so no user can choose it.
-func TestWithRightToLeftStandIn_IsArabicWrittenInEnglish(t *testing.T) {
+func TestWithRightToLeftStandIn_IsHebrewWrittenInEnglish(t *testing.T) {
 	ctx := i18n.WithRightToLeftStandIn(context.Background())
 
-	assert.Equal(t, "ar", i18n.CatalogTag(ctx))
-	assert.Equal(t, "ar", i18n.LocaleTag(ctx))
+	assert.Equal(t, "he", i18n.CatalogTag(ctx))
+	assert.Equal(t, "he", i18n.LocaleTag(ctx))
 	assert.Equal(t, "rtl", i18n.Direction(i18n.CatalogTag(ctx)))
 	assert.Equal(t, "Continue", i18n.T(ctx, "form_post.button"))
 	assert.Equal(t, "Returning you to the application", i18n.T(ctx, "form_post.title"))
-	assert.False(t, i18n.IsCatalogTag("ar"))
+	assert.False(t, i18n.IsCatalogTag("he"))
 }
 
 // A request's language applied after the stand-in, as a handler applies ui_locales, leaves the page
@@ -68,6 +68,6 @@ func TestWithRightToLeftStandIn_OutlastsTheRequestsLanguage(t *testing.T) {
 
 	ctx = i18n.WithLocale(ctx, true, "de")
 
-	assert.Equal(t, "ar", i18n.CatalogTag(ctx))
+	assert.Equal(t, "he", i18n.CatalogTag(ctx))
 	assert.Equal(t, "Continue", i18n.T(ctx, "form_post.button"))
 }

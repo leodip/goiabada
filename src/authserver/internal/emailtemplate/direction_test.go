@@ -10,7 +10,7 @@ import (
 // A body rendered in a right-to-left language sets each value it interpolates apart in a span of
 // the value's direction, decided on the server, and its subject isolates each value with the
 // Unicode isolate characters, since a subject holds no markup (#936 decision 5). Every built-in
-// language is left to right, and its output is what it was. ar, a language no email is written in,
+// language is left to right, and its output is what it was. he, a language no email is written in,
 // stands in for a right-to-left one: its text is the English the tests give it.
 
 // The isolate characters, by code point.
@@ -23,13 +23,13 @@ const (
 // withCodesLeft offers the codes left, a number, beside the name.
 var withCodesLeft = &Email{ID: "codes_left", Placeholders: []Placeholder{{Name: Name}, {Name: CodesLeft}}}
 
-// renderRightToLeft renders text in ar with values, labelling the button of an email that has one.
+// renderRightToLeft renders text in he with values, labelling the button of an email that has one.
 func renderRightToLeft(t *testing.T, email *Email, text Text, values Values) Rendered {
 	t.Helper()
 	if email.HasButton() {
 		text.ButtonLabel = "Reset password"
 	}
-	rendered, err := email.Render("ar", text, values, testLook)
+	rendered, err := email.Render("he", text, values, testLook)
 	require.NoError(t, err)
 	return rendered
 }

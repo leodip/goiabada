@@ -435,7 +435,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   and nothing else. `TestRenderEmail_ALeftToRightEmailGainsItsDirectionOnItsTablesAndNothingElse`
   holds every built-in email in every language to that; the `TestDrawEmail_ARightToLeft*` tests
   draw one right to left with the stand-in, through the unexported `drawEmail`, and
-  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `ar` directly.
+  `TestRender_ARightToLeft*` in `internal/emailtemplate` render a body in `he` directly.
   `TestEmails_EveryDefinedEmailIsDrawnInlineAlone` holds every built-in email, in every language, to
   these rules. There is no text template: the sender (`emaildelivery`) works every message's
   plain-text part out of the HTML, from `<main>` and then the `<footer>` outside it, so the logo and

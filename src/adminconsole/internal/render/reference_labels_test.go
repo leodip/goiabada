@@ -137,8 +137,8 @@ func TestReference_LabelsFollowTheCatalogLanguage(t *testing.T) {
 // as often as not (#936 decision 3). The country's name, in the page's language, is not.
 func TestReference_LabelsIsolateTheirLeftToRightPartsRightToLeft(t *testing.T) {
 	ctx := i18n.WithRightToLeftStandIn(context.Background())
-	assert.Equal(t, "🇩🇪 - ألمانيا (\u2066+49\u2069)", refPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
-	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069 - \u2066most of Germany (BW, BY)\u2069",
+	assert.Equal(t, "🇩🇪 - גרמניה (\u2066+49\u2069)", refPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
+	assert.Equal(t, "גרמניה - \u2066Europe/Berlin\u2069 - \u2066most of Germany (BW, BY)\u2069",
 		refTimezone(ctx, "Europe/Berlin", "DE", "fallback", "most of Germany (BW, BY)"))
-	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069", refTimezone(ctx, "Europe/Berlin", "DE", "fallback", ""))
+	assert.Equal(t, "גרמניה - \u2066Europe/Berlin\u2069", refTimezone(ctx, "Europe/Berlin", "DE", "fallback", ""))
 }
