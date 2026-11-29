@@ -48,7 +48,7 @@ type requirementGrant struct {
 
 func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *testing.T) {
 	const clientSecret = "client_secret"
-	ropcOn := true
+	ropcOn, ropcOff := true, false
 	stopped := errors.New("the grant's next read")
 
 	grants := []requirementGrant{
@@ -59,6 +59,17 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 				client.ClientCredentialsEnabled = true
 				mockDB.On("ClientLoadPermissions", mock.Anything, mock.Anything, client).Return(stopped).Maybe()
 			},
+		},
+		// The flow's switch is answered after the requirement: a client that authenticates learns
+		// it must send a proof before it learns the flow is off (#905 decision 4).
+		{
+			name:  "client_credentials, the flow off",
+			input: ValidateTokenRequestInput{GrantType: "client_credentials"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ClientCredentialsEnabled = false
+			},
+			afterTheRequirement: wantRefusal{code: "unauthorized_client", status: http.StatusBadRequest,
+				description: "The client associated with the provided client_id does not support client credentials flow."},
 		},
 		{
 			name: "authorization_code",
@@ -110,6 +121,37 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 			afterTheRequirement: wantRefusal{code: "unauthorized_client", status: http.StatusBadRequest,
 				description: "Resource owner password credentials grant is not available for a client whose " +
 					"default ACR level is urn:goiabada:level2_mandatory. Please use the authorization code flow instead."},
+		},
+		// The grant's switch and its missing parameters are answered after the requirement (#905
+		// decision 4).
+		{
+			name:  "password, the grant off",
+			input: ValidateTokenRequestInput{GrantType: "password", Username: "someone@example.com", Password: "a password"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &ropcOff
+			},
+			afterTheRequirement: wantRefusal{code: "unauthorized_client", status: http.StatusBadRequest,
+				description: "The client is not authorized to use the resource owner password credentials grant type. " +
+					"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
+					"The switch in 'Admin > General' enables it only for a client set to inherit the global setting."},
+		},
+		{
+			name:  "password, no username",
+			input: ValidateTokenRequestInput{GrantType: "password", Password: "a password"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &ropcOn
+			},
+			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required username parameter.",
+				status: http.StatusBadRequest},
+		},
+		{
+			name:  "password, no password",
+			input: ValidateTokenRequestInput{GrantType: "password", Username: "someone@example.com"},
+			arrange: func(_ *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &ropcOn
+			},
+			afterTheRequirement: wantRefusal{code: "invalid_request", description: "Missing required password parameter.",
+				status: http.StatusBadRequest},
 		},
 	}
 

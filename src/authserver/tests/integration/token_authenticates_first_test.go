@@ -1,0 +1,251 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/leodip/goiabada/authserver/internal/dpop/dpoptest"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
+)
+
+// The token endpoint authenticates the client before it judges the grant (#905): on the client
+// credentials and password grants, a confidential client with a wrong or missing secret is answered
+// 401 invalid_client with the Basic challenge whatever else is wrong with the request, the grant off
+// or a parameter missing, whether the secret came by HTTP Basic or in the body; the same request
+// with the right secret gets the grant's own answer. RFC 6749 section 5.2 words unauthorized_client
+// for "the authenticated client".
+
+// orderAnswer is what the token endpoint answered: the status, the challenge and the JSON body.
+type orderAnswer struct {
+	status    int
+	challenge string
+	body      map[string]any
+}
+
+// secretTransport is how a request sends the client's secret.
+type secretTransport string
+
+const (
+	byBasic  secretTransport = "basic"
+	inBody   secretTransport = "body"
+	noSecret secretTransport = "none"
+)
+
+// postClientRequest posts form to the token endpoint for clientID, with secret sent by transport.
+func postClientRequest(t *testing.T, form url.Values, clientID, secret string, transport secretTransport) orderAnswer {
+	t.Helper()
+	sent := url.Values{}
+	for k, v := range form {
+		sent[k] = v
+	}
+	if transport != byBasic {
+		sent.Set("client_id", clientID)
+	}
+	if transport == inBody {
+		sent.Set("client_secret", secret)
+	}
+	req, err := http.NewRequest(http.MethodPost, appConfig.AuthServer.BaseURL+"/auth/token", strings.NewReader(sent.Encode()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if transport == byBasic {
+		req.SetBasicAuth(url.QueryEscape(clientID), url.QueryEscape(secret))
+	}
+	resp, err := createHTTPClient(t).Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(raw, &body), "status %d, body %s", resp.StatusCode, string(raw))
+	return orderAnswer{status: resp.StatusCode, challenge: resp.Header.Get("WWW-Authenticate"), body: body}
+}
+
+// assertOrderAnswer holds answer to status, the challenge, and exactly the error and its description.
+func assertOrderAnswer(t *testing.T, answer orderAnswer, status int, challenge, code, description string) {
+	t.Helper()
+	assert.Equal(t, status, answer.status, "%v", answer.body)
+	assert.Equal(t, challenge, answer.challenge)
+	assert.Equal(t, map[string]any{"error": code, "error_description": description}, answer.body)
+}
+
+const (
+	basicRealmChallenge        = `Basic realm="goiabada"`
+	wrongClientSecretMessage   = "Client authentication failed. Please review your client_secret."
+	missingClientSecretMessage = "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed."
+	superfluousSecretMessage   = "This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request."
+	clientCredentialsOff       = "The client associated with the provided client_id does not support client credentials flow."
+	ropcOffMessage             = "The client is not authorized to use the resource owner password credentials grant type. " +
+		"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
+		"The switch in 'Admin > General' enables it only for a client set to inherit the global setting."
+)
+
+// assertAuthenticatedFirst holds the pairing for one request wrong in a second way: a wrong secret,
+// by Basic and in the body, and a missing one are invalid_client with the challenge; the right
+// secret, by Basic and in the body, is the second fault's answer, so the test fails if that fault was
+// never there.
+func assertAuthenticatedFirst(t *testing.T, form url.Values, clientID, secret string, code, description string) {
+	t.Helper()
+	for _, transport := range []secretTransport{byBasic, inBody} {
+		t.Run("a wrong secret, "+string(transport), func(t *testing.T) {
+			answer := postClientRequest(t, form, clientID, "not-"+secret, transport)
+			assertOrderAnswer(t, answer, http.StatusUnauthorized, basicRealmChallenge, "invalid_client", wrongClientSecretMessage)
+		})
+		t.Run("the right secret, "+string(transport), func(t *testing.T) {
+			answer := postClientRequest(t, form, clientID, secret, transport)
+			assertOrderAnswer(t, answer, http.StatusBadRequest, "", code, description)
+		})
+	}
+	t.Run("no secret", func(t *testing.T) {
+		answer := postClientRequest(t, form, clientID, "", noSecret)
+		assertOrderAnswer(t, answer, http.StatusUnauthorized, basicRealmChallenge, "invalid_client", missingClientSecretMessage)
+	})
+}
+
+// createClientWithSecret creates an enabled confidential client with a secret and the flows edit
+// sets, deleted when the test ends.
+func createClientWithSecret(t *testing.T, edit func(client *record.Client)) (*record.Client, string) {
+	t.Helper()
+	secret := fake.Password(32)
+	encrypted, err := dataCipher.Encrypt(secret)
+	require.NoError(t, err)
+	client := &record.Client{
+		ClientIdentifier:         "authenticates-first-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    encrypted,
+	}
+	edit(client)
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	return client, secret
+}
+
+// The issue's case on the client credentials grant: the flow off.
+func TestToken_ClientCred_FlowOff_TheClientIsAuthenticatedFirst(t *testing.T) {
+	client, secret := createClientWithSecret(t, func(c *record.Client) { c.ClientCredentialsEnabled = false })
+
+	assertAuthenticatedFirst(t, url.Values{"grant_type": {"client_credentials"}}, client.ClientIdentifier, secret,
+		"unauthorized_client", clientCredentialsOff)
+}
+
+// A public client that sends a secret is told to remove it before the grant is judged, as on every
+// other grant; without one it is refused as before, the flow being off for every public client (#905
+// decision 3).
+func TestToken_ClientCred_APublicClientIsToldToRemoveItsSecretFirst(t *testing.T) {
+	client := &record.Client{
+		ClientIdentifier:         "public-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		IsPublic:                 true,
+		AuthorizationCodeEnabled: true,
+		ClientCredentialsEnabled: false,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	form := url.Values{"grant_type": {"client_credentials"}}
+
+	answer := postClientRequest(t, form, client.ClientIdentifier, "a-secret-it-does-not-have", inBody)
+	assertOrderAnswer(t, answer, http.StatusBadRequest, "", "invalid_request", superfluousSecretMessage)
+
+	answer = postClientRequest(t, form, client.ClientIdentifier, "", noSecret)
+	assertOrderAnswer(t, answer, http.StatusBadRequest, "", "unauthorized_client", clientCredentialsOff)
+}
+
+// The issue's case on the password grant, and its missing parameters: each is answered only once
+// the client has authenticated.
+func TestROPC_TheClientIsAuthenticatedFirst(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
+	password := fake.Password(12)
+	user := createROPCUser(t, password)
+	ropcOff, ropcOn := false, true
+	disabled, disabledSecret := createClientWithSecret(t, func(c *record.Client) {
+		c.ResourceOwnerPasswordCredentialsEnabled = &ropcOff
+	})
+	enabled, enabledSecret := createClientWithSecret(t, func(c *record.Client) {
+		c.ResourceOwnerPasswordCredentialsEnabled = &ropcOn
+	})
+
+	t.Run("the grant off", func(t *testing.T) {
+		assertAuthenticatedFirst(t,
+			url.Values{"grant_type": {"password"}, "username": {user.Email}, "password": {password}, "scope": {"openid"}},
+			disabled.ClientIdentifier, disabledSecret, "unauthorized_client", ropcOffMessage)
+	})
+	t.Run("no username", func(t *testing.T) {
+		assertAuthenticatedFirst(t,
+			url.Values{"grant_type": {"password"}, "password": {password}, "scope": {"openid"}},
+			enabled.ClientIdentifier, enabledSecret, "invalid_request", "Missing required username parameter.")
+	})
+	t.Run("no password", func(t *testing.T) {
+		assertAuthenticatedFirst(t,
+			url.Values{"grant_type": {"password"}, "username": {user.Email}, "scope": {"openid"}},
+			enabled.ClientIdentifier, enabledSecret, "invalid_request", "Missing required password parameter.")
+	})
+}
+
+// A client that requires DPoP and authenticates without a proof is refused for the missing proof
+// before its grant is judged; with a wrong secret it is still invalid_client, and with a proof it gets
+// the grant's own answer (#905 decision 4).
+func TestDPoPRequirement_IsAnsweredBeforeTheGrantIsJudged(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
+	ropcOff := false
+	password := fake.Password(12)
+	user := createROPCUser(t, password)
+
+	cases := []struct {
+		name        string
+		edit        func(client *record.Client)
+		form        url.Values
+		code        string
+		description string
+	}{
+		{
+			name:        "client credentials, the flow off",
+			edit:        func(c *record.Client) { c.ClientCredentialsEnabled = false },
+			form:        url.Values{"grant_type": {"client_credentials"}},
+			code:        "unauthorized_client",
+			description: clientCredentialsOff,
+		},
+		{
+			name:        "password, the grant off",
+			edit:        func(c *record.Client) { c.ResourceOwnerPasswordCredentialsEnabled = &ropcOff },
+			form:        url.Values{"grant_type": {"password"}, "username": {user.Email}, "password": {password}, "scope": {"openid"}},
+			code:        "unauthorized_client",
+			description: ropcOffMessage,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			client, secret := createClientWithSecret(t, c.edit)
+			requireDPoPFor(t, client.ID)
+
+			resp, body := postWithProof(t, c.form, client.ClientIdentifier, secret, "")
+			assertRefusedForNoProof(t, resp, body)
+
+			resp, body = postWithProof(t, c.form, client.ClientIdentifier, "not-"+secret, "")
+			assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+			assert.Equal(t, basicRealmChallenge, resp.Header.Get("WWW-Authenticate"))
+			assert.Equal(t, map[string]any{"error": "invalid_client", "error_description": wrongClientSecretMessage}, body)
+
+			key := dpoptest.RFC7517Key(t)
+			resp, body = postWithProof(t, c.form, client.ClientIdentifier, secret, key.Proof(t, "POST", dpopTokenURL(), time.Now(), ""))
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode, "%v", body)
+			require.Equal(t, "use_dpop_nonce", body["error"])
+			nonce := resp.Header.Get("DPoP-Nonce")
+			resp, body = postWithProof(t, c.form, client.ClientIdentifier, secret, key.Proof(t, "POST", dpopTokenURL(), time.Now(), nonce))
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Equal(t, map[string]any{"error": c.code, "error_description": c.description}, body)
+		})
+	}
+}

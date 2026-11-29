@@ -194,14 +194,21 @@ func TestToken_ClientCred_ClientSecretBasic_WrongSecret(t *testing.T) {
 func TestToken_ClientCred_FlowIsNotEnabled(t *testing.T) {
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
+	// The client's own secret, so it authenticates and the refusal is the flow's: a wrong one is
+	// answered invalid_client first (#905).
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
 	client := &record.Client{
 		ClientIdentifier:         "test-client-" + fake.LetterN(8),
 		Enabled:                  true,
 		AuthorizationCodeEnabled: true,
 		ClientCredentialsEnabled: false, // Client credentials flow is not enabled
 		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    clientSecretEncrypted,
 	}
-	err := database.CreateClient(context.Background(), nil, client)
+	err = database.CreateClient(context.Background(), nil, client)
 	require.NoError(t, err)
 
 	httpClient := createHTTPClient(t)
@@ -209,7 +216,7 @@ func TestToken_ClientCred_FlowIsNotEnabled(t *testing.T) {
 	formData := url.Values{
 		"grant_type":    {"client_credentials"},
 		"client_id":     {client.ClientIdentifier},
-		"client_secret": {fake.Password(32)},
+		"client_secret": {clientSecret},
 	}
 	data := postToTokenEndpoint(t, httpClient, destURL, formData)
 

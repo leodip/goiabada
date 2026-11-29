@@ -67,6 +67,21 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks.
 
+	// Confidential clients MUST authenticate (RFC 6749 Section 4.3.2), and do so before the grant's
+	// switch and its parameters are judged: section 5.2 words unauthorized_client for "the
+	// authenticated client", and a caller without the secret must not learn whether the grant is on
+	// (#905 decision 1).
+	if err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod); err != nil {
+		return nil, err
+	}
+
+	// Right after the client authenticates and before the grant is judged (#905 decision 4), so no
+	// password is compared, charged to the account's rate-limit budget or audited as a failed guess
+	// for a request refused here (#42 decision 12).
+	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
+		return nil, err
+	}
+
 	// Check if ROPC is enabled for this client
 	ropcEnabled := client.IsResourceOwnerPasswordCredentialsEnabled(settings.ResourceOwnerPasswordCredentialsEnabled)
 	if !ropcEnabled {
@@ -82,17 +97,6 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	if len(input.Password) == 0 {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_request",
 			"Missing required password parameter.", http.StatusBadRequest)
-	}
-
-	// Confidential clients MUST authenticate (RFC 6749 Section 4.3.2)
-	if err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod); err != nil {
-		return nil, err
-	}
-
-	// Before the account is looked up, so no password is compared, charged to the account's
-	// rate-limit budget or audited as a failed guess for a request refused here (#42 decision 12).
-	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
 	}
 
 	// A client whose default ACR level is level 2 (mandatory) asks every sign-in for a second

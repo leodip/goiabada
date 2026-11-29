@@ -34,10 +34,15 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 			ClientSecret: "secret",
 		}
 
+		// The client authenticates, so the refusal is the flow's: a wrong secret is answered
+		// before it (#905).
+		secretEncrypted, err := testDataCipher.Encrypt("secret")
+		require.NoError(t, err)
 		client := &record.Client{
 			ClientIdentifier:         "client1",
 			Enabled:                  true,
 			ClientCredentialsEnabled: false,
+			ClientSecretEncrypted:    secretEncrypted,
 		}
 
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "client1").Return(client, nil).Once()
@@ -55,10 +60,10 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 	})
 
 	t.Run("Public client not eligible for client credentials", func(t *testing.T) {
+		// No secret: a public client that sends one is told to remove it first (#905 decision 3).
 		input := &ValidateTokenRequestInput{
-			GrantType:    "client_credentials",
-			ClientID:     "client1",
-			ClientSecret: "secret",
+			GrantType: "client_credentials",
+			ClientID:  "client1",
 		}
 
 		client := &record.Client{

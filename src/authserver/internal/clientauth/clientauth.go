@@ -174,8 +174,8 @@ func (a *Authenticator) FindClient(ctx context.Context, clientIdentifier string)
 // A public client that presents a secret is refused invalid_request. That is symmetry, not a
 // defect fix (#245 decision 11): no specification requires refusing a superfluous secret and
 // nothing was exposed by ignoring one; what it buys is that one request gets one answer whichever
-// grant carries it. The client credentials grant never reaches that branch, because it refuses a
-// public client before authenticating.
+// grant carries it. The client credentials grant reaches that branch too, since it authenticates the
+// client before it refuses a public one (#905 decision 3).
 func (a *Authenticator) VerifySecret(client *record.Client, presentedSecret string, method Method) error {
 	if client.IsPublic {
 		if len(presentedSecret) > 0 {

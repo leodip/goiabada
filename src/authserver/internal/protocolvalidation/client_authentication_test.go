@@ -211,9 +211,10 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "the_client").Return(client, nil).Once()
 				f.arrange(t, mockDB, client, input)
 
-				// The client credentials grant refuses a public client before it authenticates,
-				// so its public rows never reach the secret check (#437).
-				if f.grant == oidc.GrantTypeClientCredentials && r.isPublic {
+				// The client credentials grant authenticates a public client as every grant does, so a
+				// superfluous secret is refused as it is everywhere; one that sends none goes on to be
+				// refused as no client of the grant (#905 decision 3).
+				if f.grant == oidc.GrantTypeClientCredentials && r.isPublic && r.want == nil {
 					result, refusedErr := validator.ValidateTokenRequest(context.Background(), settings, input)
 					assert.Nil(t, result)
 					refusedWith(t, refusedErr, refusal{"unauthorized_client",
@@ -239,6 +240,171 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 				}
 				assert.Nil(t, result)
 				refusedWith(t, err, *want)
+			})
+		}
+	}
+}
+
+// TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant holds the order #905 sets on the
+// client credentials and password grants: the client's authentication is answered before the
+// grant's switch and its missing parameters, so a request wrong in both ways is answered the failed
+// authentication, and the same request with the right secret is answered the grant's fault. RFC 6749
+// section 5.2 words unauthorized_client for "the authenticated client". Each fault is paired with
+// every way a secret can fail, with the right secret, and with a public client with and without a
+// superfluous secret (#905 decision 3).
+//
+// The strict database mock arms only the client's lookup, so a row fails if any grant read comes
+// before the answer, and on the password grant no password is compared for any row.
+func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.T) {
+	const theSecret = "the_client_secret"
+	off, on := false, true
+
+	type refusal struct {
+		code        string
+		description string
+		status      int
+		challenge   string
+	}
+
+	// A fault of the grant, answered only once the client has authenticated.
+	type fault struct {
+		name    string
+		grant   oidc.GrantType
+		arrange func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings)
+		want    refusal
+	}
+
+	ropcOff := refusal{"unauthorized_client",
+		"The client is not authorized to use the resource owner password credentials grant type. " +
+			"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
+			"The switch in 'Admin > General' enables it only for a client set to inherit the global setting.",
+		http.StatusBadRequest, ""}
+
+	faults := []fault{
+		{
+			name:  "the flow off",
+			grant: oidc.GrantTypeClientCredentials,
+			arrange: func(client *record.Client, _ *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ClientCredentialsEnabled = false
+			},
+			want: refusal{"unauthorized_client",
+				"The client associated with the provided client_id does not support client credentials flow.",
+				http.StatusBadRequest, ""},
+		},
+		{
+			name:  "the grant off for the client",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &off
+				settings.ResourceOwnerPasswordCredentialsEnabled = true
+				input.Username, input.Password = "someone@example.com", "a password"
+			},
+			want: ropcOff,
+		},
+		{
+			name:  "the grant off by the global setting",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = nil
+				settings.ResourceOwnerPasswordCredentialsEnabled = false
+				input.Username, input.Password = "someone@example.com", "a password"
+			},
+			want: ropcOff,
+		},
+		{
+			name:  "no username",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Password = "a password"
+			},
+			want: refusal{"invalid_request", "Missing required username parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:  "no password",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Username = "someone@example.com"
+			},
+			want: refusal{"invalid_request", "Missing required password parameter.", http.StatusBadRequest, ""},
+		},
+	}
+
+	required := &refusal{"invalid_client", "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	wrong := &refusal{"invalid_client", "Client authentication failed. Please review your client_secret.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	registeredForBasic := &refusal{"invalid_client",
+		"Client authentication failed: this client is registered for client_secret_basic. Send the client_secret in the Authorization header.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	superfluous := &refusal{"invalid_request", "This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request.",
+		http.StatusBadRequest, ""}
+
+	post, basic, none := clientauth.ClientSecretPost, clientauth.ClientSecretBasic, clientauth.MethodNone
+	credentials := []struct {
+		name       string
+		isPublic   bool
+		secret     string
+		method     clientauth.Method
+		registered string
+		// want is the authentication's refusal; nil means the client authenticates, and the
+		// grant's fault is the answer.
+		want *refusal
+	}{
+		{"confidential, no secret", false, "", none, "", required},
+		{"confidential, wrong secret by basic", false, "not_the_secret", basic, "", wrong},
+		{"confidential, wrong secret in the body", false, "not_the_secret", post, "", wrong},
+		{"held to basic, right secret in the body", false, theSecret, post, "client_secret_basic", registeredForBasic},
+		{"confidential, right secret by basic", false, theSecret, basic, "", nil},
+		{"confidential, right secret in the body", false, theSecret, post, "", nil},
+		{"public, superfluous secret", true, "any_secret", post, "", superfluous},
+		{"public, no secret", true, "", none, "", nil},
+	}
+
+	for _, f := range faults {
+		for _, c := range credentials {
+			t.Run(f.grant.String()+", "+f.name+": "+c.name, func(t *testing.T) {
+				mockDB := datamocks.NewDatabase(t)
+				validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
+					protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+				passwords := &passwordVerifierRecorder{answer: true}
+				validator.verifyPassword = passwords.verify
+
+				encryptedSecret, err := testDataCipher.Encrypt(theSecret)
+				require.NoError(t, err)
+				client := &record.Client{
+					ID:                      7,
+					ClientIdentifier:        "the_client",
+					Enabled:                 true,
+					IsPublic:                c.isPublic,
+					ClientSecretEncrypted:   encryptedSecret,
+					TokenEndpointAuthMethod: c.registered,
+				}
+				input := &ValidateTokenRequestInput{
+					GrantType:        f.grant,
+					ClientID:         "the_client",
+					ClientSecret:     c.secret,
+					ClientAuthMethod: c.method,
+				}
+				settings := &record.Settings{}
+				f.arrange(client, input, settings)
+				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "the_client").Return(client, nil).Once()
+
+				result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
+
+				assert.Nil(t, result)
+				want := f.want
+				if c.want != nil {
+					want = *c.want
+				}
+				var detail *oauth.ErrorDetail
+				require.ErrorAs(t, err, &detail)
+				assert.Equal(t, want.code, detail.Code())
+				assert.Equal(t, want.description, detail.Description())
+				assert.Equal(t, want.status, detail.HTTPStatus())
+				assert.Equal(t, want.challenge, detail.WWWAuthenticate())
+				assert.Empty(t, passwords.calls, "no password is compared for a request refused here")
 			})
 		}
 	}

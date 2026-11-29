@@ -31,7 +31,7 @@ test("the right credentials get tokens; a missing one is invalid_request, a wron
   expectTokenError(await grant({ username: `nobody-${user.email}`, password: user.password }), "invalid_grant");
 });
 
-test("a confidential client must authenticate, and a client without the grant enabled is unauthorized_client", async ({
+test("a confidential client must authenticate, and a client without the grant enabled is unauthorized_client once it has", async ({
   page,
   clients,
   users,
@@ -49,6 +49,15 @@ test("a confidential client must authenticate, and a client without the grant en
   await page.locator("#btnSave").click();
   await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
   expectTokenError(await postToken(request, form, { headers: { Authorization: basicAuth(client.identifier, secret) } }), "unauthorized_client");
+
+  // Section 5.2 words unauthorized_client for "the authenticated client": with the grant off, a
+  // wrong secret is still invalid_client, by Basic and in the body.
+  expectInvalidClient(await postToken(request, form, { headers: { Authorization: basicAuth(client.identifier, `${secret}x`) } }), {
+    viaBasic: true,
+  });
+  expectInvalidClient(await postToken(request, { ...form, client_id: client.identifier, client_secret: `${secret}x` }), {
+    viaBasic: false,
+  });
 });
 
 test("an unknown scope is invalid_scope; a scope the user does not hold is refused or left out, and the answer names what was granted", async ({
