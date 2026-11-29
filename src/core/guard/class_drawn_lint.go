@@ -98,7 +98,7 @@ func findNamedClasses(fsys fs.FS, outOfScope []string, listed map[string]bool) (
 			return nil
 		}
 		for _, entry := range outOfScope {
-			if matchesTemplateList(p, []string{entry}) {
+			if p == entry || (strings.HasSuffix(entry, "/") && strings.HasPrefix(p, entry)) {
 				listed[entry] = true
 				return nil
 			}

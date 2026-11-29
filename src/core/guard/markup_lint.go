@@ -122,15 +122,6 @@ func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.
 	}
 }
 
-func matchesTemplateList(rel string, list []string) bool {
-	for _, entry := range list {
-		if rel == entry || (strings.HasSuffix(entry, "/") && strings.HasPrefix(rel, entry)) {
-			return true
-		}
-	}
-	return false
-}
-
 // renderMethods are the renderer's two methods and where each takes its layout; the page follows.
 var renderMethods = map[string]int{"RenderTemplate": 2, "RenderTemplateToBuffer": 1}
 
