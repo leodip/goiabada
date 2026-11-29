@@ -22,7 +22,8 @@ type ClientCredentialsGrant struct {
 func (*ClientCredentialsGrant) GrantType() oidc.GrantType { return oidc.GrantTypeClientCredentials }
 
 // validateClientCredentialsGrant validates a client credentials request (RFC 6749 section 4.4.2)
-// for a client ValidateTokenRequest has already found and found enabled.
+// for a client ValidateTokenRequest has already found, authenticated and held to its DPoP
+// requirement, so the switch below is answered only to the authenticated client (#905).
 func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, client *record.Client,
 	input *ValidateTokenRequestInput) (*ClientCredentialsGrant, error) {
 	if !client.ClientCredentialsEnabled {
@@ -37,16 +38,7 @@ func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, c
 			http.StatusBadRequest)
 	}
 
-	err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
-	}
-
-	err = val.database.ClientLoadPermissions(ctx, nil, client)
+	err := val.database.ClientLoadPermissions(ctx, nil, client)
 	if err != nil {
 		return nil, err
 	}

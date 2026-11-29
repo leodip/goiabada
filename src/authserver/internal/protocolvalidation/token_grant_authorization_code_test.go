@@ -33,11 +33,17 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 		ctx := context.Background()
 
 		input := &ValidateTokenRequestInput{
-			GrantType: "authorization_code",
-			ClientID:  "client1",
+			GrantType:    "authorization_code",
+			ClientID:     "client1",
+			ClientSecret: "secret",
 		}
 
+		// The client authenticates, so the refusal is the grant's: a wrong or missing secret is
+		// answered before it (#905).
+		secretEncrypted, err := testDataCipher.Encrypt("secret")
+		require.NoError(t, err)
 		client := &record.Client{
+			ClientSecretEncrypted:    secretEncrypted,
 			ClientIdentifier:         "client1",
 			Enabled:                  true,
 			AuthorizationCodeEnabled: false,
@@ -69,12 +75,18 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 		ctx := context.Background()
 
 		input := &ValidateTokenRequestInput{
-			GrantType: "authorization_code",
-			ClientID:  "client1",
+			GrantType:    "authorization_code",
+			ClientID:     "client1",
+			ClientSecret: "secret",
 			// Code is intentionally left empty
 		}
 
+		// The client authenticates, so the refusal is the grant's: a wrong or missing secret is
+		// answered before it (#905).
+		secretEncrypted, err := testDataCipher.Encrypt("secret")
+		require.NoError(t, err)
 		client := &record.Client{
+			ClientSecretEncrypted:    secretEncrypted,
 			ClientIdentifier:         "client1",
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
@@ -106,13 +118,19 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 		ctx := context.Background()
 
 		input := &ValidateTokenRequestInput{
-			GrantType: "authorization_code",
-			ClientID:  "client1",
-			Code:      "some_code",
+			GrantType:    "authorization_code",
+			ClientID:     "client1",
+			ClientSecret: "secret",
+			Code:         "some_code",
 			// RedirectURI is intentionally left empty
 		}
 
+		// The client authenticates, so the refusal is the grant's: a wrong or missing secret is
+		// answered before it (#905).
+		secretEncrypted, err := testDataCipher.Encrypt("secret")
+		require.NoError(t, err)
 		client := &record.Client{
+			ClientSecretEncrypted:    secretEncrypted,
 			ClientIdentifier:         "client1",
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
@@ -535,26 +553,9 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 			IsPublic:                 false,
 		}
 
-		codeEntity := &record.Code{
-			CodeHash:    "hash_of_valid_code",
-			RedirectURI: "https://example.com/callback",
-			ClientID:    1,
-			Client:      *client,
-			UserID:      1,
-			User: record.User{
-				ID:      1,
-				Enabled: true,
-			},
-			CreatedAt: sql.NullTime{
-				Time:  time.Now().UTC().Add(-10 * time.Second),
-				Valid: true,
-			},
-		}
-
+		// Only the client is read: it is authenticated before the code is looked up (#905), so a
+		// read of the code fails the test.
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "non_public_client").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
 
 		result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -601,27 +602,9 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 			ClientSecretEncrypted:    clientSecretEncrypted,
 		}
 
-		codeEntity := &record.Code{
-			CodeHash:    "hash_of_valid_code",
-			RedirectURI: "https://example.com/callback",
-			ClientID:    1,
-			Client:      *client,
-			UserID:      1,
-			User: record.User{
-				ID:      1,
-				Enabled: true,
-			},
-			CreatedAt: sql.NullTime{
-				Time:  time.Now().UTC().Add(-10 * time.Second),
-				Valid: true,
-			},
-			CodeChallenge: sql.NullString{String: "valid_code_challenge", Valid: true},
-		}
-
+		// Only the client is read: it is authenticated before the code is looked up (#905), so a
+		// read of the code fails the test.
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "confidential_client").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
 
 		result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -663,27 +646,9 @@ func TestValidateTokenRequest_AuthorizationCode(t *testing.T) {
 			IsPublic:                 true,
 		}
 
-		codeEntity := &record.Code{
-			CodeHash:    "hash_of_valid_code",
-			RedirectURI: "https://example.com/callback",
-			ClientID:    1,
-			Client:      *client,
-			UserID:      1,
-			User: record.User{
-				ID:      1,
-				Enabled: true,
-			},
-			CreatedAt: sql.NullTime{
-				Time:  time.Now().UTC().Add(-10 * time.Second),
-				Valid: true,
-			},
-			CodeChallenge: sql.NullString{String: "valid_code_challenge", Valid: true},
-		}
-
+		// Only the client is read: it is authenticated before the code is looked up (#905), so a
+		// read of the code fails the test.
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "public_client").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
 
 		result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1128,13 +1093,9 @@ func TestValidateTokenRequest_AuthCodeReuse(t *testing.T) {
 			// ClientSecret intentionally missing
 		}
 
-		codeEntity := reusedCodeFixture(client, false)
-
+		// Only the client is read: it is authenticated before the code is looked up (#905), so a
+		// read of the code fails the test.
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "confidential_client").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).Return(nil, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), true).Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
 
 		_, err = validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1178,13 +1139,9 @@ func TestValidateTokenRequest_AuthCodeReuse(t *testing.T) {
 			ClientSecret: "wrong_secret",
 		}
 
-		codeEntity := reusedCodeFixture(client, false)
-
+		// Only the client is read: it is authenticated before the code is looked up (#905), so a
+		// read of the code fails the test.
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "confidential_client").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).Return(nil, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), true).Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
 
 		_, err = validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1982,10 +1939,12 @@ func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *te
 		}
 
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "client1").Return(client, nil).Once()
+		// Maybe, because a request with a wrong secret is refused before the code is read (#905);
+		// every other case reads it.
 		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
-			Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+			Return(codeEntity, nil).Maybe()
+		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Maybe()
+		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Maybe()
 
 		// registered nil means the caller does not expect the load to happen at all, which is
 		// what the two ordering cases assert: a strict mockery double fails the test if the

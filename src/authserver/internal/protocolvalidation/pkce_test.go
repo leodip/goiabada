@@ -245,10 +245,14 @@ func TestValidateTokenRequest_CodeVerifierGrammar(t *testing.T) {
 		}
 
 		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "client1").Return(client, nil).Once()
-		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
-			Return(codeEntity, nil).Once()
-		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+		// A request with a wrong secret is refused before the code is read (#905), so only one that
+		// authenticates arms the code's reads, and the strict mock fails any other.
+		if secret == clientSecret {
+			mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.AnythingOfType("string"), false).
+				Return(codeEntity, nil).Once()
+			mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, codeEntity).Return(nil).Once()
+		}
 		expectRedirectURIStillRegistered(mockDB, redirectURI)
 
 		return validator.ValidateTokenRequest(context.Background(), &record.Settings{}, &ValidateTokenRequestInput{

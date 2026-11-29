@@ -4,11 +4,12 @@
 // failure the one way. Reading the credentials off a request, and logging a refusal, are the
 // handlers' (#676 decision 9).
 //
-// Authenticate is the whole of it, and AuthenticateConfidential for an endpoint a public client may
-// not call. The token validator calls its two halves apart instead,
-// FindClient before it looks at the grant and VerifySecret at the point in each grant's own order
-// where that grant authenticates the client, so its answers and their order stay what they were
-// (#437).
+// Authenticate is the whole of it, FindClient and then VerifySecret, and is the call the token and
+// revocation endpoints make once the credentials are read off the request, before they judge
+// anything else it asks for: whatever else a request got wrong, a client that fails to
+// authenticate is told that first (#905 decision 2).
+// AuthenticateConfidential is the call of an endpoint a public client may not call, the
+// introspection endpoint.
 package clientauth
 
 import (
@@ -174,8 +175,9 @@ func (a *Authenticator) FindClient(ctx context.Context, clientIdentifier string)
 // A public client that presents a secret is refused invalid_request. That is symmetry, not a
 // defect fix (#245 decision 11): no specification requires refusing a superfluous secret and
 // nothing was exposed by ignoring one; what it buys is that one request gets one answer whichever
-// grant carries it. The client credentials grant never reaches that branch, because it refuses a
-// public client before authenticating.
+// grant carries it. At the token endpoint it is answered before grant_type is read, so every grant
+// answers it first, the client credentials grant's refusal of a public client included (#905
+// decision 3).
 func (a *Authenticator) VerifySecret(client *record.Client, presentedSecret string, method Method) error {
 	if client.IsPublic {
 		if len(presentedSecret) > 0 {

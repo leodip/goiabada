@@ -28,7 +28,11 @@ func (*AuthorizationCodeGrant) GrantType() oidc.GrantType { return oidc.GrantTyp
 const AuthorizationCodeNotSupportedErrorMsg = "The client associated with the provided client_id does not support authorization code flow."
 
 // validateAuthorizationCodeGrant validates a code redemption (RFC 6749 section 4.1.3) for a client
-// ValidateTokenRequest has already found and found enabled.
+// ValidateTokenRequest has already found, authenticated and held to its DPoP requirement. Section
+// 4.1.3 authenticates the client and then verifies the code, so the flow's switch, the parameters and
+// anything about the code are answered only to the authenticated client, and no code is read for a
+// request refused before this method: it spends nothing, and the code stays redeemable with a proof
+// (#905, #942, #42 decision 12).
 func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, client *record.Client,
 	input *ValidateTokenRequestInput) (*AuthorizationCodeGrant, error) {
 	if !client.AuthorizationCodeEnabled {
@@ -92,17 +96,6 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			"The client_id provided does not match the client_id from code.",
 			http.StatusBadRequest)
-	}
-
-	err = val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod)
-	if err != nil {
-		return nil, err
-	}
-
-	// Before the code's PKCE binding is checked, and before it is claimed, so the refusal spends
-	// nothing and the code stays redeemable with a proof (#42 decision 12).
-	if err = refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
 	}
 
 	// The PKCE boundary for a public client (#245). A public client authenticates with

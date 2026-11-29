@@ -1,11 +1,11 @@
 // RFC 6749 section 4.4, the client credentials grant: confidential clients only, authenticated, for a
 // scope the client holds (3.3), and no refresh token (4.4.3). Both authentication methods, a missing
 // one and an omitted scope are in token-endpoint.spec.ts; a client without the grant enabled is in
-// ../admin-console/clients/token-endpoint.spec.ts.
+// ../admin-console/clients/token-endpoint.spec.ts, and below with a wrong secret.
 import { clientUrl, confirmDialog, grantClientPermission, readClientSecret } from "../../lib/admin-console";
 import { expect, test } from "../../lib/fixtures";
 import { jwtClaims } from "../../lib/oauth";
-import { basicAuth, expectTokenError, expectTokenResponse, postToken } from "../../lib/rfc6749";
+import { basicAuth, expectInvalidClient, expectTokenError, expectTokenResponse, postToken } from "../../lib/rfc6749";
 
 test("a client gets a token for a scope it holds, with no refresh token; any other scope is invalid_scope", async ({
   page,
@@ -28,6 +28,28 @@ test("a client gets a token for a scope it holds, with no refresh token; any oth
       expectTokenError(await postToken(request, { grant_type: "client_credentials", scope }, basic), "invalid_scope");
     });
   }
+});
+
+// Section 5.2 words unauthorized_client for "the authenticated client": with the grant off, a wrong
+// secret is answered invalid_client, by Basic and in the body, and only the right one learns the
+// grant is off.
+test("with the grant off, a wrong secret is invalid_client and the right one unauthorized_client", async ({
+  page,
+  clients,
+  request,
+}) => {
+  const client = await clients.create({ authorizationCode: true, clientCredentials: false });
+  const secret = await readClientSecret(page, client.id);
+  const form = { grant_type: "client_credentials" };
+
+  expectInvalidClient(await postToken(request, form, { headers: { Authorization: basicAuth(client.identifier, `${secret}x`) } }), {
+    viaBasic: true,
+  });
+  expectInvalidClient(await postToken(request, { ...form, client_id: client.identifier, client_secret: `${secret}x` }), {
+    viaBasic: false,
+  });
+  expectTokenError(await postToken(request, form, { headers: { Authorization: basicAuth(client.identifier, secret) } }), "unauthorized_client");
+  expectTokenError(await postToken(request, { ...form, client_id: client.identifier, client_secret: secret }), "unauthorized_client");
 });
 
 test("a public client cannot use the client credentials grant (section 4.4 MUST)", async ({ page, clients, request }) => {

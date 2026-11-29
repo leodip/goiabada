@@ -61,7 +61,11 @@ type PasswordGrant struct {
 func (*PasswordGrant) GrantType() oidc.GrantType { return oidc.GrantTypePassword }
 
 // validatePasswordGrant validates a resource owner password credentials request (RFC 6749
-// section 4.3.2) for a client ValidateTokenRequest has already found and found enabled.
+// section 4.3.2) for a client ValidateTokenRequest has already found, authenticated, as section
+// 4.3.2 requires of a confidential client, and held to its DPoP requirement. So the grant's switch
+// and its parameters are answered only to the authenticated client, and no password is compared,
+// charged to the account's rate-limit budget or audited as a failed guess for a request refused
+// before this method (#905, #42 decision 12).
 func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *record.Settings,
 	client *record.Client, input *ValidateTokenRequestInput) (*PasswordGrant, error) {
 	// RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant
@@ -82,17 +86,6 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	if len(input.Password) == 0 {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_request",
 			"Missing required password parameter.", http.StatusBadRequest)
-	}
-
-	// Confidential clients MUST authenticate (RFC 6749 Section 4.3.2)
-	if err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod); err != nil {
-		return nil, err
-	}
-
-	// Before the account is looked up, so no password is compared, charged to the account's
-	// rate-limit budget or audited as a failed guess for a request refused here (#42 decision 12).
-	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
 	}
 
 	// A client whose default ACR level is level 2 (mandatory) asks every sign-in for a second

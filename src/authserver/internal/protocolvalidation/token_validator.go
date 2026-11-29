@@ -54,8 +54,8 @@ type TokenValidator struct {
 	database          tokenValidatorDatabase
 	tokenParser       TokenParser
 	permissionChecker PermissionChecker
-	// clients authenticates the client: FindClient before the grant is looked at, VerifySecret at
-	// the point in each grant's own order where it authenticates the client (#437, #676).
+	// clients authenticates the client, in one Authenticate call before anything else of the
+	// request is read, the call the revocation endpoint makes (#437, #676, #905 decision 2).
 	clients *clientauth.Authenticator
 	// verifyPassword is the password comparison the password grant makes, a field so a test can
 	// see which hash each refusal compared against (#681).
@@ -106,36 +106,82 @@ type TokenGrant interface {
 	GrantType() oidc.GrantType
 }
 
-// ValidateTokenRequest validates a token endpoint request. It checks what every grant shares, the
-// client_id, the client and whether it is enabled, and then hands the request to the grant's own
-// method, one per grant in token_grant_<grant>.go (#437).
+// ValidateTokenRequest validates a token endpoint request. It answers everything about the client
+// first, the same for every grant: the client_id, the client, whether it is enabled, its
+// authentication and its DPoP requirement. Only then does it read grant_type and the scope's syntax,
+// and hand the request to the grant's own method, one per grant in token_grant_<grant>.go (#437,
+// #905).
 func (val *TokenValidator) ValidateTokenRequest(ctx context.Context, settings *record.Settings,
 	input *ValidateTokenRequestInput) (TokenGrant, error) {
 
-	// A missing client_id, an unknown client and a disabled one, each answered before the grant is
-	// looked at; the client's secret is checked later, by the grant.
-	client, err := val.clients.FindClient(ctx, input.ClientID)
+	// The client is found and authenticated in one call before anything else of the request is
+	// read: a missing client_id, an unknown client, a disabled one, and then a confidential client's
+	// missing or wrong secret or one sent by a method it is not registered for, and a public
+	// client's superfluous secret. RFC 6749 section 5.2 words unauthorized_client for "the
+	// authenticated client" and section 4.1.3 authenticates the client before it verifies the code,
+	// so a caller without the secret learns nothing of the request's grant: not whether it is
+	// accepted here, nor whether it is on for the client, nor whether a code exists (#905 decisions
+	// 1 to 3, #942).
+	client, err := val.clients.Authenticate(ctx, input.ClientID, input.ClientSecret, input.ClientAuthMethod)
 	if err != nil {
+		return nil, err
+	}
+
+	// The DPoP requirement depends on the client alone and covers every token request, so it is
+	// answered right after the client authenticates and before grant_type is read: nothing of the
+	// grant is looked at for a request refused here, no password compared, no code or refresh token
+	// read (#905 decision 4, #42 decision 12).
+	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
 		return nil, err
 	}
 
 	// RFC 6749 section 5.2 reserves unsupported_grant_type for a grant type the authorization
 	// server does not support, and section 4 makes grant_type a required parameter of every token
 	// request (4.1.3, 4.3.2, 4.4.2, 6). An absent one is therefore a missing required parameter,
-	// invalid_request, and not a value the server failed to recognise. Read after the client checks
-	// above so a missing client_id and an unknown client are still answered first, as they are for an
-	// unrecognised grant_type below; TestValidateTokenRequest holds both orders (#573).
+	// invalid_request, and not a value the server failed to recognise. Read after the client is
+	// authenticated, as an unrecognised grant_type below is; TestValidateTokenRequest holds the
+	// order (#573, #905 decision 2).
 	if len(input.GrantType) == 0 {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_request",
 			"Missing required grant_type parameter.", http.StatusBadRequest)
 	}
 
 	// Whether the grant is redeemed here at all is the grant table's answer, read after the
-	// client checks above so an unknown client is still answered first, as it always was (#437).
+	// client is authenticated, as the missing grant_type above is (#437, #905 decision 2).
 	if !input.GrantType.AcceptedAtTokenEndpoint() {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("unsupported_grant_type", "Unsupported grant_type.",
 			http.StatusBadRequest)
 	}
+
+	// The scope, judged and normalized here, once the client has authenticated and grant_type is
+	// accepted, and before the grant's own method reads it: a malformed scope is a fault of the
+	// request like any other, so a wrong secret or a missing required proof is answered first (#905
+	// decisions 2 and 4). It reaches the validator as the request gave it.
+	//
+	// A scope that is not well formed, one space between each two values and none at either end (RFC
+	// 6749 section 3.3), is refused as invalid_scope for the grants that read it, before it is
+	// normalized, since normalizing would hide the runs of spaces it is refused for (#244). That
+	// covers a scope of spaces alone, which is refused rather than treated as omitted. An explicitly
+	// empty `scope=` is not refused: the handler cannot tell it from an absent parameter, RFC 6749
+	// section 3.1 treats a parameter sent without a value as omitted, and plenty of clients serialize
+	// empty values. The authorization code grant never reads the scope, so its scope is not judged.
+	//
+	// The refusal and the normalization stay together, and ahead of every grant's method: the client
+	// credentials grant reads an empty scope as "everything the client holds", so normalizing "   " to
+	// "" without refusing it first would turn a malformed least-privilege request into a maximal one,
+	// and judging it after that grant's `len(input.Scope) == 0` test would skip the expansion and
+	// answer a 500 from the issuer.
+	//
+	// The refusal is ErrMalformedScope, which the token handler leaves out of the scope denial audit:
+	// it comes before the grant authenticates its principal, a user's password or a refresh token.
+	// The message is grant-neutral, since the three grants that read the scope treat an omitted one
+	// differently.
+	if input.GrantType.ReadsScope() {
+		if err := ValidateSpaceDelimited("scope", "invalid_scope", input.Scope); err != nil {
+			return nil, err
+		}
+	}
+	input.Scope = oidc.NormalizeScope(input.Scope)
 
 	switch input.GrantType {
 	case oidc.GrantTypeAuthorizationCode:
@@ -163,9 +209,10 @@ const ClientRequiresDPoPMessage = "This client requires a DPoP proof with every 
 // contain the DPoP header). input.DPoPThumbprint is empty exactly when the request had no DPoP
 // header: a header whose proof failed was refused at the endpoint, before the validator ran.
 //
-// Each grant calls it right after it authenticates the client, so a wrong secret is still
-// invalid_client and a stranger cannot learn the setting, and before anything of the grant itself
-// is looked at: no password is compared and no refresh token is read for a request refused here.
+// ValidateTokenRequest calls it once, right after the client authenticates, so a wrong secret is
+// still invalid_client and a stranger cannot learn the setting, and before grant_type is read. The
+// Warn record therefore carries grant_type as the request gave it, which can be empty or a value the
+// endpoint does not accept (#905 decision 4).
 func refuseWithoutRequiredProof(ctx context.Context, client *record.Client, input *ValidateTokenRequestInput) error {
 	if !client.DPoPBoundAccessTokens || input.DPoPThumbprint != "" {
 		return nil
