@@ -235,8 +235,9 @@ One check decides whether an access token is one under RFC 9068 and still stands
   the child of a rotation that claimed its parent before the sweep read the rows, so the record is
   what refuses that child's access token at once. A credential change ends access tokens through
   their generation instead. A rotation revokes the parent and inserts the child in one
-  transaction, and a credential change promotes the preserved session's tokens, so both keep the
-  grant live. A family whose rows are all gone is not live. A token
+  transaction, and a credential change promotes the preserved session's tokens (retired ones of
+  any earlier generation included, staying retired so a replay still reaches containment, #910), so
+  both keep the grant live. A family whose rows are all gone is not live. A token
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
