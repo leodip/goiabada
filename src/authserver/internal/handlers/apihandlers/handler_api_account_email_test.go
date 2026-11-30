@@ -39,7 +39,7 @@ import (
 // and which #414 named only as the racing party. The fixture and requireEmailTaken are
 // handler_api_users_email_test.go's.
 
-// accountEmailTestPassword is the caller's current password in every case here.
+// accountEmailTestPassword is the default fixture password for the caller's account.
 const accountEmailTestPassword = "C0rrect!Pass"
 
 func accountEmailTestPasswordHash(t *testing.T) string {

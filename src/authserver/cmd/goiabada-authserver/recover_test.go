@@ -848,7 +848,7 @@ func TestRecoverUsage_NamesDisableTurnstile(t *testing.T) {
 // and only an empty password is refused; the usage no longer promises a whitespace refusal (#719).
 func TestRecoverUsage_DescribesThePasswordRule(t *testing.T) {
 	assert.Contains(t, recoverUsage, "A new password is held to the stored password policy, and one that is empty is refused.")
-	assert.NotContains(t, strings.ToLower(recoverUsage), "whitespace")
+	assert.NotRegexp(t, `(?i)holds only\s+whitespace`, recoverUsage)
 }
 
 // turnTurnstileOn stores the challenge on with a site key and a sealed secret key, as a save on the

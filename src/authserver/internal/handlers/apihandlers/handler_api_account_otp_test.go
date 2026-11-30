@@ -41,10 +41,11 @@ import (
 // distinct error code, dropping the replay event, or letting a claim error enable OTP anyway all left
 // the whole four-engine suite green.
 //
-// The enable branch is covered from the claim onwards, which is the boundary the review found
-// uncovered. The disable branch is covered only for decision 13's transaction shape, the call sequence
-// no sequential caller can observe; that the marker is genuinely reset stays with
-// TestAPIAccountOTPPut_Disable_ResetsConsumedStep, which asserts it end to end on four engines.
+// For #111's step-tracking cases below, the enable branch covers from the claim onwards and the
+// disable branch covers decision 13's transaction shape; that the marker is genuinely reset stays
+// with TestAPIAccountOTPPut_Disable_ResetsConsumedStep, which asserts it end to end on four
+// engines. Later changes added handler cases here for enrollment, recovery codes, and password
+// checks on both enable and disable.
 
 // otpTestSecret is a valid base32 TOTP secret, 32 chars of A-Z and 2-7: RFC 4226's test key. Nothing
 // about the digits matters, only that otptest, the second implementation the codes come from, and

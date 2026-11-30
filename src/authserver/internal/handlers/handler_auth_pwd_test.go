@@ -1567,10 +1567,10 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		}
 	})
 
-	// An empty password is refused before any lookup and spends none of the credential-failure
-	// budget (#719): after tightBudget empty submissions, the full failure budget is still intact
-	// for real guesses. (The per-IP request ceiling still counts every request, so this stays
-	// well under it.)
+	// An empty password skips the user lookup and password comparison and spends no
+	// credential-failure budget (#719): after tightBudget empty submissions, the full failure
+	// budget is still intact for real guesses. (The per-IP request ceiling still counts every
+	// request, so this stays well under it.)
 	t.Run("an empty password spends none of the failure budget", func(t *testing.T) {
 		handler, database, _ := newHandler(t, knownAccount())
 		for i := 0; i < tightBudget; i++ {

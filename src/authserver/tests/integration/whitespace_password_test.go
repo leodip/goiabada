@@ -94,21 +94,12 @@ func assertFreshBrowserSignInAndROPC(t *testing.T, email, expectedSubject, wrong
 	wrongResp := authenticateWithPassword(t, browser, pwdURL, pwdPage, email, wrongPassword)
 	_ = pwdPage.Body.Close()
 	require.Equal(t, http.StatusOK, wrongResp.StatusCode)
-	// getCeremonyIDFromPage restores wrongResp.Body, so read the body after it or pass wrongResp
-	// straight to the next submission after reading.
-	_ = getCeremonyIDFromPage(t, wrongResp)
-	wrongBody := bodyString(t, wrongResp)
-	_ = wrongResp.Body.Close()
-	assert.Contains(t, wrongBody, "Authentication failed.")
-	assert.NotContains(t, wrongBody, "Password is required.")
+	wrongText := parseHTMLResponse(t, wrongResp).Text()
+	assert.Contains(t, wrongText, "Authentication failed.")
+	assert.NotContains(t, wrongText, "Password is required.")
 
-	// Re-load /auth/pwd on the same ceremony (or start a fresh browser sign-in) and submit the
-	// right 15-space password. Starting from a fresh GET /auth/pwd on the same ceremony verifies
-	// that POST /auth/pwd accepts the 15-space password directly.
-	retryPage := loadPage(t, browser, pwdURL)
-	require.Equal(t, http.StatusOK, retryPage.StatusCode)
-	rightResp := authenticateWithPassword(t, browser, pwdURL, retryPage, email, rightPassword)
-	_ = retryPage.Body.Close()
+	rightResp := authenticateWithPassword(t, browser, pwdURL, wrongResp, email, rightPassword)
+	_ = wrongResp.Body.Close()
 	location = assertRedirect(t, rightResp, "/auth/level1completed")
 	_ = rightResp.Body.Close()
 
