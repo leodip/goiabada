@@ -37,6 +37,8 @@
   the updates in a slice. API operation descriptions live in
   `src/authserver/web/openapi.yaml`. Use `site/STYLE.md` and its linked glossary
   for wording; breaking changes and migration steps belong in release notes.
+  When the agreement words a docs sentence, word it as narrowly as the code: name
+  the budget, the switch or the scope it holds under.
 - **Pages to look at:** when the change alters how a page of the auth server or the
   admin console looks, name in the agreement the pages and states to look at, such as
   the brand editor in light and dark and at a phone width. The implementer and the
