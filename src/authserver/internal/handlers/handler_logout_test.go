@@ -472,8 +472,9 @@ func TestHandleLogoutGet(t *testing.T) {
 
 	// Divergence C, which is by design rather than a defect: an RP may end a session with a hint alone
 	// and no cookie in play, which is what makes RP-initiated logout work from a relying party that
-	// cannot reach the End-User's browser session. The hint's own sid then names the session, and the
-	// teardown is still scoped to the client the hint is signed over.
+	// cannot reach the End-User's browser session. The hint's own sid then names the session, the
+	// teardown is still scoped to the client the hint is signed over, and the browser's own session
+	// is left untouched (#948 decision 3).
 	t.Run("A confirmed hint with no browser session tears down the session its sid names", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		httpSession := sessionstoremocks.NewStore(t)
@@ -489,13 +490,14 @@ func TestHandleLogoutGet(t *testing.T) {
 		client := stubConfirmedHint(database, tokenParser, hintedClaims())
 		stubPerClientTeardown(database, auditLogger, client, hintedSessionID)
 
-		expectCookieWipedBeforeSave(t, httpSession)
 		pageRenderer.On("RenderTemplate", rr, mock.Anything, "/layouts/auth_layout.html", "/logged_out.html",
 			mock.Anything).Return(nil)
 
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusOK, rr.Code)
+		httpSession.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+		httpSession.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
 	})
 
@@ -1218,7 +1220,11 @@ func hintedRequest(t *testing.T, method string, form url.Values, sessionIdentifi
 		require.NoError(t, err)
 	}
 
-	ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: hintedIssuer})
+	ctx := reqctx.WithSettings(req.Context(), &record.Settings{
+		Issuer:                          hintedIssuer,
+		UserSessionIdleTimeoutInSeconds: 7200,
+		UserSessionMaxLifetimeInSeconds: 86400,
+	})
 	if len(sessionIdentifier) > 0 {
 		ctx = reqctx.WithSessionIdentifier(ctx, sessionIdentifier)
 	}
@@ -1298,13 +1304,16 @@ func stubPerClientTeardown(
 	client *record.Client,
 	sessionIdentifier string,
 ) {
+	now := time.Now().UTC()
 	userSession := &record.UserSession{
 		ID: 42,
 		// The hint's own subject, corrected from a bare 123 that matched nothing. This one expectation
 		// serves two calls now, the classifier's ownership lookup and the teardown's, so a session
 		// owned by somebody else would refuse the hint before the teardown ran at all (#133).
-		UserID:  hintedUserID,
-		Clients: []record.UserSessionClient{{ID: 7, ClientID: client.ID, Client: *client}},
+		UserID:       hintedUserID,
+		Started:      now.Add(-10 * time.Minute),
+		LastAccessed: now.Add(-1 * time.Minute),
+		Clients:      []record.UserSessionClient{{ID: 7, ClientID: client.ID, Client: *client}},
 	}
 
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
@@ -2625,7 +2634,12 @@ func TestClassifyIDTokenHint(t *testing.T) {
 	// a secret, can still reach the sid gate.
 	resolvesOwnedSessionRows := func(database *datamocks.Database) {
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, theSessionID).
-			Return(&record.UserSession{ID: 7, UserID: theUserDBID}, nil).Maybe()
+			Return(&record.UserSession{
+				ID:           7,
+				UserID:       theUserDBID,
+				Started:      now.Add(-10 * time.Minute),
+				LastAccessed: now.Add(-1 * time.Minute),
+			}, nil).Maybe()
 		database.On("GetUserBySubject", mock.Anything, mock.Anything, theSubject).
 			Return(&record.User{ID: theUserDBID}, nil).Maybe()
 	}
@@ -2653,7 +2667,12 @@ func TestClassifyIDTokenHint(t *testing.T) {
 		return func(database *datamocks.Database) {
 			resolvesClient(database)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, theSessionID).
-				Return(&record.UserSession{ID: 7, UserID: sessionUserID}, nil)
+				Return(&record.UserSession{
+					ID:           7,
+					UserID:       sessionUserID,
+					Started:      now.Add(-10 * time.Minute),
+					LastAccessed: now.Add(-1 * time.Minute),
+				}, nil)
 			database.On("GetUserBySubject", mock.Anything, mock.Anything, theSubject).Return(user, userErr)
 		}
 	}
@@ -2687,9 +2706,10 @@ func TestClassifyIDTokenHint(t *testing.T) {
 		noSession      bool
 		parserErr      error
 		stubDB         func(*datamocks.Database)
-		want           hintState
-		wantErr        bool
-		wantSid        string
+		want                     hintState
+		wantErr                  bool
+		wantSid                  string
+		wantBrowserSignedInFalse bool
 	}{
 		{
 			name: "the confirmed case",
@@ -2951,6 +2971,50 @@ func TestClassifyIDTokenHint(t *testing.T) {
 			want:   hintRejected,
 		},
 		{
+			// #948 decision 6: a browser whose session is past its idle timeout counts as not signed
+			// in, so a hint naming another session is not refused on account of it.
+			name: "browser session past idle timeout does not conflict with another session's sid", gate: "sid",
+			mutate: func(claims map[string]interface{}) { claims["sid"] = "another-session" },
+			stubDB: func(database *datamocks.Database) {
+				resolvesClient(database)
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, theSessionID).
+					Return(&record.UserSession{
+						ID:           7,
+						UserID:       theOtherUserDBID,
+						Started:      now.Add(-3 * time.Hour),
+						LastAccessed: now.Add(-3 * time.Hour),
+					}, nil)
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "another-session").
+					Return(&record.UserSession{
+						ID:           8,
+						UserID:       theUserDBID,
+						Started:      now.Add(-10 * time.Minute),
+						LastAccessed: now.Add(-1 * time.Minute),
+					}, nil)
+				database.On("GetUserBySubject", mock.Anything, mock.Anything, theSubject).
+					Return(&record.User{ID: theUserDBID}, nil)
+			},
+			want: hintConfirmed, wantSid: "another-session", wantBrowserSignedInFalse: true,
+		},
+		{
+			// #948 decision 6: a browser whose session is past its max lifetime counts as not signed
+			// in, even when the hint names that same session.
+			name: "browser session past max lifetime naming same sid confirms with browser not signed in", gate: "sid",
+			stubDB: func(database *datamocks.Database) {
+				resolvesClient(database)
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, theSessionID).
+					Return(&record.UserSession{
+						ID:           7,
+						UserID:       theUserDBID,
+						Started:      now.Add(-25 * time.Hour),
+						LastAccessed: now.Add(-1 * time.Minute),
+					}, nil)
+				database.On("GetUserBySubject", mock.Anything, mock.Anything, theSubject).
+					Return(&record.User{ID: theUserDBID}, nil)
+			},
+			want: hintConfirmed, wantSid: theSessionID, wantBrowserSignedInFalse: true,
+		},
+		{
 			// With no cookie the hint's own sid names the session, which is what makes RP-initiated
 			// logout work at all from an RP the browser is not currently at. The assertion that
 			// proves seeding happened is wantSid: without it the identifier would come back empty.
@@ -2961,7 +3025,7 @@ func TestClassifyIDTokenHint(t *testing.T) {
 			name: "no browser session, so sid seeds the identifier", gate: "sid",
 			noSession: true,
 			stubDB:    resolvesOwnership(theUserDBID, &record.User{ID: theUserDBID}, nil),
-			want:      hintConfirmed, wantSid: theSessionID,
+			want:      hintConfirmed, wantSid: theSessionID, wantBrowserSignedInFalse: true,
 		},
 		{
 			// The reachable half of decision 14: the admin console mints a 60-second hint, so a user
@@ -2970,8 +3034,13 @@ func TestClassifyIDTokenHint(t *testing.T) {
 			mutate: func(claims map[string]interface{}) {
 				claims["exp"] = float64(now.Add(-1 * time.Minute).Unix())
 			},
-			stubDB: resolvesClientAndSession(&record.UserSession{ID: 7, UserID: theUserDBID}, nil),
-			want:   hintConfirmed, wantSid: theSessionID,
+			stubDB: resolvesClientAndSession(&record.UserSession{
+				ID:           7,
+				UserID:       theUserDBID,
+				Started:      now.Add(-10 * time.Minute),
+				LastAccessed: now.Add(-1 * time.Minute),
+			}, nil),
+			want: hintConfirmed, wantSid: theSessionID,
 		},
 		{
 			name: "expired, and sid names no live session", gate: "expiry tolerance",
@@ -3049,7 +3118,7 @@ func TestClassifyIDTokenHint(t *testing.T) {
 				resolvesClient(database)
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, theSessionID).Return(nil, nil)
 			},
-			want: hintConfirmed, wantSid: theSessionID,
+			want: hintConfirmed, wantSid: theSessionID, wantBrowserSignedInFalse: true,
 		},
 		{
 			// Newly reachable, because the lookup no longer sits inside the expiry branch. Before the
@@ -3125,7 +3194,11 @@ func TestClassifyIDTokenHint(t *testing.T) {
 			}
 			stubDB(database)
 
-			got, err := classifyIDTokenHint(req, theIssuer, database, tokenParser, testDataCipher)
+			got, err := classifyIDTokenHint(req, &record.Settings{
+				Issuer:                          theIssuer,
+				UserSessionIdleTimeoutInSeconds: 7200,
+				UserSessionMaxLifetimeInSeconds: 86400,
+			}, database, tokenParser, testDataCipher)
 
 			if tc.wantErr {
 				require.Error(t, err, "a database failure in either lookup that decides whether the hint's session may be trusted must propagate")
@@ -3143,11 +3216,13 @@ func TestClassifyIDTokenHint(t *testing.T) {
 				assert.Equal(t, theClientDBID, got.client.ID,
 					"a confirmed hint must yield the persisted client, since its Id is what loads the registered redirect URIs")
 				assert.Equal(t, tc.wantSid, got.sessionIdentifier)
+				assert.Equal(t, !tc.wantBrowserSignedInFalse, got.browserSignedInToHintSession)
 			} else {
 				// RP-Initiated Logout 1.0 section 4: information that failed to validate MUST NOT be
 				// used. From a caller's side that looks like having nothing to use.
 				assert.Nil(t, got.client, "a hint that was not confirmed must yield no client")
 				assert.Empty(t, got.sessionIdentifier, "a hint that was not confirmed must yield no session")
+				assert.False(t, got.browserSignedInToHintSession)
 			}
 
 			assertRejectionRecord(t, logs, tc.want, tc.wantErr, tc.gate)

@@ -543,6 +543,8 @@ func TestHandleLogoutGet_ConsumesHandleAndRunsSignOut(t *testing.T) {
 		tokenParser.On("DecodeAndValidateTokenString", mock.Anything, hintedToken, false).
 			Return(&oauth.JWTToken{TokenBase64: hintedToken, Header: idTokenHeader(), Claims: hintedClaims()}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), hintedClientID).Return(client, nil)
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "visitors-own-session").
+			Return(liveUserSession(99, "visitors-own-session", 999), nil).Once()
 
 		var bound map[string]interface{}
 		var renderedReq *http.Request

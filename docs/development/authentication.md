@@ -360,6 +360,14 @@ session and revokes that client's session-bound grants from it (#135 decision 9)
   sign-out parameters, with the latter two refused before consuming) with the consent page and no
   return to the app. A hintless POST remains the consent form's same-origin confirmation and runs
   directly.
+- Browser-session rules (#948 decisions 3, 6 and 7): `classifyIDTokenHintParams` counts the
+  browser as signed in to a session only when its `UserSession` row exists and passes
+  `sessionLive(settings, …)` (within idle timeout and maximum lifetime). A timed-out browser
+  session therefore does not conflict with a hint naming another session, and `finishLogout`
+  clears the browser session (`MaxAge = -1`) on a confirmed hint only when
+  `browserSignedInToHintSession` is true; otherwise the sign-out writes nothing to `httpSession`,
+  leaving any sign-ins in progress intact while `pageChain`'s shared upkeep (cookie refresh and
+  dangling-pointer removal) continues as on every page.
 - Operation: `revocation.EndClientPartTx`, in one transaction under the session's row: the client's
   row deleted, the session too when the client was its last, then
   `RevokeUnusedCodesBySessionIdentifierAndClientID` and the client's session-bound tokens from the
@@ -682,9 +690,13 @@ lands between. A step so refused writes nothing and answers the "no longer activ
 one, and its rotation carries the same condition and every held ceremony. `/auth/authorize`'s add is
 made the same way, on a fresh read and on condition, so a step's write landing meanwhile is kept,
 and when the session it loaded is gone it starts a new one holding its ceremony alone. A request
-`/auth/authorize` answers at once with an error stores nothing and removes nothing. Logout still
-deletes the session whole, every ceremony with it; two requests of one ceremony stay
-last-writer-wins between themselves, so a double-submitted consent form works. The
+`/auth/authorize` answers at once with an error stores nothing and removes nothing. A hintless
+confirming logout, or a confirmed-hint logout while the browser holds a live `UserSession`
+matching the hint's `sid`, deletes the browser session whole, every ceremony with it; a
+confirmed-hint logout when the browser is not signed in to that live session (no cookie, only
+ceremonies in progress, a dead pointer, or a session past its idle timeout or maximum lifetime)
+leaves the browser session and its ceremonies alone (#948 decisions 3, 6 and 7). Two requests of
+one ceremony stay last-writer-wins between themselves, so a double-submitted consent form works. The
 session-identifier middleware and the emailed-link marker write only their own key the same way, and
 the marker's clear removes only the marker of the continuation that consumed it, so a flow finishing
 after its marker expired leaves a newer link's in place.

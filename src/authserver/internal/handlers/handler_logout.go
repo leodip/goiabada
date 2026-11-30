@@ -432,6 +432,11 @@ type hintClassification struct {
 	// subject is the hint's sub, which the ownership gate found to be the session's user's whenever
 	// the session is there: the logout token's sub (#784).
 	subject string
+	// browserSignedInToHintSession reports whether the browser currently holds a live session
+	// (within its idle timeout and maximum lifetime under settings) matching the session the
+	// confirmed hint names. Only then does a hinted sign-out clear the browser's session (#948
+	// decisions 3 and 6).
+	browserSignedInToHintSession bool
 }
 
 // rejectIDTokenHint is the one answer for a hint classifyIDTokenHint refuses: the record every
@@ -484,17 +489,18 @@ func rejectIDTokenHint(ctx context.Context, gate string, args ...any) (hintClass
 // one that skips the consent page. That is the ownership gate at the bottom, and it is the reason the
 // session is now looked up whether or not the hint has expired (#133).
 //
-// issuer is this OP's own, which doLogout reads from the settings and passes down, so this helper
-// has no failure of its own to answer when the settings are missing (#433).
+// settings carries this OP's issuer and session lifetimes, which doLogout reads from the context
+// and passes down, so this helper has no failure of its own to answer when settings are missing
+// (#433, #948 decision 6).
 func classifyIDTokenHint(
 	r *http.Request,
-	issuer string,
+	settings *record.Settings,
 	database logoutDatabase,
 	tokenParser TokenParser,
 	dataCipher *encryption.DataCipher,
 ) (hintClassification, error) {
 	sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-	return classifyIDTokenHintParams(r.Context(), readLogoutParameters(r), sessionIdentifier, issuer, database, tokenParser, dataCipher)
+	return classifyIDTokenHintParams(r.Context(), readLogoutParameters(r), sessionIdentifier, settings, database, tokenParser, dataCipher)
 }
 
 // classifyIDTokenHintParams runs the hint classification over params and browserSessionIdentifier.
@@ -506,7 +512,7 @@ func classifyIDTokenHintParams(
 	ctx context.Context,
 	params logoutRequestParameters,
 	browserSessionIdentifier string,
-	issuer string,
+	settings *record.Settings,
 	database logoutDatabase,
 	tokenParser TokenParser,
 	dataCipher *encryption.DataCipher,
@@ -583,7 +589,7 @@ func classifyIDTokenHintParams(
 	if len(hintIssuer) == 0 {
 		return rejectIDTokenHint(ctx, "iss", "reason", "iss is missing")
 	}
-	if hintIssuer != issuer {
+	if hintIssuer != settings.Issuer {
 		return rejectIDTokenHint(ctx, "iss", "reason", "iss is not this server", "iss", hintIssuer)
 	}
 
@@ -655,24 +661,28 @@ func classifyIDTokenHintParams(
 		return rejectIDTokenHint(ctx, "sid", "reason", "sid is missing")
 	}
 
-	sessionIdentifier := browserSessionIdentifier
-	if len(sessionIdentifier) == 0 {
-		// An RP may end a session with a hint alone and no cookie in play, which is what makes
-		// RP-initiated logout work from a back-channel-less RP, so the hint's own sid names the
-		// session. middleware.SessionIdentifier fills the context only when the cookie resolves to a
-		// live row, so "no identifier" covers a cookie whose session has already gone too.
-		sessionIdentifier = sid
-	} else if sid != sessionIdentifier {
-		// Not an error and not a 500, which is what it used to be. The spec's answer to a hint that
-		// does not belong to the current session is to ask the End-User, and a user whose session was
-		// reaped or replaced between signing in and logging out reaches this with nobody at fault.
-		return rejectIDTokenHint(ctx, "sid", "reason", "sid names a different session than the browser's")
+	// Check whether the browser is currently signed in to another session, which conflicts with the
+	// hint and requires asking the user (RP-Initiated Logout 1.0 section 2). A session past its idle
+	// timeout or maximum lifetime counts as not signed in: it is no current sign-in to conflict with
+	// (#948 decision 6).
+	if len(browserSessionIdentifier) > 0 && sid != browserSessionIdentifier {
+		browserSession, browserErr := database.GetUserSessionBySessionIdentifier(ctx, nil, browserSessionIdentifier)
+		if browserErr != nil {
+			return hintClassification{}, browserErr
+		}
+		if sessionLive(settings, browserSession) {
+			// Not an error and not a 500, which is what it used to be. The spec's answer to a hint
+			// that does not belong to the current session is to ask the End-User, and a user whose
+			// session was reaped or replaced between signing in and logging out reaches this with
+			// nobody at fault.
+			return rejectIDTokenHint(ctx, "sid", "reason", "sid names a different session than the browser's")
+		}
 	}
 
-	// One lookup, read by the expiry-tolerance branch below and by the ownership gate after it. It
-	// used to sit inside that branch, so a hint that had not expired never loaded the session at all
-	// and there was nothing to compare its sub against.
-	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
+	// One lookup, read by the browser-session check below, the expiry-tolerance branch and the
+	// ownership gate after it. It used to sit inside the expiry branch, so a hint that had not
+	// expired never loaded the session at all and there was nothing to compare its sub against.
+	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sid)
 	if err != nil {
 		// Propagated rather than read as "no such session". A database failure and a row that is
 		// not there have different answers, and conflating them would decide whether an expired
@@ -723,11 +733,19 @@ func classifyIDTokenHintParams(
 		}
 	}
 
+	// The browser is signed in to the session the hint names only when its session cookie names
+	// this same sid and the session row is still within its idle timeout and maximum lifetime
+	// (#948 decisions 3 and 6).
+	browserSignedInToHintSession := len(browserSessionIdentifier) > 0 &&
+		browserSessionIdentifier == sid &&
+		sessionLive(settings, userSession)
+
 	return hintClassification{
-		state:             hintConfirmed,
-		client:            client,
-		sessionIdentifier: sessionIdentifier,
-		subject:           subject,
+		state:                        hintConfirmed,
+		client:                       client,
+		sessionIdentifier:            sid,
+		subject:                      subject,
+		browserSignedInToHintSession: browserSignedInToHintSession,
 	}, nil
 }
 
@@ -810,9 +828,14 @@ func handleExistingSessionOnLogout(
 	return nil
 }
 
-// sessionLive reports whether userSession was still within its idle timeout and maximum lifetime
-// under settings: only then does ending it, or an app's part of it, tell its apps (#784 decision 1).
+// sessionLive reports whether userSession exists and is still within its idle timeout and maximum
+// lifetime under settings: only then does ending it, or an app's part of it, tell its apps (#784
+// decision 1), and only then do /auth/logout's browser-side rules count the browser as signed in
+// to it (#948 decision 6).
 func sessionLive(settings *record.Settings, userSession *record.UserSession) bool {
+	if userSession == nil {
+		return false
+	}
 	return revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)(userSession)
 }
 
@@ -852,7 +875,7 @@ func HandleLogoutPost(
 			return
 		}
 
-		hint, err := classifyIDTokenHintParams(r.Context(), params, "", settings.Issuer, database, tokenParser, dataCipher)
+		hint, err := classifyIDTokenHintParams(r.Context(), params, "", settings, database, tokenParser, dataCipher)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
@@ -904,7 +927,7 @@ func doLogout(
 ) {
 	// 1. Classify.
 	browserSessionID, _ := reqctx.SessionIdentifierFrom(r.Context())
-	hint, err := classifyIDTokenHintParams(r.Context(), params, browserSessionID, settings.Issuer, database, tokenParser, dataCipher)
+	hint, err := classifyIDTokenHintParams(r.Context(), params, browserSessionID, settings, database, tokenParser, dataCipher)
 	if err != nil {
 		// Classification propagates a failure instead of rejecting for one narrow reason: a database
 		// fault in either of the two lookups that decide whether the hint's session may be trusted,
@@ -1011,7 +1034,11 @@ func doLogout(
 	}
 
 	// 5. Respond.
-	finishLogout(w, r, pageRenderer, httpSession, location, len(postLogoutRedirectURI) > 0)
+	// A sign-out with a confirmed hint clears the browser's session only when the browser is signed
+	// in to the session the hint names (#948 decisions 3, 6 and 7). A hintless confirming POST
+	// always clears the browser's session.
+	clearBrowserSession := hint.state != hintConfirmed || hint.browserSignedInToHintSession
+	finishLogout(w, r, pageRenderer, httpSession, location, len(postLogoutRedirectURI) > 0, clearBrowserSession)
 }
 
 // redirectToHintlessLogout answers a POST whose id_token_hint could not be confirmed with a 303 back
@@ -1330,16 +1357,18 @@ func logUnregisteredPostLogoutRedirectURI(ctx context.Context, database logoutDa
 		"client_identifier", client.ClientIdentifier)
 }
 
-// finishLogout clears the OP session cookie and writes the terminal response.
+// finishLogout writes the terminal response and, when clearBrowserSession is true, clears the OP
+// session cookie.
 //
-// The cookie wipe is unconditional and covers the whole session even when the database teardown was
-// scoped to one client. That asymmetry is deliberate and worth stating, because it looks like an
-// oversight: the RP asked the OP to log the End-User out, and the cookie IS the OP session, so
-// leaving the session identifier in it would keep the user signed in at the OP right after they
-// asked to be signed out. The per-client database teardown stays per-client because #129 decided
-// grants survive logout. The residue is that while other clients remain on the session, the row
-// outlives the browser's ability to reach it until the idle reaper takes it; cutting those clients'
-// tokens off properly needs client-scoped revocation, which is #135's job.
+// For a hintless confirming POST, or a confirmed hint whose session the browser is currently signed
+// in to, clearBrowserSession is true and the whole browser session is cleared even when the
+// database teardown was scoped to one client: the cookie IS the OP session, so leaving the session
+// identifier in it would keep the user signed in at the OP right after they signed out. For a
+// confirmed hint when the browser is not signed in to that session (no cookie, only sign-ins in
+// progress, a dead pointer, or a session past its idle timeout or maximum lifetime),
+// clearBrowserSession is false: the sign-out writes nothing to the browser's session, leaving any
+// sign-ins in progress intact while pageChain's shared upkeep continues as on every page (#948
+// decisions 3, 6 and 7).
 //
 // redirectDeclined is passed through rather than derived from location being empty, so the signed-out
 // page can tell "no target was asked for" from "a target was asked for and refused".
@@ -1350,25 +1379,28 @@ func finishLogout(
 	httpSession sessionstore.Store,
 	location string,
 	targetSupplied bool,
+	clearBrowserSession bool,
 ) {
-	sess, err := httpSession.Get(r, sessionkeys.AuthServerSessionName)
-	if err != nil {
-		pageRenderer.InternalServerError(w, r, err)
-		return
-	}
-	sess.Values = make(map[string]any)
+	if clearBrowserSession {
+		sess, err := httpSession.Get(r, sessionkeys.AuthServerSessionName)
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+		sess.Values = make(map[string]any)
 
-	// MaxAge below zero is what makes the save a deletion rather than a rewrite. Emptying
-	// the values was enough when the session WAS the cookie, because an empty cookie is an
-	// empty session; against a server-side store it would leave a live row holding an
-	// empty blob, and the identifier naming it would keep working. Logging out has to
-	// invalidate both halves, which is OWASP's "active actions ... when the user actively
-	// logs out" (#266).
-	sess.Options.MaxAge = -1
+		// MaxAge below zero is what makes the save a deletion rather than a rewrite. Emptying
+		// the values was enough when the session WAS the cookie, because an empty cookie is an
+		// empty session; against a server-side store it would leave a live row holding an
+		// empty blob, and the identifier naming it would keep working. Logging out has to
+		// invalidate both halves, which is OWASP's "active actions ... when the user actively
+		// logs out" (#266).
+		sess.Options.MaxAge = -1
 
-	if err := httpSession.Save(r, w, sess); err != nil {
-		pageRenderer.InternalServerError(w, r, err)
-		return
+		if err := httpSession.Save(r, w, sess); err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
 	}
 
 	if len(location) > 0 {

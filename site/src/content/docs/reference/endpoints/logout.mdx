@@ -82,16 +82,16 @@ The auth server confirms a hint when all of these hold:
 - A `client_id` sent beside it equals its `aud`. An empty `client_id=` doesn't.
 - Its `nbf`, when there is one, has passed.
 - It has an `exp` and a `sid`. An `exp` that has passed is fine while the session `sid` names is still there, as RP-Initiated Logout recommends: a user who pauses before signing out shouldn't be refused.
-- When the browser holds a session, `sid` names that one.
+- When the browser is signed in to a valid session (within its idle timeout and maximum lifetime), `sid` names that one.
 - When the session `sid` names is still there, it belongs to the user `sub` names.
 
-The ID token from a user's sign-in to your app passes all of these while the browser holds that session or none, until it has both expired and lost its session.
+The ID token from a user's sign-in to your app passes all of these while the browser is signed in to that session or isn't signed in to a valid one, until the token has both expired and lost its session.
 
 ## What it ends
 
 **With a confirmed hint,** the auth server removes your app from the session the hint's `sid` names, and revokes your app's refresh tokens tied to that session and its authorization codes from it that weren't redeemed yet. Their access tokens are refused at once at `/userinfo` and the auth server's APIs. The session ends when your app was the last client on it, so the user stays signed in to the other apps sharing it, and their tokens keep working. Your app's offline refresh tokens keep working too. **Without one,** once the user clicks **Sign out**, the browser's whole session ends, and it revokes nothing.
 
-Either way, the browser's session cookie is cleared, so its next sign-in starts with the password.
+With a confirmed hint, the browser's session cookie is cleared only when the browser is signed in to the valid session the hint names; otherwise the sign-out leaves the browser's session, and any sign-in in progress, alone. Without a confirmed hint, confirming on the sign-out page clears the browser's session cookie. Once cleared, the browser's next sign-in starts with the password.
 
 Each app whose part of the session ended, and that registered a [back-channel logout URI](/concepts/clients/#back-channel-logout), is sent a logout token there naming the user and the session, when the session was still valid: with a confirmed hint, your app alone, and without one, every app on the session. See [Telling your apps](/concepts/ending-sessions/#telling-your-apps).
 
