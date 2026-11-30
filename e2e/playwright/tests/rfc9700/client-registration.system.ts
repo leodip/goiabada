@@ -84,6 +84,95 @@ test("a sign-out redirect URI is registered under the redirect URI rules: a publ
   });
 });
 
+// RFC 3986 syntax, RFC 9110 userinfo, and reserved authorization-response query parameter names at
+// dynamic client registration (#712). Userinfo refusals leave the URI and password out of the
+// description; reserved query parameter names apply to redirect_uris only, so post_logout_redirect_uris
+// still accepts a registered state parameter.
+test("registration refuses userinfo and non-RFC 3986 URIs on both lists, and reserved query names on redirect_uris only", async ({
+  page,
+  request,
+}) => {
+  await withRegistration(page, async (registered) => {
+    await test.step("redirect_uris with userinfo is refused without repeating the URI or password", async () => {
+      const refused = await register(request, {
+        redirect_uris: ["https://alice:s3cr3t@app.example.com/callback"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(refused.status, refused.text).toBe(400);
+      expect(refused.body.error).toBe("invalid_redirect_uri");
+      expect(refused.body.error_description).toBe("an http or https redirect_uri cannot carry a user name or password");
+      expect(refused.body.error_description).not.toContain("s3cr3t");
+      expect(refused.body.error_description).not.toContain("alice");
+      expect(refused.body.client_id).toBeUndefined();
+    });
+
+    await test.step("redirect_uris with invalid RFC 3986 syntax is refused", async () => {
+      const refused = await register(request, {
+        redirect_uris: ["https://app.example.com/cb[bad]"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(refused.status, refused.text).toBe(400);
+      expect(refused.body.error).toBe("invalid_redirect_uri");
+      expect(refused.body.error_description).toContain("redirect_uri");
+      expect(refused.body.error_description).toContain("RFC 3986");
+      expect(refused.body.error_description).toContain("https://app.example.com/cb[bad]");
+      expect(refused.body.client_id).toBeUndefined();
+    });
+
+    await test.step("redirect_uris with a reserved query parameter name is refused", async () => {
+      const refused = await register(request, {
+        redirect_uris: ["https://app.example.com/callback?state=fixed"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(refused.status, refused.text).toBe(400);
+      expect(refused.body.error).toBe("invalid_redirect_uri");
+      expect(refused.body.error_description).toContain("redirect_uri");
+      expect(refused.body.error_description).toContain("reserved query parameter state");
+      expect(refused.body.error_description).toContain("https://app.example.com/callback?state=fixed");
+      expect(refused.body.client_id).toBeUndefined();
+    });
+
+    await test.step("post_logout_redirect_uris with userinfo is refused without repeating the URI or password", async () => {
+      const refused = await register(request, {
+        redirect_uris: ["https://app.example.com/callback"],
+        post_logout_redirect_uris: ["https://alice:s3cr3t@app.example.com/signed-out"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(refused.status, refused.text).toBe(400);
+      expect(refused.body.error).toBe("invalid_client_metadata");
+      expect(refused.body.error_description).toBe("an http or https post_logout_redirect_uris entry cannot carry a user name or password");
+      expect(refused.body.error_description).not.toContain("s3cr3t");
+      expect(refused.body.error_description).not.toContain("alice");
+      expect(refused.body.client_id).toBeUndefined();
+    });
+
+    await test.step("post_logout_redirect_uris with invalid RFC 3986 syntax is refused", async () => {
+      const refused = await register(request, {
+        redirect_uris: ["https://app.example.com/callback"],
+        post_logout_redirect_uris: ["https://app.example.com/signed-out[bad]"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(refused.status, refused.text).toBe(400);
+      expect(refused.body.error).toBe("invalid_client_metadata");
+      expect(refused.body.error_description).toContain("post_logout_redirect_uris");
+      expect(refused.body.error_description).toContain("RFC 3986");
+      expect(refused.body.error_description).toContain("https://app.example.com/signed-out[bad]");
+      expect(refused.body.client_id).toBeUndefined();
+    });
+
+    await test.step("post_logout_redirect_uris still accepts a state query parameter", async () => {
+      const accepted = await register(request, {
+        redirect_uris: ["https://app.example.com/callback"],
+        post_logout_redirect_uris: ["https://app.example.com/signed-out?state=fixed"],
+        token_endpoint_auth_method: "client_secret_basic",
+      });
+      expect(accepted.status, accepted.text).toBe(201);
+      registered.push(accepted.body.client_id as string);
+      expect(accepted.body.post_logout_redirect_uris).toEqual(["https://app.example.com/signed-out?state=fixed"]);
+    });
+  });
+});
+
 test("a registration cannot choose its client_id: the server assigns one (section 4.15.1 SHOULD NOT)", async ({ page, request }) => {
   await withRegistration(page, async (registered) => {
     // Shaped like a user's subject, which is what would make a chosen one dangerous.

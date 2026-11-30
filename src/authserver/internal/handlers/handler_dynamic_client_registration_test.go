@@ -64,7 +64,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"http://LOCALHOST/cb", true, true, "host case is not meaningful"},
 		{"http://LocalHost:3000/cb", true, true, "host case is not meaningful, with a port"},
 
-		{"http://user@localhost/cb", true, true, "userinfo: Host excludes it, so the host is still loopback"},
+		{"http://user@localhost/cb", true, false, "userinfo on http is refused (RFC 9110 section 4.2.4)"},
 
 		// --- accepted: confidential
 		{"https://app.example.com/callback", false, true, "https on any host"},
@@ -139,9 +139,9 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"http://127.0.0.1/cb#", true, false, "a bare # is still a fragment component"},
 		{"http://127.0.0.1/cb%23frag", true, true, "percent-encoded %23 is not a fragment delimiter"},
 
-		// --- rejected by the character gate
+		// --- rejected by the RFC 3986 syntax check
 		//
-		// The excluded character must sit in the path, not the authority: ParseRequestURI
+		// The invalid character must sit in the path or query, not the authority: ParseRequestURI
 		// rejects these characters in a host, so an authority-position row would pass for
 		// the wrong reason and would still pass with this gate deleted.
 		{"x:<svg/onload=alert(1)>", true, false, "the verified admin console payload; scheme x defeats any denylist"},
@@ -153,23 +153,27 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"http://127.0.0.1/cb|x", true, false, "pipe"},
 		{"http://127.0.0.1/cb\\x", true, false, "backslash"},
 		{"http://127.0.0.1/cb^x", true, false, "caret"},
+		{"https://app.example.com/cb[bad]", false, false, "brackets in path"},
+		{"https://app.example.com/cb?a[]=1", false, false, "brackets in query"},
+		{"com.example.app:你好", true, false, "non-ASCII in private-use URI"},
+		{"https://[fe80::1%25eth0]/cb", false, false, "IPv6 literal with zone"},
 		// These two pin the gate's placement ahead of the client-type branches. Both fail
 		// if it is moved inside the public custom-scheme branch, and their value is
 		// invisible once the placement is right.
 		{"https://app.example.com/<svg/onload=alert(1)>", false, false, "markup on an https confidential URI"},
 		{"http://127.0.0.1/<svg/onload=alert(1)>", true, false, "markup on a loopback URI"},
 		// Retained deliberately, labelled: this is rejected by ParseRequestURI because the
-		// space is in the authority, so it is NOT a character-gate test. Do not "improve"
-		// it into one.
-		{"myapp://cb with space", true, false, "rejected by ParseRequestURI, not by the character gate"},
+		// space is in the authority, so it is NOT an RFC 3986 syntax-check test. Do not
+		// "improve" it into one.
+		{"myapp://cb with space", true, false, "rejected by ParseRequestURI, not by the RFC 3986 syntax check"},
 
 		// --- rejected by the scheme denylist
-		{"javascript:alert(1)", true, false, "script execution; carries no excluded character"},
+		{"javascript:alert(1)", true, false, "script execution; valid RFC 3986 syntax"},
 		{"JavaScript:alert(1)", true, false, "scheme comparison folds case"},
 		{"vbscript:msgbox(1)", true, false, "script execution"},
 		{"file:///etc/passwd", true, false, "local file access"},
 		{"about:blank", true, false, "browser internal"},
-		{"data:text/plain,hello", true, false, "data URI; carries no excluded character"},
+		{"data:text/plain,hello", true, false, "data URI; valid RFC 3986 syntax"},
 		// ftp is the row that prompted extending the denylist beyond script execution: it
 		// gave a public client a callback on a remote host, which is what the loopback
 		// restriction exists to prevent.
@@ -181,8 +185,10 @@ func TestValidateRedirectURI(t *testing.T) {
 
 		// --- accepted, deliberately, so the gates are not over-tightened
 		{"mailto:a@b.c", true, true, "nonsensical but inert; denying merely useless schemes is taste, not security"},
+		{"myapp://user@host/cb", true, true, "userinfo rule applies to http and https only"},
 		{"org.example.app.oauth://redirect", true, true, "a real private-use scheme shape"},
 		{"myapp://cb/%3Cscript%3E", true, true, "percent-encoded markup is inert; innerHTML does not decode it"},
+		{"https://app.example.com/cb?mystate=x", false, true, "non-reserved query parameter"},
 	}
 
 	for _, tc := range tests {
@@ -291,10 +297,11 @@ func TestValidateDCRRedirectURIs_Bounds(t *testing.T) {
 		{"60 URIs", uris(60), true, ""},
 		{"61 URIs", uris(61), false, "more than 60 entries"},
 		{"2048 bytes of ASCII", []string{sizedRedirectURI(t, "a", 2048)}, true, ""},
+		{"2048 bytes with percent-encoded UTF-8", []string{sizedRedirectURI(t, "%C3%A9", 2048)}, true, ""},
 		{"2049 bytes of ASCII", []string{sizedRedirectURI(t, "a", 2049)}, false, "exceed 2048 bytes"},
-		{"2048 bytes of two-byte characters", []string{sizedRedirectURI(t, "é", 2048)}, true, ""},
+		{"2048 bytes of two-byte characters", []string{sizedRedirectURI(t, "é", 2048)}, false, "valid RFC 3986 syntax"},
 		{"2049 bytes of two-byte characters", []string{sizedRedirectURI(t, "é", 2049)}, false, "exceed 2048 bytes"},
-		{"2048 bytes of four-byte characters", []string{sizedRedirectURI(t, "😀", 2048)}, true, ""},
+		{"2048 bytes of four-byte characters", []string{sizedRedirectURI(t, "😀", 2048)}, false, "valid RFC 3986 syntax"},
 		{"2049 bytes of four-byte characters", []string{sizedRedirectURI(t, "😀", 2049)}, false, "exceed 2048 bytes"},
 		{"a URI listed twice", []string{"myapp://cb/a", "myapp://cb/b", "myapp://cb/a"}, false, "listed more than once"},
 		{"two URIs differing only in case", []string{"myapp://cb/A", "myapp://cb/a"}, true, ""},
@@ -909,4 +916,250 @@ func TestHandleDynamicClientRegistrationPost_ExpandedIPv6LoopbackRedirectURIIsAc
 			database.AssertExpectations(t)
 		})
 	}
+}
+
+// Dynamic client registration enforces userinfo, RFC 3986 syntax and reserved query parameter
+// names on redirect_uris in decision 8's order: parse, absolute URI, userinfo, scheme denylist,
+// plain http off loopback, invalid_syntax, reserved_query_parameter, then client-type rules.
+// Every description names redirect_uri, the rule and any reserved name before the URI and goes
+// through ConformErrorDescription; a userinfo refusal repeats neither the URI nor the password
+// in the response or the Warn log (#712).
+func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing.T) {
+	longSyntaxURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "[bad]"
+	longReservedURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "?error_description=1"
+
+	tests := []struct {
+		name         string
+		authMethod   string
+		uri          string
+		wantExact    string   // exact error_description when non-empty
+		wantContains []string // substrings that must appear in error_description
+		wantPrefix   string   // prefix of error_description when non-empty
+		wantTrunc    bool     // error_description must be truncated to 512 bytes ending with "..."
+		forbid       []string // substrings forbidden in both error_description and the Warn log
+	}{
+		// --- parse step still answers first (IPvFuture is valid RFC 3986 grammar)
+		{
+			name:      "IPvFuture literal is still refused by the parse step",
+			uri:       "https://[v1.x]/cb",
+			wantExact: "invalid redirect_uri format: https://[v1.x]/cb",
+		},
+
+		// --- userinfo (RFC 9110 section 4.2.4), without repeating the URI or password
+		{
+			name:      "https URI carrying user name and password",
+			uri:       "https://alice:s3cr3t@app.example.com/cb",
+			wantExact: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "https URI with an empty user name before @",
+			uri:       "https://@app.example.com/cb",
+			wantExact: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:    []string{"@app.example.com", "app.example.com"},
+		},
+		{
+			name:       "http loopback URI carrying userinfo (was accepted before #712)",
+			authMethod: "none",
+			uri:        "http://user@localhost/cb",
+			wantExact:  "an http or https redirect_uri cannot carry a user name or password",
+			forbid:     []string{"user@", "localhost"},
+		},
+		{
+			name:      "plain http off loopback with userinfo answers userinfo first",
+			uri:       "http://alice:s3cr3t@app.example.com/cb",
+			wantExact: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "https URI breaking userinfo, syntax and reserved query answers userinfo first",
+			uri:       "https://alice:s3cr3t@app.example.com/cb[bad]?state=1",
+			wantExact: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+
+		// --- scheme denylist and plain-http answer before invalid_syntax (decision 8)
+		{
+			name:       "denied scheme with invalid syntax answers scheme denylist first",
+			authMethod: "none",
+			uri:        "javascript:alert(1)<>",
+			wantExact:  `redirect_uri scheme ?javascript? is not permitted: javascript:alert(1)<>`,
+		},
+		{
+			name:      "plain http off loopback with excluded character answers plain-http first",
+			uri:       "http://app.example.com/cb<x>",
+			wantExact: "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/cb<x>",
+		},
+		{
+			name:      "plain http off loopback with invalid syntax answers plain-http first",
+			uri:       "http://app.example.com/cb[bad]",
+			wantExact: "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/cb[bad]",
+		},
+
+		// --- invalid_syntax alone, and conformed through ConformErrorDescription
+		{
+			name:      "syntax rule alone: brackets in path",
+			uri:       "https://app.example.com/cb[bad]",
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]",
+		},
+		{
+			name:      "syntax rule alone: brackets in query",
+			uri:       "https://app.example.com/cb?a[]=1",
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb?a[]=1",
+		},
+		{
+			name:      "syntax rule alone: IPv6 literal with zone",
+			uri:       "https://[fe80::1%25eth0]/cb",
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://[fe80::1%25eth0]/cb",
+		},
+		{
+			name:       "syntax rule with non-ASCII characters conformed to ASCII",
+			authMethod: "none",
+			uri:        "com.example.app:你好",
+			wantExact:  "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): com.example.app:??",
+		},
+		{
+			name:      `syntax rule with double quote and backslash conformed to '?'`,
+			uri:       `https://app.example.com/cb"x\y`,
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb?x?y",
+		},
+		{
+			name:       "syntax rule with long URI keeps field and rule before truncation",
+			uri:        longSyntaxURI,
+			wantPrefix: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/aaa",
+			wantTrunc:  true,
+		},
+		{
+			name:      "invalid syntax and reserved query parameter answers syntax first",
+			uri:       "https://app.example.com/cb[bad]?state=1",
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]?state=1",
+		},
+		{
+			name:      "confidential custom scheme with invalid syntax answers syntax before client-type rule",
+			uri:       "myapp://cb/path[bad]",
+			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): myapp://cb/path[bad]",
+		},
+
+		// --- reserved_query_parameter
+		{
+			name:      "reserved query parameter state",
+			uri:       "https://app.example.com/bye?state=fixed",
+			wantExact: "redirect_uri cannot use reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/bye?state=fixed",
+		},
+		{
+			name:      "percent-encoded reserved query parameter %73tate decoded as state",
+			uri:       "https://app.example.com/cb?%73tate=x",
+			wantExact: "redirect_uri cannot use reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?%73tate=x",
+		},
+		{
+			name:         "reserved query parameter code",
+			uri:          "https://app.example.com/cb?code=1",
+			wantContains: []string{"redirect_uri", "reserved query parameter code", "https://app.example.com/cb?code=1"},
+		},
+		{
+			name:         "reserved query parameter error",
+			uri:          "https://app.example.com/cb?error=route",
+			wantContains: []string{"redirect_uri", "reserved query parameter error", "https://app.example.com/cb?error=route"},
+		},
+		{
+			name:         "reserved query parameter error_description",
+			uri:          "https://app.example.com/cb?error_description=x",
+			wantContains: []string{"redirect_uri", "reserved query parameter error_description", "https://app.example.com/cb?error_description=x"},
+		},
+		{
+			name:         "reserved query parameter iss",
+			uri:          "https://app.example.com/cb?iss=x",
+			wantContains: []string{"redirect_uri", "reserved query parameter iss", "https://app.example.com/cb?iss=x"},
+		},
+		{
+			name:       "public https URI with reserved query answers reserved query before client-type rule",
+			authMethod: "none",
+			uri:        "https://app.example.com/cb?state=1",
+			wantExact:  "redirect_uri cannot use reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?state=1",
+		},
+		{
+			name:       "reserved query with long URI keeps field, rule and reserved name before truncation",
+			uri:        longReservedURI,
+			wantPrefix: "redirect_uri cannot use reserved query parameter error_description (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/aaa",
+			wantTrunc:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			rr := serveDCR(t, oidc.DynamicClientRegistrationRequest{
+				RedirectURIs:            []string{tc.uri},
+				TokenEndpointAuthMethod: tc.authMethod,
+			}, database, auditLogger)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			envelope := decodeDCRError(t, rr)
+			assert.Equal(t, oidc.DCRErrorInvalidRedirectURI, envelope.Error)
+			if tc.wantExact != "" {
+				assert.Equal(t, tc.wantExact, envelope.ErrorDescription)
+			}
+			if tc.wantPrefix != "" {
+				assert.True(t, strings.HasPrefix(envelope.ErrorDescription, tc.wantPrefix),
+					"got %q, want prefix %q", envelope.ErrorDescription, tc.wantPrefix)
+			}
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, envelope.ErrorDescription, sub)
+			}
+			if tc.wantTrunc {
+				assert.Len(t, envelope.ErrorDescription, 512)
+				assert.True(t, strings.HasSuffix(envelope.ErrorDescription, "..."))
+			}
+			// Every byte sent in error_description must conform to RFC 6749 Appendix A.8 NQSCHAR.
+			for i := 0; i < len(envelope.ErrorDescription); i++ {
+				b := envelope.ErrorDescription[i]
+				assert.True(t, b >= 0x20 && b <= 0x7E && b != '"' && b != '\\',
+					"byte %#x at %d is outside NQSCHAR in %q", b, i, envelope.ErrorDescription)
+			}
+			records := logs.Records()
+			require.Len(t, records, 1)
+			reason, _ := records[0].Attrs["reason"].(string)
+			for _, bad := range tc.forbid {
+				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
+				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)
+			}
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// Companion accepted cases for the new DCR redirect URI rules: a non-reserved query name stays
+// accepted, a custom-scheme URI with userinfo stays accepted (RFC 9110 section 4.2.4 covers http
+// and https only), and policy_uri / tos_uri keep their existing excluded-characters check rather
+// than adopting the RFC 3986 grammar check (#712 decisions 6, 11 and 15).
+func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAcceptedCompanions(t *testing.T) {
+	t.Run("non-reserved query parameter mystate is accepted", func(t *testing.T) {
+		_, resp, _ := registerCapturingClient(t, oidc.DynamicClientRegistrationRequest{
+			RedirectURIs: []string{"https://app.example.com/cb?mystate=x"},
+		})
+		assert.Equal(t, []string{"https://app.example.com/cb?mystate=x"}, resp.RedirectURIs)
+	})
+
+	t.Run("custom scheme with userinfo is accepted for a public client", func(t *testing.T) {
+		_, resp, _ := registerCapturingClient(t, oidc.DynamicClientRegistrationRequest{
+			RedirectURIs:            []string{"myapp://user@host/cb"},
+			TokenEndpointAuthMethod: "none",
+		})
+		assert.Equal(t, []string{"myapp://user@host/cb"}, resp.RedirectURIs)
+	})
+
+	t.Run("policy_uri and tos_uri keep excludedURIChars and are not held to RFC 3986 syntax", func(t *testing.T) {
+		written, resp, _ := registerCapturingClient(t, oidc.DynamicClientRegistrationRequest{
+			RedirectURIs: []string{"https://app.example.com/cb"},
+			PolicyURI:    "https://app.example.com/privacy[1]",
+			TOSURI:       "https://app.example.com/terms[1]",
+		})
+		assert.Equal(t, "https://app.example.com/privacy[1]", written.PrivacyPolicyURL)
+		assert.Equal(t, "https://app.example.com/terms[1]", written.TermsOfServiceURL)
+		assert.Equal(t, "https://app.example.com/privacy[1]", resp.PolicyURI)
+		assert.Equal(t, "https://app.example.com/terms[1]", resp.TOSURI)
+	})
 }

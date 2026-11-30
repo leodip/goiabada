@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -109,14 +110,14 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURIRules(t *testing.
 		{name: "confidential, http off loopback", uris: []string{"http://app.example.com/signed-out"},
 			echoed: "http://app.example.com/signed-out", says: "loopback hosts"},
 
-		// --- either type: an absolute URI, no excluded character, no denied scheme
+		// --- either type: an absolute URI, no userinfo on http(s), valid RFC 3986 syntax, no denied scheme
 		{name: "a relative reference", uris: []string{"/signed-out"}, echoed: "/signed-out"},
 		{name: "a fragment", uris: []string{"https://app.example.com/signed-out#top"},
 			echoed: "https://app.example.com/signed-out#top", says: "must be an absolute URI"},
 		{name: "https with no host", uris: []string{"https:///evil.example/signed-out"},
 			echoed: "https:///evil.example/signed-out", says: "must be an absolute URI"},
 		{name: "markup", uris: []string{"https://app.example.com/<svg/onload=alert(1)>"},
-			echoed: "https://app.example.com/"},
+			echoed: "https://app.example.com/", says: "valid RFC 3986 syntax"},
 		{name: "javascript", public: true, uris: []string{"javascript:alert(1)"},
 			echoed: "javascript:alert(1)", says: "is not permitted"},
 		{name: "ftp", public: true, uris: []string{"ftp://evil.example/signed-out"},
@@ -269,4 +270,131 @@ func TestHandleDynamicClientRegistrationPost_TheTwoListsAreCountedApart(t *testi
 
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 	assert.Len(t, *written, 60)
+}
+
+// Dynamic client registration enforces userinfo and RFC 3986 syntax on post_logout_redirect_uris
+// in decision 8's order, under invalid_client_metadata, naming post_logout_redirect_uris and the
+// rule before the URI (without the URI for userinfo), and still accepts every authorization
+// response query parameter name (#712 decisions 2, 6, 8 and 13).
+func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(t *testing.T) {
+	longSyntaxURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "[bad]"
+
+	tests := []struct {
+		name       string
+		public     bool
+		uri        string
+		wantExact  string
+		wantPrefix string
+		wantTrunc  bool
+		forbid     []string
+	}{
+		{
+			name:      "IPvFuture literal is still refused by the parse step",
+			uri:       "https://[v1.x]/signed-out",
+			wantExact: "invalid post_logout_redirect_uris entry format: https://[v1.x]/signed-out",
+		},
+		{
+			name:      "https URI carrying user name and password",
+			uri:       "https://alice:s3cr3t@app.example.com/signed-out",
+			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			forbid:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "https URI with an empty user name before @",
+			uri:       "https://@app.example.com/signed-out",
+			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			forbid:    []string{"@app.example.com", "app.example.com"},
+		},
+		{
+			name:      "plain http off loopback with userinfo answers userinfo first",
+			uri:       "http://alice:s3cr3t@app.example.com/signed-out",
+			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			forbid:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "denied scheme with invalid syntax answers scheme denylist first",
+			public:    true,
+			uri:       "javascript:alert(1)<>",
+			wantExact: "post_logout_redirect_uris entry scheme ?javascript? is not permitted: javascript:alert(1)<>",
+		},
+		{
+			name:      "plain http off loopback with excluded character answers plain-http first",
+			uri:       "http://app.example.com/signed-out<x>",
+			wantExact: "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/signed-out<x>",
+		},
+		{
+			name:      "plain http off loopback with invalid syntax answers plain-http first",
+			uri:       "http://app.example.com/signed-out[bad]",
+			wantExact: "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/signed-out[bad]",
+		},
+		{
+			name:      "syntax rule alone: brackets in path",
+			uri:       "https://app.example.com/signed-out[bad]",
+			wantExact: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/signed-out[bad]",
+		},
+		{
+			name:      "syntax rule with non-ASCII characters conformed to ASCII",
+			public:    true,
+			uri:       "com.example.app:你好",
+			wantExact: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): com.example.app:??",
+		},
+		{
+			name:      `syntax rule with double quote and backslash conformed to '?'`,
+			uri:       `https://app.example.com/cb"x\y`,
+			wantExact: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb?x?y",
+		},
+		{
+			name:       "syntax rule with long URI keeps field and rule before truncation",
+			uri:        longSyntaxURI,
+			wantPrefix: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/aaa",
+			wantTrunc:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			rr := serveDCR(t, signOutRegistration(tc.public, tc.uri), database, auditLogger)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			envelope := decodeDCRError(t, rr)
+			assert.Equal(t, oidc.DCRErrorInvalidClientMetadata, envelope.Error)
+			if tc.wantExact != "" {
+				assert.Equal(t, tc.wantExact, envelope.ErrorDescription)
+			}
+			if tc.wantPrefix != "" {
+				assert.True(t, strings.HasPrefix(envelope.ErrorDescription, tc.wantPrefix),
+					"got %q, want prefix %q", envelope.ErrorDescription, tc.wantPrefix)
+			}
+			if tc.wantTrunc {
+				assert.Len(t, envelope.ErrorDescription, 512)
+				assert.True(t, strings.HasSuffix(envelope.ErrorDescription, "..."))
+			}
+			records := logs.Records()
+			require.Len(t, records, 1)
+			reason, _ := records[0].Attrs["reason"].(string)
+			for _, bad := range tc.forbid {
+				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
+				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)
+			}
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("all authorization response query parameter names stay accepted on post_logout_redirect_uris", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		written := acceptRegistration(database, auditLogger)
+
+		uri := "https://app.example.com/bye?code=1&state=fixed&error=x&error_description=y&iss=z"
+		rr := serveDCR(t, signOutRegistration(false, uri), database, auditLogger)
+
+		require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{uri}, decodeDCRResponse(t, rr).PostLogoutRedirectURIs)
+		require.Len(t, *written, 1)
+		assert.Equal(t, uri, (*written)[0].URI)
+	})
 }
