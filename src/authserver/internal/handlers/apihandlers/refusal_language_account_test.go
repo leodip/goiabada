@@ -87,15 +87,19 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	email := func(body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		return serveAccount(http.MethodPut, "/api/v1/account/email", body, smtpOn, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 				return HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-					handlersmocks.NewAuditLogger(t), unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
+					auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
 			})
 	}
 	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		body := api.UpdateAccountPasswordRequest{CurrentPassword: current, NewPassword: next}
 		return serveAccount(http.MethodPut, "/api/v1/account/password", body, &record.Settings{PasswordPolicy: record.PasswordPolicyLow}, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
-				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), handlersmocks.NewAuditLogger(t), unlimitedCredentials{},
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
 					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 			})
 	}
@@ -257,7 +261,9 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			}
 			return serveAccount(http.MethodPut, "/api/v1/account/otp", body, settings, expect,
 				func(t *testing.T, database *datamocks.Database) http.Handler {
-					return HandleAccountOTPPut(database, handlersmocks.NewAuditLogger(t), unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)
+					auditLogger := handlersmocks.NewAuditLogger(t)
+					auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+					return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)
 				})(t, acceptLanguage)
 		}
 	}

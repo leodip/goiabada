@@ -81,11 +81,16 @@ func HandleAccountPasswordPut(
 		// Verify current password
 		if !passwordhash.Verify(user.PasswordHash, req.CurrentPassword) {
 			// The only branch that is a guess at the password, which is why it is the only one
-			// that spends the budget shared with PUT /api/v1/account/otp. A missing token, a
-			// blank subject, an undecodable body, a missing field and an unknown user are all
-			// refused above without comparing anything, so charging them would let a caller
-			// spend a budget without ever attempting the credential (#219).
+			// that spends the budget shared with PUT /api/v1/account/otp and writes
+			// auth_failed_pwd (#719 decision 6). A missing token, a blank subject, an undecodable
+			// body, a missing field and an unknown user are all refused above without comparing
+			// anything, so charging or auditing them would let a caller spend a budget or fill the
+			// audit log without ever attempting the credential (#219).
 			credentialFailures.RecordCredentialFailure(r)
+			auditLogger.Log(r.Context(), audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			})
 
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return

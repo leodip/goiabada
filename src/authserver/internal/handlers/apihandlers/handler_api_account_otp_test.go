@@ -1265,13 +1265,58 @@ func TestHandleAccountOTPPut_EmptyPasswordIsRefusedUncharged(t *testing.T) {
 			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 			assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 			assert.Zero(t, credentials.failures)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// A wrong password on either enable or disable is answered AUTHENTICATION_FAILED, recorded as one
+// credential failure, and audited once as auth_failed_pwd with exactly user_id and
+// logged_in_user (#719).
+func TestHandleAccountOTPPut_WrongPasswordIsAudited(t *testing.T) {
+	const subject = "the-subject"
+
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{"enable", true},
+		{"disable", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			credentials := &countingCredentials{}
+			user := otpTestUser(t, "P4ss!word")
+			user.OTPEnabled = !tc.enabled
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			}).Return().Once()
+
+			var req *http.Request
+			if tc.enabled {
+				req = accountOTPEnableRequest(t, subject, "Wr0ng!pass", currentOTPCode(t))
+			} else {
+				req = accountOTPDisableRequest(t, subject, "Wr0ng!pass")
+			}
+			rr := httptest.NewRecorder()
+			HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+				ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+			assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
+			assert.Equal(t, 1, credentials.failures)
 		})
 	}
 }
 
 // A whitespace-only password is compared against the stored hash on both enable and disable: the
-// right one is accepted and spends nothing; a wrong one is answered AUTHENTICATION_FAILED and
-// recorded as one credential failure (#719).
+// right one is accepted and spends nothing; a wrong one is answered AUTHENTICATION_FAILED,
+// recorded as one credential failure, and audited once as auth_failed_pwd with user_id and
+// logged_in_user (#719).
 func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 	const subject = "the-subject"
 	const fifteenSpaces = "               "
@@ -1373,6 +1418,10 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 				user := otpTestUser(t, tc.stored)
 				user.OTPEnabled = !tc.enabled
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": subject,
+				}).Return().Once()
 
 				var req *http.Request
 				if tc.enabled {

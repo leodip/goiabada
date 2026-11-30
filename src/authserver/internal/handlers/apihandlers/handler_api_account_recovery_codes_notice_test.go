@@ -136,6 +136,7 @@ func TestHandleAccountRecoveryCodesPost_SendsNoNoticeWhereNoneMayGo(t *testing.T
 		{"a wrong password", "Wr0ng!pass", http.StatusBadRequest,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
 			}},
 		{"no authenticator", recoveryCodesPassword, http.StatusBadRequest,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {

@@ -106,6 +106,10 @@ func HandleAccountRecoveryCodesPost(
 		}
 		if !passwordhash.Verify(user.PasswordHash, req.Password) {
 			credentialFailures.RecordCredentialFailure(r)
+			auditLogger.Log(r.Context(), audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			})
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return
 		}

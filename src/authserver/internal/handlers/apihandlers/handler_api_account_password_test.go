@@ -93,6 +93,7 @@ func TestHandleAccountPasswordPut_ValidatesAgainstTheRequestsPolicy(t *testing.T
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Contains(t, rr.Body.String(), "Use at least 6 characters for the password.")
 	database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // TestHandleAccountPasswordPut_PreservesTheCallersSession is the wiring test for the one site
@@ -316,9 +317,41 @@ func TestHandleAccountPasswordPut_EmptyPasswordsAreRefusedUncharged(t *testing.T
 	}
 }
 
+// A wrong current password is answered AUTHENTICATION_FAILED, recorded as one credential failure,
+// and audited once as auth_failed_pwd with exactly user_id and logged_in_user (#719).
+func TestHandleAccountPasswordPut_WrongPasswordIsAudited(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	credentials := &countingCredentials{}
+	settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyNist}
+
+	storedHash, err := passwordhash.Hash("0ldP4ss!word")
+	require.NoError(t, err)
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
+		Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+		"user_id":        int64(42),
+		"logged_in_user": "the-subject",
+	}).Return().Once()
+
+	rr := httptest.NewRecorder()
+	HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
+		heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+		ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
+			"currentPassword": "Wr0ng!pass",
+			"newPassword":     "A-new-passphrase-2026",
+		}))
+
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+	assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
+	assert.Equal(t, 1, credentials.failures)
+	database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
 // A whitespace-only current password is compared against the stored hash: the right one is
-// accepted and spends nothing; a wrong one is answered AUTHENTICATION_FAILED and recorded as one
-// credential failure (#719).
+// accepted and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
+// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
 func TestHandleAccountPasswordPut_WhitespaceCurrentPasswordIsCompared(t *testing.T) {
 	const fifteenSpaces = "               "
 	const fourteenSpaces = "              "
@@ -387,7 +420,11 @@ func TestHandleAccountPasswordPut_WhitespaceCurrentPasswordIsCompared(t *testing
 				storedHash, err := passwordhash.Hash(tc.stored)
 				require.NoError(t, err)
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
-					Return(&record.User{ID: 42, Enabled: true, PasswordHash: storedHash}, nil).Once()
+					Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        int64(42),
+					"logged_in_user": "the-subject",
+				}).Return().Once()
 
 				rr := httptest.NewRecorder()
 				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
@@ -499,6 +536,7 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 				assert.Equal(t, tc.wantDesc, descriptionOf(t, rr))
 				assert.Zero(t, credentials.failures, "a policy refusal after a right password spends nothing")
 				database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
 	})

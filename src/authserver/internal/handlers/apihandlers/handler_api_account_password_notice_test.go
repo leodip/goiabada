@@ -212,6 +212,7 @@ func TestHandleAccountPasswordPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
 				user *record.User, settings *record.Settings) string {
 				database.On("GetUserBySubject", mock.Anything, mock.Anything, passwordNoticeSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
 				return "not-the-password"
 			}},
 		{"the change rolls back", http.StatusInternalServerError,

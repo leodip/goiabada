@@ -75,9 +75,13 @@ func HandleAccountEmailPut(
 		// Verify the current password before anything is said about the address, so a caller
 		// without it cannot learn whether an address is registered. A wrong one spends the budget
 		// PUT /api/v1/account/password and PUT /api/v1/account/otp share, since all three verify
-		// the same secret.
+		// the same secret, and writes auth_failed_pwd (#719 decision 6).
 		if !passwordhash.Verify(user.PasswordHash, req.CurrentPassword) {
 			credentialFailures.RecordCredentialFailure(r)
+			auditLogger.Log(r.Context(), audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			})
 
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return

@@ -357,14 +357,19 @@ func HandleAccountOTPPut(
 		}
 		if !passwordhash.Verify(user.PasswordHash, req.Password) {
 			// The one branch here that is a guess at the password, and so the only one that
-			// spends the budget shared with PUT /api/v1/account/password. The empty check
-			// above compares nothing, and the enable branch's wrong code and replay below are
-			// deliberately unbounded: only the admin console's own client reaches the enable,
-			// and its token is the one handed the seed that code is checked against, at GET
-			// /api/v1/account/otp/enrollment, so guessing the code gains nothing that asking
-			// for it would not (#247, #943 decision 2). This check is what guards disabling
-			// OTP, which takes no code at all and which any client may send (#113, #219).
+			// spends the budget shared with PUT /api/v1/account/password and writes
+			// auth_failed_pwd (#719 decision 6). The empty check above compares nothing, and the
+			// enable branch's wrong code and replay below are deliberately unbounded: only the
+			// admin console's own client reaches the enable, and its token is the one handed the
+			// seed that code is checked against, at GET /api/v1/account/otp/enrollment, so
+			// guessing the code gains nothing that asking for it would not (#247, #943 decision
+			// 2). This check is what guards disabling OTP, which takes no code at all and which
+			// any client may send (#113, #219).
 			credentialFailures.RecordCredentialFailure(r)
+			auditLogger.Log(r.Context(), audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			})
 
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return

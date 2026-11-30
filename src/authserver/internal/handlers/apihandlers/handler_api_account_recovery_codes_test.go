@@ -137,13 +137,18 @@ func TestHandleAccountRecoveryCodesPost_ReplacesTheSetAndAnswersItOnce(t *testin
 	assert.Zero(t, credentials.failures, "a right password spends nothing")
 }
 
-// A wrong password is AUTHENTICATION_FAILED and spends the budget shared with the account's other
-// password checks; nothing is written or audited.
+// A wrong password is AUTHENTICATION_FAILED, spends the budget shared with the account's other
+// password checks, writes nothing, and audits auth_failed_pwd once with exactly user_id and
+// logged_in_user (#719).
 func TestHandleAccountRecoveryCodesPost_WrongPasswordIsRefusedAndCharged(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	user := recoveryCodesUser(t)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+		"user_id":        user.ID,
+		"logged_in_user": recoveryCodesSubject,
+	}).Return().Once()
 
 	credentials := &countingCredentials{}
 	rr := httptest.NewRecorder()
@@ -185,13 +190,14 @@ func TestHandleAccountRecoveryCodesPost_EmptyPasswordIsRefusedUncharged(t *testi
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 			assert.Zero(t, credentials.failures)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
 // A whitespace-only password is compared against the stored hash: the right one replaces the
-// recovery codes and spends nothing; a wrong one is answered AUTHENTICATION_FAILED and recorded as
-// one credential failure (#719).
+// recovery codes and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as
+// one credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
 func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.T) {
 	const fifteenSpaces = "               "
 	const fourteenSpaces = "              "
@@ -253,6 +259,10 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 				require.NoError(t, err)
 				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": recoveryCodesSubject,
+				}).Return().Once()
 
 				credentials := &countingCredentials{}
 				rr := httptest.NewRecorder()
@@ -304,6 +314,7 @@ func TestHandleAccountRecoveryCodesPost_AnAuthenticatorRemovedMeanwhileStoresNot
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "OTP_NOT_ENABLED", errorCodeOf(t, rr))
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestHandleAccountRecoveryCodesPost_InvalidBodyIsRefused(t *testing.T) {

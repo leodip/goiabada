@@ -467,6 +467,10 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 			arrange: func(t *testing.T, f *deletionFixture) {
 				f.expectCaller(enrolledDeletionUser(t))
 				f.expectEarlyCheck(false, 0)
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        deletionUserID,
+					"logged_in_user": deletionSubject,
+				}).Return().Once()
 			},
 			status: http.StatusBadRequest, code: "AUTHENTICATION_FAILED", description: wrongPassword, failures: 1,
 		},
@@ -828,7 +832,7 @@ func TestHandleAccountDeletionPost_TheReplayThatDisablesTheAuthenticatorIsTold(t
 
 // A password changed after the request checked it, committed before the deletion locks the row: the
 // password the deletion was asked with is no longer the account's, so it is refused as a wrong one
-// and rolled back. It was right when checked, so it spends nothing.
+// and rolled back. It was right when checked, so it spends and audits nothing.
 func TestHandleAccountDeletionPost_APasswordReplacedMeanwhileIsRefused(t *testing.T) {
 	f := newDeletionFixture(t)
 	user := deletionUser(t)
@@ -847,6 +851,7 @@ func TestHandleAccountDeletionPost_APasswordReplacedMeanwhileIsRefused(t *testin
 	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 	require.Error(t, stub.BodyErr, "nothing is deleted")
 	f.database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+	f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	assert.Zero(t, f.credentials.failures)
 	assert.Empty(t, f.jobs.jobs)
 }
@@ -901,8 +906,8 @@ func TestHandleAccountDeletionPost_TwoFactorRemovedMeanwhileStillDeletes(t *test
 }
 
 // A whitespace-only password is compared against the stored hash: the right one deletes the
-// account and spends nothing; a wrong one is answered AUTHENTICATION_FAILED and recorded as one
-// credential failure (#719).
+// account and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
+// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
 func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
 	const fifteenSpaces = "               "
 	const fourteenSpaces = "              "
@@ -956,6 +961,10 @@ func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
 
 				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        deletionUserID,
+					"logged_in_user": deletionSubject,
+				}).Return().Once()
 
 				rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": tc.submitted}))
 

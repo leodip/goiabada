@@ -269,7 +269,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | Event | Meaning |
 |---|---|
 | `auth_success_pwd` | A user's password was accepted on the sign-in page. |
-| `auth_failed_pwd` | A password was refused on the sign-in page, because no user has that email or the password was wrong. |
+| `auth_failed_pwd` | A password was refused on the sign-in page, because no user has that email or the password was wrong. It's also written, with `user_id` and `logged_in_user`, when an Account API operation refuses a wrong password: changing the password or email address, turning two-factor authentication on or off, replacing recovery codes, or deleting the account. |
 | `auth_success_otp` | A user's authenticator code was accepted at sign-in, including a first code that set up their authenticator. |
 | `auth_failed_otp` | An authenticator code was refused at sign-in, because it was wrong or had already been used. With `reason` `clock_ahead`, it was the code of the next 30 seconds, which only a device whose clock runs ahead shows: this one is also written while turning on two-factor authentication, and it isn't someone guessing. |
 | `otp_code_replay_detected` | An authenticator code that had already been used was sent again, at sign-in or while turning on two-factor authentication, and was refused. |
