@@ -1,5 +1,5 @@
-// Package urlmatch holds dependency-free helpers for comparing redirect URIs and for
-// canonicalizing browser origins.
+// Package urlmatch holds dependency-free helpers for comparing and checking redirect URIs,
+// back-channel logout URIs, RFC 3986 absolute URIs, and canonical browser origins.
 //
 // It deliberately knows nothing about OAuth2 concepts: callers decide which flows a given
 // rule applies to. Loopback port flexibility is scoped to the authorization code flow, and
@@ -69,12 +69,12 @@ import (
 //	x:[      a gen-delim that pchar excludes outside an authority
 //	x:你好    non-ASCII, which RFC 3986 requires to be percent-encoded
 //
-// Implementing pchar properly would have to be position-aware, since "[" and "]" are legal in
-// an authority ("http://[::1]/cb"), and hand-rolled character validation is where false
-// rejections come from. Neither shape is usable as a redirect URI anyway, because no user
-// agent will deliver an authorization response to them. Callers needing true grammar
-// conformance must add it; callers needing "is this scheme-relative, relative, or
-// fragment-bearing" are served exactly.
+// IsRFC3986AbsoluteURI is the strict, position-aware RFC 3986 section 4.3 grammar validator
+// (and CheckRedirectURIRules adds the userinfo and reserved-query-parameter intake rules). This
+// predicate deliberately stays narrower because sign-in, sign-out and response emission apply it
+// to stored rows that must keep working even when they violate the stricter grammar (#712).
+// Callers needing true grammar conformance call IsRFC3986AbsoluteURI; callers needing "is this
+// scheme-relative, relative, fragment-bearing, or a hostless http/https URI" are served here.
 //
 // Two things this rejects that a scheme-only test does not. A scheme-relative value such as
 // "//evil.example/cb" is emitted verbatim as a protocol-relative Location, which the user

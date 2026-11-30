@@ -107,9 +107,8 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		{"myapp://cb%2", false},           // truncated, hierarchical form
 
 		// Documented limits rather than assertions of correctness: this is a form check, not
-		// a grammar validator. Both violate RFC 3986 and both are reported as absolute URIs.
-		// See the doc comment. If either becomes a problem, the fix is real pchar validation,
-		// which has to be position-aware because "[" is legal in an authority.
+		// a grammar validator. Both violate RFC 3986 and both are reported as absolute URIs
+		// here so stored rows keep working; IsRFC3986AbsoluteURI is what refuses them (#712).
 		{"x:[", true},
 		{"x:你好", true},
 	}
