@@ -88,7 +88,9 @@ const (
 	// refresh arm checks the token's owner before it compares scopes.
 	EventTokenScopeDenied = "token_scope_denied"
 	// EventROPCAuthFailed is logged when ROPC authentication fails.
-	// This includes invalid credentials, disabled users, and 2FA-blocked users.
+	// This includes invalid credentials, disabled users, 2FA-blocked users and users who owe a
+	// legal document: every invalid_grant of a password grant. Only invalid credentials are
+	// charged to the rate limiter's failure budgets (#908).
 	EventROPCAuthFailed = "ropc_auth_failed"
 	// EventAuthCodeReuseDetected is logged when an authorization code is replayed
 	// at the token endpoint by an authenticated requester (correct client_id,

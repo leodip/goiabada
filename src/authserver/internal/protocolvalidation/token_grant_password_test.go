@@ -90,8 +90,9 @@ func TestValidateTokenRequest_ROPC_ALegalDocumentOwedIsRefused(t *testing.T) {
 	assert.Equal(t, "The user has not accepted a legal document this app requires. "+
 		"Sign in to the app in a browser to accept it, then try again.", detail.Description())
 	assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
-	var owed *LegalDocumentsOwedError
-	assert.ErrorAs(t, err, &owed, "typed, so the token handler leaves it off the wrong-password budget")
+	var wrong *WrongCredentialsError
+	assert.NotErrorAs(t, err, &wrong,
+		"the password was right, so the token handler charges no failure budget (#908 decision 1)")
 }
 
 // What the user owes can't be read: the grant answers the fault, never reads it as nothing owed,
@@ -482,6 +483,8 @@ func TestValidateTokenRequest_ROPC_UserNotFound(t *testing.T) {
 	require.Len(t, recorder.calls, 1)
 	assert.Equal(t, testDummyHash, recorder.calls[0].hashedPassword)
 	assert.Equal(t, "password", recorder.calls[0].password)
+	var wrong *WrongCredentialsError
+	assert.ErrorAs(t, err, &wrong, "a wrong guess, which the token handler charges to the failure budgets")
 }
 
 // TestValidateTokenRequest_ROPC_UserWithoutPassword pins the refusal for an account with no
@@ -543,6 +546,8 @@ func TestValidateTokenRequest_ROPC_UserWithoutPassword(t *testing.T) {
 	require.Len(t, recorder.calls, 1)
 	assert.Equal(t, testDummyHash, recorder.calls[0].hashedPassword)
 	assert.Equal(t, "guessedpassword", recorder.calls[0].password)
+	var wrong *WrongCredentialsError
+	assert.ErrorAs(t, err, &wrong, "a wrong guess, which the token handler charges to the failure budgets")
 }
 
 // TestValidateTokenRequest_ROPC_UsernameNormalizedForLookup pins that the username
@@ -638,6 +643,8 @@ func TestValidateTokenRequest_ROPC_WhitespaceOnlyUsernameIsInvalidGrant(t *testi
 	ok := errors.As(err, &customErr)
 	assert.True(t, ok)
 	assert.Equal(t, "invalid_grant", customErr.Code())
+	var wrong *WrongCredentialsError
+	assert.ErrorAs(t, err, &wrong, "a wrong guess, which the token handler charges to the failure budgets")
 }
 
 func TestValidateTokenRequest_ROPC_InvalidPassword(t *testing.T) {
@@ -693,6 +700,8 @@ func TestValidateTokenRequest_ROPC_InvalidPassword(t *testing.T) {
 	require.Len(t, recorder.calls, 1)
 	assert.Equal(t, "$2a$10$abcdefghijklmnopqrstuuVkFBHFf8f6TBkO6PkS5Lg2Y4LZHn8a2", recorder.calls[0].hashedPassword)
 	assert.Equal(t, "wrongpassword", recorder.calls[0].password)
+	var wrong *WrongCredentialsError
+	assert.ErrorAs(t, err, &wrong, "a wrong guess, which the token handler charges to the failure budgets")
 }
 
 func TestValidateTokenRequest_ROPC_UserDisabled(t *testing.T) {
@@ -747,6 +756,9 @@ func TestValidateTokenRequest_ROPC_UserDisabled(t *testing.T) {
 	assert.Equal(t, "invalid_grant", customErr.Code())
 	assert.Equal(t, "The user account is disabled.", customErr.Description())
 	assert.Equal(t, 400, customErr.HTTPStatus())
+	var wrong *WrongCredentialsError
+	assert.NotErrorAs(t, err, &wrong,
+		"the password was right, so the token handler charges no failure budget (#908 decision 1)")
 }
 
 func TestValidateTokenRequest_ROPC_UserWith2FA(t *testing.T) {
@@ -796,8 +808,13 @@ func TestValidateTokenRequest_ROPC_UserWith2FA(t *testing.T) {
 	ok := errors.As(err, &customErr)
 	assert.True(t, ok)
 	assert.Equal(t, "invalid_grant", customErr.Code())
-	assert.Contains(t, customErr.Description(), "two-factor authentication")
+	assert.Equal(t, "Resource owner password credentials grant is not available for accounts with "+
+		"two-factor authentication enabled. Please use the authorization code flow instead.",
+		customErr.Description())
 	assert.Equal(t, 400, customErr.HTTPStatus())
+	var wrong *WrongCredentialsError
+	assert.NotErrorAs(t, err, &wrong,
+		"the password was right, so the token handler charges no failure budget (#908 decision 1)")
 }
 
 // A client whose default ACR level is level 2 (mandatory) is refused before the account is
