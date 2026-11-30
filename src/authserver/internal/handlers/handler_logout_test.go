@@ -2102,12 +2102,12 @@ func TestHandleLogoutPost(t *testing.T) {
 		pageRenderer.AssertExpectations(t)
 	})
 
-	// The other half of decision 17 on this method, and the half the case above cannot reach. A POST
-	// carrying a hint never enters the hintless branch, so the refinement has to happen above the
-	// pipeline rather than inside it. Move it down and the case above still passes while every hinted
-	// POST that renders anything renders it in the fallback language, which an RP posting ui_locales in
-	// its body has no way to correct.
-	t.Run("ui_locales in the body only reaches a hinted POST's render", func(t *testing.T) {
+	// The other half of decision 17 on a hinted POST (#948 decision 2): a hinted POST no longer
+	// renders the signed-out page directly — it parks ui_locales with the rest of the request and
+	// redirects to GET /auth/logout?request_handle=… (covered in handler_logout_parking_test.go).
+	// Refining the locale ahead of classification and parking still matters on POST so a 500 error
+	// page on a failed lookup renders in the locale the RP sent.
+	t.Run("ui_locales in the body only reaches a hinted POST's 500 render", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		httpSession := sessionstoremocks.NewStore(t)
 		database := datamocks.NewDatabase(t)
@@ -2122,13 +2122,13 @@ func TestHandleLogoutPost(t *testing.T) {
 		}, hintedSessionID)
 		rr := httptest.NewRecorder()
 
-		client := stubConfirmedHint(database, tokenParser, hintedClaims())
-		stubPerClientTeardown(database, auditLogger, client, hintedSessionID)
+		stubConfirmedHint(database, tokenParser, hintedClaims())
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), hintedSessionID).
+			Return(nil, errors.New("session lookup failed")).Once()
 
-		expectCookieWipedBeforeSave(t, httpSession)
-		pageRenderer.On("RenderTemplate", rr, mock.MatchedBy(func(rendered *http.Request) bool {
+		pageRenderer.On("InternalServerError", rr, mock.MatchedBy(func(rendered *http.Request) bool {
 			return i18n.T(rendered.Context(), "logged_out.title") == "Sessão encerrada"
-		}), "/layouts/auth_layout.html", "/logged_out.html", mock.Anything).Return(nil)
+		}), mock.Anything).Return().Once()
 
 		handler.ServeHTTP(rr, req)
 

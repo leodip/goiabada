@@ -93,6 +93,8 @@ Content-Type: application/x-www-form-urlencoded
 id_token_hint=eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9...&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fsigned-out&state=af0ifjsldkj
 ```
 
+The auth server answers the POST with `303 See Other` to `GET /auth/logout?request_handle=…`, carrying only a one-time handle rather than the hint. The browser follows it on its own with its session cookie, and the sign-out finishes from that GET.
+
 A confidential client can go further and encrypt the hint with a key made from its client secret, so it's unreadable wherever it's seen or logged on the way. Send `client_id` beside an encrypted hint, so the auth server knows whose secret decrypts it. [Encrypting the hint](/reference/endpoints/logout/#encrypting-the-hint) gives the scheme.
 
 ## When it's refused

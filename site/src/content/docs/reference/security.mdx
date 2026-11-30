@@ -93,7 +93,7 @@ The protocol endpoints are called from other sites by design, so the auth server
 | `/auth/introspect` | A confidential client presents its secret, which a cross-site page doesn't have. It reads no cookie and changes nothing. |
 | `/userinfo` | It takes an access token, never a cookie. |
 | `/connect/register` | It creates a client and acts on no signed-in user. It's off by default. |
-| `/auth/logout` | Only a POST carrying an `id_token_hint`, which [RP-initiated logout](/reference/endpoints/logout/) requires. A POST without one is checked. |
+| `/auth/logout` | Only a POST carrying an `id_token_hint`, which [RP-initiated logout](/reference/endpoints/logout/) requires. The POST ends nothing and changes no session: it parks a valid hint under a one-time handle and answers `303 See Other` to a GET, where the browser sends its `SameSite=Lax` cookie so the auth server can compare the hint with the browser's session. A POST without a hint is checked. |
 | `/api/` and everything under it | Every API route takes an access token, never a cookie. |
 | `/static/` and everything under it | Images, styles and scripts, read with a GET, which the check never applies to. |
 

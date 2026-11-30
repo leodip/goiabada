@@ -230,3 +230,77 @@ test("signing out with the ID token revokes the app's refresh token from the ses
     stayingTokens.body.refresh_token as string);
   expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
 });
+
+// Cross-site POST with another session's ID token (#948): the browser withholds the SameSite=Lax
+// session cookie on the cross-site form POST, so the server parks the request and answers 303 to
+// GET /auth/logout?request_handle=…. The browser sends its session cookie on that GET, where the
+// server sees the hint names another session, asks the visitor instead of clearing their cookie,
+// and leaves them signed in.
+test("a page on another site posting another session's ID token asks the visitor and leaves them signed in (#948)", async ({
+  page,
+  browser,
+  request,
+  clients,
+  users,
+}) => {
+  const visitor = await users.create();
+  const attacker = await users.create();
+  const client = await browserSignInClient(page, clients);
+
+  const attackerSignIn = await signInThroughClient(browser, {
+    clientId: client.client.identifier,
+    email: attacker.email,
+    password: attacker.password,
+    scope: "openid",
+  });
+  const attackerTokens = await codeToken(
+    request,
+    client.client.identifier,
+    client.secret,
+    attackerSignIn.code,
+    attackerSignIn.codeVerifier,
+    testRedirectUri,
+  );
+  expect(attackerTokens.status, JSON.stringify(attackerTokens.body)).toBe(200);
+  const attackerIdToken = attackerTokens.body.id_token as string;
+  await attackerSignIn.context.close();
+
+  const { context, page: app } = await userBrowser(browser);
+  await signInToWebApp(app, testapp.web, visitor);
+  await expectResult(app, "Signed in");
+
+  const elsewhere = "https://elsewhere.example/";
+  await context.route(`${elsewhere}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: `<form method="post" action="${env.authUrl}/auth/logout">
+        <input type="hidden" name="id_token_hint" value="${attackerIdToken}">
+        <button type="submit">Post</button>
+      </form>`,
+    }),
+  );
+
+  await app.goto(elsewhere);
+  const [posted] = await Promise.all([
+    app.waitForResponse((response) => response.url() === `${env.authUrl}/auth/logout` && response.request().method() === "POST"),
+    app.getByRole("button", { name: "Post" }).click(),
+  ]);
+  expect(posted.status()).toBe(303);
+
+  await expect(app.getByRole("heading", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(app.getByText("Do you want to sign out?")).toBeVisible();
+  const landed = new URL(app.url());
+  expect(landed.origin).toBe(env.authUrl);
+  expect(landed.pathname).toBe("/auth/logout");
+  expect(landed.searchParams.has("request_handle")).toBe(true);
+
+  // The visitor's auth server session survived: forgetting the test app's own session and signing
+  // in again completes by single sign-on without asking for the password.
+  await app.goto(testapp.web.url);
+  await app.getByRole("button", { name: "Forget this app's session only" }).click();
+  await expectResult(app, "Forgot this app's session");
+  expect((await signInToWebApp(app, testapp.web, visitor)).askedForPassword).toBe(false);
+  await expectResult(app, "Signed in");
+  await context.close();
+});

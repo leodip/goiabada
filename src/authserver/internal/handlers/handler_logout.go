@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/idtokenhint"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -43,6 +44,127 @@ type logoutDatabase interface {
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 }
 
+// logoutGetDatabase adds parked-request consumption for GET /auth/logout?request_handle=… (#948).
+type logoutGetDatabase interface {
+	logoutDatabase
+	parkedrequest.Consuming
+}
+
+// logoutPostDatabase adds parked-request storage for a hinted POST /auth/logout (#948).
+type logoutPostDatabase interface {
+	logoutDatabase
+	parkedrequest.Parking
+}
+
+// logoutParkedParameters are the five parameters /auth/logout reads and the only ones a hinted POST
+// stores for its GET. Everything else the browser sent is dropped rather than stored, and a
+// request_handle sent beside any of these is unusable (#948 decisions 1 and 2).
+var logoutParkedParameters = []string{
+	"id_token_hint",
+	"client_id",
+	"post_logout_redirect_uri",
+	"state",
+	"ui_locales",
+}
+
+// logoutRequestParameters holds the five parameters /auth/logout acts on, either read directly from
+// the incoming HTTP request or restored from a parked request consumed by GET /auth/logout (#948
+// decision 2).
+type logoutRequestParameters struct {
+	idTokenHint           string
+	idTokenHintPresent    bool
+	clientID              string
+	clientIDPresent       bool
+	postLogoutRedirectURI string
+	state                 string
+	statePresent          bool
+	uiLocales             string
+}
+
+// readLogoutParameters reads the five sign-out parameters with the endpoint's query-beats-body
+// precedence, the same extractor the origin-check exemption reads id_token_hint with (#109, #948).
+func readLogoutParameters(r *http.Request) logoutRequestParameters {
+	hint, hintPresent := render.LookupQueryOrFormValue(r, "id_token_hint")
+	clientID, clientIDPresent := render.LookupQueryOrFormValue(r, "client_id")
+	state, statePresent := render.LookupQueryOrFormValue(r, "state")
+	return logoutRequestParameters{
+		idTokenHint:           hint,
+		idTokenHintPresent:    hintPresent,
+		clientID:              clientID,
+		clientIDPresent:       clientIDPresent,
+		postLogoutRedirectURI: render.QueryOrFormValue(r, "post_logout_redirect_uri"),
+		state:                 state,
+		statePresent:          statePresent,
+		uiLocales:             render.QueryOrFormValue(r, "ui_locales"),
+	}
+}
+
+// parkedForm builds the url.Values stored in parked_requests for a hinted POST: only the five
+// parameters the GET reads, keeping an empty state apart from an absent one and leaving an
+// encrypted hint encrypted (#948 decision 2).
+func (p logoutRequestParameters) parkedForm() url.Values {
+	form := make(url.Values, len(logoutParkedParameters))
+	if p.idTokenHintPresent {
+		form.Set("id_token_hint", p.idTokenHint)
+	}
+	if p.clientIDPresent {
+		form.Set("client_id", p.clientID)
+	}
+	if len(p.postLogoutRedirectURI) > 0 {
+		form.Set("post_logout_redirect_uri", p.postLogoutRedirectURI)
+	}
+	if p.statePresent {
+		form.Set("state", p.state)
+	}
+	if len(p.uiLocales) > 0 {
+		form.Set("ui_locales", p.uiLocales)
+	}
+	return form
+}
+
+// logoutParametersFromParked restores the five sign-out parameters from a consumed parked_requests
+// row.
+func logoutParametersFromParked(form url.Values) logoutRequestParameters {
+	return logoutRequestParameters{
+		idTokenHint:           form.Get("id_token_hint"),
+		idTokenHintPresent:    form.Has("id_token_hint"),
+		clientID:              form.Get("client_id"),
+		clientIDPresent:       form.Has("client_id"),
+		postLogoutRedirectURI: form.Get("post_logout_redirect_uri"),
+		state:                 form.Get("state"),
+		statePresent:          form.Has("state"),
+		uiLocales:             form.Get("ui_locales"),
+	}
+}
+
+// resolveParkedLogout checks whether a GET to /auth/logout carries a request_handle and, when it
+// does, consumes the parked logout request and returns its stored parameters (#948 decisions 1 and
+// 2). A handle sent more than once or beside any of the five sign-out parameters is refused before
+// Consume runs, so a valid handle is not spent by a mixed request.
+func resolveParkedLogout(r *http.Request, database parkedrequest.Consuming) (params logoutRequestParameters, hasHandle bool, usable bool, err error) {
+	handles, inQuery := r.URL.Query()[parkedrequest.HandleParameter]
+	if !inQuery {
+		return logoutRequestParameters{}, false, false, nil
+	}
+	if len(handles) != 1 {
+		return logoutRequestParameters{}, true, false, nil
+	}
+	for _, name := range logoutParkedParameters {
+		if _, present := render.LookupQueryOrFormValue(r, name); present {
+			return logoutRequestParameters{}, true, false, nil
+		}
+	}
+
+	form, found, err := parkedrequest.Consume(r.Context(), database, parkedrequest.EndpointLogout, handles[0])
+	if err != nil {
+		return logoutRequestParameters{}, true, false, err
+	}
+	if !found {
+		return logoutRequestParameters{}, true, false, nil
+	}
+	return logoutParametersFromParked(form), true, true, nil
+}
+
 // logoutTokenSender tells the apps whose part of a session ended, with the logout tokens the end
 // collected, once it has committed (#784). *backchannel.Sender satisfies it; issuer is the tokens'
 // iss, the request's issuer setting.
@@ -54,10 +176,16 @@ type logoutTokenSender interface {
 // Logout 1.0 endpoint that discovery advertises as end_session_endpoint. Section 2: "The OP MUST
 // support the use of the HTTP GET and POST methods", so every parameter is read through
 // render's query-then-form functions, the ones the CSRF middleware reads id_token_hint with.
+//
+// A hinted POST parks its request under a one-time handle and answers 303 See Other to a GET here,
+// where the browser sends its SameSite=Lax session cookie so the server can compare the hint's sid
+// with the browser's session (#948 decision 1). HandleLogoutGet consumes that handle, restores the
+// five stored parameters before choosing the page's language and checking the hint again in full,
+// and answers an unusable handle with the "Do you want to sign out?" page and no return to the app.
 func HandleLogoutGet(
 	pageRenderer PageRenderer,
 	httpSession sessionstore.Store,
-	database logoutDatabase,
+	database logoutGetDatabase,
 	tokenParser TokenParser,
 	auditLogger AuditLogger,
 	dataCipher *encryption.DataCipher,
@@ -65,8 +193,27 @@ func HandleLogoutGet(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = refineLogoutLocale(r)
-		doLogout(w, r, pageRenderer, httpSession, database, tokenParser, auditLogger, dataCipher, logoutTokens)
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
+		params, hasHandle, usable, err := resolveParkedLogout(r, database)
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+		if hasHandle && !usable {
+			renderLogoutConsent(w, r, pageRenderer, logoutRequestParameters{}, hintAbsent)
+			return
+		}
+		if !hasHandle {
+			params = readLogoutParameters(r)
+		}
+
+		r = refineLogoutLocale(r, params.uiLocales)
+		doLogout(w, r, settings, params, pageRenderer, httpSession, database, tokenParser, auditLogger, dataCipher, logoutTokens)
 	}
 }
 
@@ -83,18 +230,19 @@ const logoutDeclinedPath = "/auth/logout/declined"
 
 // refineLogoutLocale honours a ui_locales the RP sent, which the global locale middleware cannot
 // see for itself. resolveLocale in core/i18n reads r.URL.Query() only, above a comment explaining
-// that it must not call ParseForm because that would consume the request body, so it works for a
-// GET and for nothing else. r.FormValue reads the query and the body, so this one call covers all
-// three shapes /auth/logout has: a GET carrying ?ui_locales, the consent form posting it back as a
-// hidden field, and an RP posting it directly in a body.
+// that it must not call ParseForm because that would consume the request body, so it cannot read a
+// form body or a parked request restored on GET. Passing rawUILocales from the resolved logout
+// parameters covers every shape /auth/logout has: a GET carrying ?ui_locales, a GET that restored a
+// parked POST request (#948 decision 2), the consent form posting it back as a hidden field, and an
+// RP posting it in a body.
 //
 // Without this, a consent page rendered in the locale the RP asked for would be followed by a
 // signed-out page in a different one, because the confirming POST carries the parameter in its body
 // (#109). Same pattern as HandleAuthorizeGet, and the return value must be assigned. The page
 // language of the browser's signed-in user, which the page-language middleware applied, wins over it
 // (#631 decision 4): i18n.WithLocale leaves a page language alone.
-func refineLogoutLocale(r *http.Request) *http.Request {
-	if uiLocales := i18n.SanitizeUILocales(r.FormValue("ui_locales")); len(uiLocales) > 0 {
+func refineLogoutLocale(r *http.Request, rawUILocales string) *http.Request {
+	if uiLocales := i18n.SanitizeUILocales(rawUILocales); len(uiLocales) > 0 {
 		return r.WithContext(i18n.WithLocale(r.Context(), true, uiLocales...))
 	}
 	return r
@@ -113,22 +261,20 @@ func refineLogoutLocale(r *http.Request) *http.Request {
 // that twice, once as "any operations requiring the information that failed to correctly validate
 // MUST be aborted", and once as "the OP MUST not perform post-logout redirection to an RP" upon
 // detecting errors (#109).
-func renderLogoutConsent(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer, hint hintState) {
-	state, statePresent := render.LookupQueryOrFormValue(r, "state")
-
+func renderLogoutConsent(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer, params logoutRequestParameters, hint hintState) {
 	clientID := ""
 	if hint == hintAbsent {
-		clientID = render.QueryOrFormValue(r, "client_id")
+		clientID = params.clientID
 	}
 
 	bind := map[string]interface{}{
 		"formAction":            logoutFormPath,
-		"declineHref":           logoutDeclineHref(r, clientID),
-		"postLogoutRedirectUri": render.QueryOrFormValue(r, "post_logout_redirect_uri"),
+		"declineHref":           logoutDeclineHref(params.uiLocales, clientID),
+		"postLogoutRedirectUri": params.postLogoutRedirectURI,
 		"clientId":              clientID,
-		"state":                 state,
-		"statePresent":          statePresent,
-		"uiLocales":             render.QueryOrFormValue(r, "ui_locales"),
+		"state":                 params.state,
+		"statePresent":          params.statePresent,
+		"uiLocales":             params.uiLocales,
 	}
 
 	err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/logout_consent.html", bind)
@@ -143,9 +289,9 @@ func renderLogoutConsent(w http.ResponseWriter, r *http.Request, pageRenderer Pa
 // that page stays in the default brand as the others do. A decline is not a logout, so it hands the
 // RP nothing: no post_logout_redirect_uri or state, and never the id_token_hint (RP-Initiated
 // Logout 1.0 sections 2 and 3, #152); the declined page reads client_id for its look alone.
-func logoutDeclineHref(r *http.Request, clientID string) string {
+func logoutDeclineHref(uiLocales, clientID string) string {
 	query := url.Values{}
-	if uiLocales := render.QueryOrFormValue(r, "ui_locales"); len(uiLocales) > 0 {
+	if len(uiLocales) > 0 {
 		query.Set("ui_locales", uiLocales)
 	}
 	if len(clientID) > 0 {
@@ -165,7 +311,7 @@ func logoutDeclineHref(r *http.Request, clientID string) string {
 // no client draws the page in the default brand.
 func HandleLogoutDeclinedGet(pageRenderer PageRenderer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = refineLogoutLocale(r)
+		r = refineLogoutLocale(r, render.QueryOrFormValue(r, "ui_locales"))
 		reqctx.NamePageClient(r.Context(), render.QueryOrFormValue(r, "client_id"))
 		err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/logout_declined.html", map[string]interface{}{})
 		if err != nil {
@@ -347,19 +493,37 @@ func classifyIDTokenHint(
 	tokenParser TokenParser,
 	dataCipher *encryption.DataCipher,
 ) (hintClassification, error) {
+	sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
+	return classifyIDTokenHintParams(r.Context(), readLogoutParameters(r), sessionIdentifier, issuer, database, tokenParser, dataCipher)
+}
 
-	hint, present := render.LookupQueryOrFormValue(r, "id_token_hint")
+// classifyIDTokenHintParams runs the hint classification over params and browserSessionIdentifier.
+// Passing an empty browserSessionIdentifier leaves out the comparison with the browser's session:
+// HandleLogoutPost does this when deciding whether to park a hinted POST, because a cross-site POST
+// arrives without the SameSite=Lax session cookie and the redirected GET runs the full comparison
+// against the browser's session (#948 decision 1).
+func classifyIDTokenHintParams(
+	ctx context.Context,
+	params logoutRequestParameters,
+	browserSessionIdentifier string,
+	issuer string,
+	database logoutDatabase,
+	tokenParser TokenParser,
+	dataCipher *encryption.DataCipher,
+) (hintClassification, error) {
+
+	hint, present := params.idTokenHint, params.idTokenHintPresent
 	if !present {
 		return hintClassification{state: hintAbsent}, nil
 	}
 	if len(hint) == 0 {
-		return rejectIDTokenHint(r.Context(), "presence", "reason", "id_token_hint was supplied with an empty value")
+		return rejectIDTokenHint(ctx, "presence", "reason", "id_token_hint was supplied with an empty value")
 	}
 
 	// Presence-aware, like the hint above and for the same reason: the client_id gate further down
 	// fires when the parameter is PRESENT, and a value-only read cannot tell "client_id=" from no
 	// client_id at all. See the comment on that gate for why the difference matters (#109).
-	clientID, clientIDPresent := render.LookupQueryOrFormValue(r, "client_id")
+	clientID, clientIDPresent := params.clientID, params.clientIDPresent
 
 	// An encrypted hint is a Nested JWT (OpenID Connect Core 1.0 section 2) and must be decrypted
 	// before anything can be read from it. The key derives from a client secret, so client_id is what
@@ -367,19 +531,19 @@ func classifyIDTokenHint(
 	// selects no key whether it was supplied empty or left out.
 	if isEncryptedIDTokenHint(hint) {
 		if len(clientID) == 0 {
-			return rejectIDTokenHint(r.Context(), "JWE key selection", "reason", "an encrypted id_token_hint needs client_id to select the key")
+			return rejectIDTokenHint(ctx, "JWE key selection", "reason", "an encrypted id_token_hint needs client_id to select the key")
 		}
-		decrypted, err := decryptIDTokenHint(r.Context(), hint, clientID, database, dataCipher)
+		decrypted, err := decryptIDTokenHint(ctx, hint, clientID, database, dataCipher)
 		if err != nil {
 			// decryptIDTokenHint has already logged which half failed.
-			return rejectIDTokenHint(r.Context(), "JWE decryption")
+			return rejectIDTokenHint(ctx, "JWE decryption")
 		}
 		hint = decrypted
 	}
 
-	idToken, err := tokenParser.DecodeAndValidateTokenString(r.Context(), hint, false)
+	idToken, err := tokenParser.DecodeAndValidateTokenString(ctx, hint, false)
 	if err != nil || idToken == nil {
-		return rejectIDTokenHint(r.Context(), "parse and signature", "error", err)
+		return rejectIDTokenHint(ctx, "parse and signature", "error", err)
 	}
 
 	// Is this an ID Token at all? Without this gate a session-bound ACCESS token satisfies every
@@ -394,10 +558,10 @@ func classifyIDTokenHint(
 	// the same key and names sub, sid and aud, so every claim gate below would take it for an ID
 	// Token, and an access token's header says at+jwt (#784 decision 12).
 	if typ, _ := idToken.Header["typ"].(string); !issuance.HasIDTokenHeader(idToken.Header) {
-		return rejectIDTokenHint(r.Context(), "ID-Token shape", "reason", "the JOSE header typ is not an ID Token's", "header_typ", typ)
+		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "the JOSE header typ is not an ID Token's", "header_typ", typ)
 	}
 	if typ := idToken.StringClaim("typ"); issuance.IsNotIDTokenTyp(typ) {
-		return rejectIDTokenHint(r.Context(), "ID-Token shape", "reason", "typ names a token that is not an ID Token", "typ", typ)
+		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "typ names a token that is not an ID Token", "typ", typ)
 	}
 
 	// sub and iat are REQUIRED on an ID Token by OpenID Connect Core 1.0 section 2, and RP-Initiated
@@ -409,25 +573,25 @@ func classifyIDTokenHint(
 	// the owner of the session sid names.
 	subject := idToken.StringClaim("sub")
 	if len(subject) == 0 {
-		return rejectIDTokenHint(r.Context(), "ID-Token shape", "reason", "sub is missing or empty")
+		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "sub is missing or empty")
 	}
 	if _, ok := idToken.IntClaim("iat"); !ok {
-		return rejectIDTokenHint(r.Context(), "ID-Token shape", "reason", "iat is missing or is not an integral number")
+		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "iat is missing or is not an integral number")
 	}
 
 	hintIssuer := idToken.StringClaim("iss")
 	if len(hintIssuer) == 0 {
-		return rejectIDTokenHint(r.Context(), "iss", "reason", "iss is missing")
+		return rejectIDTokenHint(ctx, "iss", "reason", "iss is missing")
 	}
 	if hintIssuer != issuer {
-		return rejectIDTokenHint(r.Context(), "iss", "reason", "iss is not this server", "iss", hintIssuer)
+		return rejectIDTokenHint(ctx, "iss", "reason", "iss is not this server", "iss", hintIssuer)
 	}
 
 	// StringClaim yields "" for an aud that arrived as an array, which is right for a hint: an ID
 	// Token this server issues has exactly one audience, the client identifier.
 	clientIdentifier := idToken.StringClaim("aud")
 	if len(clientIdentifier) == 0 {
-		return rejectIDTokenHint(r.Context(), "aud", "reason", "aud is missing, or is not a single string")
+		return rejectIDTokenHint(ctx, "aud", "reason", "aud is missing, or is not a single string")
 	}
 
 	// RP-Initiated Logout 1.0 section 2: "When both client_id and id_token_hint are present, the OP
@@ -448,20 +612,20 @@ func classifyIDTokenHint(
 	//
 	// Compared before the lookup so a mismatch costs no query.
 	if clientIDPresent && clientID != clientIdentifier {
-		return rejectIDTokenHint(r.Context(), "client_id", "reason", "client_id does not match the aud the hint is signed over",
+		return rejectIDTokenHint(ctx, "client_id", "reason", "client_id does not match the aud the hint is signed over",
 			"client_identifier", clientID, "aud", clientIdentifier)
 	}
 
-	client, err := database.GetClientByClientIdentifier(r.Context(), nil, clientIdentifier)
+	client, err := database.GetClientByClientIdentifier(ctx, nil, clientIdentifier)
 	if err != nil {
 		// Rejected rather than propagated, unlike the expiry lookup below. This runs before any
 		// teardown, so a 500 here would put the End-User on a terminal page while still signed in,
 		// which is the defect #109 exists to remove. Rejecting instead widens the teardown from
 		// per-client to whole-session and forbids the redirect, which is the fail-safe direction.
-		return rejectIDTokenHint(r.Context(), "aud", "reason", "the client lookup failed", "aud", clientIdentifier, "error", err)
+		return rejectIDTokenHint(ctx, "aud", "reason", "the client lookup failed", "aud", clientIdentifier, "error", err)
 	}
 	if client == nil {
-		return rejectIDTokenHint(r.Context(), "aud", "reason", "aud names no client", "aud", clientIdentifier)
+		return rejectIDTokenHint(ctx, "aud", "reason", "aud names no client", "aud", clientIdentifier)
 	}
 
 	now := time.Now().UTC()
@@ -471,10 +635,10 @@ func classifyIDTokenHint(
 	if _, hasNbf := idToken.Claims["nbf"]; hasNbf {
 		nbf, ok := idToken.IntClaim("nbf")
 		if !ok {
-			return rejectIDTokenHint(r.Context(), "nbf", "reason", "nbf is present and is not an integral number")
+			return rejectIDTokenHint(ctx, "nbf", "reason", "nbf is present and is not an integral number")
 		}
 		if time.Unix(nbf, 0).After(now) {
-			return rejectIDTokenHint(r.Context(), "nbf", "reason", "nbf is in the future")
+			return rejectIDTokenHint(ctx, "nbf", "reason", "nbf is in the future")
 		}
 	}
 
@@ -483,15 +647,15 @@ func classifyIDTokenHint(
 	// below is bounded to avoid becoming.
 	exp, ok := idToken.IntClaim("exp")
 	if !ok {
-		return rejectIDTokenHint(r.Context(), "exp", "reason", "exp is missing or is not an integral number")
+		return rejectIDTokenHint(ctx, "exp", "reason", "exp is missing or is not an integral number")
 	}
 
 	sid := idToken.StringClaim("sid")
 	if len(sid) == 0 {
-		return rejectIDTokenHint(r.Context(), "sid", "reason", "sid is missing")
+		return rejectIDTokenHint(ctx, "sid", "reason", "sid is missing")
 	}
 
-	sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
+	sessionIdentifier := browserSessionIdentifier
 	if len(sessionIdentifier) == 0 {
 		// An RP may end a session with a hint alone and no cookie in play, which is what makes
 		// RP-initiated logout work from a back-channel-less RP, so the hint's own sid names the
@@ -502,13 +666,13 @@ func classifyIDTokenHint(
 		// Not an error and not a 500, which is what it used to be. The spec's answer to a hint that
 		// does not belong to the current session is to ask the End-User, and a user whose session was
 		// reaped or replaced between signing in and logging out reaches this with nobody at fault.
-		return rejectIDTokenHint(r.Context(), "sid", "reason", "sid names a different session than the browser's")
+		return rejectIDTokenHint(ctx, "sid", "reason", "sid names a different session than the browser's")
 	}
 
 	// One lookup, read by the expiry-tolerance branch below and by the ownership gate after it. It
 	// used to sit inside that branch, so a hint that had not expired never loaded the session at all
 	// and there was nothing to compare its sub against.
-	userSession, err := database.GetUserSessionBySessionIdentifier(r.Context(), nil, sessionIdentifier)
+	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
 	if err != nil {
 		// Propagated rather than read as "no such session". A database failure and a row that is
 		// not there have different answers, and conflating them would decide whether an expired
@@ -520,10 +684,10 @@ func classifyIDTokenHint(
 
 	if time.Unix(exp, 0).Before(now) {
 		if userSession == nil {
-			return rejectIDTokenHint(r.Context(), "expiry tolerance", "reason", "exp has passed and sid names no live session")
+			return rejectIDTokenHint(ctx, "expiry tolerance", "reason", "exp has passed and sid names no live session")
 		}
 		// "Recent session" has exactly one meaning in this codebase: the row is still there.
-		slog.InfoContext(r.Context(), "accepting an expired id_token_hint because its session is still live",
+		slog.InfoContext(ctx, "accepting an expired id_token_hint because its session is still live",
 			"aud", clientIdentifier)
 	}
 
@@ -547,7 +711,7 @@ func classifyIDTokenHint(
 	// always agree once the ceremony is bound to a session it owns, and session ownership never
 	// changes afterwards, so only an artifact issued before that rule existed can disagree.
 	if userSession != nil {
-		user, err := database.GetUserBySubject(r.Context(), nil, subject)
+		user, err := database.GetUserBySubject(ctx, nil, subject)
 		if err != nil {
 			// Propagated, like the session lookup above and unlike the client lookup further up. Both
 			// of these decide whether the hint's session may be trusted at all, and answering that on
@@ -555,7 +719,7 @@ func classifyIDTokenHint(
 			return hintClassification{}, err
 		}
 		if user == nil || user.ID != userSession.UserID {
-			return rejectIDTokenHint(r.Context(), "session ownership", "reason", "sid names a session that does not belong to sub")
+			return rejectIDTokenHint(ctx, "session ownership", "reason", "sid names a session that does not belong to sub")
 		}
 	}
 
@@ -652,24 +816,68 @@ func sessionLive(settings *record.Settings, userSession *record.UserSession) boo
 	return revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)(userSession)
 }
 
-// HandleLogoutPost is HandleLogoutGet's POST binding.
+// HandleLogoutPost serves POST /auth/logout.
+//
+// A hintless POST is the confirmation of the "Do you want to sign out?" page: the origin check
+// required it to come from this origin, so doLogout runs it directly.
+//
+// A POST carrying an id_token_hint is cross-site-exempt and arrives without the browser's
+// SameSite=Lax session cookie, so it ends nothing and writes nothing to the browser's session (#948
+// decisions 1 and 7). It checks the hint without comparing it to the browser's session and answers
+// in one of three ways: a passing hint is parked under a one-time handle for five minutes and
+// answered 303 See Other to GET /auth/logout?request_handle=… (with Cache-Control: no-store); a
+// failing hint keeps the 303 to GET /auth/logout without the hint or client_id; a database failure
+// in the session/user lookups or the park answers 500.
 func HandleLogoutPost(
 	pageRenderer PageRenderer,
 	httpSession sessionstore.Store,
-	database logoutDatabase,
+	database logoutPostDatabase,
 	tokenParser TokenParser,
 	auditLogger AuditLogger,
 	dataCipher *encryption.DataCipher,
 	logoutTokens logoutTokenSender,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = refineLogoutLocale(r)
-		doLogout(w, r, pageRenderer, httpSession, database, tokenParser, auditLogger, dataCipher, logoutTokens)
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
+		params := readLogoutParameters(r)
+		r = refineLogoutLocale(r, params.uiLocales)
+
+		if !params.idTokenHintPresent {
+			doLogout(w, r, settings, params, pageRenderer, httpSession, database, tokenParser, auditLogger, dataCipher, logoutTokens)
+			return
+		}
+
+		hint, err := classifyIDTokenHintParams(r.Context(), params, "", settings.Issuer, database, tokenParser, dataCipher)
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+		if hint.state != hintConfirmed {
+			redirectToHintlessLogout(w, r, params)
+			return
+		}
+
+		reqctx.NamePageClient(r.Context(), hint.client.ClientIdentifier)
+		handle, err := parkedrequest.Park(r.Context(), database, parkedrequest.EndpointLogout, params.parkedForm())
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+
+		w.Header().Set("Cache-Control", "no-store")
+		location := logoutFormPath + "?" + url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
+		http.Redirect(w, r, location, http.StatusSeeOther)
 	}
 }
 
-// doLogout is the whole endpoint, entered identically by GET and by POST. Four steps, and the design
-// is in keeping them independent:
+// doLogout runs a sign-out for GET /auth/logout (directly or after consuming a parked handle) and
+// for a hintless confirming POST /auth/logout. Four steps, and the design is in keeping them
+// independent:
 //
 //  1. Classify the id_token_hint into confirmed, absent or rejected.
 //  2. Decide whether the End-User has to be asked.
@@ -684,6 +892,8 @@ func HandleLogoutPost(
 func doLogout(
 	w http.ResponseWriter,
 	r *http.Request,
+	settings *record.Settings,
+	params logoutRequestParameters,
 	pageRenderer PageRenderer,
 	httpSession sessionstore.Store,
 	database logoutDatabase,
@@ -692,14 +902,9 @@ func doLogout(
 	dataCipher *encryption.DataCipher,
 	logoutTokens logoutTokenSender,
 ) {
-	settings, ok := reqctx.SettingsFrom(r.Context())
-	if !ok {
-		pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
-		return
-	}
-
 	// 1. Classify.
-	hint, err := classifyIDTokenHint(r, settings.Issuer, database, tokenParser, dataCipher)
+	browserSessionID, _ := reqctx.SessionIdentifierFrom(r.Context())
+	hint, err := classifyIDTokenHintParams(r.Context(), params, browserSessionID, settings.Issuer, database, tokenParser, dataCipher)
 	if err != nil {
 		// Classification propagates a failure instead of rejecting for one narrow reason: a database
 		// fault in either of the two lookups that decide whether the hint's session may be trusted,
@@ -718,7 +923,7 @@ func doLogout(
 	case hintConfirmed:
 		reqctx.NamePageClient(r.Context(), hint.client.ClientIdentifier)
 	case hintAbsent:
-		reqctx.NamePageClient(r.Context(), render.QueryOrFormValue(r, "client_id"))
+		reqctx.NamePageClient(r.Context(), params.clientID)
 	}
 
 	// 2. Decide whether to ask. RP-Initiated Logout 1.0 section 2: "the OP MUST ask the End-User this
@@ -735,18 +940,14 @@ func doLogout(
 		// form drops the hint (#109 decision 13). It used to be a CSRF token that carried this
 		// argument; #155 replaced the token with the origin check, and the conclusion is unchanged.
 
-	case hint.state == hintRejected && r.Method == http.MethodPost:
-		redirectToHintlessLogout(w, r)
-		return
-
 	default:
-		// Absent on GET, and rejected on either method that is not POST. Ask.
-		renderLogoutConsent(w, r, pageRenderer, hint.state)
+		// Absent on GET, or rejected on GET. Ask.
+		renderLogoutConsent(w, r, pageRenderer, params, hint.state)
 		return
 	}
 
 	// 3. Resolve the redirect target, independently of step 2 above and of step 4 below.
-	postLogoutRedirectURI := render.QueryOrFormValue(r, "post_logout_redirect_uri")
+	postLogoutRedirectURI := params.postLogoutRedirectURI
 	location := ""
 	if len(postLogoutRedirectURI) > 0 {
 		// A confirmed hint carries its own client, resolved from the aud it is signed over. Only step
@@ -762,9 +963,9 @@ func doLogout(
 		// redirect (#109 decision 15).
 		client := hint.client
 		if hint.state == hintAbsent {
-			client = clientForPostLogoutRedirect(r.Context(), render.QueryOrFormValue(r, "client_id"), database)
+			client = clientForPostLogoutRedirect(r.Context(), params.clientID, database)
 		}
-		location = postLogoutRedirectLocation(r, database, client, postLogoutRedirectURI)
+		location = postLogoutRedirectLocation(r, database, client, params)
 	}
 
 	// 4. Tear down, which the step above cannot prevent.
@@ -843,18 +1044,18 @@ func doLogout(
 // rejected hint is specifically denied. With no client_id nothing validates the target, so the
 // End-User is signed out and lands on the signed-out page with the "we could not return you" note,
 // which is the intended outcome for a hint that failed to validate (#109 decision 15).
-func redirectToHintlessLogout(w http.ResponseWriter, r *http.Request) {
+func redirectToHintlessLogout(w http.ResponseWriter, r *http.Request, params logoutRequestParameters) {
 	query := url.Values{}
-	if postLogoutRedirectURI := render.QueryOrFormValue(r, "post_logout_redirect_uri"); len(postLogoutRedirectURI) > 0 {
-		query.Set("post_logout_redirect_uri", postLogoutRedirectURI)
+	if len(params.postLogoutRedirectURI) > 0 {
+		query.Set("post_logout_redirect_uri", params.postLogoutRedirectURI)
 	}
 	// Presence-aware, so a state supplied empty survives as "state=" and an absent one stays absent,
 	// which is the contract the consent form's hidden field keeps too (#109 decision 16).
-	if state, statePresent := render.LookupQueryOrFormValue(r, "state"); statePresent {
-		query.Set("state", state)
+	if params.statePresent {
+		query.Set("state", params.state)
 	}
-	if uiLocales := render.QueryOrFormValue(r, "ui_locales"); len(uiLocales) > 0 {
-		query.Set("ui_locales", uiLocales)
+	if len(params.uiLocales) > 0 {
+		query.Set("ui_locales", params.uiLocales)
 	}
 
 	location := logoutFormPath
@@ -862,6 +1063,7 @@ func redirectToHintlessLogout(w http.ResponseWriter, r *http.Request) {
 		location += "?" + encoded
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	// 303 rather than 302, because the browser must re-request by GET and that is what the status
 	// means: RFC 7231 section 6.4.4, "the user agent ... performing a retrieval request on the
 	// alternate URI ... using the GET method".
@@ -1034,11 +1236,12 @@ func postLogoutRedirectLocation(
 	r *http.Request,
 	database logoutDatabase,
 	client *record.Client,
-	postLogoutRedirectURI string,
+	params logoutRequestParameters,
 ) string {
 	if client == nil {
 		return ""
 	}
+	postLogoutRedirectURI := params.postLogoutRedirectURI
 
 	// Ahead of the load, so a value that can never be redirected to costs no query. The reason is
 	// its own line rather than a reuse of the "is not registered" warning below: this URI may well
@@ -1086,8 +1289,7 @@ func postLogoutRedirectLocation(
 
 	// Presence-aware, because "state=" and no state at all are different requests and the RP can
 	// tell the difference in what comes back.
-	state, statePresent := render.LookupQueryOrFormValue(r, "state")
-	location, err := buildPostLogoutRedirect(postLogoutRedirectURI, state, statePresent)
+	location, err := buildPostLogoutRedirect(postLogoutRedirectURI, params.state, params.statePresent)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "unable to build the post-logout redirect, not redirecting",
 			"client_identifier", client.ClientIdentifier, "error", err)

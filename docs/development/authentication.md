@@ -341,6 +341,25 @@ A user, or an administrator acting for them, ends everything the user holds with
 ### Hinted sign-out
 A sign-out at `/auth/logout` with a confirmed `id_token_hint` ends the hint's client's part of the
 session and revokes that client's session-bound grants from it (#135 decision 9).
+- Hinted POST parking (#948 decisions 1, 2 and 7): a cross-site `POST /auth/logout` carrying an
+  `id_token_hint` arrives without the `SameSite=Lax` session cookie, so `HandleLogoutPost` ends
+  nothing and writes nothing to the browser's session (while staying behind `pageChain`'s shared
+  session upkeep). It classifies the hint with `classifyIDTokenHintParams` leaving out only the
+  comparison with the browser's session (`browserSessionIdentifier = ""`). A passing hint
+  (including an unexpired hint whose session is already gone) is parked in `parked_requests` via
+  `parkedrequest.Park` under `parkedrequest.EndpointLogout` for five minutes, holding only the five
+  parameters `/auth/logout` reads (`id_token_hint`, `client_id`, `post_logout_redirect_uri`,
+  `state`, `ui_locales`) with its query-beats-body reading, an empty `state=` kept apart from an
+  absent one, and an encrypted hint still encrypted, and answered `303 See Other` to
+  `/auth/logout?request_handle=…` with `Cache-Control: no-store`. A failing hint keeps the `303` to
+  `/auth/logout` without `id_token_hint` and `client_id`; a session/user lookup or park failure
+  answers 500. `HandleLogoutGet` consumes the handle via `parkedrequest.Consume` for
+  `EndpointLogout`, restores the five parameters before refining `ui_locales` and checking the hint
+  again in full against the browser's session, and answers any unusable handle (malformed, unknown,
+  expired, already used, issued by another endpoint, repeated, or sent beside any of the five
+  sign-out parameters, with the latter two refused before consuming) with the consent page and no
+  return to the app. A hintless POST remains the consent form's same-origin confirmation and runs
+  directly.
 - Operation: `revocation.EndClientPartTx`, in one transaction under the session's row: the client's
   row deleted, the session too when the client was its last, then
   `RevokeUnusedCodesBySessionIdentifierAndClientID` and the client's session-bound tokens from the
