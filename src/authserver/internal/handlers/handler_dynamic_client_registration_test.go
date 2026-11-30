@@ -34,7 +34,7 @@ import (
 // prefix bug this fixes (#105) was duplicated across them and a single-branch table would
 // pass with half the fix.
 //
-// The loopback host decision itself is owned by loopback.IsHost and its 38-row table in
+// The loopback host decision itself is owned by loopback.IsHost and its table in
 // src/core/loopback/loopback_test.go. What is pinned here is that this function consults it,
 // plus everything else this function decides.
 func TestValidateRedirectURI(t *testing.T) {
@@ -51,6 +51,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"http://localhost/cb", true, true, "no port"},
 		{"http://127.0.0.1/cb", true, true, "IPv4, no port"},
 		{"http://[::1]/cb", true, true, "IPv6, no port"},
+		{"http://[0:0:0:0:0:0:0:1]/cb", true, true, "IPv6, expanded spelling"},
 
 		// --- accepted: custom schemes, public only
 		{"myapp://callback", true, true, "private-use scheme"},
@@ -69,6 +70,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"https://app.example.com/callback", false, true, "https on any host"},
 		{"http://localhost:3000/callback", false, true, "loopback http"},
 		{"http://[::1]:9000/cb", false, true, "IPv6 loopback http"},
+		{"http://[0:0:0:0:0:0:0:1]/cb", false, true, "IPv6 loopback http, expanded spelling"},
 
 		// --- rejected: THE BUG. Each of these was accepted before, for both client types.
 		{"http://localhost.attacker.com/callback", true, false, "prefix bypass, the reported case"},
@@ -868,4 +870,43 @@ func TestHandleDynamicClientRegistrationPost_NoDocumentURLsStoresNone(t *testing
 	assert.Empty(t, written.TermsOfServiceURL)
 	assert.NotContains(t, rr.Body.String(), "policy_uri")
 	assert.NotContains(t, rr.Body.String(), "tos_uri")
+}
+
+// Every spelling of ::1 without a zone counts as loopback, so dynamic registration accepts
+// http://[0:0:0:0:0:0:0:1]/cb for both public and confidential clients and stores it verbatim
+// (#712 decisions 3 and 17).
+func TestHandleDynamicClientRegistrationPost_ExpandedIPv6LoopbackRedirectURIIsAccepted(t *testing.T) {
+	const expanded = "http://[0:0:0:0:0:0:0:1]/cb"
+
+	for _, tc := range []struct {
+		name       string
+		authMethod string
+	}{
+		{name: "public client", authMethod: "none"},
+		{name: "confidential client", authMethod: "client_secret_basic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			datamocks.ExpectRunInTransaction(database, dcrTx)
+			database.On("CreateClient", mock.Anything, dcrTx, mock.Anything).
+				Run(func(args mock.Arguments) { args.Get(2).(*record.Client).ID = 42 }).Return(nil).Once()
+			var stored []string
+			database.On("CreateRedirectURI", mock.Anything, dcrTx, mock.Anything).
+				Run(func(args mock.Arguments) { stored = append(stored, args.Get(2).(*record.RedirectURI).URI) }).
+				Return(nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventDynamicClientRegistration, mock.Anything).Return().Once()
+
+			rr := serveDCR(t, oidc.DynamicClientRegistrationRequest{
+				ClientName:              "Expanded IPv6 Loopback Client",
+				RedirectURIs:            []string{expanded},
+				TokenEndpointAuthMethod: tc.authMethod,
+			}, database, auditLogger)
+
+			require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{expanded}, stored)
+			assert.Equal(t, []string{expanded}, decodeDCRResponse(t, rr).RedirectURIs)
+			database.AssertExpectations(t)
+		})
+	}
 }

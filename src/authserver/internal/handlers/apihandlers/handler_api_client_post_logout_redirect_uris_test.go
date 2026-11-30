@@ -488,6 +488,7 @@ func TestHandleClientPostLogoutRedirectURIsPut_TheAdmittedShapesAreStored(t *tes
 		"https://app.example.com/signed-out?lang=en&from=app",
 		"http://127.0.0.1:8765/bye",
 		"http://[::1]/bye",
+		"http://[0:0:0:0:0:0:0:1]/cb",
 		"http://localhost:3000/bye",
 		"com.example.app:/signed-out",
 	}

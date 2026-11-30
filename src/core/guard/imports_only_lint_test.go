@@ -56,8 +56,8 @@ func TestIssuerLength_ImportsNothingButErrsAndTheStandardLibrary(t *testing.T) {
 func TestLoopback_ImportsNothingButTheStandardLibrary(t *testing.T) {
 	AssertImportsOnly(t, "core/loopback", map[string]string{},
 		"The setup wizard links whatever this package imports. The loopback test is a comparison "+
-			"over strings and a URL parse, and needs nothing more; a refusal message, or anything "+
-			"else that needs a dependency, belongs with the caller that renders it (#590).")
+			"over strings, IP literals and a URL parse, and needs nothing more; a refusal message, "+
+			"or anything else that needs a dependency, belongs with the caller that renders it (#590, #712).")
 }
 
 // TestPasswordBlocklist_ImportsNothingButTheStandardLibrary holds core/passwordblocklist to being

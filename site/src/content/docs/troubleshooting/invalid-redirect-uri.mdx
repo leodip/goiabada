@@ -69,12 +69,12 @@ The checks run in this order, and each failure shows the page:
 1. `client_id` is missing, names no client, or names a disabled client.
 2. `redirect_uri` is missing.
 3. `redirect_uri` isn't absolute: it has no scheme, has a fragment, has a malformed percent-escape, or is `http` or `https` with no host.
-4. `redirect_uri` is plain `http` on a host other than `127.0.0.1`, `[::1]` or `localhost`.
+4. `redirect_uri` is plain `http` on a host other than `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone) or `localhost`.
 5. `redirect_uri` isn't registered on the client.
 
 These pages answer `200`, not an error status. Two checks come before them and answer `400` on the same page: a request the auth server can't read, and `client_id`, `redirect_uri`, `response_type` or `response_mode` sent twice.
 
-**Loopback addresses are the one exception to the exact match.** When a registered redirect URI is `http` on `127.0.0.1`, `[::1]` or `localhost`, the port may differ, for `response_type=code` only. See [loopback redirect URIs](/concepts/clients/#loopback-redirect-uris).
+**Loopback addresses are the one exception to the exact match.** When a registered redirect URI is `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone) or `localhost`, the port may differ, for `response_type=code` only. The rest of the URI, including the spelling of `::1`, still has to match byte for byte. See [loopback redirect URIs](/concepts/clients/#loopback-redirect-uris).
 
 **Removing a redirect URI takes effect on sign-ins already under way.** A user signing in when you remove it sees "You have not been sent anywhere" and the address the app asked for, instead of being sent back, and the auth server writes an `issuance_refused_redirect_uri` [audit event](/concepts/audit-log/). A code issued before you removed it can't be redeemed any more: the token endpoint answers `invalid_grant` with "The redirect URI recorded on this authorization code is no longer registered on the client, so the code can no longer be redeemed.", and writes `redemption_refused_redirect_uri`.
 

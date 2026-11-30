@@ -87,6 +87,11 @@ func TestLoad_APlainHTTPAdminConsoleURLOffLoopbackIsRefused(t *testing.T) {
 			value: "http://[::1]:9091",
 		},
 		{
+			name:  "http on expanded [::1] loads",
+			env:   map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://[0:0:0:0:0:0:0:1]:9091"},
+			value: "http://[0:0:0:0:0:0:0:1]:9091",
+		},
+		{
 			name:  "http on LOCALHOST, the host folded, loads",
 			env:   map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://LOCALHOST:9091"},
 			value: "http://LOCALHOST:9091",

@@ -57,6 +57,20 @@ test("a redirect URI the auth server refuses is said in the tab's status, and no
   await expect(page.getByText("No redirect URIs yet.")).toBeVisible();
 });
 
+test("an expanded IPv6 loopback redirect URI is saved as written", async ({ page, clients }) => {
+  const client = await clients.create();
+  const expanded = "http://[0:0:0:0:0:0:0:1]/cb";
+  await page.goto(clientUrl(client.id, "redirect-uris"));
+
+  await page.locator("#redirectURI").fill(expanded);
+  await page.locator("#addURIBtn").click();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Redirect URIs saved.")).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator(`#redirectURIsTable tr[data-value="${expanded}"]`)).toHaveCount(1);
+});
+
 // Each save carries the list as its page loaded it, so a page left open while another save landed
 // cannot undo that save.
 test("a save from a page loaded before another save is refused, and leaves that save in place", async ({ page, context, clients }) => {

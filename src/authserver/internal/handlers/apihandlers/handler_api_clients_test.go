@@ -1598,3 +1598,29 @@ func TestHandleClientRedirectURIsPut_TheBoundsAreAdmitted(t *testing.T) {
 	assert.Equal(t, sixty, created)
 	database.AssertExpectations(t)
 }
+
+// Every spelling of ::1 without a zone counts as loopback, so plain http on the expanded spelling
+// is accepted and stored verbatim (#712 decisions 3 and 17).
+func TestHandleClientRedirectURIsPut_ExpandedIPv6LoopbackIsAdmitted(t *testing.T) {
+	const expanded = "http://[0:0:0:0:0:0:0:1]/cb"
+
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	expectRedirectURIsClient(database)
+	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectStoredRedirectURIs(database)
+	var created []string
+	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+		Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.RedirectURI).URI) }).
+		Return(nil).Once()
+	stubClientResponseLoads(database)
+	auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+	rr := httptest.NewRecorder()
+	HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+		redirectURIsBody(t, []string{expanded}, []string{})))
+
+	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, []string{expanded}, created)
+	database.AssertExpectations(t)
+}

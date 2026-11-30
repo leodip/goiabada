@@ -96,7 +96,7 @@ Every redirect URI must:
 
 - **be absolute,** with a scheme. `/callback` and `//example.com/callback` are refused.
 - **name a host,** when it's `http` or `https`. `https:///example.com/callback` is refused. A custom scheme such as `com.example.app:/oauth2redirect` needs no host.
-- **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `[::1]` or `localhost`, on any port, is fine.
+- **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone, such as `[::1]` or `[0:0:0:0:0:0:0:1]`) or `localhost`, on any port, is fine.
 - **have no fragment.** `https://example.com/callback#done` is refused. An encoded `%23` is fine.
 - **have well-formed percent-escapes.** `https://example.com/a%zz` is refused.
 - **fit the limits:** at most 2048 bytes each, at most 60 per client, and no duplicates.
@@ -109,9 +109,11 @@ Removing a redirect URI takes effect on sign-ins already under way: [Invalid red
 
 ### Loopback redirect URIs
 
-A desktop or command-line app often receives its callback on a temporary local server, on a port the operating system picks at startup. So for an `http` redirect URI on a loopback host, `127.0.0.1`, `[::1]` or `localhost`, the port is ignored when comparing: register `http://127.0.0.1/callback` and `http://127.0.0.1:54321/callback` matches. [RFC 8252 section 7.3](https://datatracker.ietf.org/doc/html/rfc8252#section-7.3) asks this for the two IP addresses. Goiabada allows it for `localhost` too, as a convenience, though [section 8.3](https://datatracker.ietf.org/doc/html/rfc8252#section-8.3) advises against `localhost`, so prefer `127.0.0.1`.
+A desktop or command-line app often receives its callback on a temporary local server, on a port the operating system picks at startup. So for an `http` redirect URI on a loopback host, the port is ignored when comparing: register `http://127.0.0.1/callback` and `http://127.0.0.1:54321/callback` matches. [RFC 8252 section 7.3](https://datatracker.ietf.org/doc/html/rfc8252#section-7.3) asks this for the two IP addresses. Goiabada allows it for `localhost` too, as a convenience, though [section 8.3](https://datatracker.ietf.org/doc/html/rfc8252#section-8.3) advises against `localhost`, so prefer `127.0.0.1`.
 
-The port is the only part that may differ. It applies to `http` only, never `https`, and only to `response_type=code`, never the implicit flow.
+Loopback means `127.0.0.1`, `::1` in any bracketed IPv6 spelling without a zone (such as `[::1]` or `[0:0:0:0:0:0:0:1]`), or `localhost` (ignoring case). Other local addresses — such as `127.0.0.2`, `127.000.000.001`, `[::ffff:127.0.0.1]` or a zoned IPv6 address — aren't loopback.
+
+The port is the only part that may differ. Your app still has to send the same spelling of `::1` that was registered: `http://[0:0:0:0:0:0:0:1]/callback` matches `http://[0:0:0:0:0:0:0:1]:54321/callback`, not `http://[::1]:54321/callback`. Port flexibility applies to `http` only, never `https`, and only to `response_type=code`, never the implicit flow.
 
 <Aside type="caution">
 Prefer `127.0.0.1` or `[::1]` to `localhost`. Resolving `localhost` isn't guaranteed to reach the loopback interface, which is why [RFC 8252](https://datatracker.ietf.org/doc/html/rfc8252#section-8.3) recommends against it.
@@ -341,12 +343,12 @@ The [redirect URI rules](#redirect-uris) apply, plus stricter ones, since the ca
 
 | Client | Allowed | Refused |
 |---|---|---|
-| Public | `http` on `127.0.0.1`, `[::1]` or `localhost`; custom schemes such as `myapp://callback` | `https`; `http` on any other host |
-| Confidential | `https` on any host; `http` on `127.0.0.1`, `[::1]` or `localhost` | custom schemes; `http` on any other host |
+| Public | `http` on a [loopback host](#loopback-redirect-uris); custom schemes such as `myapp://callback` | `https`; `http` on any other host |
+| Confidential | `https` on any host; `http` on a [loopback host](#loopback-redirect-uris) | custom schemes; `http` on any other host |
 
 On top of that:
 
-- **The loopback host must match exactly,** ignoring case. `localhost.example.com` isn't loopback.
+- **Only the loopback hosts count as loopback.** `localhost.example.com`, `127.0.0.2` and `[::ffff:127.0.0.1]` aren't loopback.
 - **Characters that can't appear in a URI are refused:** `<`, `>`, `"`, `{`, `}`, `|`, `\`, `^`, backtick and space.
 - **Some schemes are always refused,** because a browser can't deliver a response to them or they run script: `javascript`, `data`, `vbscript`, `file`, `blob`, `about`, `chrome`, `chrome-extension`, `moz-extension`, `view-source`, `filesystem`, `resource`, `ftp`, `ftps`, `ws`, `wss`, `gopher` and `telnet`.
 

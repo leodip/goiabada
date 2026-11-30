@@ -136,6 +136,7 @@ func TestRedirectURIMatches(t *testing.T) {
 		{"port changed", "http://127.0.0.1:8080/callback", "http://127.0.0.1:54321/callback", true},
 		{"port removed", "http://127.0.0.1:8080/cb", "http://127.0.0.1/cb", true},
 		{"ipv6", "http://[::1]/callback", "http://[::1]:9999/callback", true},
+		{"ipv6 expanded spelling", "http://[0:0:0:0:0:0:0:1]/cb", "http://[0:0:0:0:0:0:0:1]:5000/cb", true},
 		{"localhost", "http://localhost/cb", "http://localhost:3000/cb", true}, // pins decision 1
 		{"default port is still port variance", "http://127.0.0.1/cb", "http://127.0.0.1:80/cb", true},
 		{"host case consistent on both sides", "http://LOCALHOST/cb", "http://LOCALHOST:3000/cb", true}, // pins decision 10
@@ -162,10 +163,15 @@ func TestRedirectURIMatches(t *testing.T) {
 		{"double slash", "http://127.0.0.1/cb", "http://127.0.0.1:9//cb", false},
 		{"host case differs between the two", "http://LOCALHOST/cb", "http://localhost:3000/cb", false},
 		{"v4 is not v6", "http://127.0.0.1/cb", "http://[::1]:9/cb", false},
+		// Only the loopback check reads the IP literal by value; matching still compares the
+		// spelling as text (#712 decision 17).
+		{"ipv6 spelling differs", "http://[0:0:0:0:0:0:0:1]/cb", "http://[::1]:5000/cb", false},
 
 		// the registered side must be a loopback host
 		{"not loopback", "https://example.com/cb", "https://example.com:8080/cb", false},
 		{"#105 interaction", "http://localhost.attacker.com/cb", "http://localhost.attacker.com:9/cb", false},
+		{"ipv4-mapped loopback is not loopback", "http://[::ffff:127.0.0.1]/cb", "http://[::ffff:127.0.0.1]:5000/cb", false},
+		{"zoned ipv6 loopback is not loopback", "http://[::1%25eth0]/cb", "http://[::1%25eth0]:5000/cb", false},
 
 		// the registered side must be http (decision 11)
 		{"https ip literal", "https://127.0.0.1/cb", "https://127.0.0.1:9000/cb", false},

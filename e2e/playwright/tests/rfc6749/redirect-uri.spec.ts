@@ -181,3 +181,29 @@ test("a loopback redirect URI takes any port, and the token request must name th
   expectTokenError(otherPort, "invalid_grant");
   await signIn.context.close();
 });
+
+test("an expanded IPv6 loopback redirect URI takes any port, while matching still compares the host spelling as text (RFC 8252 section 7.3, RFC 5952 section 4)", async ({
+  page,
+  browser,
+  clients,
+  users,
+  request,
+}) => {
+  const user = await users.create();
+  const { client, secret } = await browserSignInClient(page, clients);
+  await addRedirectUri(page, client.id, "http://[0:0:0:0:0:0:0:1]/callback");
+  const signIn = await signInThroughClient(browser, { clientId: client.identifier, email: user.email, password: user.password, scope: "openid" });
+  const expandedPort = "http://[0:0:0:0:0:0:0:1]:53682/callback";
+
+  const auth = codeRequest(client.identifier, { redirect_uri: expandedPort });
+  const { redirect, redirectHeaders } = await followAuthorize(signIn.context.request, auth.params);
+  // Check the raw Location header rather than redirect.href, since WHATWG URL compresses the IPv6 literal to [::1].
+  expect(redirectHeaders?.["location"]?.startsWith(`${expandedPort}?`), redirectHeaders?.["location"]).toBe(true);
+  const redeemed = await codeToken(request, client.identifier, secret, redirect!.searchParams.get("code")!, auth.verifier, expandedPort);
+  expect(redeemed.status, JSON.stringify(redeemed.body)).toBe(200);
+
+  // Port flexibility does not normalize the host spelling: [::1] does not match [0:0:0:0:0:0:0:1].
+  const compressed = await getAuthorize(signIn.context.request, codeRequest(client.identifier, { redirect_uri: "http://[::1]:53682/callback" }).params);
+  expectRefusedOnPage(compressed, /The application does not have this redirect URI registered/);
+  await signIn.context.close();
+});

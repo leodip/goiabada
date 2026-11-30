@@ -91,6 +91,7 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURIRules(t *testing.
 		{name: "public, loopback http", public: true, uris: []string{"http://127.0.0.1:8765/signed-out"}, accepted: true},
 		{name: "public, localhost http", public: true, uris: []string{"http://localhost:3000/signed-out"}, accepted: true},
 		{name: "public, IPv6 loopback http", public: true, uris: []string{"http://[::1]:9000/signed-out"}, accepted: true},
+		{name: "public, expanded IPv6 loopback http", public: true, uris: []string{"http://[0:0:0:0:0:0:0:1]/cb"}, accepted: true},
 		{name: "public, custom scheme", public: true, uris: []string{"com.example.app:/signed-out"}, accepted: true},
 		{name: "public, https", public: true, uris: []string{"https://app.example.com/signed-out"},
 			echoed: "https://app.example.com/signed-out", says: "public clients registered via DCR cannot use https post_logout_redirect_uris"},
