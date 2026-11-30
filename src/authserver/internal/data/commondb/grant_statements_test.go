@@ -177,7 +177,7 @@ func grantStatements() []narrowWrite {
 			},
 			statements: []string{
 				"UPDATE refresh_tokens SET auth_state_generation = 6, updated_at = <now> " +
-					"WHERE revoked = false AND id IN (4, 5)",
+					"WHERE id IN (4, 5)",
 			},
 		},
 		{

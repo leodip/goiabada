@@ -92,12 +92,10 @@ func TestValidateTokenRequest_RefreshToken_ManageAccountConsent(t *testing.T) {
 			permissionScope: "authserver:manage-account",
 		},
 		{
-			// A replay of a rotated token. Refused here, it would never reach the containment that
-			// revokes its live successor, which would then refresh on narrowed to leave
-			// manage-account out. Containment refuses it instead.
-			name:            "a revoked token is handed on to replay containment, no consent is read",
-			grant:           storedGrant{scope: "openid authserver:manage-account", revoked: true},
-			permissionScope: "authserver:manage-account",
+			// A replay of a rotated token. Handed straight to replay containment before the user
+			// lookup, consent or permission checks, reading none of them (#509, #910).
+			name:  "a revoked token is handed on to replay containment, no user, consent or permission is read",
+			grant: storedGrant{scope: "openid authserver:manage-account", revoked: true},
 		},
 		{
 			// The user typed the password into the client, which skips consent today (decision 3).
@@ -109,7 +107,7 @@ func TestValidateTokenRequest_RefreshToken_ManageAccountConsent(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, true)
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, !tc.grant.revoked)
 			if tc.permissionScope != "" {
 				mockPermissionChecker.On("UserHasScopePermission", mock.Anything, int64(1), tc.permissionScope).
 					Return(true, nil).Once()
@@ -119,7 +117,11 @@ func TestValidateTokenRequest_RefreshToken_ManageAccountConsent(t *testing.T) {
 
 			if tc.wantDesc == "" {
 				require.NoError(t, err)
-				assert.NotNil(t, result)
+				grant := grantAs[*RefreshTokenGrant](t, result)
+				assert.Equal(t, tc.grant.revoked, grant.RefreshToken.Revoked)
+				if tc.permissionScope == "" {
+					mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
+				}
 				return
 			}
 

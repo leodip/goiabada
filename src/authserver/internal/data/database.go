@@ -1042,8 +1042,9 @@ type Database interface {
 	// session row to supply the identifier. Used by the confidential-to-public flip,
 	// which must reach every grant the client holds however it was issued (#245).
 	GetRefreshTokensByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]*record.RefreshToken, error)
-	// PromoteRefreshTokenGenerations moves the named, unrevoked refresh tokens to a
-	// new authentication generation. An empty id list is a no-op (#106).
+	// PromoteRefreshTokenGenerations moves every named refresh token — revoked ones of any
+	// earlier generation included — to a new authentication generation without changing
+	// revoked. An empty id list is a no-op (#106, #910).
 	PromoteRefreshTokenGenerations(ctx context.Context, tx *sql.Tx, refreshTokenIDs []int64, generation int64) error
 	DeleteRefreshToken(ctx context.Context, tx *sql.Tx, refreshTokenID int64) error
 	RefreshTokenLoadCode(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error

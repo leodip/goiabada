@@ -1598,6 +1598,8 @@ type storedGrant struct {
 	// consentScope, when set, makes the client require consent and is the consent row's scope.
 	// Authorization code grants only: the arm skips consent for ROPC.
 	consentScope string
+	// consentRequired turns Consent required on even when consentScope is empty (no stored consent).
+	consentRequired bool
 	// readsConsent keeps the client's Consent required off and still stubs the consent row, which
 	// the arm reads for a scope owed consent whatever the client says (#509): consentScope is then
 	// the row's scope, and empty means no consent is stored.
@@ -1683,7 +1685,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
 			ClientSecretEncrypted:    clientSecretEncrypted,
-			ConsentRequired:          g.consentScope != "" && !g.readsConsent,
+			ConsentRequired:          g.consentRequired || (g.consentScope != "" && !g.readsConsent),
 		}
 		input.ClientSecret = "client_secret"
 		if g.offline {
@@ -1741,7 +1743,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		case g.consentScope != "":
 			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).
 				Return(&record.UserConsent{UserID: 1, ClientID: 1, Scope: g.consentScope}, nil).Once()
-		case g.readsConsent:
+		case g.readsConsent || g.consentRequired || (!g.ropc && g.offline):
 			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).
 				Return(nil, nil).Once()
 		}
@@ -2774,15 +2776,17 @@ func TestValidateTokenRequest_RefreshToken_AKeyStoreFaultIsAServerFault(t *testi
 	}
 }
 
-// TestValidateTokenRequest_RefreshToken_OfflineAccessAlone pins decisions 5, 6 and 12 of #903:
+// TestValidateTokenRequest_RefreshToken_OfflineAccessAlone pins decisions 5, 6 and 12 of #903 and
+// #910's replay hand-over:
 //   - a live refresh whose scope narrows the grant to offline_access alone is refused with
 //     invalid_scope (not ErrMalformedScope, so the handler audits it as token_scope_denied);
 //   - a live refresh of a grant holding only offline_access is refused with invalid_grant, for
 //     authorization-code and password grants alike and whether or not scope is sent;
-//   - a grant without offline_access still gets the existing beyond-the-grant refusal when asked
-//     for offline_access;
-//   - both new refusals apply to a live token only: a retired (revoked) refresh token still passes
-//     through to the refresh redemption's replay containment whenever it would have reached it.
+//   - a live grant without offline_access still gets the existing beyond-the-grant refusal when
+//     asked for offline_access;
+//   - a retired (revoked) refresh token is handed straight to the refresh redemption's replay
+//     containment before any scope, consent or permission check, reading nothing more (#910),
+//     including when it asks for a scope beyond its grant.
 func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 	const offlineOnlyScopeDesc = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
 	const offlineOnlyGrantDesc = "The grant holds only 'offline_access', which grants nothing by itself. The user must sign in again."
@@ -2876,8 +2880,10 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 			requestedScope: "openid offline_access",
 		},
 		{
-			// Decision 12: retired (revoked) refresh tokens skip both new refusals and continue to
-			// replay containment whenever they would have reached it.
+			// #910: a retired (revoked) refresh token is handed straight to replay containment
+			// before any evaluation of what scope the refresh would issue, so every retired row
+			// below — including an out-of-grant request — reaches containment without reading the
+			// user or consent.
 			name:           "retired auth code grant narrowed to offline_access alone reaches replay containment",
 			grant:          storedGrant{offline: true, revoked: true, scope: "openid offline_access", consentScope: "openid offline_access"},
 			requestedScope: "offline_access",
@@ -2906,19 +2912,17 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 			requestedScope: "offline_access",
 		},
 		{
-			// Existing rejection keeps its place on a retired token too: asking beyond the grant
-			// was refused before replay containment before this change and stays so.
-			name:           "retired ROPC grant holding only offline_access asked for openid stays beyond the grant",
+			// #910: a retired token is handed to replay containment before the scope comparison,
+			// so asking beyond the grant still reaches containment rather than invalid_scope.
+			name:           "retired ROPC grant holding only offline_access asked for openid reaches replay containment",
 			grant:          storedGrant{ropc: true, revoked: true, scope: "offline_access"},
 			requestedScope: "openid",
-			wantCode:       "invalid_scope",
-			wantDesc:       "Scope 'openid' is not recognized. The original access token does not grant the 'openid' permission.",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			reachesUser := tc.wantCode == ""
+			reachesUser := tc.wantCode == "" && !tc.grant.revoked
 			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, reachesUser)
 
 			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
@@ -2928,6 +2932,7 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 				grant, ok := result.(*RefreshTokenGrant)
 				require.True(t, ok, "expected *RefreshTokenGrant, got %T", result)
 				assert.Equal(t, tc.grant.revoked, grant.RefreshToken.Revoked)
+				mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
 				return
 			}
 
@@ -2939,6 +2944,125 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
 			require.NotErrorIs(t, err, ErrMalformedScope,
 				"a scope denial of offline_access alone must not match ErrMalformedScope")
+			mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// TestValidateTokenRequest_RefreshToken_ReplayPrecedesScopeChecks pins decisions 1, 2, 5 and 10 of
+// #910: once the refresh token check finds only the token's own row revoked, of a grant nothing
+// else has ended, the validator hands the token straight on to replay containment before any check
+// of the requested scope, the stored consent or the user's permissions, reading nothing more.
+//
+// Each of the six scope, consent and permission refusals is paired with its live-token counterpart:
+// the live row asserts the refusal is unchanged, and the retired row asserts the hand-over with
+// RefreshToken.Revoked still true and strict mocks failing if GetUserBySubject,
+// GetConsentByUserIDAndClientID or UserHasScopePermission is called.
+func TestValidateTokenRequest_RefreshToken_ReplayPrecedesScopeChecks(t *testing.T) {
+	testCases := []struct {
+		name               string
+		grant              storedGrant
+		requestedScope     string
+		liveReachesUser    bool
+		liveDeniedPerm     string
+		liveWantCode       string
+		liveWantDesc       string
+		liveWantAdminScope bool
+	}{
+		{
+			name:            "user lost a permission the grant holds",
+			grant:           storedGrant{scope: "openid backend-svc:read"},
+			liveReachesUser: true,
+			liveDeniedPerm:  "backend-svc:read",
+			liveWantCode:    "invalid_grant",
+			liveWantDesc:    "Scope 'backend-svc:read' is not recognized. The user does not have the 'backend-svc:read' permission.",
+		},
+		{
+			name:           "scope asks for more than the grant holds",
+			grant:          storedGrant{scope: "openid profile"},
+			requestedScope: "openid backend-svc:read",
+			liveWantCode:   "invalid_scope",
+			liveWantDesc:   "Scope 'backend-svc:read' is not recognized. The original access token does not grant the 'backend-svc:read' permission.",
+		},
+		{
+			name:               "grant holds an administrative scope the client may no longer request",
+			grant:              storedGrant{scope: "openid authserver:manage"},
+			liveWantCode:       "invalid_grant",
+			liveWantDesc:       "Scope 'authserver:manage' is not recognized. The client is not allowed to request the administrative scope 'authserver:manage'.",
+			liveWantAdminScope: true,
+		},
+		{
+			name:            "no stored consent for a client that requires consent",
+			grant:           storedGrant{scope: "openid profile", consentRequired: true},
+			liveReachesUser: true,
+			liveWantCode:    "invalid_grant",
+			liveWantDesc:    "The user has either not given consent to this client or the previously granted consent has been revoked.",
+		},
+		{
+			name:            "no stored consent for an offline token",
+			grant:           storedGrant{offline: true, scope: "openid offline_access"},
+			liveReachesUser: true,
+			liveWantCode:    "invalid_grant",
+			liveWantDesc:    "The user has either not given consent to this client or the previously granted consent has been revoked.",
+		},
+		{
+			name:            "stored consent leaves out a scope the grant holds",
+			grant:           storedGrant{scope: "openid profile email", consentScope: "openid profile"},
+			liveReachesUser: true,
+			liveWantCode:    "invalid_grant",
+			liveWantDesc:    "Scope 'email' is not recognized. The user has not consented to the 'email' permission.",
+		},
+		{
+			name:            "grant holds a value this server no longer issues",
+			grant:           storedGrant{scope: "openid OFFLINE_ACCESS"},
+			liveReachesUser: true,
+			liveWantCode:    "invalid_grant",
+			liveWantDesc:    "Scope 'OFFLINE_ACCESS' is not recognized. It is not a scope this server issues.",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run("live token, "+tc.name, func(t *testing.T) {
+			liveGrant := tc.grant
+			liveGrant.revoked = false
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, liveGrant, tc.requestedScope, tc.liveReachesUser)
+			if tc.liveDeniedPerm != "" {
+				mockPermissionChecker.On("UserHasScopePermission", mock.Anything, int64(1), tc.liveDeniedPerm).
+					Return(false, nil).Once()
+			}
+
+			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
+
+			assert.Nil(t, result)
+			var customErr *oauth.ErrorDetail
+			require.ErrorAs(t, err, &customErr)
+			assert.Equal(t, tc.liveWantCode, customErr.Code())
+			assert.Equal(t, tc.liveWantDesc, customErr.Description())
+			assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
+			if tc.liveWantAdminScope {
+				var refused *AdministrativeScopeRefusedError
+				require.ErrorAs(t, err, &refused)
+			}
+			if tc.liveDeniedPerm == "" {
+				mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+
+		t.Run("retired token, "+tc.name, func(t *testing.T) {
+			retiredGrant := tc.grant
+			retiredGrant.revoked = true
+			// reachesUser=false: strict mocks fail if GetUserBySubject, GetConsentByUserIDAndClientID
+			// or UserHasScopePermission is called after the refresh token check.
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, retiredGrant, tc.requestedScope, false)
+
+			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
+
+			require.NoError(t, err)
+			grant := grantAs[*RefreshTokenGrant](t, result)
+			assert.True(t, grant.RefreshToken.Revoked, "the redemption must receive the revoked row to contain the family")
+			assert.Equal(t, "client1", grant.Client.ClientIdentifier)
+			assert.Equal(t, tc.requestedScope, grant.ScopeRequested)
+			assert.Equal(t, retiredGrant.ropc, grant.IsROPC)
 			mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

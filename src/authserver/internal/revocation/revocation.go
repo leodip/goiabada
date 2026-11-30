@@ -346,9 +346,10 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 	}
 	result.RevokedRefreshTokenJTIs = revokedJTIs
 
-	// Promotion is what keeps the preserved session usable: its tokens carry the old
-	// generation, which the validator now rejects. An already-revoked token in this set stays
-	// revoked, because PromoteRefreshTokenGenerations only touches unrevoked rows.
+	// Promotion keeps the preserved session usable and its replay detection intact: every named
+	// token of the preserved session — retired ones of any earlier generation included — moves
+	// to the new generation, and PromoteRefreshTokenGenerations leaves revoked unchanged so a
+	// carried-over retired token stays retired and still reaches replay handling (#106, #910).
 	if err := db.PromoteRefreshTokenGenerations(ctx, tx, promoteIDs, newGeneration); err != nil {
 		return result, err
 	}

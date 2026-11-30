@@ -1306,8 +1306,10 @@ func TestGetRefreshTokensByClientID_TransactionAndFailurePath(t *testing.T) {
 	}
 }
 
-// TestPromoteRefreshTokenGenerations checks that promotion touches only the named rows,
-// skips already-revoked ones, and treats an empty id list as a no-op.
+// TestPromoteRefreshTokenGenerations checks that promotion moves every named row
+// (including already-revoked ones of any earlier generation) to the new generation
+// without changing revoked, leaves unnamed rows alone, and treats an empty id list
+// as a no-op (#106, #910).
 //
 // The empty-list row is not a formality: an empty IN () is a syntax error on some engines
 // and matches every row on others, so without the guard this would either fail loudly or
@@ -1316,13 +1318,25 @@ func TestPromoteRefreshTokenGenerations(t *testing.T) {
 	named := createTestRefreshToken(t)
 	unnamed := createTestRefreshToken(t)
 	revoked := createTestRefreshToken(t)
+	earlierRevoked := createTestRefreshToken(t)
+	unnamedRevoked := createTestRefreshToken(t)
 
-	revoked.Revoked = true
-	if err := database.UpdateRefreshToken(context.Background(), nil, revoked); err != nil {
-		t.Fatalf("Failed to revoke a token: %v", err)
+	// Place named and revoked on generation 5 first, leaving earlierRevoked behind at
+	// generation 0, so the promotion below exercises both a retired token from the
+	// replaced generation and one left behind by an earlier password change (#910).
+	if err := database.PromoteRefreshTokenGenerations(context.Background(), nil, []int64{named.ID, revoked.ID}, 5); err != nil {
+		t.Fatalf("initial PromoteRefreshTokenGenerations failed: %v", err)
 	}
 
-	if err := database.PromoteRefreshTokenGenerations(context.Background(), nil, []int64{named.ID, revoked.ID}, 7); err != nil {
+	for _, rt := range []*record.RefreshToken{revoked, earlierRevoked, unnamedRevoked} {
+		rt.Revoked = true
+		if err := database.UpdateRefreshToken(context.Background(), nil, rt); err != nil {
+			t.Fatalf("Failed to revoke a token: %v", err)
+		}
+	}
+
+	if err := database.PromoteRefreshTokenGenerations(context.Background(), nil,
+		[]int64{named.ID, revoked.ID, earlierRevoked.ID}, 7); err != nil {
 		t.Fatalf("PromoteRefreshTokenGenerations failed: %v", err)
 	}
 
@@ -1334,14 +1348,44 @@ func TestPromoteRefreshTokenGenerations(t *testing.T) {
 		return rt
 	}
 
-	if got := reload(named.ID).AuthStateGeneration; got != 7 {
-		t.Errorf("named token generation = %d, want 7", got)
+	gotNamed := reload(named.ID)
+	if gotNamed.AuthStateGeneration != 7 {
+		t.Errorf("named token generation = %d, want 7", gotNamed.AuthStateGeneration)
 	}
-	if got := reload(unnamed.ID).AuthStateGeneration; got != 0 {
-		t.Errorf("unnamed token generation = %d, want 0 (promotion must not touch it)", got)
+	if gotNamed.Revoked {
+		t.Errorf("named live token must stay unrevoked")
 	}
-	if got := reload(revoked.ID).AuthStateGeneration; got != 0 {
-		t.Errorf("revoked token generation = %d, want 0 (already-revoked tokens are skipped)", got)
+
+	gotRevoked := reload(revoked.ID)
+	if gotRevoked.AuthStateGeneration != 7 {
+		t.Errorf("revoked token generation = %d, want 7 (retired tokens must move with their family)", gotRevoked.AuthStateGeneration)
+	}
+	if !gotRevoked.Revoked {
+		t.Errorf("carried-over retired token must stay revoked")
+	}
+
+	gotEarlierRevoked := reload(earlierRevoked.ID)
+	if gotEarlierRevoked.AuthStateGeneration != 7 {
+		t.Errorf("earlier-generation revoked token generation = %d, want 7 (retired tokens of any earlier generation must move)", gotEarlierRevoked.AuthStateGeneration)
+	}
+	if !gotEarlierRevoked.Revoked {
+		t.Errorf("carried-over earlier-generation retired token must stay revoked")
+	}
+
+	gotUnnamed := reload(unnamed.ID)
+	if gotUnnamed.AuthStateGeneration != 0 {
+		t.Errorf("unnamed token generation = %d, want 0 (promotion must not touch it)", gotUnnamed.AuthStateGeneration)
+	}
+	if gotUnnamed.Revoked {
+		t.Errorf("unnamed live token must stay unrevoked")
+	}
+
+	gotUnnamedRevoked := reload(unnamedRevoked.ID)
+	if gotUnnamedRevoked.AuthStateGeneration != 0 {
+		t.Errorf("unnamed revoked token generation = %d, want 0 (promotion must not touch it)", gotUnnamedRevoked.AuthStateGeneration)
+	}
+	if !gotUnnamedRevoked.Revoked {
+		t.Errorf("unnamed revoked token must stay revoked")
 	}
 
 	// Empty list: no error, and nothing changes.
@@ -1350,6 +1394,9 @@ func TestPromoteRefreshTokenGenerations(t *testing.T) {
 	}
 	if got := reload(unnamed.ID).AuthStateGeneration; got != 0 {
 		t.Errorf("after an empty promotion, unnamed generation = %d, want 0", got)
+	}
+	if got := reload(unnamedRevoked.ID).AuthStateGeneration; got != 0 {
+		t.Errorf("after an empty promotion, unnamed revoked generation = %d, want 0", got)
 	}
 }
 

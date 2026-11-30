@@ -159,9 +159,64 @@ func TestRevokeUserAuthState_PreservingASession(t *testing.T) {
 	assert.True(t, tokens[4].Revoked)
 }
 
-// TestRevokeUserAuthState_RevokingEverything is the same fixture with exceptSid empty.
-// Exactly one input differs from the test above, so any difference in outcome is attributable
-// to it.
+// TestRevokeUserAuthState_PreservingASessionCarriesRetiredTokensOver pins decision 6 of #910 at
+// the sweep seam: the preserved session's retired tokens — both from the replaced generation and
+// from an earlier generation — are passed to PromoteRefreshTokenGenerations alongside its live
+// tokens, stay retired, and are neither written by UpdateRefreshToken nor reported as revoked.
+func TestRevokeUserAuthState_PreservingASessionCarriesRetiredTokensOver(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+
+	live := &record.RefreshToken{
+		ID: 1, RefreshTokenJTI: "rt-keep-live", SessionIdentifier: revokeKeepSid,
+		RefreshTokenType: "Refresh", CodeID: sql.NullInt64{Int64: 11, Valid: true},
+		AuthStateGeneration: revokeOldGeneration,
+	}
+	retiredCurrent := &record.RefreshToken{
+		ID: 2, RefreshTokenJTI: "rt-keep-retired-current", SessionIdentifier: revokeKeepSid,
+		RefreshTokenType: "Refresh", CodeID: sql.NullInt64{Int64: 11, Valid: true},
+		Revoked: true, AuthStateGeneration: revokeOldGeneration,
+	}
+	retiredEarlier := &record.RefreshToken{
+		ID: 3, RefreshTokenJTI: "rt-keep-retired-earlier", SessionIdentifier: "",
+		RefreshTokenType: "Offline", CodeID: sql.NullInt64{Int64: 12, Valid: true},
+		Revoked: true, AuthStateGeneration: revokeOldGeneration - 1,
+	}
+	otherLive := &record.RefreshToken{
+		ID: 4, RefreshTokenJTI: "rt-other-live", SessionIdentifier: revokeOtherSid,
+		RefreshTokenType: "Refresh", CodeID: sql.NullInt64{Int64: 13, Valid: true},
+		AuthStateGeneration: revokeOldGeneration,
+	}
+
+	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
+		Return(revokeNewGeneration, nil).Once()
+	db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(revocationSessions(), nil).Once()
+	db.On("PromoteUserSessionGeneration", mock.Anything, revokeTx, int64(100), revokeNewGeneration).
+		Return(nil).Once()
+	db.On("DeleteUserSession", mock.Anything, revokeTx, int64(200)).Return(nil).Once()
+	db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return([]*record.RefreshToken{live, retiredCurrent, retiredEarlier, otherLive}, nil).Once()
+	db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, revokeKeepSid).
+		Return([]*record.RefreshToken{live, retiredCurrent, retiredEarlier}, nil).Once()
+	db.On("UpdateRefreshToken", mock.Anything, revokeTx, otherLive).Return(nil).Once()
+	db.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{1, 2, 3}, revokeNewGeneration).
+		Return(nil).Once()
+
+	result, err := RevokeUserAuthState(context.Background(), db, revokeTx, revokeUserID, revokeKeepSid, LogoutNotice{})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int64{1, 2, 3}, promotedIDs(t, db),
+		"the preserved session's live AND retired tokens (of any generation) must all be promoted")
+	assert.Equal(t, []string{"rt-other-live"}, result.RevokedRefreshTokenJTIs)
+	assert.False(t, live.Revoked, "the preserved live token must stay unrevoked")
+	assert.True(t, retiredCurrent.Revoked, "the preserved retired token must stay revoked")
+	assert.True(t, retiredEarlier.Revoked, "the earlier-generation preserved retired token must stay revoked")
+	assert.True(t, otherLive.Revoked, "the other session's live token must be revoked")
+}
+
+// TestRevokeUserAuthState_RevokingEverything is the same revocationFixture with exceptSid empty.
+// Exactly one input differs from TestRevokeUserAuthState_PreservingASession, so any difference in
+// outcome is attributable to it.
 func TestRevokeUserAuthState_RevokingEverything(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	tokens := revocationFixture()

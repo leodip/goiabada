@@ -149,8 +149,9 @@ func TestToken_ManageAccount_RefreshWithAConsentLeavingItOut(t *testing.T) {
 
 // An offline grant, which a client gets only through the consent screen, is held to the same
 // consent: the user approves the screen, and later the consent row is deleted alone. A withdrawal
-// through Account would also revoke the token, and an offline token's refresh still answers with
-// the missing consent, since that check comes first.
+// through Account revokes the token and answers "This refresh token has been revoked." before the
+// consent check (#910), so deleting the consent row alone is what exercises the live-token
+// missing-consent refusal.
 func TestToken_ManageAccount_AnOfflineRefreshWithTheConsentRowGone(t *testing.T) {
 	const scope = "openid offline_access authserver:manage-account"
 	f := newManageAccountConsentFixture(t, false)

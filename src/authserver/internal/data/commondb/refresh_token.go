@@ -330,16 +330,12 @@ var revokeRefreshTokenFamily = statement{
 }
 
 // promoteRefreshTokenGenerationsWhere is completed by an IN list of refresh token ids, numbered from
-// the fourth argument.
+// the third argument.
 var promoteRefreshTokenGenerationsWhere = statement{
-	sqlite: "UPDATE refresh_tokens SET auth_state_generation = ?, updated_at = ? " +
-		"WHERE revoked = ? AND ",
-	mysql: "UPDATE refresh_tokens SET auth_state_generation = ?, updated_at = ? " +
-		"WHERE revoked = ? AND ",
-	postgres: "UPDATE refresh_tokens SET auth_state_generation = $1, updated_at = $2 " +
-		"WHERE revoked = $3 AND ",
-	mssql: "UPDATE refresh_tokens SET auth_state_generation = @p1, updated_at = @p2 " +
-		"WHERE revoked = @p3 AND ",
+	sqlite:   "UPDATE refresh_tokens SET auth_state_generation = ?, updated_at = ? WHERE ",
+	mysql:    "UPDATE refresh_tokens SET auth_state_generation = ?, updated_at = ? WHERE ",
+	postgres: "UPDATE refresh_tokens SET auth_state_generation = $1, updated_at = $2 WHERE ",
+	mssql:    "UPDATE refresh_tokens SET auth_state_generation = @p1, updated_at = @p2 WHERE ",
 }
 
 var deleteRefreshToken = statement{
@@ -871,14 +867,16 @@ func (d *Database) GetRefreshTokensByClientID(ctx context.Context, tx *sql.Tx, c
 	return queryRefreshTokens(ctx, d, tx, selectRefreshTokensByClientID.text(d.Dialect), []any{clientID, clientID})
 }
 
-// PromoteRefreshTokenGenerations moves the named refresh tokens to a new
-// authentication generation, skipping any that are already revoked.
+// PromoteRefreshTokenGenerations moves every named refresh token to a new
+// authentication generation, retired ones of any earlier generation included,
+// without changing revoked.
 //
 // Narrow on purpose: auth_state_generation is tagged dont-update, so it is excluded
 // from UpdateRefreshToken and can only be changed here. Used by the self-service
 // password-change path, which preserves the caller's own session and therefore has to
-// carry that session's surviving tokens forward rather than leaving them behind on the
-// superseded generation. (#106)
+// carry that session's tokens forward — live and retired alike, so a retired token
+// rotated before the change stays retired and still reaches replay handling rather
+// than being refused as superseded (#106, #910).
 //
 // An empty id list is a no-op, and sends no statement: there is nothing to promote.
 func (d *Database) PromoteRefreshTokenGenerations(ctx context.Context, tx *sql.Tx, refreshTokenIDs []int64, generation int64) error {
@@ -895,8 +893,8 @@ func (d *Database) PromoteRefreshTokenGenerations(ctx context.Context, tx *sql.T
 	// holds a transaction -- this is only reachable from the revocation sweep -- so the several
 	// statements commit or roll back together, exactly as the one did.
 	return forEachIDBatch(refreshTokenIDs, func(batch []int64) error {
-		query := promoteRefreshTokenGenerationsWhere.text(d.Dialect) + inList(d.Dialect, "id", 4, len(batch))
-		args := append([]any{generation, updatedAt, false}, int64Args(batch)...)
+		query := promoteRefreshTokenGenerationsWhere.text(d.Dialect) + inList(d.Dialect, "id", 3, len(batch))
+		args := append([]any{generation, updatedAt}, int64Args(batch)...)
 		_, err := d.ExecSQL(ctx, tx, query, args...)
 		if err != nil {
 			return errs.Wrap(err, "unable to promote refresh token generations")

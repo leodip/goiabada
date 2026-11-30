@@ -875,6 +875,190 @@ func TestCredentialChange_PreservedFamilyKeepsRotating(t *testing.T) {
 		"the child of a preserved family must itself be usable: %v", again)
 }
 
+// TestCredentialChange_PreservedFamilyReplayAfterOwnPasswordChange pins decision 6 of #910:
+// a user's own password change carries the kept session's retired refresh tokens over with its
+// live ones, staying retired, so replaying a token rotated before the password change is still
+// detected as a replay and revokes the family's live successor, while leaving the user's kept
+// session and its other families working.
+func TestCredentialChange_PreservedFamilyReplayAfterOwnPasswordChange(t *testing.T) {
+	grant := createOfflineGrant(t)
+	rt1 := grant.refreshToken
+
+	// A session-bound grant on the SAME browser session: its access token carries the sid that
+	// preserves this session on PUT /api/v1/account/password, and its refresh token is a second
+	// independent family on the same session that must survive the replay.
+	const verifier = testCodeVerifier + "-session-bound-replay"
+	sessionScope := "openid " +
+		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+	exchanged := grant.exchange(t, grant.codeFromSameSession(t, sessionScope, verifier), verifier)
+	callerToken, ok := exchanged["access_token"].(string)
+	require.True(t, ok, "expected a session-bound access token: %v", exchanged)
+	require.Equal(t, grant.sessionIdentifier, extractSidClaim(t, callerToken),
+		"the caller's bearer must be bound to the ceremony's session")
+	callerRT, ok := exchanged["refresh_token"].(string)
+	require.True(t, ok, "expected a session-bound refresh token: %v", exchanged)
+
+	current := "Curr3ntP4ss!"
+	fresh, err := database.GetUserByID(context.Background(), nil, grant.user.ID)
+	require.NoError(t, err)
+	setUserPassword(t, fresh, current)
+
+	// Rotate BEFORE the password change: rt1 retires, rt2 is live.
+	rotated := grant.refresh(t)
+	require.NotEmpty(t, rotated["access_token"], "refresh should work before the password change: %v", rotated)
+	rt2, ok := rotated["refresh_token"].(string)
+	require.True(t, ok, "rotation must return a successor refresh token: %v", rotated)
+	require.True(t, refreshTokenRowByJTI(t, rt1).Revoked, "rt1 must be retired by rotation")
+	require.False(t, refreshTokenRowByJTI(t, rt2).Revoked, "rt2 must start out live")
+
+	// Change the user's own password from the session behind the sign-in.
+	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
+		callerToken, api.UpdateAccountPasswordRequest{
+			CurrentPassword: current,
+			NewPassword:     fake.Password(20),
+		})
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "password change should succeed: %s", string(body))
+
+	// Replay rt1 (rotated before the password change): it must hit replay handling rather than
+	// "The refresh token is invalid because it was superseded." and revoke rt2.
+	status, replayBody := replayRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, rt1)
+	assertRefusedAsInvalidGrant(t, status, replayBody, "a retired token replayed after own password change")
+	assert.Equal(t, "This refresh token has been revoked.", replayBody["error_description"],
+		"replaying rt1 after the user's own password change must answer as revoked, not superseded: %v", replayBody)
+
+	// The successor must now be revoked, both in storage and at the token endpoint.
+	assert.True(t, refreshTokenRowByJTI(t, rt2).Revoked,
+		"replaying the pre-change retired token must revoke its live successor")
+	status, successorBody := replayRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, rt2)
+	assertRefusedAsInvalidGrant(t, status, successorBody, "the contained successor")
+	assert.Equal(t, "This refresh token has been revoked.", successorBody["error_description"])
+
+	// Left alone: the kept session and its other family still work.
+	profileResp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/profile", callerToken, nil)
+	_ = profileResp.Body.Close()
+	assert.Equal(t, http.StatusOK, profileResp.StatusCode, "the kept session's bearer must still work")
+
+	assert.False(t, refreshTokenRowByJTI(t, callerRT).Revoked,
+		"the other family on the same session must stay live")
+	otherRotated := rotateRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, callerRT)
+	assert.NotEqual(t, callerRT, otherRotated, "the other family on the same session must still rotate")
+}
+
+// TestCredentialChange_SecondOwnPasswordChangeCarriesEarlierRetiredTokenOver pins the second half
+// of decision 6 of #910: a retired token left one generation behind its family (standing for a
+// password change made before the upgrade) answers "superseded" until a second own password change
+// from the same session carries every named token of the kept session forward regardless of its
+// earlier generation, after which replaying that token revokes the family's live token.
+func TestCredentialChange_SecondOwnPasswordChangeCarriesEarlierRetiredTokenOver(t *testing.T) {
+	grant := createOfflineGrant(t)
+	rt1 := grant.refreshToken
+
+	const verifier = testCodeVerifier + "-session-bound-second-change"
+	sessionScope := "openid " +
+		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+	exchanged := grant.exchange(t, grant.codeFromSameSession(t, sessionScope, verifier), verifier)
+	callerToken, ok := exchanged["access_token"].(string)
+	require.True(t, ok, "expected a session-bound access token: %v", exchanged)
+	require.Equal(t, grant.sessionIdentifier, extractSidClaim(t, callerToken))
+	callerRT, ok := exchanged["refresh_token"].(string)
+	require.True(t, ok, "expected a session-bound refresh token: %v", exchanged)
+
+	password1 := "Curr3ntP4ss!"
+	password2 := fake.Password(20)
+	password3 := fake.Password(20)
+	fresh, err := database.GetUserByID(context.Background(), nil, grant.user.ID)
+	require.NoError(t, err)
+	setUserPassword(t, fresh, password1)
+
+	// Rotate BEFORE the first password change: rt1 retires, rt2 is live.
+	rotated := grant.refresh(t)
+	require.NotEmpty(t, rotated["access_token"], "refresh should work initially: %v", rotated)
+	rt2, ok := rotated["refresh_token"].(string)
+	require.True(t, ok, "rotation must return a successor refresh token: %v", rotated)
+	require.True(t, refreshTokenRowByJTI(t, rt1).Revoked)
+	require.False(t, refreshTokenRowByJTI(t, rt2).Revoked)
+
+	genBeforeFirst := generationOf(t, grant.user.ID)
+
+	// First own password change.
+	resp1 := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
+		callerToken, api.UpdateAccountPasswordRequest{
+			CurrentPassword: password1,
+			NewPassword:     password2,
+		})
+	body1, _ := io.ReadAll(resp1.Body)
+	_ = resp1.Body.Close()
+	require.Equal(t, http.StatusOK, resp1.StatusCode, "first password change should succeed: %s", string(body1))
+
+	genAfterFirst := generationOf(t, grant.user.ID)
+	require.Equal(t, genBeforeFirst+1, genAfterFirst)
+
+	// Stand in for a password change made before the upgrade: put rt1 back on genBeforeFirst
+	// (one generation behind its family on genAfterFirst) while keeping it revoked.
+	rt1Row := refreshTokenRowByJTI(t, rt1)
+	if rt1Row.AuthStateGeneration != genBeforeFirst {
+		require.NoError(t, database.PromoteRefreshTokenGenerations(
+			context.Background(), nil, []int64{rt1Row.ID}, genBeforeFirst))
+		rt1Row = refreshTokenRowByJTI(t, rt1)
+	}
+	require.Equal(t, genBeforeFirst, rt1Row.AuthStateGeneration,
+		"fixture must leave rt1 one generation behind its family")
+	require.True(t, rt1Row.Revoked, "rt1 must stay revoked")
+	require.Equal(t, genAfterFirst, refreshTokenRowByJTI(t, rt2).AuthStateGeneration,
+		"rt2 must be on the family's current generation")
+	require.False(t, refreshTokenRowByJTI(t, rt2).Revoked)
+
+	// Before the second password change, the pre-upgrade left-behind token answers "superseded"
+	// and revokes nothing.
+	status, preBody := replayRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, rt1)
+	assertRefusedAsInvalidGrant(t, status, preBody, "left-behind retired token before second change")
+	assert.Equal(t, "The refresh token is invalid because it was superseded.", preBody["error_description"])
+	require.False(t, refreshTokenRowByJTI(t, rt2).Revoked,
+		"a superseded token must leave the live successor alone before the second change")
+
+	// Second own password change from the same session: carries rt1 forward from genBeforeFirst
+	// along with rt2 from genAfterFirst.
+	resp2 := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
+		callerToken, api.UpdateAccountPasswordRequest{
+			CurrentPassword: password2,
+			NewPassword:     password3,
+		})
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = resp2.Body.Close()
+	require.Equal(t, http.StatusOK, resp2.StatusCode, "second password change should succeed: %s", string(body2))
+
+	// Now replaying rt1 must reach replay handling and revoke the family's live token rt2.
+	status, replayBody := replayRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, rt1)
+	assertRefusedAsInvalidGrant(t, status, replayBody, "earlier-generation retired token after second change")
+	assert.Equal(t, "This refresh token has been revoked.", replayBody["error_description"],
+		"replaying rt1 after the second own password change must answer as revoked: %v", replayBody)
+
+	assert.True(t, refreshTokenRowByJTI(t, rt2).Revoked,
+		"replaying rt1 after the second change must revoke the family's live successor")
+	status, successorBody := replayRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, rt2)
+	assertRefusedAsInvalidGrant(t, status, successorBody, "the contained successor")
+	assert.Equal(t, "This refresh token has been revoked.", successorBody["error_description"])
+
+	// Left alone: the kept session and its other family still work.
+	profileResp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/profile", callerToken, nil)
+	_ = profileResp.Body.Close()
+	assert.Equal(t, http.StatusOK, profileResp.StatusCode, "the kept session's bearer must still work")
+
+	assert.False(t, refreshTokenRowByJTI(t, callerRT).Revoked,
+		"the other family on the same session must stay live")
+	otherRotated := rotateRefreshToken(t, createHTTPClient(t),
+		grant.client.ClientIdentifier, grant.clientSecret, callerRT)
+	assert.NotEqual(t, callerRT, otherRotated, "the other family on the same session must still rotate")
+}
+
 // TestCredentialChange_ResidualRacingChildIsFailClosed pins the #131 residual as FAIL-CLOSED,
 // without needing to win a race.
 //
@@ -906,9 +1090,8 @@ func TestCredentialChange_ResidualRacingChildIsFailClosed(t *testing.T) {
 	require.True(t, row.Revoked, "the sweep should have revoked it")
 
 	// Rebuild the racing child's exact state: unrevoked, and one generation behind the user.
-	// Un-revoking first is required because PromoteRefreshTokenGenerations only touches unrevoked
-	// rows; it is used here to move the value DOWN, which is a test tool rather than a production
-	// path.
+	// PromoteRefreshTokenGenerations is used here to move the value DOWN, which is a test tool
+	// rather than a production path.
 	row.Revoked = false
 	require.NoError(t, database.UpdateRefreshToken(context.Background(), nil, row))
 	require.NoError(t, database.PromoteRefreshTokenGenerations(context.Background(), nil, []int64{row.ID}, beforeGeneration))
