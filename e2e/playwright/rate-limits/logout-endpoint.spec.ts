@@ -53,7 +53,7 @@ test("POST /auth/logout refuses one address past 120 requests a minute while cro
     let admitted = 0;
     let refused = false;
     let elapsedMs = 0;
-    while (!refused && admitted <= maxAdmittedFor(elapsedMs) && elapsedMs < windowMs) {
+    while (!refused && admitted <= maxAdmittedFor(elapsedMs)) {
       const statuses = await Promise.all(
         Array.from({ length: 8 }, async () => {
           const answer = await anonymous.request.post(logoutEndpoint, {
@@ -88,7 +88,7 @@ test("POST /auth/logout refuses one address past 120 requests a minute while cro
       const startedAt = performance.now();
       let sent = 0;
       let spentElapsedMs = 0;
-      while (sent <= maxAdmittedFor(spentElapsedMs) && spentElapsedMs < windowMs) {
+      while (sent <= maxAdmittedFor(spentElapsedMs)) {
         const answer = await anonymous.request.post(logoutEndpoint, {
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
