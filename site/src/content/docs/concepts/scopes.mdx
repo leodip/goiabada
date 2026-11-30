@@ -70,13 +70,13 @@ The claims about the sign-in itself, such as `sub`, `iss`, `aud`, `exp`, `auth_t
 
 A permission scope names a permission: `product-api:read` is the permission `read` on the resource `product-api`.
 
-- When your app signs a user in, the token carries the permissions the user holds, directly or through a group, out of those it asked for. The rest are left out without an error, unless nothing is left: then the request is refused with `access_denied`.
+- When your app signs a user in, the token carries the permissions the user holds, directly or through a group, out of those it asked for. The rest are left out without an error, unless nothing is left, or only `offline_access`: then the request is refused with `access_denied`.
 - With the client credentials flow, the token carries the permissions the client itself holds. Leave `scope` out to get all of them.
 - The administrative scopes, such as `authserver:manage`, need the client to be allowed to request them. See [administrative scopes](/concepts/clients/#administrative-scopes).
 
 ## Rules
 
-Scopes are case-sensitive and separated by exactly one space, with none at either end. Asking for `offline_access` alone is refused, since it grants nothing by itself. A scope the auth server doesn't know, or a permission the client may not have, is refused with `invalid_scope`: see [invalid_scope](/troubleshooting/invalid-scope/).
+Scopes are case-sensitive and separated by exactly one space, with none at either end. Asking for `offline_access` alone is refused at both the authorization endpoint and the token endpoint (the password grant and a narrowed refresh alike), since it grants nothing by itself. A scope the auth server doesn't know, or a permission the client may not have, is refused with `invalid_scope`: see [invalid_scope](/troubleshooting/invalid-scope/).
 
 ## Next steps
 

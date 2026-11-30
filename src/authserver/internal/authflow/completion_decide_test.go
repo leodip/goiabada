@@ -310,6 +310,24 @@ func TestDecideAfterBinding(t *testing.T) {
 			wantReads:  []afterBindingFact{scope},
 		},
 		{
+			name:       "offline_access alone grants nothing and is refused",
+			world:      afterBindingWorld{effectiveScope: "offline_access"},
+			wantAnswer: afterBindingNoScope,
+			wantReads:  []afterBindingFact{scope},
+		},
+		{
+			name:       "repeated offline_access grants nothing and is refused",
+			world:      afterBindingWorld{effectiveScope: "offline_access offline_access"},
+			wantAnswer: afterBindingNoScope,
+			wantReads:  []afterBindingFact{scope},
+		},
+		{
+			name:       "offline_access alone is refused before prompt=consent and consent required are honoured",
+			world:      afterBindingWorld{promptConsent: true, consentRequired: true, effectiveScope: "offline_access"},
+			wantAnswer: afterBindingNoScope,
+			wantReads:  []afterBindingFact{scope},
+		},
+		{
 			name:       "prompt=consent goes to the consent screen",
 			world:      afterBindingWorld{promptConsent: true, effectiveScope: "openid"},
 			wantAnswer: afterBindingConsent,
@@ -324,6 +342,12 @@ func TestDecideAfterBinding(t *testing.T) {
 		{
 			name:       "offline_access in the effective scope goes to the consent screen",
 			world:      afterBindingWorld{effectiveScope: "openid offline_access"},
+			wantAnswer: afterBindingConsent,
+			wantReads:  []afterBindingFact{scope},
+		},
+		{
+			name:       "offline_access beside a permission goes to the consent screen",
+			world:      afterBindingWorld{effectiveScope: "offline_access billing:read"},
 			wantAnswer: afterBindingConsent,
 			wantReads:  []afterBindingFact{scope},
 		},

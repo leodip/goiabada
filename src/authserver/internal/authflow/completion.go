@@ -141,8 +141,8 @@ type CompletionResult struct {
 	SaveErr error
 
 	// ClientError is the error the client is owed: login_required for a user who is not the
-	// id_token_hint's, access_denied for a disabled user or for a user holding none of the requested
-	// scopes. The ceremony ends with it: it was cleared.
+	// id_token_hint's, access_denied for a disabled user or when the filtered effective scope is
+	// empty or holds only offline_access. The ceremony ends with it: it was cleared.
 	ClientError *ClientError
 	// ClearErr is the clear's failure: ceremony.ErrCeremonyReplaced, which answers the "no longer
 	// active" page and nothing to the client, or any other, which answers the client server_error in
@@ -181,8 +181,9 @@ type CompletionResult struct {
 //     every older session), and an auth_time is never invented for it (#580 decision 5).
 //  7. Sets the ceremony's ACR against the bound session (AuthContext.SetACRLevel).
 //  8. Decides where the bound ceremony goes (routeBoundCeremony), loading what it asks for: the scope
-//     narrowed to what the user holds, which replaces the ceremony's, and the stored consent. A user
-//     holding none of the scopes is answered access_denied after the clear. A user who owes the
+//     narrowed to what the user holds, which replaces the ceremony's, and the stored consent. An
+//     effective scope left empty or with only offline_access is answered access_denied after the
+//     clear. A user who owes the
 //     acceptance step a legal document for the client is saved towards /auth/legal-acceptance, which
 //     decides consent or issuance once the documents are accepted (#622); otherwise the ceremony is
 //     saved towards /auth/consent or /auth/issue.

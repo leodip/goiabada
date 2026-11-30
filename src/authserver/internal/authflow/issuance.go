@@ -302,6 +302,15 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		// Completion's wording and code for the same condition.
 		return answerClient(browser, authContext, client, "access_denied",
 			"The user is not authorized to access any of the requested scopes"), nil
+
+	case issuanceRefuseImplicitOpenIDNotConsented:
+		slog.WarnContext(ctx, "the implicit ceremony asks for an id token without openid in the scope to issue, so nothing is issued",
+			"user_id", authContext.UserID,
+			"client_identifier", authContext.ClientID,
+			"response_type", authContext.ResponseType)
+		// ConsentSubmission's wording and code for the same refusal (#907, #903 decision 9).
+		return answerClient(browser, authContext, client, "access_denied",
+			"The user did not provide consent"), nil
 	}
 
 	// A narrowed set is issued rather than refused (RFC 6749 section 3.3, "The authorization server MAY

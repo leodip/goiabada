@@ -31,7 +31,7 @@ A scope is either an OpenID Connect scope, `openid`, `profile`, `email`, `addres
 | "Scope ... is invalid." or "Scope ... is not recognized. The resource identified by" | The resource has no permission with that identifier. |
 | "The 'scope' parameter is malformed." | Two spaces between scopes, or a space at either end. |
 | "The 'scope' parameter is missing." | The authorization request has no scope. |
-| "The 'scope' parameter holds only 'offline_access'" | `offline_access` grants nothing by itself. Ask for `openid` or a permission beside it. |
+| "The 'scope' parameter holds only 'offline_access'" | `offline_access` grants nothing by itself, at `/auth/authorize` and at `/auth/token` (the password grant and a narrowed refresh) alike. Ask for `openid` or a permission beside it. |
 
 **Fix it:** check the spelling against the resource's **Permissions** tab in the admin console, or create the permission.
 
@@ -45,17 +45,17 @@ A scope is either an OpenID Connect scope, `openid`, `profile`, `email`, `addres
 
 ### The user doesn't hold it
 
-When a client signs a user in, the token carries only the permissions the user holds, directly or through a group. A permission the user lacks is **left out of the token without an error**, and the `scope` in the token response says what was granted. Only when nothing is left does the auth server refuse with `access_denied` and "The user is not authorized to access any of the requested scopes".
+When a client signs a user in, the token carries only the permissions the user holds, directly or through a group. A permission the user lacks is **left out of the token without an error**, and the `scope` in the token response says what was granted. Only when nothing is left, or only `offline_access`, does the auth server refuse with `access_denied` and "The user is not authorized to access any of the requested scopes".
 
 The [password grant](/legacy-flows/ropc/) is the exception: it refuses a permission the user lacks with `invalid_scope` and "The user does not have permission for scope '...'.", rather than leave it out.
 
 **Fix it:** grant the user the permission, or add them to a group that has it, and have your app send a new authorization request. The scope is decided during the sign-in, and a refresh keeps it.
 
-### A refresh asked for more
+### A refresh asked for more, or narrowed too far
 
-A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." A refresh also checks again that the user still holds each permission and, for a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't. `authserver:manage-account` is checked against the user's consent for every client but the admin console's, whatever **Ask users for consent** says.
+A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." For a live refresh token, narrowing `scope` to `offline_access` alone is also refused with `invalid_scope`, without spending the token. A refresh also checks again that the user still holds each permission and, for a sign-in grant from a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't, or when a live grant itself holds only `offline_access`. `authserver:manage-account` is checked against the user's consent for every sign-in client but the admin console's, whatever **Ask users for consent** says. See [Refresh token grant](/reference/endpoints/token/#refresh-token-grant) for how retired tokens and each error are handled.
 
-**Fix it:** send the user through the authorization request again with the wider scope.
+**Fix it:** if your app narrowed `scope` to `offline_access` alone, retry with the same refresh token and a scope the grant holds beside `offline_access`, or leave `scope` out. If the grant doesn't hold the scope you need, or can't be refreshed (for example, consent was withdrawn or the grant holds only `offline_access`), send the user through the authorization request again.
 
 ### The Admin API or the Account API refuses the token
 

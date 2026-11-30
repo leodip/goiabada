@@ -64,12 +64,14 @@ const (
 	// whichever principal that grant authenticates.
 	//
 	// Not every row is an authorization denial. The predicate covers every authenticated
-	// invalid_scope failure, of which only "not granted to the client", "the user does not have
-	// permission" and a refresh asking for a scope its grant does not hold are authorization
-	// decisions; malformed format, unknown resource or permission, an OpenID Connect scope on the
-	// client credentials grant, and a client credentials request that omits scope from a client
-	// holding no permissions (recorded with an empty scope) usually mean a misconfigured client.
-	// See the call site for the full accounting, including the one branch outside it.
+	// invalid_scope failure, of which only "not granted to the client", an administrative scope
+	// the client may not request, "the user does not have permission" and a refresh asking for a
+	// scope its grant does not hold are authorization decisions; over-long scope, offline_access
+	// alone on the password grant or a narrowed refresh (#903), malformed format, unknown resource
+	// or permission, an OpenID Connect scope on the client credentials grant, and a client
+	// credentials request that omits scope from a client holding no permissions (recorded with an
+	// empty scope) usually mean a misconfigured client. See the call site for the full accounting,
+	// including the one branch outside it.
 	//
 	// The name is deliberately grant-agnostic and sorts immediately after the five
 	// token_issued_* events, so a token_* filter groups token issuance with scope denials. That
@@ -565,9 +567,9 @@ const (
 	EventIssuanceRefusedSessionInvalid = "issuance_refused_session_invalid"
 
 	// EventIssuanceRefusedScopeDenied records a ceremony refused at /auth/issue because
-	// re-filtering the scope against the user's live permissions left nothing to grant. A
-	// filter that merely narrows the set issues the narrowed grant and writes no row: the
-	// client is told what it got through the response's scope parameter.
+	// re-filtering the scope against the user's live permissions left nothing to grant (empty or
+	// offline_access alone, #903). A filter that merely narrows the set issues the narrowed grant
+	// and writes no row: the client is told what it got through the response's scope parameter.
 	EventIssuanceRefusedScopeDenied = "issuance_refused_scope_denied"
 
 	// EventIssuanceRefusedRedirectURI records a ceremony refused at /auth/issue because the

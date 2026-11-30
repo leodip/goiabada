@@ -137,8 +137,8 @@ func TestAuthorize_AnImpossibleS256ChallengeIsRefused(t *testing.T) {
 	}
 }
 
-// A scope of offline_access alone names no resource and no claim. It used to be accepted, and the
-// code exchange then answered 500 after it had claimed the code; it is refused as an invalid scope.
+// A scope of offline_access alone names no resource and no claim and grants nothing by itself;
+// it is refused as an invalid scope (#244, #903).
 func TestAuthorize_OfflineAccessAloneIsRefused(t *testing.T) {
 	const description = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
 

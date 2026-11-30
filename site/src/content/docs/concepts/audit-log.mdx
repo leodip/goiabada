@@ -288,7 +288,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `saved_consent` | A user approved a client's consent screen, and the scopes they granted were saved. |
 | `created_auth_code` | An authorization code was issued to a client for a user. |
 | `issuance_refused_session_invalid` | The last step of a sign-in was refused because the user's session had passed its idle timeout or maximum lifetime. |
-| `issuance_refused_scope_denied` | The last step of a sign-in was refused because the user no longer held any of the scopes the client asked for. |
+| `issuance_refused_scope_denied` | The last step of a sign-in was refused because, after dropping permissions the user no longer held, the scope about to be issued had nothing left other than `offline_access`. |
 | `issuance_refused_redirect_uri` | The last step of a sign-in was refused because the client's redirect URI was removed while the user was signing in. Nothing was sent to the client. |
 | `administrative_scope_refused` | A client that isn't allowed to ask for the administrative scopes asked for one on a signed-in user's behalf, and was refused. |
 
@@ -313,7 +313,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `token_issued_client_credentials_response` | The token endpoint issued an access token to a client through the client credentials flow. |
 | `token_issued_ropc_response` | The token endpoint issued tokens for a username and password, through the password grant. |
 | `token_issued_implicit_response` | The authorization endpoint issued tokens straight to a client, through the implicit flow. |
-| `token_scope_denied` | The token endpoint refused a request for a scope the client or user may not have, or an OpenID Connect scope on the client credentials grant, or a client credentials request that left `scope` out from a client holding no permissions, recorded with an empty `scope`. |
+| `token_scope_denied` | The token endpoint refused a request with `invalid_scope` after the grant authenticated, such as a scope the client or user may not have, an unknown or over-long scope, `offline_access` alone on the password grant or a narrowed refresh, an OpenID Connect scope on the client credentials grant, or a client credentials request with no `scope` from a client holding no permissions (recorded with an empty `scope`). A malformed `scope` parameter refused before the grant authenticates is not recorded. |
 | `ropc_auth_failed` | The token endpoint refused a password grant, because the email or password was wrong, or the user was disabled, has two-factor authentication on or hasn't accepted a legal document the app requires. |
 | `auth_code_reuse_detected` | A client redeemed an authorization code a second time. The refresh tokens issued through that code's session were revoked, and, if there were any, the session ended. |
 | `refresh_token_replay_detected` | A refresh token that had already been rotated came back, so the rest of its family was revoked. |

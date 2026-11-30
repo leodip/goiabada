@@ -193,9 +193,11 @@ type ConsentSubmissionResult struct {
 //  2. Only when that asks for the held scope: loads the client and the user, and narrows the ticked
 //     selection to the permissions the user holds now; a failed read, or a client or user not found,
 //     is returned as an error, and nothing is written.
-//  3. A refusal: the cancel and the empty selection read the client's provenance (clientProvenance),
-//     since nothing loaded it; the selection holding nothing is logged at warn. Each clears the
-//     ceremony and returns ClientError.
+//  3. A refusal: the cancel, the nothing-ticked refusal (nothing ticked, or offline_access alone)
+//     and an implicit ID token submission omitting openid read the client's provenance
+//     (clientProvenance), since nothing loaded it; the nothing-held refusal (empty, or
+//     offline_access alone after filtering) is logged at warn. Each clears the ceremony and
+//     returns ClientError.
 //  4. A grant: records the consent (userconsent.Record), sets the consented scope, audits
 //     EventSavedConsent after the commit, and saves the ceremony in ready_to_issue_code.
 //
@@ -204,12 +206,15 @@ type ConsentSubmissionResult struct {
 // reader pairs it with a live permission check, but it suppresses the consent screen on later
 // ceremonies, so a row recording a permission the user did not hold would cover it if it were
 // granted back later, and the user's own consents page would list a scope the application cannot
-// use (#241). It is narrowed before the consent row is read, so a selection it empties refuses
-// without reading or writing a consent.
+// use (#241). It is narrowed before the consent row is read, so a selection reduced to nothing or
+// offline_access alone refuses without reading or writing a consent (#903).
 func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBrowser,
 	authContext *ceremony.AuthContext, body url.Values) (ConsentSubmissionResult, error) {
 
-	facts := consentSubmissionFacts{approved: consentApproved(body)}
+	facts := consentSubmissionFacts{
+		approved:     consentApproved(body),
+		responseType: authContext.ResponseType,
+	}
 	if facts.approved {
 		facts.ticked = tickedScopes(body, buildScopeInfoArray(ctx, authContext.Scope, nil))
 	}
@@ -247,7 +252,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	}
 
 	switch answer {
-	case consentSubmissionDeclined, consentSubmissionNothingTicked:
+	case consentSubmissionDeclined, consentSubmissionNothingTicked, consentSubmissionMissingOpenID:
 		// No request reaches both this read and the load above (#108).
 		refusedClient := clientProvenance(ctx, o.database, authContext.ClientID)
 		return ConsentSubmissionResult{
@@ -261,9 +266,9 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 			"client_identifier", authContext.ClientID)
 
 		// Worded apart from the refusal above, which answers the user's own choice: an administrator
-		// emptied this selection. The wording and the error code are /auth/completed's for the same
-		// condition arriving later, so the same removal gets one answer wherever it lands (#241
-		// decision 3).
+		// reduced this selection to nothing, or offline_access alone. The wording and the error
+		// code are /auth/completed's for the same condition arriving later, so the same removal gets
+		// one answer wherever it lands (#241 decision 3, #903 decision 2).
 		return ConsentSubmissionResult{
 			ClientError: &ClientError{Client: client, Code: "access_denied",
 				Description: "The user is not authorized to access any of the requested scopes"},

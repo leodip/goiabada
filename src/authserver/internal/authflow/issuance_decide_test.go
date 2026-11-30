@@ -817,7 +817,7 @@ func TestDecideIssuance(t *testing.T) {
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 
-		// 6. The live scope (#241).
+		// 6. The live scope (#241, #903).
 		{
 			name:      "a user holding none of the scopes is refused",
 			world:     with(func(w *issuanceWorld) { w.scope = "" }),
@@ -825,8 +825,90 @@ func TestDecideIssuance(t *testing.T) {
 			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
 		},
 		{
+			name:      "offline_access alone grants nothing and is refused",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "repeated offline_access grants nothing and is refused",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access offline_access" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "offline_access beside a permission issues a code",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access billing:read" }),
+			want:      issuanceAnswer{outcome: issuanceIssueCode},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
 			name:      "an implicit ceremony that passes every check issues tokens",
 			world:     with(func(w *issuanceWorld) { w.responseType = "id_token token" }),
+			want:      issuanceAnswer{outcome: issuanceIssueImplicit},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+
+		// 6, continued. Implicit ID token ceremonies require openid in the scope to issue, checked
+		// after the "holds at least one scope" check (#907, #903 decision 9).
+		{
+			name:      "implicit id_token without openid is refused as declined consent",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.scope = "profile" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseImplicitOpenIDNotConsented},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit id_token token without openid is refused whole as declined consent",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token token"; w.scope = "profile billing:read" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseImplicitOpenIDNotConsented},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit token id_token without openid is refused whole as declined consent",
+			world:     with(func(w *issuanceWorld) { w.responseType = "token id_token"; w.scope = "email" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseImplicitOpenIDNotConsented},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit id_token with uppercase OPENID is refused as missing openid",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.scope = "OPENID" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseImplicitOpenIDNotConsented},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit id_token with a resource scope naming openid is refused as missing openid",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.scope = "res:openid" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseImplicitOpenIDNotConsented},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			// Precedence: "holds at least one scope" runs before the implicit openid check (#903 decision 9).
+			name:      "implicit id_token with empty scope is refused as scope denied before missing openid",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.scope = "" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit id_token token with offline_access alone is refused as scope denied before missing openid",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token token"; w.scope = "offline_access" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit token without openid still issues",
+			world:     with(func(w *issuanceWorld) { w.responseType = "token"; w.scope = "profile" }),
+			want:      issuanceAnswer{outcome: issuanceIssueImplicit},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "code ceremony without openid still issues",
+			world:     with(func(w *issuanceWorld) { w.responseType = "code"; w.scope = "profile" }),
+			want:      issuanceAnswer{outcome: issuanceIssueCode},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "implicit id_token with openid still issues",
+			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.scope = "openid profile" }),
 			want:      issuanceAnswer{outcome: issuanceIssueImplicit},
 			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
 		},

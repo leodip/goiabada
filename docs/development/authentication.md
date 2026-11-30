@@ -265,8 +265,12 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
   issuers, keeps PKCE, which it answers before the family and session refusals, and the scope
-  checks. A token refused only for its own revoked row goes on to the redemption, which contains its
-  family (#676)
+  checks. For a live token only (`!refreshToken.Revoked`), `validateRefreshTokenGrant` also refuses
+  a stored grant holding only `offline_access` (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`,
+  unrevoked and unaudited) and a request narrowed to `offline_access` alone
+  (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`, unrevoked and audited as
+  `token_scope_denied`, #903). A token refused only for its own revoked row skips both and goes on to
+  the redemption, which contains its family (#676, #903)
 - Implementation: `handler_token_refresh_token.go`,
   `protocolvalidation/token_grant_refresh_token.go`, `liveness/refresh.go`,
   `issuance/grant_refresh_token.go`
@@ -483,7 +487,9 @@ exposure.
   on every `invalid_grant`, but charges the failure budgets only for a
   `protocolvalidation.WrongCredentialsError`, the validator's one answer to a wrong password, an
   address with no account and an account with no password yet: a refusal after a right password
-  spends nothing, as at the sign-in form (#908)
+  spends nothing, as at the sign-in form (#908). After password verification, `validateROPCScopes`
+  refuses `offline_access` alone through `oidc.ScopeGrantsNothing` with `invalid_scope` (audited as
+  `token_scope_denied`; an omitted scope still defaults to `openid`, #903)
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and a
   password grant has no code to mark, so the initial grant writes its first refresh token in a
@@ -559,14 +565,14 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | | `authflow.Level2Selection` | `level2_optional` and no OTP enrolled, which is the skip that bypasses `/auth/otp` entirely |
 | | `authflow.OTPSubmission` | OTP verified against the stored authenticator, or a recovery code accepted |
 | | `authflow.ContinueAfterRecoveryCodes` | Continue on the recovery-codes page |
-| `requires_legal_acceptance` | `authflow.Completion` | the user holds a requested scope and owes a legal document for the client: a must-accept document in effect for all apps or for the client whose current version the user has not accepted (`legaldocuments.Reader.Owed`); the admin console's client owes none (#622) |
+| `requires_legal_acceptance` | `authflow.Completion` | the user holds a requested scope other than `offline_access` and owes a legal document for the client: a must-accept document in effect for all apps or for the client whose current version the user has not accepted (`legaldocuments.Reader.Owed`); the admin console's client owes none (#622, #903) |
 | `requires_consent` | `authflow.Completion` | `prompt=consent`, or `client.ConsentRequired`, or `offline_access` in scope, or `authserver:manage-account` still in scope, the client not the admin console's, and no stored consent covering it (`userconsent.AlwaysOwed`, #509) or a client not remembering consent (`record.Client.RemembersConsent`, a public client with Remember consent off, whose stored consent is then not read, #711) |
 | | `authflow.LegalAcceptance` | the same, decided once nothing is owed |
 | `ready_to_issue_code` | `authflow.SilentAuthentication` | every silent check passed, skipping every hop between |
 | | `authflow.Completion` | no consent needed |
 | | `authflow.LegalAcceptance` | nothing owed any more, or the documents accepted, then decided as `authflow.Completion` decides it (`routeBoundCeremony`), consent included |
 | | `authflow.ConsentPrompt` | scope already fully consented, the client remembering consent (#711), no `offline_access`, no `prompt=consent` |
-| | `authflow.ConsentSubmission` | approved with at least one scope the user still holds |
+| | `authflow.ConsentSubmission` | approved with a ticked scope other than `offline_access` and, for an implicit response type asking for an ID token (`id_token`, `id_token token`), `openid` ticked (both checked before permissions are read; else declined with no consent saved), and at least one scope other than `offline_access` still held after permission filtering (#903, #907) |
 
 Every step handler takes the route boundary, `handlers.CeremonyBoundary` (`auth_ceremony.go`), and
 every handler that answers a client with an error the client-error responder,
@@ -615,10 +621,10 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go` | Selects level2 auth method. If `level2_optional` + no OTP → skip to completed |
 | `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go` | OTP verification (or enrollment if user doesn't have OTP yet), or a recovery code in place of the code. Rotates the browser session's identifier, records level 2 on the ceremony. An enrolment goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
 | `/auth/recovery-codes` | `handler_auth_recovery_codes.go`, `authflow/recovery_codes_step.go` | Shows an enrolment's recovery codes once, taking them off the ceremony in a save before the page renders; a reload says they were already shown. Its Continue (POST) moves the ceremony to `authentication_completed` and answers 303 to `/auth/completed` |
-| `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation restarted, all before any session is bound), session bump/create, scope filtering, consent check. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
-| `/auth/legal-acceptance` | `handler_legal_acceptance.go`, `authflow/legal_acceptance.go` | The acceptance step (#622): lists the must-accept legal documents the user owes for the client, each unticked. Accept records the versions shown (`legaldocuments.RecordAcceptances`), shows the step again for an unticked box or a version published meanwhile, and goes on to consent or issuance; Decline answers `access_denied` and keeps the session. `prompt=none` answers `interaction_required` for what is owed, the password grant `invalid_grant`, and refresh is not checked |
-| `/auth/consent` | `handler_consent.go`, `authflow/consent.go` | User consent screen (if required), and the submission weighed against the permissions the user holds now, recorded through `userconsent` |
-| `/auth/issue` | `handler_auth_issue.go`, `authflow/issuance.go` | Final re-checks (redirect URI, client, flow, hint, session, user, level, scope), then issues the authorization code or the implicit tokens, redirects to client |
+| `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation restarted, all before any session is bound), session bump/create, scope filtering (`oidc.ScopeGrantsNothing` refuses an empty scope or `offline_access` alone with `access_denied`, #903), consent check. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
+| `/auth/legal-acceptance` | `handler_legal_acceptance.go`, `authflow/legal_acceptance.go` | The acceptance step (#622): lists the must-accept legal documents the user owes for the client, each unticked. Accept records the versions shown (`legaldocuments.RecordAcceptances`), shows the step again for an unticked box or a version published meanwhile, and goes on to consent or issuance through `routeBoundCeremony` (refusing empty or `offline_access`-only scope with `access_denied`, #903); Decline answers `access_denied` and keeps the session. `prompt=none` answers `interaction_required` for what is owed, the password grant `invalid_grant`, and refresh is not checked |
+| `/auth/consent` | `handler_consent.go`, `authflow/consent.go` | User consent screen (if required), and the submission checked before reading permissions with `oidc.ScopeGrantsNothing` (empty or `offline_access` alone declined as user choice) and `oidc.HasOpenIDScope` for an implicit ID token (`id_token`, `id_token token`; missing `openid` declined as user choice with nothing saved, #907), then weighed against the permissions the user holds now (empty or `offline_access` alone refused with `access_denied` and warning log, nothing recorded), else recorded through `userconsent` (#903) |
+| `/auth/issue` | `handler_auth_issue.go`, `authflow/issuance.go` | Final re-checks (redirect URI, client, flow, hint, session, user, level, live scope through `oidc.ScopeGrantsNothing`, and `oidc.HasOpenIDScope` for an implicit ID token, #903, #907), then issues the authorization code or the implicit tokens, redirects to client |
 
 ### AuthContext field rule
 Every field on `AuthContext` is either request or attempt. The request is what `/auth/authorize`

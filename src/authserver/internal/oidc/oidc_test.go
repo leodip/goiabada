@@ -100,6 +100,68 @@ func TestHasOfflineAccessScope(t *testing.T) {
 	}
 }
 
+func TestHasOpenIDScope(t *testing.T) {
+	testCases := []struct {
+		name     string
+		scope    string
+		expected bool
+	}{
+		{"alone", "openid", true},
+		{"first", "openid profile", true},
+		{"middle", "profile openid email", true},
+		{"last", "profile email openid", true},
+		{"after a run of spaces", "profile  openid", true},
+		{"a resource scope containing the text", "profile res:openid", false},
+		{"a resource named for it", "openid:read", false},
+		{"a longer word", "openid_connect", false},
+		{"uppercase", "profile OPENID", false},
+		{"no openid", "profile email", false},
+		{"empty", "", false},
+		{"after a tab", "profile\topenid", false},
+		{"padded by a no-break space", "profile openid\u00a0", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, HasOpenIDScope(tc.scope))
+		})
+	}
+}
+
+// ScopeGrantsNothing is the one rule shared by request validation, sign-in narrowing and token
+// validation: an empty scope, spaces alone, or offline_access with nothing beside it grants
+// nothing (#903). Values are split on U+0020 alone and matched case-sensitively, as SplitScope
+// and IsOfflineAccessScope do.
+func TestScopeGrantsNothing(t *testing.T) {
+	testCases := []struct {
+		name     string
+		scope    string
+		expected bool
+	}{
+		{"empty", "", true},
+		{"spaces only", "   ", true},
+		{"offline_access alone", "offline_access", true},
+		{"repeated offline_access", "offline_access offline_access", true},
+		{"padded offline_access", "  offline_access  ", true},
+		{"openid alone", "openid", false},
+		{"openid and offline_access", "openid offline_access", false},
+		{"offline_access and openid", "offline_access openid", false},
+		{"offline_access and a permission", "offline_access billing:read", false},
+		{"a permission alone", "billing:read", false},
+		{"a resource scope containing the text", "res:offline_access_read", false},
+		{"a resource named for it", "offline_access:read", false},
+		{"uppercase OFFLINE_ACCESS is another scope", "OFFLINE_ACCESS", false},
+		{"offline_access with trailing tab is another scope", "offline_access\t", false},
+		{"offline_access with no-break space is another scope", "offline_access\u00a0", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, ScopeGrantsNothing(tc.scope))
+		})
+	}
+}
+
 // / scopeWhitespaceCases is the one whitespace table for the scope splitter: every site that splits a
 // scope reads it through SplitScope or NormalizeScope, so this is where the rule is pinned and
 // every consumer's own test stays thin (#116). split is SplitScope's answer and normalized

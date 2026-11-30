@@ -1627,3 +1627,126 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_ResolutionFailures(t *test
 		})
 	}
 }
+
+// TestValidateTokenRequest_ROPC_OfflineAccessAlone pins decision 4 of #903: the password grant
+// refuses scope=offline_access alone with invalid_scope and the authorization endpoint's sentence,
+// checked after the password is verified so an unauthenticated caller learns nothing about the
+// scope; the scope's earlier syntax check keeps its place before password verification, an omitted
+// scope still defaults to openid, and offline_access beside another scope still succeeds.
+func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
+	const offlineOnlyDesc = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
+
+	passwordHash, err := passwordhash.Hash("correctpassword")
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name           string
+		password       string
+		scope          string
+		wantScope      string // non-empty means accepted with this validated scope
+		wantCode       string
+		wantDesc       string
+		wantMalformed  bool
+		wantWrongCreds bool
+	}{
+		{
+			name:     "offline_access alone is refused after password verification",
+			password: "correctpassword",
+			scope:    "offline_access",
+			wantCode: "invalid_scope",
+			wantDesc: offlineOnlyDesc,
+		},
+		{
+			name:     "repeated offline_access alone is refused after normalization",
+			password: "correctpassword",
+			scope:    "offline_access offline_access",
+			wantCode: "invalid_scope",
+			wantDesc: offlineOnlyDesc,
+		},
+		{
+			name:           "wrong password with offline_access alone still fails as invalid_grant",
+			password:       "wrongpassword",
+			scope:          "offline_access",
+			wantCode:       "invalid_grant",
+			wantDesc:       "Invalid resource owner credentials.",
+			wantWrongCreds: true,
+		},
+		{
+			name:          "malformed scope syntax still fails before password verification",
+			password:      "wrongpassword",
+			scope:         " offline_access",
+			wantCode:      "invalid_scope",
+			wantDesc:      ErrMalformedScope.Description(),
+			wantMalformed: true,
+		},
+		{
+			name:      "omitted scope still defaults to openid",
+			password:  "correctpassword",
+			scope:     "",
+			wantScope: "openid",
+		},
+		{
+			name:      "offline_access beside openid still succeeds",
+			password:  "correctpassword",
+			scope:     "openid offline_access",
+			wantScope: "openid offline_access",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockDB := datamocks.NewDatabase(t)
+			validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t), protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+
+			settings := &record.Settings{ResourceOwnerPasswordCredentialsEnabled: true}
+			user := &record.User{
+				ID:           1,
+				Email:        "user@example.com",
+				PasswordHash: passwordHash,
+				Enabled:      true,
+			}
+			ropcEnabled := true
+			client := &record.Client{
+				ClientIdentifier:                        "ropc-client",
+				Enabled:                                 true,
+				IsPublic:                                true,
+				ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
+			}
+
+			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+			if !tc.wantMalformed {
+				mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
+			}
+			if !tc.wantMalformed && !tc.wantWrongCreds {
+				expectNoLegalDocumentsOwed(mockDB)
+				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
+				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
+			}
+
+			result, err := validator.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
+				GrantType: "password",
+				ClientID:  "ropc-client",
+				Username:  "user@example.com",
+				Password:  tc.password,
+				Scope:     tc.scope,
+			})
+
+			if tc.wantScope != "" {
+				require.NoError(t, err)
+				grant, ok := result.(*PasswordGrant)
+				require.True(t, ok, "expected *PasswordGrant, got %T", result)
+				assert.Equal(t, tc.wantScope, grant.Scope)
+				return
+			}
+
+			assert.Nil(t, result)
+			var customErr *oauth.ErrorDetail
+			require.ErrorAs(t, err, &customErr)
+			assert.Equal(t, tc.wantCode, customErr.Code())
+			assert.Equal(t, tc.wantDesc, customErr.Description())
+			assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
+			assert.Equal(t, tc.wantMalformed, errors.Is(err, ErrMalformedScope),
+				"only malformed scope syntax may match ErrMalformedScope; offline_access alone must stay audited as token_scope_denied")
+			var wrongCreds *WrongCredentialsError
+			assert.Equal(t, tc.wantWrongCreds, errors.As(err, &wrongCreds))
+		})
+	}
+}

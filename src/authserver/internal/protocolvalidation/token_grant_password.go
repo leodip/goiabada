@@ -201,7 +201,8 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 // validateROPCScopes validates scopes for Resource Owner Password Credentials grant.
 // It follows the authorization code flow pattern for scope validation.
-// OIDC scopes (openid, profile, email, etc.) and offline_access are allowed.
+// OIDC scopes (openid, profile, email, etc.) are allowed, and offline_access is allowed beside at
+// least one other scope (offline_access alone is refused with invalid_scope).
 // Resource scopes (resource:permission) require the user to have the permission.
 // Note: consent_required is BYPASSED for ROPC - user providing credentials = implicit consent.
 // An administrative scope is refused first unless the client may request one.
@@ -219,6 +220,16 @@ func (val *TokenValidator) validateROPCScopes(ctx context.Context, scope string,
 	// still charged to the rate limiter (#137, #219, #437).
 	if err := scopeBound.check(scope); err != nil {
 		return "", err
+	}
+
+	// offline_access asks only for a refresh token that outlives the user's session (OpenID
+	// Connect Core 1.0 section 11) and names no claim and no permission. Refused after the
+	// password is verified so an unauthenticated caller learns nothing about the scope, with the
+	// authorization endpoint's sentence and invalid_scope (RFC 6749 section 5.2, #903 decision 4).
+	// Not ErrMalformedScope, so HandleTokenPost audits it as token_scope_denied (decision 7).
+	if oidc.ScopeGrantsNothing(scope) {
+		return "", oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+			offlineAccessOnlyScopeMessage, http.StatusBadRequest)
 	}
 
 	// Only a client allowed to request the administrative scopes may obtain one on a user's behalf,
