@@ -12,11 +12,12 @@
 # someone can act on: each finding with a fixed version, and each Go finding whose vulnerable symbol
 # govulncheck detects in the binary. Everything else is printed in this run's log.
 #
-# One issue, found by its title: opened when the list first has an entry, its body rewritten and a
-# comment added only when the list changes, so a week with nothing new sends nothing, and closed with
-# a comment once the list is empty; the next finding opens a new one. The run stays green when it
-# reports findings, since the issue is the signal, and fails only when a scan cannot run: an image
-# that cannot be pulled, or a scanner, govulncheck or the report that errors.
+# One issue, found by the Actions bot as author, the security label and its exact title: opened when
+# the list first has an entry, its body rewritten and a comment added only when the list changes, so
+# a week with nothing new sends nothing, and closed with a comment once the list is empty; the next
+# finding opens a new one. The run stays green when it reports findings, since the issue is the
+# signal, and fails only when a scan cannot run: an image that cannot be pulled, or a scanner,
+# govulncheck or the report that errors.
 
 name: Image scan
 
@@ -175,7 +176,7 @@ jobs:
           set -euo pipefail
           title="Advisories in the published images"
           report=$(cat "$RUNNER_TEMP/report.md")
-          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+          number=$(gh issue list --state open --app github-actions --label security --search "in:title \"$title\"" --json number,title \
             --jq "map(select(.title == \"$title\")) | .[0].number // empty")
           if [ -z "$report" ]; then
             if [ -n "$number" ]; then
