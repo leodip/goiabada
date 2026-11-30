@@ -66,7 +66,8 @@ const (
 	issuanceUserMissing
 	// issuanceRefuseUserDisabled answers access_denied: the ceremony's user has been disabled.
 	issuanceRefuseUserDisabled
-	// issuanceRefuseScopeDenied answers access_denied: the user holds none of the scopes.
+	// issuanceRefuseScopeDenied answers access_denied: the filtered scope to issue is empty or holds
+	// only offline_access.
 	issuanceRefuseScopeDenied
 	// issuanceRefuseImplicitOpenIDNotConsented answers access_denied ("The user did not provide
 	// consent"): the ceremony is an implicit one asking for an ID token (id_token, id_token token)

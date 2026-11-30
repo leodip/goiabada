@@ -51,11 +51,11 @@ The [password grant](/legacy-flows/ropc/) is the exception: it refuses a permiss
 
 **Fix it:** grant the user the permission, or add them to a group that has it, and have your app send a new authorization request. The scope is decided during the sign-in, and a refresh keeps it.
 
-### A refresh asked for more
+### A refresh asked for more, or narrowed too far
 
-A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." Narrowing `scope` to `offline_access` alone is also refused with `invalid_scope`, without spending the refresh token. A refresh also checks again that the user still holds each permission and, for a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't, or when the grant itself holds only `offline_access`. `authserver:manage-account` is checked against the user's consent for every client but the admin console's, whatever **Ask users for consent** says.
+A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." For a live refresh token, narrowing `scope` to `offline_access` alone is also refused with `invalid_scope`, without spending the token. A refresh also checks again that the user still holds each permission and, for a sign-in grant from a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't, or when a live grant itself holds only `offline_access`. `authserver:manage-account` is checked against the user's consent for every sign-in client but the admin console's, whatever **Ask users for consent** says. See [Refresh token grant](/reference/endpoints/token/#refresh-token-grant) for how retired tokens and each error are handled.
 
-**Fix it:** send the user through the authorization request again with the wider scope.
+**Fix it:** if your app narrowed `scope` to `offline_access` alone, retry with the same refresh token and a scope the grant holds beside `offline_access`, or leave `scope` out. If the grant doesn't hold the scope you need, or can't be refreshed (for example, consent was withdrawn or the grant holds only `offline_access`), send the user through the authorization request again.
 
 ### The Admin API or the Account API refuses the token
 

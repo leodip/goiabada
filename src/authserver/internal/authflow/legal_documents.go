@@ -59,10 +59,10 @@ func routeBoundCeremony(ctx context.Context, database consentReader, scopes scop
 	return answer, nil
 }
 
-// moveBoundCeremonyOn answers routeBoundCeremony's answer: a user holding none of the scopes is
-// answered access_denied once the ceremony is cleared, and otherwise the ceremony is saved towards
-// /auth/consent or /auth/issue. It answers the next step, or the client's error, and the save's or
-// the clear's failure.
+// moveBoundCeremonyOn answers routeBoundCeremony's answer: an effective scope left empty or with
+// only offline_access is answered access_denied once the ceremony is cleared, and otherwise the
+// ceremony is saved towards /auth/consent or /auth/issue. It answers the next step, or the
+// client's error, and the save's or the clear's failure.
 func moveBoundCeremonyOn(answer afterBindingAnswer, browser legalAcceptanceBrowser,
 	authContext *ceremony.AuthContext, client *record.Client) (string, *ClientError, error) {
 

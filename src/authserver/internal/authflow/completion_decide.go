@@ -262,7 +262,8 @@ type afterBindingAnswer int
 const (
 	// afterBindingUndecided is returned beside a fact still to load.
 	afterBindingUndecided afterBindingAnswer = iota
-	// afterBindingNoScope answers access_denied for a user holding none of the requested scopes.
+	// afterBindingNoScope answers access_denied when the filtered effective scope is empty or holds
+	// only offline_access.
 	afterBindingNoScope
 	// afterBindingConsent goes on to the consent screen.
 	afterBindingConsent

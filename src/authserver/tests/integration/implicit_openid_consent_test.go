@@ -2,11 +2,12 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -21,6 +22,7 @@ import (
 // openid there still issues the access token for the remaining approved scopes.
 
 func TestImplicitFlow_ConsentUntickedOpenID_ReturnsAccessDeniedAndSavesNoConsent(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 
 	for _, responseType := range []string{"id_token", "id_token token"} {
@@ -51,16 +53,9 @@ func TestImplicitFlow_ConsentUntickedOpenID_ReturnsAccessDeniedAndSavesNoConsent
 			assert.Empty(t, consentsOf(t, adminToken, parked.user.ID, parked.client.ID),
 				"approving without openid must save no consent")
 
-			savedConsentAudit, savedConsentHTTP := getAuditLogs(t, adminToken,
-				"auditEvent=saved_consent&userId="+strconv.FormatInt(parked.user.ID, 10))
-			defer func() { _ = savedConsentHTTP.Body.Close() }()
-			assert.Equal(t, 0, savedConsentAudit.Total,
+			requireAuditLogsForUser(t, adminToken, "saved_consent", parked.user.ID, 0,
 				"approving without openid must write no saved_consent audit entry")
-
-			implicitAudit, implicitHTTP := getAuditLogs(t, adminToken,
-				"auditEvent=token_issued_implicit_response&userId="+strconv.FormatInt(parked.user.ID, 10))
-			defer func() { _ = implicitHTTP.Body.Close() }()
-			assert.Equal(t, 0, implicitAudit.Total,
+			requireAuditLogsForUser(t, adminToken, "token_issued_implicit_response", parked.user.ID, 0,
 				"approving without openid must write no token_issued_implicit_response audit entry")
 		})
 	}
@@ -75,12 +70,19 @@ func TestImplicitFlow_ConsentUntickedOpenID_LeavesEarlierConsentUntouched(t *tes
 		fake.LetterN(32), testCodeVerifier, nil)
 	defer func() { _ = parked.consentPage.Body.Close() }()
 
-	// Seed an earlier consent recorded for this user and client (e.g. from a prior token flow).
+	// Seed an earlier consent with a distinguishable scope and earlier grant time so a rewrite
+	// with the submitted selection ("profile") would be caught.
+	earlierGrantTime := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	require.NoError(t, database.CreateUserConsent(context.Background(), nil, &record.UserConsent{
-		ClientID: parked.client.ID,
-		UserID:   parked.user.ID,
-		Scope:    "profile",
+		ClientID:  parked.client.ID,
+		UserID:    parked.user.ID,
+		Scope:     "email",
+		GrantedAt: sql.NullTime{Time: earlierGrantTime, Valid: true},
 	}))
+
+	beforeConsents := consentsOf(t, adminToken, parked.user.ID, parked.client.ID)
+	require.Len(t, beforeConsents, 1)
+	require.NotNil(t, beforeConsents[0].GrantedAt)
 
 	// Approve with only profile ticked, leaving openid unticked.
 	resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{1})
@@ -92,9 +94,13 @@ func TestImplicitFlow_ConsentUntickedOpenID_LeavesEarlierConsentUntouched(t *tes
 	assert.Equal(t, "The user did not provide consent", errorDesc)
 	assert.Equal(t, parked.state, state)
 
-	consents := consentsOf(t, adminToken, parked.user.ID, parked.client.ID)
-	require.Len(t, consents, 1, "the earlier consent must stay as recorded")
-	assert.Equal(t, "profile", consents[0].Scope)
+	afterConsents := consentsOf(t, adminToken, parked.user.ID, parked.client.ID)
+	require.Len(t, afterConsents, 1, "the earlier consent must stay as recorded")
+	assert.Equal(t, beforeConsents[0].ID, afterConsents[0].ID, "the earlier consent row must not be replaced")
+	assert.Equal(t, "email", afterConsents[0].Scope, "the earlier scope must not be overwritten with the submitted selection")
+	require.NotNil(t, afterConsents[0].GrantedAt)
+	assert.Truef(t, beforeConsents[0].GrantedAt.Equal(*afterConsents[0].GrantedAt),
+		"the earlier consent grant time must stay %v, got %v", beforeConsents[0].GrantedAt, afterConsents[0].GrantedAt)
 }
 
 // TestImplicitFlow_TokenResponseType_ConsentUntickedOpenID_StillIssuesAccessToken verifies that

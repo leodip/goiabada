@@ -62,8 +62,8 @@ type LegalAcceptanceResult struct {
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
 
-	// ClientError is the access_denied the client is owed: for a decline, or for a user who holds
-	// none of the requested scopes any more. The ceremony ends with it: it was cleared.
+	// ClientError is the access_denied the client is owed: for a decline, or when the filtered
+	// effective scope is empty or holds only offline_access. The ceremony ends with it: it was cleared.
 	ClientError *ClientError
 	// ClearErr is the clear's failure: ceremony.ErrCeremonyReplaced, which answers the "no longer
 	// active" page and nothing to the client, or any other, which answers the client server_error in

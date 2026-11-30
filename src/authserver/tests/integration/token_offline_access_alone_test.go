@@ -283,10 +283,14 @@ func TestToken_Refresh_NarrowedToOfflineAccessAlone_RefusedAndRetried(t *testing
 	})
 }
 
-// TestToken_Refresh_StoredGrantOfflineAccessAlone_RefusedWithInvalidGrant covers decisions 6 and 7:
-// a stored grant holding only offline_access (rebuilt by rewriting its rows, since no current path
-// can create one) is refused with 400 invalid_grant whether or not the request sends a scope,
-// writes no token_scope_denied audit entry, leaves its token row unrevoked, and issues no successor.
+// TestToken_Refresh_StoredGrantOfflineAccessAlone_RefusedWithInvalidGrant covers decisions 6, 7
+// and 8:
+//   - an authorization code already issued with offline_access alone (reproduced by rewriting an
+//     unused code and its consent before redemption) can still be exchanged once, producing an
+//     offline refresh token whose first refresh is then refused (decision 8);
+//   - a stored grant holding only offline_access (authorization-code or password grant) is refused
+//     on refresh with 400 invalid_grant whether or not the request sends a scope, writes no
+//     token_scope_denied audit entry, leaves its token row unrevoked, and issues no successor.
 func TestToken_Refresh_StoredGrantOfflineAccessAlone_RefusedWithInvalidGrant(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	ctx := context.Background()
@@ -318,18 +322,28 @@ func TestToken_Refresh_StoredGrantOfflineAccessAlone_RefusedWithInvalidGrant(t *
 	}
 
 	t.Run("authorization code grant", func(t *testing.T) {
-		clientSecret, httpClient, code, rt := issueOfflineAuthCodeGrant(t)
+		clientSecret := fake.Password(32)
+		parked := parkOnConsentScreen(t, "openid offline_access", clientSecret, testCodeVerifier, nil)
+		defer func() { _ = parked.consentPage.Body.Close() }()
 
-		// Rewrite the stored grant to hold only offline_access, as a sign-in before #903 could.
+		consentResp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1})
+		defer func() { _ = consentResp.Body.Close() }()
+
+		issueURL := assertRedirect(t, consentResp, "/auth/issue")
+		issueResp := loadPage(t, parked.httpClient, issueURL)
+		defer func() { _ = issueResp.Body.Close() }()
+
+		codeVal, stateVal := getCodeAndStateFromURL(t, issueResp)
+		assert.Equal(t, parked.state, stateVal)
+		code := loadCodeFromDatabase(t, codeVal)
+
+		// Rewrite the unused code and consent to hold only offline_access before redemption,
+		// reproducing a code issued in the moments before #903 landed (decision 8).
 		storedCode, err := database.GetCodeByID(ctx, nil, code.ID)
 		require.NoError(t, err)
 		require.NotNil(t, storedCode)
 		storedCode.Scope = "offline_access"
 		require.NoError(t, database.UpdateCode(ctx, nil, storedCode))
-
-		row := refreshTokenRowByJTI(t, rt)
-		row.Scope = "offline_access"
-		require.NoError(t, database.UpdateRefreshToken(ctx, nil, row))
 
 		consent, err := database.GetConsentByUserIDAndClientID(ctx, nil, code.UserID, code.ClientID)
 		require.NoError(t, err)
@@ -337,9 +351,30 @@ func TestToken_Refresh_StoredGrantOfflineAccessAlone_RefusedWithInvalidGrant(t *
 		consent.Scope = "offline_access"
 		require.NoError(t, database.UpdateUserConsent(ctx, nil, consent))
 
-		assertRefusedUnspentNoSuccessor(t, httpClient, code.Client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "")
-		assertRefusedUnspentNoSuccessor(t, httpClient, code.Client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "offline_access")
-		assertRefusedUnspentNoSuccessor(t, httpClient, code.Client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "openid")
+		// Decision 8: an already-issued code holding only offline_access can still be exchanged
+		// once; its first refresh then meets decision 6.
+		exchangeStatus, exchangeBody, _ := postTokenWithRequestID(t, parked.httpClient, url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {parked.client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"code":          {codeVal},
+			"redirect_uri":  {parked.redirectURI.URI},
+			"code_verifier": {testCodeVerifier},
+		})
+		require.Equal(t, http.StatusOK, exchangeStatus, "pre-upgrade code exchange must succeed: %v", exchangeBody)
+		assert.Equal(t, "offline_access", exchangeBody["scope"])
+		assert.NotEmpty(t, exchangeBody["access_token"])
+		assert.Nil(t, exchangeBody["id_token"])
+		rt, ok := exchangeBody["refresh_token"].(string)
+		require.True(t, ok && rt != "", "pre-upgrade code exchange must return an offline refresh token: %v", exchangeBody)
+
+		row := refreshTokenRowByJTI(t, rt)
+		require.Equal(t, "Offline", row.RefreshTokenType)
+		assert.Equal(t, "offline_access", row.Scope)
+
+		assertRefusedUnspentNoSuccessor(t, parked.httpClient, parked.client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "")
+		assertRefusedUnspentNoSuccessor(t, parked.httpClient, parked.client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "offline_access")
+		assertRefusedUnspentNoSuccessor(t, parked.httpClient, parked.client.ClientIdentifier, clientSecret, rt, row.FirstRefreshTokenJTI, "openid")
 	})
 
 	t.Run("password grant", func(t *testing.T) {

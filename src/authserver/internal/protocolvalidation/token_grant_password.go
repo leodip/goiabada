@@ -201,7 +201,8 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 // validateROPCScopes validates scopes for Resource Owner Password Credentials grant.
 // It follows the authorization code flow pattern for scope validation.
-// OIDC scopes (openid, profile, email, etc.) and offline_access are allowed.
+// OIDC scopes (openid, profile, email, etc.) are allowed, and offline_access is allowed beside at
+// least one other scope (offline_access alone is refused with invalid_scope).
 // Resource scopes (resource:permission) require the user to have the permission.
 // Note: consent_required is BYPASSED for ROPC - user providing credentials = implicit consent.
 // An administrative scope is refused first unless the client may request one.

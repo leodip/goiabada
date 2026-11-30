@@ -2,19 +2,35 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// requireAuditLogsForUser reads the user's audit rows for event from the admin API, requiring a
+// 200 OK response before asserting that the total count matches wantTotal.
+func requireAuditLogsForUser(t *testing.T, adminToken, event string, userID int64, wantTotal int, msg string) *api.GetAuditLogsResponse {
+	t.Helper()
+	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+		"auditEvent="+event+"&userId="+strconv.FormatInt(userID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, auditHTTPResp.StatusCode,
+		"audit log query for %s must succeed before asserting count", event)
+	require.Equal(t, wantTotal, auditResp.Total, msg)
+	return auditResp
+}
 
 // When permission filtering drops every permission scope and leaves only offline_access, the
 // sign-in has nothing to grant and ends with access_denied across every narrowing checkpoint:
@@ -27,6 +43,7 @@ import (
 // permission filtering leaves offline_access alone, and /auth/completed ends the sign-in with
 // access_denied, no code, no saved consent, and no issuance_refused_scope_denied audit entry.
 func TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 	client, redirectURI := createTestClientAndRedirectURI(t)
 
@@ -93,10 +110,7 @@ func TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t
 	assert.Empty(t, consentsOf(t, adminToken, user.ID, client.ID),
 		"no consent may be saved when the sign-in is refused after authentication")
 
-	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
-		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(user.ID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	assert.Equal(t, 0, auditResp.Total,
+	requireAuditLogsForUser(t, adminToken, "issuance_refused_scope_denied", user.ID, 0,
 		"a refusal after sign-in writes no issuance_refused_scope_denied audit entry")
 }
 
@@ -105,6 +119,7 @@ func TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t
 // lands on /auth/legal-acceptance; the permission is revoked while they sit there, so accepting the
 // document narrows the scope to offline_access alone and ends the sign-in with access_denied.
 func TestAuthorize_LegalAcceptance_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	f := newLegalAcceptanceFixture(t)
 	f.mustAcceptFor(t, "offline-reduced", "Offline Terms")
 
@@ -177,28 +192,33 @@ func TestAuthorize_LegalAcceptance_PermissionsNarrowedToOfflineAccessAlone_Retur
 	assert.Empty(t, consentsOf(t, f.adminToken, f.user.ID, f.client.ID),
 		"no consent may be saved when the sign-in is refused after legal acceptance")
 
-	auditResp, auditHTTPResp := getAuditLogs(t, f.adminToken,
-		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(f.user.ID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	assert.Equal(t, 0, auditResp.Total,
+	requireAuditLogsForUser(t, f.adminToken, "issuance_refused_scope_denied", f.user.ID, 0,
 		"a refusal after legal acceptance writes no issuance_refused_scope_denied audit entry")
 }
 
 // TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied covers
 // prompt=none: even when the user already has a saved consent holding offline_access for the
 // client, a silent request whose permissions are all dropped leaves offline_access alone and is
-// refused with access_denied rather than silently issuing a code (#903 decisions 1, 2, 10).
+// refused with access_denied rather than silently issuing a code, and the existing consent remains
+// visible untouched (#903 decisions 1, 2, 10).
 func TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
 
 	// Seed a stored consent covering offline_access so that, without this check, the silent
 	// request would pass consent and issue a code with no page shown.
+	earlierGrantTime := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	require.NoError(t, database.CreateUserConsent(context.Background(), nil, &record.UserConsent{
-		ClientID: client.ID,
-		UserID:   user.ID,
-		Scope:    "offline_access",
+		ClientID:  client.ID,
+		UserID:    user.ID,
+		Scope:     "offline_access",
+		GrantedAt: sql.NullTime{Time: earlierGrantTime, Valid: true},
 	}))
+
+	beforeConsents := consentsOf(t, adminToken, user.ID, client.ID)
+	require.Len(t, beforeConsents, 1)
+	require.NotNil(t, beforeConsents[0].GrantedAt)
 
 	// Permission exists, but is not held by the user.
 	resource := createResource(t)
@@ -230,10 +250,16 @@ func TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_Returns
 	assert.Equal(t, requestState, refusalURL.Query().Get("state"))
 	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
 
-	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
-		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(user.ID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	assert.Equal(t, 0, auditResp.Total,
+	// Decision 10: consents already saved with offline_access alone stay visible as recorded.
+	afterConsents := consentsOf(t, adminToken, user.ID, client.ID)
+	require.Len(t, afterConsents, 1, "existing offline_access-only consent must remain visible after silent refusal")
+	assert.Equal(t, beforeConsents[0].ID, afterConsents[0].ID)
+	assert.Equal(t, "offline_access", afterConsents[0].Scope)
+	require.NotNil(t, afterConsents[0].GrantedAt)
+	assert.Truef(t, beforeConsents[0].GrantedAt.Equal(*afterConsents[0].GrantedAt),
+		"existing consent grant time must stay %v, got %v", beforeConsents[0].GrantedAt, afterConsents[0].GrantedAt)
+
+	requireAuditLogsForUser(t, adminToken, "issuance_refused_scope_denied", user.ID, 0,
 		"a silent refusal writes no issuance_refused_scope_denied audit entry")
 }
 
@@ -244,6 +270,7 @@ func TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_Returns
 // issuance_refused_scope_denied audit entry, issues no code, and leaves the saved consent as
 // recorded (#903 decisions 1 and 2).
 func TestAuthorize_PermissionRevokedBeforeIssuance_LeavingOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 
 	resource := createResource(t)
@@ -295,10 +322,7 @@ func TestAuthorize_PermissionRevokedBeforeIssuance_LeavingOfflineAccessAlone_Ret
 	assert.Contains(t, consents[0].Scope, permScope)
 
 	// The last check writes its issuance_refused_scope_denied audit entry.
-	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
-		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(parked.user.ID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	require.Equal(t, 1, auditResp.Total,
+	auditResp := requireAuditLogsForUser(t, adminToken, "issuance_refused_scope_denied", parked.user.ID, 1,
 		"refusal at /auth/issue must write an issuance_refused_scope_denied audit entry")
 	assert.Contains(t, auditResp.AuditLogs[0].Details, parked.client.ClientIdentifier)
 }
@@ -389,6 +413,7 @@ func TestAuthorize_OfflineAccessBesideAllowedScope_SucceedsAndExchangesForRefres
 // not provide consent"), no authorization code is issued, and no consent is saved (#903 decisions
 // 3 and 10).
 func TestAuthorize_ConsentUntickedToOfflineAccessAlone_ReturnsAccessDeniedAndSavesNoConsent(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 
 	resource := createResource(t)
@@ -435,10 +460,7 @@ func TestAuthorize_ConsentUntickedToOfflineAccessAlone_ReturnsAccessDeniedAndSav
 			assert.Empty(t, consentsOf(t, adminToken, parked.user.ID, parked.client.ID),
 				"approving with only offline_access ticked must save no consent")
 
-			auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
-				"auditEvent=saved_consent&userId="+strconv.FormatInt(parked.user.ID, 10))
-			defer func() { _ = auditHTTPResp.Body.Close() }()
-			assert.Equal(t, 0, auditResp.Total,
+			requireAuditLogsForUser(t, adminToken, "saved_consent", parked.user.ID, 0,
 				"approving with only offline_access ticked must write no saved_consent audit entry")
 		})
 	}
@@ -451,6 +473,7 @@ func TestAuthorize_ConsentUntickedToOfflineAccessAlone_ReturnsAccessDeniedAndSav
 // authorized to access any of the requested scopes"), no code is issued, and no consent is saved
 // (#903 decisions 2 and 10).
 func TestAuthorize_ConsentTickedPermissionsRemovedBeforeSubmission_LeavingOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 
 	resource := createResource(t)
@@ -492,9 +515,6 @@ func TestAuthorize_ConsentTickedPermissionsRemovedBeforeSubmission_LeavingOfflin
 	assert.Empty(t, consentsOf(t, adminToken, parked.user.ID, parked.client.ID),
 		"a consent submission reduced to offline_access alone must save no consent")
 
-	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
-		"auditEvent=saved_consent&userId="+strconv.FormatInt(parked.user.ID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	assert.Equal(t, 0, auditResp.Total,
+	requireAuditLogsForUser(t, adminToken, "saved_consent", parked.user.ID, 0,
 		"a consent submission reduced to offline_access alone must write no saved_consent audit entry")
 }
