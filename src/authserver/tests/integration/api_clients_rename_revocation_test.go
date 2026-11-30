@@ -72,9 +72,7 @@ func renamedIdentifier() string {
 func revokedClientGrantsEvents(t *testing.T, adminToken string, clientID int64) []map[string]interface{} {
 	t.Helper()
 
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventRevokedClientGrants)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventRevokedClientGrants)
 
 	var events []map[string]interface{}
 	for _, entry := range logs.AuditLogs {

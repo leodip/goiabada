@@ -191,9 +191,7 @@ func recoveryCodeEventsFor(t *testing.T, event string, userID int64) []map[strin
 	t.Helper()
 
 	adminToken, _ := createAdminClientWithToken(t)
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+event+"&size=200")
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+event+"&size=200")
 
 	var found []map[string]any
 	for _, entry := range logs.AuditLogs {

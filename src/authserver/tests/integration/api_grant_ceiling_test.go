@@ -178,9 +178,7 @@ func assertUserIDNamesAUserTarget(t *testing.T, row map[string]any, kind string,
 // refusalRows is the administrator_change_refused rows one request left, details decoded.
 func refusalRows(t *testing.T, readerToken, requestID string) []map[string]any {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken, "auditEvent=administrator_change_refused&requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "auditEvent=administrator_change_refused&requestId="+url.QueryEscape(requestID))
 	var rows []map[string]any
 	for _, entry := range logs.AuditLogs {
 		var details map[string]any

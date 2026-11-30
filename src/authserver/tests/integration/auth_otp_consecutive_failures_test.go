@@ -159,9 +159,7 @@ func adminUser(t *testing.T, adminToken string, userID int64) api.UserResponse {
 func disabledEventsFor(t *testing.T, adminToken string, userID int64) int {
 	t.Helper()
 
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventOTPAuthenticatorDisabled+"&size=200")
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventOTPAuthenticatorDisabled+"&size=200")
 
 	count := 0
 	for _, entry := range logs.AuditLogs {

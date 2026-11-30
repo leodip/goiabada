@@ -54,9 +54,7 @@ func assertClockAheadRefused(t *testing.T, resp *http.Response) {
 func clockAheadRefusalsFor(t *testing.T, adminToken string, userID int64) int {
 	t.Helper()
 
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventAuthFailedOTP+"&size=200")
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventAuthFailedOTP+"&size=200")
 
 	count := 0
 	for _, entry := range logs.AuditLogs {

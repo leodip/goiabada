@@ -69,9 +69,7 @@ var settingsCeilingWrites = []settingsCeilingWrite{
 // eventRows is how many rows of one event one request left.
 func eventRows(t *testing.T, readerToken, event, requestID string) int {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken, "auditEvent="+url.QueryEscape(event)+"&requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "auditEvent="+url.QueryEscape(event)+"&requestId="+url.QueryEscape(requestID))
 	return len(logs.AuditLogs)
 }
 

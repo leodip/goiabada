@@ -294,8 +294,7 @@ func TestAPISettingsTurnstilePut_TheEventRecordsTheSaveWithoutTheSecretKey(t *te
 		},
 	}}, rows)
 
-	logs, listResp := getAuditLogs(t, accessToken, "requestId="+requestID)
-	defer func() { _ = listResp.Body.Close() }()
+	logs := requireAuditLogs(t, accessToken, "requestId="+requestID)
 	for _, entry := range logs.AuditLogs {
 		assert.NotContains(t, entry.Details, turnstilePassingSecretKey, "no event of the save carries the secret key")
 	}

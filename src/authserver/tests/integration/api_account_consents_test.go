@@ -292,9 +292,7 @@ func TestAPIAccountConsentDelete_RefusesACodeIssuedBeforeTheWithdrawal(t *testin
 	// The same user's code with another client is outside the withdrawal and still redeems.
 	redeemCode(t, otherClient, otherCode, otherSecret)
 
-	logs, logsResp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
-	defer func() { _ = logsResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, logsResp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
 	found := 0
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}

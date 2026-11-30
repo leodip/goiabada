@@ -92,6 +92,15 @@ before its first change; each registers a `t.Cleanup` that writes the whole row 
 run with the row at its start and fails the tier naming each changed field, so a test that forgets
 fails the run instead of the tests after it (#433).
 
+**Tests that something did not happen or stayed as it was**: an assertion of absence (no audit
+entry, no consent, no successor token) first requires that the read succeeded, through a helper that
+fails the test otherwise (`requireAuditLogs` for the audit log list), and that what records the
+thing is on (`requireDatabaseAuditLogs`). A test that a refusal leaves a record untouched seeds a
+record the request would not write (another scope, an earlier `GrantedAt`) and compares it before
+and after. A test of data an older release left, such as a code, token or consent the current code
+no longer writes, builds that data before the request under test, and does not rewrite rows after a
+normal request has passed.
+
 **Integration halves**: CI runs the integration tier in two halves, each against a server and
 database of its own. `run-tests.sh --shard 1/2` runs every other top-level test in name order and
 `--shard 2/2` the rest, which also takes in any test the dealing missed. So an integration test sets
