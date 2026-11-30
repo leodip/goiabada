@@ -315,6 +315,25 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
 		},
 		{
+			name:      "https URI with userinfo and a port-only authority omits the URI",
+			uri:       "https://alice:s3cr3t@:443/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:    []string{"alice", "s3cr3t", ":443", "/return"},
+		},
+		{
+			name:      "https URI with userinfo and a bare port colon omits the URI",
+			uri:       "https://alice:s3cr3t@:/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:    []string{"alice", "s3cr3t", "/return"},
+		},
+		{
+			name:      "http URI with userinfo and a port-only authority omits the URI (public)",
+			public:    true,
+			uri:       "http://alice:s3cr3t@:80/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:    []string{"alice", "s3cr3t", ":80", "/return"},
+		},
+		{
 			name:      "https URI carrying user name and password",
 			uri:       "https://alice:s3cr3t@app.example.com/signed-out",
 			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",

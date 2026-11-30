@@ -1577,6 +1577,38 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return",
 		},
 		{
+			// A credential-bearing port-only authority still fails the host check with the
+			// existing not_absolute code, while omitting the URI so the password is not echoed.
+			name:            "an https URI with userinfo and a port-only authority omits the URI",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@:443/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:    []string{"alice", "s3cr3t", ":443", "/return"},
+		},
+		{
+			name:            "an https URI with userinfo and a bare port colon omits the URI",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@:/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:    []string{"alice", "s3cr3t", "@/", "/return"},
+		},
+		{
+			name:            "an http URI with userinfo and a port-only authority omits the URI",
+			body:            redirectURIsBody(t, []string{"http://alice:s3cr3t@:80/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:    []string{"alice", "s3cr3t", ":80", "/return"},
+		},
+		{
+			name: "a stored https URI with userinfo and a port-only authority, carried back by the save, omits the URI",
+			body: redirectURIsBody(t,
+				[]string{"https://replacement.example.com/cb", "https://alice:s3cr3t@:443/return"},
+				[]string{"https://alice:s3cr3t@:443/return", "https://retired.example.com/cb"}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:    []string{"alice", "s3cr3t", ":443", "/return"},
+		},
+		{
 			name:            "an https URI carrying a user name and password",
 			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.userinfo",

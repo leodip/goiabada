@@ -450,6 +450,14 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "A URI de redirecionamento precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/cb#fragment",
 		},
 		{
+			name:       "a redirect URI with userinfo and a port-only authority",
+			serve:      save(codeFlow(), []string{"https://alice:s3cr3t@:443/return"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.not_absolute",
+			english:    "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			portuguese: "A URI de redirecionamento precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
+		},
+		{
 			name:       "a plain-http redirect URI on a host other than loopback",
 			serve:      save(codeFlow(), []string{"http://app.example.com/cb"}),
 			status:     http.StatusBadRequest,
@@ -574,6 +582,14 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			code:       "handler.client_post_logout_redirect_uris.not_absolute",
 			english:    "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://example.com/bye#fragment",
 			portuguese: "A URI de redirecionamento de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/bye#fragment",
+		},
+		{
+			name:       "a sign-out redirect URI with userinfo and a port-only authority",
+			serve:      save(codeFlow(), []string{"https://alice:s3cr3t@:443/return"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.not_absolute",
+			english:    "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			portuguese: "A URI de redirecionamento de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
 		},
 		{
 			name:       "a plain-http sign-out redirect URI on a host other than loopback",

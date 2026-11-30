@@ -98,10 +98,12 @@ const (
 	// password on http or https: the refusal keeps its existing wire error_code while rendering
 	// a sentence without the URI or its prefix (#712 decision 19).
 	ClientRedirectURITooLongNoURI                 = "handler.client_redirect_uris.too_long_no_uri" // Args: {"length": int, "max": int}
+	ClientRedirectURINotAbsoluteNoURI             = "handler.client_redirect_uris.not_absolute_no_uri"
 	ClientRedirectURIInsecureHTTPNoURI            = "handler.client_redirect_uris.insecure_http_no_uri"
 	ClientRedirectURIInvalidSyntaxNoURI           = "handler.client_redirect_uris.invalid_syntax_no_uri"
 	ClientRedirectURIReservedQueryParameterNoURI  = "handler.client_redirect_uris.reserved_query_parameter_no_uri" // Args: {"parameter": string}
 	ClientPostLogoutRedirectURITooLongNoURI       = "handler.client_post_logout_redirect_uris.too_long_no_uri"     // Args: {"length": int, "max": int}
+	ClientPostLogoutRedirectURINotAbsoluteNoURI   = "handler.client_post_logout_redirect_uris.not_absolute_no_uri"
 	ClientPostLogoutRedirectURIInsecureHTTPNoURI  = "handler.client_post_logout_redirect_uris.insecure_http_no_uri"
 	ClientPostLogoutRedirectURIInvalidSyntaxNoURI = "handler.client_post_logout_redirect_uris.invalid_syntax_no_uri"
 	ClientBackchannelLogoutURITooLongNoURI        = "handler.client_backchannel_logout.uri_too_long_no_uri" // Args: {"length": int, "max": int}

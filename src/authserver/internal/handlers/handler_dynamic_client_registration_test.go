@@ -971,6 +971,25 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			uri:       "http://:80/return",
 			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
 		},
+		{
+			name:      "https URI with userinfo and a port-only authority omits the URI",
+			uri:       "https://alice:s3cr3t@:443/return",
+			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:    []string{"alice", "s3cr3t", ":443", "/return"},
+		},
+		{
+			name:      "https URI with userinfo and a bare port colon omits the URI",
+			uri:       "https://alice:s3cr3t@:/return",
+			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:    []string{"alice", "s3cr3t", "/return"},
+		},
+		{
+			name:       "http URI with userinfo and a port-only authority omits the URI (public)",
+			authMethod: "none",
+			uri:        "http://alice:s3cr3t@:80/return",
+			wantExact:  "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			forbid:     []string{"alice", "s3cr3t", ":80", "/return"},
+		},
 
 		// --- userinfo (RFC 9110 section 4.2.4), without repeating the URI or password
 		{

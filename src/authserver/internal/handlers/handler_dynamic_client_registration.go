@@ -582,6 +582,9 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// matching, which is what covers rows stored before any of these rules existed. Keep the
 	// rule in the predicate rather than here, so the three cannot drift (#122).
 	if !urlmatch.IsAbsoluteRedirectURI(uri) {
+		if urlmatch.HasHTTPUserinfo(uri) {
+			return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host", field.entry)
+		}
 		return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: %s", field.entry, uri)
 	}
 

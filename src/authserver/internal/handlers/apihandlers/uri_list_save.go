@@ -26,6 +26,7 @@ type uriListRefusals struct {
 	tooLongNoURI           string // Args: {"length": int, "max": int}; omits prefix when HTTP credentials may be present
 	invalid                string // Args: {"uri": string}
 	notAbsolute            string // Args: {"uri": string}
+	notAbsoluteNoURI       string // Sentence without URI when http(s) userinfo is present (#712 decision 19)
 	userinfo               string
 	insecureHTTP           string // Args: {"uri": string}
 	insecureHTTPNoURI      string // Sentence without URI for carried-back userinfo rows (#712 decision 19)
@@ -42,6 +43,7 @@ var redirectURIRefusals = uriListRefusals{
 	tooLongNoURI:           errcode.ClientRedirectURITooLongNoURI,
 	invalid:                i18n.ErrCodeClientRedirectURIInvalid,
 	notAbsolute:            i18n.ErrCodeClientRedirectURINotAbsolute,
+	notAbsoluteNoURI:       errcode.ClientRedirectURINotAbsoluteNoURI,
 	userinfo:               i18n.ErrCodeClientRedirectURIUserinfo,
 	insecureHTTP:           i18n.ErrCodeClientRedirectURIInsecureHTTP,
 	insecureHTTPNoURI:      errcode.ClientRedirectURIInsecureHTTPNoURI,
@@ -58,6 +60,7 @@ var postLogoutRedirectURIRefusals = uriListRefusals{
 	tooLongNoURI:      errcode.ClientPostLogoutRedirectURITooLongNoURI,
 	invalid:           i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
 	notAbsolute:       i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
+	notAbsoluteNoURI:  errcode.ClientPostLogoutRedirectURINotAbsoluteNoURI,
 	userinfo:          i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
 	insecureHTTP:      i18n.ErrCodeClientPostLogoutRedirectURIInsecureHTTP,
 	insecureHTTPNoURI: errcode.ClientPostLogoutRedirectURIInsecureHTTPNoURI,
@@ -165,8 +168,15 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 		//
 		// Accepted cost: a save replaces the whole set, so a deployment still holding a legacy
 		// non-absolute row cannot save the list until the administrator removes that URI from it.
-		// The message names the offending value, and taking that remediation also deletes the row.
+		// The message names the offending value (omitting it when http or https userinfo is present
+		// so credentials are never echoed), and taking that remediation also deletes the row.
 		if !urlmatch.IsAbsoluteRedirectURI(uri) {
+			if urlmatch.HasHTTPUserinfo(uri) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.notAbsolute,
+					message: i18n.NewLocalizedError(refusals.notAbsoluteNoURI, nil),
+				}
+			}
 			return nil, nil, i18n.NewLocalizedError(refusals.notAbsolute, map[string]any{"uri": uri})
 		}
 
