@@ -36,6 +36,13 @@
   `site/STYLE.md` and its linked glossary. The docs describe the latest version;
   breaking changes and migration steps belong in release notes. For docs or
   OpenAPI changes, build the site on the host as `site/README.md` describes.
+  Read each changed docs and OpenAPI sentence for how far it reaches: test every
+  universal word (*every*, *never*, *nothing*, *only*) and every list of cases
+  against the code, including the settings that switch the behavior and the scopes
+  that gate it. An overreach is a finding. The review bot found three in #908 and
+  three in #943 after the review had passed both.
+- **Comments:** a stale or misplaced comment in a function or test the change edits
+  is in scope. Raise it as a minor finding, not as a follow-up.
 - **Look at the pages the change touches.** Reading the CSS does not show how a page
   looks. When the change alters a page of the auth server or the admin console, run
   `.placido/stack.sh serve`, which starts both from this worktree and prints their

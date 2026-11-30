@@ -37,6 +37,20 @@
   the latest version in the present tense; put breaking changes and migration
   steps in release notes. For docs or OpenAPI changes, build the site from `site/`
   on the host as `site/README.md` describes; the devcontainer has no Node.js.
+  Before you leave a docs, OpenAPI or guide sentence, check how far it reaches. A
+  word such as *every*, *never*, *nothing*, *always*, *only* or *before any other
+  check* must hold under every setting and for every caller: check it against the
+  code and against the tables on the same page (the environment variables reference
+  marks which limits need `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`, for one). Then
+  name the condition ("while the rate limiter switch is on", "for a token with
+  `authserver:manage-account`") or narrow the noun ("spends no failure budget", not
+  "spends nothing"). A sentence that lists cases lists every case the code has.
+- **Comments follow the rule.** When the slice changes a rule, a count, a name or an
+  order, search the whole repository, tests, `site/` and `e2e/` included, for the
+  words that described the old one: the removed type's name, the old condition, the
+  old count. Correct every comment and test comment that still says it. A comment
+  that is wrong or misplaced in a function the slice edits is fixed in the slice,
+  even when it was wrong before; do not list it as a follow-up.
 - **Look at the pages you change.** When the slice changes how a page of the auth
   server or the admin console looks, regenerate the CSS, then run
   `.placido/stack.sh serve`: it starts both from this worktree, with an empty
