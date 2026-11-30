@@ -250,9 +250,7 @@ func sendAdminRequest(t *testing.T, accessToken, method, path string, body any) 
 // auditRowsOfRequest is every audit row one request left, whatever its event.
 func auditRowsOfRequest(t *testing.T, readerToken, requestID string) int {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken, "requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "requestId="+url.QueryEscape(requestID))
 	return len(logs.AuditLogs)
 }
 

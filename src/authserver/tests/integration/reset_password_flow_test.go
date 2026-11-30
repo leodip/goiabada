@@ -664,9 +664,7 @@ func failedResetReasonsFor(t *testing.T, userID int64) []string {
 	t.Helper()
 
 	adminToken, _ := createAdminClientWithToken(t)
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventFailedResetPasswordCode+"&size=200")
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventFailedResetPasswordCode+"&size=200")
 
 	reasons := []string{}
 	for _, entry := range logs.AuditLogs {
@@ -765,9 +763,7 @@ func requestedPasswordResetRecordsFor(t *testing.T, adminToken string, address s
 	sum := sha256.Sum256([]byte(address))
 	digest := hex.EncodeToString(sum[:])
 
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventRequestedPasswordReset+"&size=200")
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventRequestedPasswordReset+"&size=200")
 
 	records := []map[string]interface{}{}
 	for _, entry := range logs.AuditLogs {

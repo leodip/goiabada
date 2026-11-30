@@ -372,9 +372,7 @@ func TestLogout_WithIDTokenHint_SparesOfflineGrants(t *testing.T) {
 func revokedSignOutGrantsEntries(t *testing.T, userID, clientID int64) []map[string]interface{} {
 	t.Helper()
 	adminToken, _ := createAdminClientWithToken(t)
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent=revoked_sign_out_grants")
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent=revoked_sign_out_grants")
 	var entries []map[string]interface{}
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}

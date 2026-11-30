@@ -52,14 +52,38 @@ func seedAuditLogs(t *testing.T, count int) string {
 	return auditEvent
 }
 
-func getAuditLogs(t *testing.T, accessToken string, query string) (*api.GetAuditLogsResponse, *http.Response) {
-	t.Helper()
+// auditLogsRequestURL is the audit log list's URL with query, which may be empty, as its query
+// string.
+func auditLogsRequestURL(query string) string {
 	url := appConfig.AuthServer.BaseURL + auditLogsURL
 	if query != "" {
 		url += "?" + query
 	}
+	return url
+}
 
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
+// requireAuditLogs reads the audit log list and fails the test unless the answer is 200 with a
+// body that decodes, so no caller asserts anything of the entries of a read that was refused. It
+// closes the body. Every test outside this file reads the list through it.
+func requireAuditLogs(t *testing.T, accessToken string, query string) *api.GetAuditLogsResponse {
+	t.Helper()
+	resp := makeAPIRequest(t, "GET", auditLogsRequestURL(query), accessToken, nil)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode,
+		"the audit log read must succeed before its entries are asserted on")
+
+	var body api.GetAuditLogsResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body), "the audit log list must decode")
+	return &body
+}
+
+// getAuditLogsResponse reads the audit log list and returns the response with it, for this file's
+// tests of the route itself, which assert 401 and 403 as well as 200. The list is decoded on 200
+// alone and is empty on any other status, so a test elsewhere, asserting on entries, calls
+// requireAuditLogs.
+func getAuditLogsResponse(t *testing.T, accessToken string, query string) (*api.GetAuditLogsResponse, *http.Response) {
+	t.Helper()
+	resp := makeAPIRequest(t, "GET", auditLogsRequestURL(query), accessToken, nil)
 
 	var body api.GetAuditLogsResponse
 	if resp.StatusCode == http.StatusOK {
@@ -73,7 +97,7 @@ func TestAPIAuditLogsGet_Success(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 	auditEvent := seedAuditLogs(t, 3)
 
-	body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent)
+	body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -88,7 +112,7 @@ func TestAPIAuditLogsGet_Success(t *testing.T) {
 		assert.NotEmpty(t, entry.Details)
 		// createdAt is a time.Time now, and the decode above is what proves it is still ISO
 		// 8601 on the wire: encoding/json accepts nothing else into a time.Time, so a payload
-		// that stopped being RFC3339 would have failed getAuditLogs rather than this line.
+		// that stopped being RFC3339 would have failed getAuditLogsResponse rather than this line.
 		// What is left to say here is that the instant survived the round trip (#373).
 		assert.False(t, entry.CreatedAt.IsZero(), "createdAt must carry the instant the row was written")
 	}
@@ -99,7 +123,7 @@ func TestAPIAuditLogsGet_NewestFirst(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 	auditEvent := seedAuditLogs(t, 3)
 
-	body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent)
+	body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Len(t, body.AuditLogs, 3)
@@ -112,7 +136,7 @@ func TestAPIAuditLogsGet_DefaultPaging(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 	auditEvent := seedAuditLogs(t, 2)
 
-	body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent)
+	body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -125,7 +149,7 @@ func TestAPIAuditLogsGet_Paging(t *testing.T) {
 	auditEvent := seedAuditLogs(t, 5)
 
 	t.Run("first page", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&page=1&size=2")
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&page=1&size=2")
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -136,7 +160,7 @@ func TestAPIAuditLogsGet_Paging(t *testing.T) {
 	})
 
 	t.Run("last page is partial", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&page=3&size=2")
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&page=3&size=2")
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, 5, body.Total)
@@ -144,7 +168,7 @@ func TestAPIAuditLogsGet_Paging(t *testing.T) {
 	})
 
 	t.Run("page past the end is empty", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&page=99&size=2")
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&page=99&size=2")
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -153,9 +177,9 @@ func TestAPIAuditLogsGet_Paging(t *testing.T) {
 	})
 
 	t.Run("pages do not overlap", func(t *testing.T) {
-		first, resp1 := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&page=1&size=2")
+		first, resp1 := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&page=1&size=2")
 		defer func() { _ = resp1.Body.Close() }()
-		second, resp2 := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&page=2&size=2")
+		second, resp2 := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&page=2&size=2")
 		defer func() { _ = resp2.Body.Close() }()
 
 		seen := map[int64]bool{}
@@ -195,7 +219,7 @@ func TestAPIAuditLogsGet_PagingParameterFallbacks(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent+"&"+tc.query)
+			body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent+"&"+tc.query)
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -212,7 +236,7 @@ func TestAPIAuditLogsGet_EventFilter(t *testing.T) {
 	eventB := seedAuditLogs(t, 3)
 
 	t.Run("filter returns only the requested event", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+eventA)
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+eventA)
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, 2, body.Total)
@@ -222,7 +246,7 @@ func TestAPIAuditLogsGet_EventFilter(t *testing.T) {
 	})
 
 	t.Run("a different event is filtered separately", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+eventB)
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+eventB)
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, 3, body.Total)
@@ -232,7 +256,7 @@ func TestAPIAuditLogsGet_EventFilter(t *testing.T) {
 	})
 
 	t.Run("an unmatched event yields nothing", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent=no_such_event_"+fake.LetterN(8))
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent=no_such_event_"+fake.LetterN(8))
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -243,7 +267,7 @@ func TestAPIAuditLogsGet_EventFilter(t *testing.T) {
 	// With no filter the endpoint returns everything, so it must see at least the
 	// rows just seeded.
 	t.Run("no filter returns all events", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "size=200")
+		body, resp := getAuditLogsResponse(t, accessToken, "size=200")
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -330,7 +354,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 		requestID := "itest-" + fake.LetterN(16)
 		auditedPutWithRequestID(t, accessToken, requestID)
 
-		body, resp := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(requestID))
+		body, resp := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(requestID))
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -341,14 +365,14 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 		}
 
 		t.Run("and narrows further with the audit event", func(t *testing.T) {
-			withEvent, resp := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(requestID)+
+			withEvent, resp := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(requestID)+
 				"&auditEvent="+audit.EventUpdatedAuditLogsSettings)
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, 1, withEvent.Total)
 			assert.Len(t, withEvent.AuditLogs, 1)
 
-			otherEvent, resp2 := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(requestID)+
+			otherEvent, resp2 := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(requestID)+
 				"&auditEvent=user_login")
 			defer func() { _ = resp2.Body.Close() }()
 
@@ -366,7 +390,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 		clipped := strings.Repeat("x", 128) + "[truncated, 128 of 300 bytes]"
 		auditedPutWithRequestID(t, accessToken, oversized)
 
-		body, resp := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(clipped))
+		body, resp := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(clipped))
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, 1, body.Total)
@@ -374,7 +398,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 			assert.Equal(t, clipped, body.AuditLogs[0].RequestID)
 		}
 
-		raw, resp2 := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(oversized))
+		raw, resp2 := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(oversized))
 		defer func() { _ = resp2.Body.Close() }()
 		assert.Equal(t, 0, raw.Total, "the raw header is not what the row holds")
 	})
@@ -382,7 +406,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 	// No header means chi generates one, so an entry raised by a request always carries an id;
 	// only entries written off a request, and rows older than the column, carry none.
 	t.Run("with no header the entry still carries the id chi generated", func(t *testing.T) {
-		before, resp := getAuditLogs(t, accessToken,
+		before, resp := getAuditLogsResponse(t, accessToken,
 			"auditEvent="+audit.EventUpdatedAuditLogsSettings+"&size=1")
 		defer func() { _ = resp.Body.Close() }()
 		var lastIDBefore int64
@@ -392,7 +416,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 
 		auditedPutWithRequestID(t, accessToken, "")
 
-		after, resp2 := getAuditLogs(t, accessToken,
+		after, resp2 := getAuditLogsResponse(t, accessToken,
 			"auditEvent="+audit.EventUpdatedAuditLogsSettings+"&size=1")
 		defer func() { _ = resp2.Body.Close() }()
 
@@ -402,7 +426,7 @@ func TestAPIAuditLogsGet_RequestIDFilter(t *testing.T) {
 			// chi's own shape, hostname/prefix-counter, not chi's exact alphabet.
 			assert.Regexp(t, `^.+/.+-\d+$`, entry.RequestID)
 
-			found, resp3 := getAuditLogs(t, accessToken, "requestId="+url.QueryEscape(entry.RequestID))
+			found, resp3 := getAuditLogsResponse(t, accessToken, "requestId="+url.QueryEscape(entry.RequestID))
 			defer func() { _ = resp3.Body.Close() }()
 			assert.Equal(t, 1, found.Total, "the generated id must be searchable like any other")
 		}
@@ -499,7 +523,7 @@ func TestAPIAuditLogsGet_UserFilter(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			body, resp := getAuditLogs(t, accessToken, fmt.Sprintf(tc.query, user))
+			body, resp := getAuditLogsResponse(t, accessToken, fmt.Sprintf(tc.query, user))
 			defer func() { _ = resp.Body.Close() }()
 
 			require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -516,7 +540,7 @@ func TestAPIAuditLogsGet_UserFilter(t *testing.T) {
 	}
 
 	t.Run("each entry answers the user it is about and the user who acted, null when none", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, "auditEvent="+auditEvent)
+		body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
 		defer func() { _ = resp.Body.Close() }()
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -533,7 +557,7 @@ func TestAPIAuditLogsGet_UserFilter(t *testing.T) {
 	})
 
 	t.Run("an id no row names answers an empty page", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, fmt.Sprintf("userId=%d", userIDOfNoRealUser()+1_000_000_000))
+		body, resp := getAuditLogsResponse(t, accessToken, fmt.Sprintf("userId=%d", userIDOfNoRealUser()+1_000_000_000))
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -542,7 +566,7 @@ func TestAPIAuditLogsGet_UserFilter(t *testing.T) {
 	})
 
 	t.Run("the user filter pages like the others", func(t *testing.T) {
-		body, resp := getAuditLogs(t, accessToken, fmt.Sprintf("userId=%d&auditEvent=%s&page=2&size=2", user, auditEvent))
+		body, resp := getAuditLogsResponse(t, accessToken, fmt.Sprintf("userId=%d&auditEvent=%s&page=2&size=2", user, auditEvent))
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, 5, body.Total, "the total counts every match, not this page")
@@ -587,7 +611,7 @@ func TestAPIAuditLogsGet_AChangeIsListedUnderBothUsers(t *testing.T) {
 		id   int64
 	}{{"under the user changed", changed.ID}, {"under the administrator", administrator.ID}} {
 		t.Run(who.name, func(t *testing.T) {
-			body, resp := getAuditLogs(t, readToken,
+			body, resp := getAuditLogsResponse(t, readToken,
 				fmt.Sprintf("userId=%d&requestId=%s", who.id, url.QueryEscape(requestID)))
 			defer func() { _ = resp.Body.Close() }()
 
@@ -606,7 +630,7 @@ func TestAPIAuditLogsGet_AChangeIsListedUnderBothUsers(t *testing.T) {
 	}
 
 	t.Run("not under a user it does not name", func(t *testing.T) {
-		body, resp := getAuditLogs(t, readToken,
+		body, resp := getAuditLogsResponse(t, readToken,
 			fmt.Sprintf("userId=%d&requestId=%s", userIDOfNoRealUser(), url.QueryEscape(requestID)))
 		defer func() { _ = resp.Body.Close() }()
 
@@ -629,7 +653,7 @@ func TestAPIAuditLogsGet_AChangeMadeWithAClientCredentialsTokenNamesNoActingUser
 	// All three filters together: the change's own entry, on its request, about the user.
 	query := fmt.Sprintf("userId=%d&requestId=%s&auditEvent=updated_user_details", changed.ID,
 		url.QueryEscape(requestID))
-	body, resp := getAuditLogs(t, clientToken, query)
+	body, resp := getAuditLogsResponse(t, clientToken, query)
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)

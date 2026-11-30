@@ -341,9 +341,7 @@ func noClientPrepare(t *testing.T, f *clientTargetFixture) {}
 // viewedSecretRows is the viewed_client_secret rows one request left.
 func viewedSecretRows(t *testing.T, readerToken, requestID string) []any {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken, "auditEvent=viewed_client_secret&requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "auditEvent=viewed_client_secret&requestId="+url.QueryEscape(requestID))
 	rows := []any{}
 	for _, entry := range logs.AuditLogs {
 		rows = append(rows, entry)

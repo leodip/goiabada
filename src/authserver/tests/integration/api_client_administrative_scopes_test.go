@@ -48,10 +48,8 @@ func switchedClient(t *testing.T, resp *http.Response) api.ClientResponse {
 // decoded.
 func allowanceSwitchRows(t *testing.T, readerToken, requestID string) []map[string]any {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken,
+	logs := requireAuditLogs(t, readerToken,
 		"auditEvent=updated_client_administrative_scopes&requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
 	rows := []map[string]any{}
 	for _, entry := range logs.AuditLogs {
 		var details map[string]any

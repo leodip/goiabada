@@ -188,9 +188,7 @@ func disconnectID(t *testing.T, accessToken string, clientID int64) (int, map[st
 func disconnectedClientEntries(t *testing.T, userID, clientID int64) []map[string]interface{} {
 	t.Helper()
 	adminToken, _ := createAdminClientWithToken(t)
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
 	var entries []map[string]interface{}
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}
@@ -383,9 +381,7 @@ func TestAPIAccountConnectedClients_AConsentIsPartOfItsClientsRow(t *testing.T) 
 	require.Len(t, disconnectedClientEntries(t, c.user.ID, named.ID), 1)
 
 	adminToken, _ := createAdminClientWithToken(t)
-	deletions, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventDeletedOwnUserConsent)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	deletions := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDeletedOwnUserConsent)
 	found := 0
 	for _, entry := range deletions.AuditLogs {
 		var details map[string]interface{}

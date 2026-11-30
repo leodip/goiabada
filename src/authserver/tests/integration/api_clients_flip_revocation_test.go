@@ -142,9 +142,7 @@ func TestAPIClientAuthenticationPut_FlipToPublic_RevokesTheClientsGrants(t *test
 
 	// The audit record of the action, which is what tells an administrator afterwards that the
 	// flip did this rather than that the grants failed for some other reason.
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventRevokedClientGrants)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventRevokedClientGrants)
 
 	found := false
 	for _, entry := range logs.AuditLogs {

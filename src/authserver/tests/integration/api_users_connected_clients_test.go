@@ -207,9 +207,7 @@ func TestAPIUserConnectedClientDelete_DeletesTheConsent(t *testing.T) {
 	assert.Nil(t, got, "the consent is deleted")
 	require.Len(t, disconnectedClientEntries(t, user.ID, client.ID), 1)
 
-	deletions, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventDeletedUserConsent)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	deletions := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDeletedUserConsent)
 	found := 0
 	for _, entry := range deletions.AuditLogs {
 		var details map[string]interface{}

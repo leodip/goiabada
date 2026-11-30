@@ -74,9 +74,7 @@ func awaitRequestedRegistrationRecords(t *testing.T, address string, count int) 
 
 	deadline := time.Now().Add(afterResponseWait)
 	for {
-		logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventRequestedRegistration+"&size=200")
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode)
+		logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventRequestedRegistration+"&size=200")
 
 		records := []map[string]interface{}{}
 		for _, entry := range logs.AuditLogs {

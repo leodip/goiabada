@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -170,9 +169,7 @@ func (f consentWithdrawalFixture) assertWithdrawn(t *testing.T, adminToken strin
 		"the same user's grant with another client must survive the withdrawal: %v", survives["error_description"])
 	assert.NotEmpty(t, survives["access_token"])
 
-	logs, resp := getAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
 	found := 0
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}
@@ -192,9 +189,7 @@ func (f consentWithdrawalFixture) assertWithdrawn(t *testing.T, adminToken strin
 	}
 	assert.Equal(t, 1, found, "the withdrawal must record %v once for this client", audit.EventDisconnectedClient)
 
-	deletions, deletionsResp := getAuditLogs(t, adminToken, "auditEvent="+deletionEvent)
-	defer func() { _ = deletionsResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, deletionsResp.StatusCode)
+	deletions := requireAuditLogs(t, adminToken, "auditEvent="+deletionEvent)
 	foundDeletion := 0
 	for _, entry := range deletions.AuditLogs {
 		var details map[string]interface{}

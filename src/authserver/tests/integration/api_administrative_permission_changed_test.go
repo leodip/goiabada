@@ -25,9 +25,7 @@ import (
 // auditRows is the rows of event one request left, details decoded.
 func auditRows(t *testing.T, readerToken, event, requestID string) []map[string]any {
 	t.Helper()
-	logs, resp := getAuditLogs(t, readerToken, "auditEvent="+url.QueryEscape(event)+"&requestId="+url.QueryEscape(requestID))
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "auditEvent="+url.QueryEscape(event)+"&requestId="+url.QueryEscape(requestID))
 	var rows []map[string]any
 	for _, entry := range logs.AuditLogs {
 		var details map[string]any

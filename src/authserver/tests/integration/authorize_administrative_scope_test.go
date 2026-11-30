@@ -153,9 +153,7 @@ func administrativeScopeRefusedRows(t *testing.T, clientIdentifier string) []map
 
 	readerToken, readerClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, readerClient.ID) })
-	logs, resp := getAuditLogs(t, readerToken, "auditEvent="+audit.EventAdministrativeScopeRefused+"&size=200")
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	logs := requireAuditLogs(t, readerToken, "auditEvent="+audit.EventAdministrativeScopeRefused+"&size=200")
 
 	rows := []map[string]any{}
 	for _, entry := range logs.AuditLogs {

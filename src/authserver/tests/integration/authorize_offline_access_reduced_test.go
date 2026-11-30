@@ -19,15 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireAuditLogsForUser reads the user's audit rows for event from the admin API, requiring a
-// 200 OK response before asserting that the total count matches wantTotal.
+// requireAuditLogsForUser reads the user's audit rows for event through requireAuditLogs and
+// requires their total to be wantTotal.
 func requireAuditLogsForUser(t *testing.T, adminToken, event string, userID int64, wantTotal int, msg string) *api.GetAuditLogsResponse {
 	t.Helper()
-	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+	auditResp := requireAuditLogs(t, adminToken,
 		"auditEvent="+event+"&userId="+strconv.FormatInt(userID, 10))
-	defer func() { _ = auditHTTPResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, auditHTTPResp.StatusCode,
-		"audit log query for %s must succeed before asserting count", event)
 	require.Equal(t, wantTotal, auditResp.Total, msg)
 	return auditResp
 }
