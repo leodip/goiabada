@@ -60,6 +60,47 @@ test("a public client's refresh token rotates, and a rotated one presented again
   expectTokenError(await token({ grant_type: "refresh_token", refresh_token: second }), "invalid_grant");
 });
 
+test("a rotated refresh token replayed after a permission is removed still revokes its replacement (section 4.14.2 MUST)", async ({
+  page,
+  browser,
+  clients,
+  resources,
+  users,
+  request,
+}) => {
+  const resource = await resources.create({ permissions: ["read"] });
+  const user = await users.create();
+  await grantUserPermission(page, user.id, resource.identifier, "read");
+  const client = await publicSignInClient(page, clients);
+  const token = asClient(request, client);
+  const { context, tokens } = await signInForTokens(browser, request, client, user, `openid ${resource.identifier}:read`);
+  await context.close();
+  const first = tokens.refresh_token as string;
+
+  const rotated = await token({ grant_type: "refresh_token", refresh_token: first });
+  expectTokenResponse(rotated);
+  const second = rotated.body.refresh_token as string;
+  expect(second, "a new refresh token with every refresh").toBeTruthy();
+  expect(second).not.toBe(first);
+
+  // Remove the resource permission in the admin console after rotation.
+  await page.goto(userUrl(user.id, "permissions"));
+  await page.locator("#permissionsTable").getByRole("button", { name: `Remove ${resource.identifier}:read`, exact: true }).click();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Permissions saved.")).toBeVisible();
+
+  // Replaying the retired token goes to replay handling before the permission check.
+  const replayed = await token({ grant_type: "refresh_token", refresh_token: first });
+  expectTokenError(replayed, "invalid_grant");
+  expect(replayed.body.error_description).toBe("This refresh token has been revoked.");
+
+  // Sending the replacement with scope=openid, a scope the user still holds, proves the family was
+  // revoked; sending the full scope would fail on the removed permission either way.
+  const replacement = await token({ grant_type: "refresh_token", refresh_token: second, scope: "openid" });
+  expectTokenError(replacement, "invalid_grant");
+  expect(replacement.body.error_description).toBe("This refresh token has been revoked.");
+});
+
 test("a refresh token ends when the user's consent to the client, or the user's permission, is withdrawn (section 4.14.2 MUST)", async ({
   page,
   browser,

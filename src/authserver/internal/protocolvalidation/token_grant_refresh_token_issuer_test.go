@@ -182,7 +182,6 @@ func TestValidateTokenRequest_RefreshGrant_ARotatedTokenOfAnEarlierIssuerGoesOnT
 	mockDB.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, "the_jti").Return(refreshToken, nil).Once()
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
-	mockDB.On("GetUserBySubject", mock.Anything, mock.Anything, "user-7").Return(&record.User{ID: 7, Enabled: true}, nil).Once()
 
 	capture := logtest.CaptureSlog(t)
 	result, err := validator.ValidateTokenRequest(context.Background(), &record.Settings{Issuer: currentIssuer},

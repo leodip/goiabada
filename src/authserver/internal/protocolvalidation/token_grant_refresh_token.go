@@ -256,10 +256,23 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			"The refresh token is invalid because it has expired (offline_access_max_lifetime).",
 			http.StatusBadRequest)
-	case liveness.RefreshLive, liveness.RefreshTokenRevoked:
-		// A token refused only for its own revoked row is a replay of a grant nothing else ended.
-		// The refresh redemption contains its family and audits it, and its answer says the token
-		// was revoked, so it goes on as a live one does.
+	case liveness.RefreshTokenRevoked:
+		// A token refused only for its own revoked row, of a grant nothing else has ended, is
+		// handed straight to the refresh redemption's replay containment before any check of the
+		// requested scope, the consent or the user's permissions, reading nothing more (RFC 9700
+		// section 4.14.2, #910). Refusing such a token on any check below would leave its family's
+		// live successor working. The token endpoint's last DPoP proof check still runs between
+		// this hand-over and the redemption, and a token already ended by a revocation (such as a
+		// disconnect or /auth/revoke) takes the same hand-over and answers "This refresh token has
+		// been revoked." with nothing left to contain or audit.
+		return &RefreshTokenGrant{
+			Client:         client,
+			RefreshToken:   refreshToken,
+			ScopeRequested: input.Scope,
+			IsROPC:         isROPCToken,
+		}, nil
+	case liveness.RefreshLive:
+		// Live token: proceed to the scope, consent and permission checks below.
 	default:
 		return nil, errs.Errorf("unexpected refresh token refusal %d", refusal)
 	}
@@ -270,11 +283,9 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// section 11) and cannot be refreshed, whether born of a sign-in or the password grant and
 	// whether or not the request sends a scope (RFC 6749 section 5.2, #903 decision 6). Refused
 	// with invalid_grant before the token is spent: its row stays unrevoked, no successor is
-	// issued, and no token_scope_denied audit entry is written (decision 7).
-	//
-	// Live tokens only: a retired (revoked) token goes on to replay containment whenever it would
-	// have reached it, so its live successor is revoked and the replay recorded (decision 12).
-	if !refreshToken.Revoked && oidc.ScopeGrantsNothing(tokenScope) {
+	// issued, and no token_scope_denied audit entry is written (decision 7). A retired token has
+	// already been handed to replay containment above (#910).
+	if oidc.ScopeGrantsNothing(tokenScope) {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			offlineAccessOnlyGrantMessage, http.StatusBadRequest)
 	}
@@ -300,11 +311,10 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 		// A live refresh narrowing its scope to offline_access alone is refused with invalid_scope
 		// and the authorization endpoint's sentence (RFC 6749 section 6, #903 decision 5). Checked
 		// after the subset loop so asking for offline_access on a grant that does not hold it keeps
-		// the beyond-the-grant refusal, and only for a live token so a retired one still reaches
-		// replay containment (decision 12). The token is not spent, so retrying with a scope the
-		// grant holds succeeds; HandleTokenPost audits the refusal as token_scope_denied
-		// (decision 7).
-		if !refreshToken.Revoked && oidc.ScopeGrantsNothing(input.Scope) {
+		// the beyond-the-grant refusal. The token is not spent, so retrying with a scope the grant
+		// holds succeeds; HandleTokenPost audits the refusal as token_scope_denied (decision 7). A
+		// retired token has already been handed to replay containment above (#910).
+		if oidc.ScopeGrantsNothing(input.Scope) {
 			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 				offlineAccessOnlyScopeMessage, http.StatusBadRequest)
 		}
@@ -368,17 +378,11 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// refresh would issue, so a refresh narrowed to leave it out reads no consent (#509 decision 3).
 	// A token issued before the upgrade gets no exception: nothing in it tells one obtained with no
 	// consent from one obtained with it. The refusals are a client requiring consent's, and come
-	// before the token is spent.
-	//
-	// Nothing is owed for a token whose own row is revoked: that one is a replay, and refused here
-	// it would never reach the containment the refresh redemption gives it, so its live successor
-	// would refresh on with manage-account narrowed away. Containment refuses it, and issues nothing.
+	// before the token is spent. A retired token has already been handed to replay containment
+	// above (#910).
 	var scopesFromConsent []string
 	consentEveryScope := client.ConsentRequired || refreshTokenType == issuance.TokenTypeOffline.String()
-	var owed []string
-	if !refreshToken.Revoked {
-		owed = userconsent.AlwaysOwed(client.ClientIdentifier, scopes)
-	}
+	owed := userconsent.AlwaysOwed(client.ClientIdentifier, scopes)
 	consentCheckRequired := !isROPCToken && (consentEveryScope || len(owed) > 0)
 	if consentCheckRequired {
 		consent, err := val.database.GetConsentByUserIDAndClientID(ctx, nil, tokenUserID, tokenClientID)

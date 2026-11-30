@@ -94,7 +94,7 @@ A refresh is refused with `invalid_grant` when the token can't be used any more:
 - the user hasn't approved `authserver:manage-account` for your app, or withdrew it, when the refresh renews that scope from a sign-in, whatever **Ask users for consent** says. The admin console's own client is the one exception;
 - a live token's grant holds only `offline_access`, which grants nothing by itself.
 
-A token issued to another client is refused with `invalid_grant`. `scope` can narrow one refresh's access token, but for a live token not down to `offline_access` alone; a retired token still triggers [replay](#replay) handling if the request otherwise passes validation. The [token endpoint](/reference/endpoints/token/#refresh-token-grant) lists every refresh refusal, and [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/#other-reasons-a-refresh-fails) explains the most common `invalid_grant` descriptions.
+A token issued to another client is refused with `invalid_grant`. `scope` can narrow a live refresh's access token, though not down to `offline_access` alone. Once the token and any DPoP proof pass their own checks and nothing has ended the grant as a whole, a retired token triggers [replay](#replay) handling whatever well-formed `scope` the request sends. The [token endpoint](/reference/endpoints/token/#refresh-token-grant) lists every refresh refusal, and [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/#other-reasons-a-refresh-fails) explains the most common `invalid_grant` descriptions.
 
 ## Revoking a grant
 

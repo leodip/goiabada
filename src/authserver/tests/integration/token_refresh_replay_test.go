@@ -2,11 +2,14 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -308,4 +311,189 @@ func TestToken_Refresh_Replay_RepeatIsANoOp(t *testing.T) {
 			"row %d was written again by a no-op containment (updated_at %v -> %v)",
 			rt.ID, was.UpdatedAt.Time, rt.UpdatedAt.Time)
 	}
+}
+
+// TestToken_Refresh_Replay_ContainsFamilyAfterPermissionRemoved pins #910 end to end for a
+// permission removed after rotation: replaying the retired token must be answered as a replay
+// rather than with the missing-permission refusal, must revoke the live successor (proven both by
+// its row and by presenting it with scope=openid, which would otherwise still succeed), must leave
+// a second family on the same browser session untouched, and must record
+// refresh_token_replay_detected.
+func TestToken_Refresh_Replay_ContainsFamilyAfterPermissionRemoved(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	ctx := context.Background()
+
+	res := &record.Resource{
+		ResourceIdentifier: "replay-perm-res-" + fake.LetterN(8),
+		Description:        "Replay permission test resource",
+	}
+	require.NoError(t, database.CreateResource(ctx, nil, res))
+	t.Cleanup(func() { _ = database.DeleteResource(ctx, nil, res.ID) })
+
+	perm := &record.Permission{
+		PermissionIdentifier: "read",
+		Description:          "Read permission",
+		ResourceID:           res.ID,
+	}
+	require.NoError(t, database.CreatePermission(ctx, nil, perm))
+
+	password := fake.Password(12)
+	passwordHashed, err := passwordhash.Hash(password)
+	require.NoError(t, err)
+	user := &record.User{
+		Subject:      fake.UUID(),
+		Enabled:      true,
+		Email:        fake.Email(),
+		PasswordHash: passwordHashed,
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(ctx, nil, user.ID) })
+
+	userPerm := &record.UserPermission{UserID: user.ID, PermissionID: perm.ID}
+	require.NoError(t, database.CreateUserPermission(ctx, nil, userPerm))
+
+	permScope := res.ResourceIdentifier + ":" + perm.PermissionIdentifier
+	secretA := fake.Password(32)
+	httpClient, codeA := createAuthCode(t, secretA, "openid "+permScope,
+		authCodeOptions{user: user, userPassword: password})
+	t.Cleanup(func() { _ = database.DeleteClient(ctx, nil, codeA.Client.ID) })
+
+	secretB := fake.Password(32)
+	clientB, redirectB, rawCodeB := codeOnSameSessionForNewClient(t, httpClient, secretB, "openid profile")
+	t.Cleanup(func() { _ = database.DeleteClient(ctx, nil, clientB.ID) })
+
+	storedCodeA, err := database.GetCodeByID(ctx, nil, codeA.ID)
+	require.NoError(t, err)
+	storedCodeB := loadCodeFromDatabase(t, rawCodeB)
+	require.Equal(t, storedCodeA.SessionIdentifier, storedCodeB.SessionIdentifier,
+		"both grants must share one browser session")
+
+	rtA1 := exchangeAuthCode(t, httpClient, codeA.Client.ClientIdentifier, secretA,
+		codeA.Code, codeA.RedirectURI, testCodeVerifier)
+	rtB1 := exchangeAuthCode(t, httpClient, clientB.ClientIdentifier, secretB,
+		rawCodeB, redirectB, testCodeVerifier+"-second-client")
+
+	rtA2 := rotateRefreshToken(t, httpClient, codeA.Client.ClientIdentifier, secretA, rtA1)
+	require.True(t, refreshTokenRowByJTI(t, rtA1).Revoked, "rtA1 must be retired after rotation")
+	require.False(t, refreshTokenRowByJTI(t, rtA2).Revoked, "rtA2 must start out live")
+	require.Contains(t, refreshTokenRowByJTI(t, rtA2).Scope, permScope)
+
+	// Remove the user's permission after rotation.
+	require.NoError(t, database.DeleteUserPermission(ctx, nil, userPerm.ID))
+
+	// Replay the retired token without narrowing scope (so the grant still carries permScope).
+	status, body, reqID := postTokenWithRequestID(t, httpClient, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {codeA.Client.ClientIdentifier},
+		"client_secret": {secretA},
+		"refresh_token": {rtA1},
+	})
+	assertRefusedAsInvalidGrant(t, status, body, "a replayed retired token after permission removal")
+	assert.Equal(t, "This refresh token has been revoked.", body["error_description"])
+
+	// The successor must be revoked, shown both by its row and by presenting it with scope=openid,
+	// a scope the user still holds so the old behavior would have let it refresh.
+	assert.True(t, refreshTokenRowByJTI(t, rtA2).Revoked,
+		"replaying the retired token must revoke the live successor")
+	succStatus, succBody, _ := postTokenWithRequestID(t, httpClient, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {codeA.Client.ClientIdentifier},
+		"client_secret": {secretA},
+		"refresh_token": {rtA2},
+		"scope":         {"openid"},
+	})
+	assertRefusedAsInvalidGrant(t, succStatus, succBody, "the contained successor presented with scope=openid")
+	assert.Equal(t, "This refresh token has been revoked.", succBody["error_description"])
+
+	// Replay audit entry recorded for the replay request.
+	row := storedRow(t, audit.EventRefreshTokenReplayDetected, reqID)
+	var details map[string]any
+	require.NoError(t, json.Unmarshal([]byte(row.Details), &details))
+	assert.Equal(t, refreshTokenJTI(t, rtA1), details["presented_refresh_token_jti"])
+	assert.Equal(t, refreshTokenRowByJTI(t, rtA1).FirstRefreshTokenJTI, details["first_refresh_token_jti"])
+	assert.InDelta(t, float64(1), details["revoked_count"], 0)
+	assert.Equal(t, codeA.Client.ID, int64(details["client_id"].(float64)))
+	assert.Equal(t, user.ID, int64(details["user_id"].(float64)))
+	assert.Equal(t, "auth_code", details["flow"])
+
+	// Second family on the same browser session stays untouched and keeps rotating.
+	assert.False(t, refreshTokenRowByJTI(t, rtB1).Revoked,
+		"the second family on the same browser session must stay live")
+	rtB2 := rotateRefreshToken(t, httpClient, clientB.ClientIdentifier, secretB, rtB1)
+	require.NotEqual(t, rtB1, rtB2, "the second family must still rotate")
+}
+
+// TestToken_Refresh_Replay_ContainsFamilyWithScopeBeyondGrant pins #910 end to end for a replay
+// carrying a scope beyond the grant: the request must be answered as a replay rather than
+// invalid_scope, must revoke the live successor (proven both by its row and by presenting it with
+// scope=openid), must leave a second family on the same browser session untouched, and must record
+// refresh_token_replay_detected and no token_scope_denied.
+func TestToken_Refresh_Replay_ContainsFamilyWithScopeBeyondGrant(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	ctx := context.Background()
+
+	secretA := fake.Password(32)
+	httpClient, codeA := createAuthCode(t, secretA, "openid profile")
+	t.Cleanup(func() { _ = database.DeleteClient(ctx, nil, codeA.Client.ID) })
+
+	secretB := fake.Password(32)
+	clientB, redirectB, rawCodeB := codeOnSameSessionForNewClient(t, httpClient, secretB, "openid")
+	t.Cleanup(func() { _ = database.DeleteClient(ctx, nil, clientB.ID) })
+
+	storedCodeA, err := database.GetCodeByID(ctx, nil, codeA.ID)
+	require.NoError(t, err)
+	storedCodeB := loadCodeFromDatabase(t, rawCodeB)
+	require.Equal(t, storedCodeA.SessionIdentifier, storedCodeB.SessionIdentifier,
+		"both grants must share one browser session")
+
+	rtA1 := exchangeAuthCode(t, httpClient, codeA.Client.ClientIdentifier, secretA,
+		codeA.Code, codeA.RedirectURI, testCodeVerifier)
+	rtB1 := exchangeAuthCode(t, httpClient, clientB.ClientIdentifier, secretB,
+		rawCodeB, redirectB, testCodeVerifier+"-second-client")
+
+	rtA2 := rotateRefreshToken(t, httpClient, codeA.Client.ClientIdentifier, secretA, rtA1)
+	require.True(t, refreshTokenRowByJTI(t, rtA1).Revoked, "rtA1 must be retired after rotation")
+	require.False(t, refreshTokenRowByJTI(t, rtA2).Revoked, "rtA2 must start out live")
+
+	// Replay the retired token with a scope ('email') beyond the grant ("openid profile").
+	status, body, reqID := postTokenWithRequestID(t, httpClient, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {codeA.Client.ClientIdentifier},
+		"client_secret": {secretA},
+		"refresh_token": {rtA1},
+		"scope":         {"openid email"},
+	})
+	assertRefusedAsInvalidGrant(t, status, body, "a replayed retired token with scope beyond the grant")
+	assert.Equal(t, "This refresh token has been revoked.", body["error_description"])
+
+	// The successor must be revoked, proven both by its row and by presenting it with scope=openid.
+	assert.True(t, refreshTokenRowByJTI(t, rtA2).Revoked,
+		"replaying the retired token must revoke the live successor")
+	succStatus, succBody, _ := postTokenWithRequestID(t, httpClient, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {codeA.Client.ClientIdentifier},
+		"client_secret": {secretA},
+		"refresh_token": {rtA2},
+		"scope":         {"openid"},
+	})
+	assertRefusedAsInvalidGrant(t, succStatus, succBody, "the contained successor presented with scope=openid")
+	assert.Equal(t, "This refresh token has been revoked.", succBody["error_description"])
+
+	// Replay audit entry recorded, and no token_scope_denied for the replay request.
+	row := storedRow(t, audit.EventRefreshTokenReplayDetected, reqID)
+	var details map[string]any
+	require.NoError(t, json.Unmarshal([]byte(row.Details), &details))
+	assert.Equal(t, refreshTokenJTI(t, rtA1), details["presented_refresh_token_jti"])
+	assert.Equal(t, refreshTokenRowByJTI(t, rtA1).FirstRefreshTokenJTI, details["first_refresh_token_jti"])
+	assert.InDelta(t, float64(1), details["revoked_count"], 0)
+	assert.Equal(t, codeA.Client.ID, int64(details["client_id"].(float64)))
+	assert.Equal(t, codeA.User.ID, int64(details["user_id"].(float64)))
+	assert.Equal(t, "auth_code", details["flow"])
+	assertNoAuditEvent(t, audit.EventTokenScopeDenied, reqID)
+
+	// Second family on the same browser session stays untouched and keeps rotating.
+	assert.False(t, refreshTokenRowByJTI(t, rtB1).Revoked,
+		"the second family on the same browser session must stay live")
+	rtB2 := rotateRefreshToken(t, httpClient, clientB.ClientIdentifier, secretB, rtB1)
+	require.NotEqual(t, rtB1, rtB2, "the second family must still rotate")
 }

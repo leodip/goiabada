@@ -376,19 +376,13 @@ func TestAPIUserConnectedClientDelete_EndsTheClientOnEverySessionAndTellsIt(t *t
 
 	for _, g := range grants {
 		t.Run(g.label, func(t *testing.T) {
-			// An offline refresh is checked against the stored consent before its row, and the
-			// disconnect deleted that consent, so it is refused for the consent; the row is revoked
-			// all the same.
-			answer := presentRefreshToken(t, first.client.ClientIdentifier, g.refreshToken, first.clientSecret)
-			assert.Equal(t, "invalid_grant", answer["error"], "the disconnected client's refresh is refused: %v", answer)
-			assert.Empty(t, answer["access_token"])
+			// Every disconnected grant, offline and session-bound alike, has its row revoked and
+			// is answered "This refresh token has been revoked." before any consent check (#910).
+			assertRefreshRevoked(t, first.client.ClientIdentifier, g.refreshToken, first.clientSecret)
 			stored, err := database.GetRefreshTokenByJTI(context.Background(), nil, claimString(t, g.refreshToken, "jti"))
 			require.NoError(t, err)
 			require.NotNil(t, stored)
 			assert.True(t, stored.Revoked, "the refresh token's row is revoked")
-			if g.wantTokenType == "Refresh" {
-				assertRefreshRevoked(t, first.client.ClientIdentifier, g.refreshToken, first.clientSecret)
-			}
 			assertUserinfoRefusesTheToken(t, g.accessToken)
 		})
 	}
