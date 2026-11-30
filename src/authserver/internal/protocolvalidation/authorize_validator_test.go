@@ -530,6 +530,27 @@ func TestValidateClientAndRedirectURI_InvalidRedirectURI(t *testing.T) {
 			requested:   "http:/evil.example/cb",
 			wantMessage: notAbsolute,
 		},
+		{
+			// RFC 9110 sections 4.2.1-4.2.2 require a non-empty host identifier on http and https
+			// URIs. Even if a port-only row was stored earlier, sign-in refuses it rather than
+			// matching or redirecting to it.
+			name:        "stored https with a port and no hostname",
+			registered:  "https://:443/return",
+			requested:   "https://:443/return",
+			wantMessage: notAbsolute,
+		},
+		{
+			name:        "stored https with a bare port colon and no hostname",
+			registered:  "https://:/return",
+			requested:   "https://:/return",
+			wantMessage: notAbsolute,
+		},
+		{
+			name:        "stored http with a port and no hostname fails host check before loopback",
+			registered:  "http://:80/return",
+			requested:   "http://:80/return",
+			wantMessage: notAbsolute,
+		},
 
 		// The insecure-http gate (#590). RFC 9700 section 2.6: authorization responses "MUST NOT
 		// be transmitted over unencrypted network connections", RFC 8252 section 7.3's loopback

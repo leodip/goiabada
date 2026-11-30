@@ -80,6 +80,7 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 		{ID: 7, ClientID: 7, URI: "not a uri"},
 		{ID: 8, ClientID: 7, URI: "https://app.example/cb#frag"},
 		{ID: 9, ClientID: 7, URI: "http://[0:0:0:0:0:0:0:1]/cb[x]?%73tate=1"},
+		{ID: 16, ClientID: 7, URI: "https://:443/return[bad]?state=y"},
 	}
 	postLogoutURIs := []record.PostLogoutRedirectURI{
 		{ID: 10, ClientID: 7, URI: "https://app.example/bye"},
@@ -88,6 +89,7 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 		{ID: 13, ClientID: 7, URI: "https://user:pw@app.example/bye[x]?state=y"},
 		{ID: 14, ClientID: 7, URI: "http://user:pw@app.example/bye"},
 		{ID: 15, ClientID: 7, URI: "https://app.example/bye#frag"},
+		{ID: 17, ClientID: 7, URI: "https://:443/return[bad]"},
 	}
 	stubClientLists(database, redirectURIs, postLogoutURIs)
 
@@ -157,6 +159,7 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 			Message: "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): http://[0:0:0:0:0:0:0:1]/cb[x]?%73tate=1",
 		},
 	}, decodeWireProblems(t, body.Client.RedirectURIs[8].Problems), "long IPv6 loopback passes plain-http check and percent-decoded reserved param is reported")
+	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.RedirectURIs[9].Problems), "port-only https URI fails existing host requirement and gets no marker")
 
 	// Sign-out redirect URIs
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[0].Problems), "fine sign-out URI has []")
@@ -186,6 +189,7 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[4].Problems), "sign-out plain http off loopback gets []")
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[5].Problems), "sign-out non-absolute URI gets []")
+	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[6].Problems), "sign-out port-only https URI fails existing host requirement and gets no marker")
 }
 
 // TestHandleClientGet_RedirectURIProblemsInRequestLanguage verifies that problem messages follow

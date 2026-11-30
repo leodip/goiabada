@@ -294,6 +294,27 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			wantExact: "invalid post_logout_redirect_uris entry format: https://[v1.x]/signed-out",
 		},
 		{
+			name:      "https URI with a port and no hostname",
+			uri:       "https://:443/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: https://:443/return",
+		},
+		{
+			name:      "https URI with a bare port colon and no hostname",
+			uri:       "https://:/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: https://:/return",
+		},
+		{
+			name:      "http URI with a port and no hostname fails host check before loopback (public)",
+			public:    true,
+			uri:       "http://:80/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
+		},
+		{
+			name:      "http URI with a port and no hostname fails host check before loopback (confidential)",
+			uri:       "http://:80/return",
+			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
+		},
+		{
 			name:      "https URI carrying user name and password",
 			uri:       "https://alice:s3cr3t@app.example.com/signed-out",
 			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",

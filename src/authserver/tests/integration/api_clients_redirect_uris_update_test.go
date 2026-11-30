@@ -425,6 +425,9 @@ func TestAPIClientRedirectURIsPut_DuplicateAndInvalidURLs(t *testing.T) {
 		{"//evil.example/cb", "scheme-relative: the reported shape, resolved against the server's own scheme"},
 		{"/relative/cb", "path-absolute with no scheme"},
 		{"https:///evil.example/cb", "a valid absolute-URI with no host: only the host rule refuses it"},
+		{"https://:443/return", "port-only authority has an empty hostname (RFC 9110 sections 4.2.1-4.2.2)"},
+		{"https://:/return", "bare port colon has an empty hostname"},
+		{"http://:80/return", "http port-only authority must fail the host check before loopback"},
 		{"https://legit.example/cb#frag", "a fragment breaks the callback even on a legitimate host"},
 	}
 	for _, tc := range notAbsolute {

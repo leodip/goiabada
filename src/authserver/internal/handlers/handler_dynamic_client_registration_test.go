@@ -129,6 +129,10 @@ func TestValidateRedirectURI(t *testing.T) {
 		{"https://///evil.example/cb", false, false, "more slashes, same empty host"},
 		{"http:///evil.example/cb", true, false, "empty authority, public branch"},
 		{"HTTPS:///evil.example/cb", false, false, "url.Parse lowercases the scheme, so the rule still sees https"},
+		{"https://:443/return", false, false, "port-only authority has an empty hostname (RFC 9110 sections 4.2.1-4.2.2)"},
+		{"https://:/return", false, false, "bare port colon has an empty hostname"},
+		{"http://:80/return", true, false, "http port-only authority has an empty hostname, public branch"},
+		{"http://:80/return", false, false, "http port-only authority has an empty hostname, confidential branch"},
 
 		// Fragments. Each of these has a non-empty scheme, so each passes a scheme-only
 		// test: they are the rows that catch that mistake. They also already malfunction
@@ -943,6 +947,29 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			name:      "IPvFuture literal is still refused by the parse step",
 			uri:       "https://[v1.x]/cb",
 			wantExact: "invalid redirect_uri format: https://[v1.x]/cb",
+		},
+
+		// --- missing host (RFC 9110 sections 4.2.1-4.2.2) answers before loopback check
+		{
+			name:      "https URI with a port and no hostname",
+			uri:       "https://:443/return",
+			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: https://:443/return",
+		},
+		{
+			name:      "https URI with a bare port colon and no hostname",
+			uri:       "https://:/return",
+			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: https://:/return",
+		},
+		{
+			name:       "http URI with a port and no hostname fails host check before loopback (public)",
+			authMethod: "none",
+			uri:        "http://:80/return",
+			wantExact:  "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
+		},
+		{
+			name:      "http URI with a port and no hostname fails host check before loopback (confidential)",
+			uri:       "http://:80/return",
+			wantExact: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: http://:80/return",
 		},
 
 		// --- userinfo (RFC 9110 section 4.2.4), without repeating the URI or password

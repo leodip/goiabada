@@ -40,6 +40,8 @@ func TestIsRFC3986AbsoluteURI(t *testing.T) {
 		{"path-abempty empty", "https://app.example", true},
 		{"path-abempty empty segments", "https://app.example//a//b", true},
 		{"path-abempty empty authority", "file:///etc/hosts", true},
+		{"path-abempty empty reg-name with port is valid RFC 3986", "https://:443/return", true},
+		{"path-abempty empty reg-name with empty port is valid RFC 3986", "https://:/return", true},
 		{"path-absolute root only", "com.example.app:/", true},
 		{"path-absolute with empty later segment", "com.example.app:/a//b", true},
 		{"path-rootless", "urn:isbn:0451450523", true},

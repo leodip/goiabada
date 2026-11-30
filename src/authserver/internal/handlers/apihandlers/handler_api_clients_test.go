@@ -1547,6 +1547,36 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "Invalid redirect URI: https://[v1.x]/cb",
 		},
 		{
+			// RFC 9110 sections 4.2.1 and 4.2.2 require a non-empty host identifier on http and
+			// https URIs; port-only authorities fail the host requirement before the loopback check.
+			name:            "an https URI with a port and no hostname",
+			body:            redirectURIsBody(t, []string{"https://:443/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return",
+		},
+		{
+			name:            "an https URI with a bare port colon and no hostname",
+			body:            redirectURIsBody(t, []string{"https://:/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:/return",
+		},
+		{
+			name:            "an http URI with a port and no hostname fails the host check before loopback",
+			body:            redirectURIsBody(t, []string{"http://:80/return"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): http://:80/return",
+		},
+		{
+			// A stored port-only URI receives no sign-in redirect and gets no save-back exception:
+			// carrying it back fails with the existing host refusal before any transaction opens.
+			name: "a stored https URI with a port and no hostname, carried back by the save",
+			body: redirectURIsBody(t,
+				[]string{"https://replacement.example.com/cb", "https://:443/return"},
+				[]string{"https://:443/return", "https://retired.example.com/cb"}),
+			wantCode:        "handler.client_redirect_uris.not_absolute",
+			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return",
+		},
+		{
 			name:            "an https URI carrying a user name and password",
 			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.userinfo",
@@ -1954,5 +1984,62 @@ func TestHandleClientRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
 		assert.Equal(t, "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]", description)
 		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+// Removing or replacing a stored port-only HTTP(S) redirect URI permits the save, while carrying
+// it back is refused above.
+func TestHandleClientRedirectURIsPut_StoredPortOnlyURIResolvedByRemovalOrReplacement(t *testing.T) {
+	t.Run("removing the stored port-only entry permits the save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database,
+			record.RedirectURI{ID: 11, ClientID: 7, URI: "https://:443/return"},
+			record.RedirectURI{ID: 12, ClientID: 7, URI: "https://keep.example.com/cb"},
+		)
+		database.On("DeleteRedirectURI", mock.Anything, clientUpdateTx, int64(11)).Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://keep.example.com/cb"},
+				[]string{"https://:443/return", "https://keep.example.com/cb"})))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNotAttemptedOnClientDatabase(t, database, "CreateRedirectURI")
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("replacing the stored port-only entry permits the save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database,
+			record.RedirectURI{ID: 11, ClientID: 7, URI: "https://:443/return"},
+		)
+		database.On("DeleteRedirectURI", mock.Anything, clientUpdateTx, int64(11)).Return(nil).Once()
+		var created []string
+		database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.RedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://app.example.com:443/return"},
+				[]string{"https://:443/return"})))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://app.example.com:443/return"}, created)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
 	})
 }

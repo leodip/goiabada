@@ -433,6 +433,33 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "an http or https URI must name a host): https:///evil.example/bye",
 		},
 		{
+			name:            "an https URI with a port and no hostname",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://:443/return"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",
+			wantDescription: "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return",
+		},
+		{
+			name:            "an https URI with a bare port colon and no hostname",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://:/return"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",
+			wantDescription: "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:/return",
+		},
+		{
+			name:            "an http URI with a port and no hostname fails the host check before loopback",
+			body:            postLogoutRedirectURIsBody(t, []string{"http://:80/return"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",
+			wantDescription: "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): http://:80/return",
+		},
+		{
+			// A stored port-only URI receives no sign-out redirect and gets no save-back exception.
+			name: "a stored https URI with a port and no hostname, carried back by the save",
+			body: postLogoutRedirectURIsBody(t,
+				[]string{"https://replacement.example.com/bye", "https://:443/return"},
+				[]string{"https://:443/return", "https://retired.example.com/bye"}),
+			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",
+			wantDescription: "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return",
+		},
+		{
 			// url.Parse validates no escape in an opaque URI, so only the absolute-URI rule
 			// refuses this one.
 			name:            "a malformed percent-escape in a custom scheme",
@@ -801,5 +828,58 @@ func TestHandleClientPostLogoutRedirectURIsPut_SaveBackAndExactText(t *testing.T
 		assert.Equal(t, "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/bye[bad]", description)
 		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+// Removing or replacing a stored port-only HTTP(S) sign-out redirect URI permits the save, while
+// carrying it back is refused above.
+func TestHandleClientPostLogoutRedirectURIsPut_StoredPortOnlyURIResolvedByRemovalOrReplacement(t *testing.T) {
+	t.Run("removing the stored port-only entry permits the save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database,
+			record.PostLogoutRedirectURI{ID: 11, ClientID: 7, URI: "https://:443/return"},
+			record.PostLogoutRedirectURI{ID: 12, ClientID: 7, URI: "https://keep.example.com/bye"},
+		)
+		database.On("DeletePostLogoutRedirectURI", mock.Anything, clientUpdateTx, int64(11)).Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedPostLogoutRedirectURIs, mock.Anything).Return().Once()
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"https://keep.example.com/bye"},
+			[]string{"https://:443/return", "https://keep.example.com/bye"}))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNotAttemptedOnClientDatabase(t, database, "CreatePostLogoutRedirectURI")
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("replacing the stored port-only entry permits the save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database,
+			record.PostLogoutRedirectURI{ID: 11, ClientID: 7, URI: "https://:443/return"},
+		)
+		database.On("DeletePostLogoutRedirectURI", mock.Anything, clientUpdateTx, int64(11)).Return(nil).Once()
+		var created []string
+		database.On("CreatePostLogoutRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.PostLogoutRedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedPostLogoutRedirectURIs, mock.Anything).Return().Once()
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"https://app.example.com:443/return"},
+			[]string{"https://:443/return"}))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://app.example.com:443/return"}, created)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
 	})
 }

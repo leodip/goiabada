@@ -27,11 +27,12 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		// KEEP THESE. The hostless rows are the conformance boundary of the empty-host rule
 		// below, not decoration: RFC 8252 section 7.1's complete example of a native-app
 		// redirect URI is "com.example.app:/oauth2redirect/example-provider", one slash and
-		// no authority. Anyone "simplifying" that rule into a bare u.Host == "" test refuses
+		// no authority. Anyone "simplifying" that rule into a bare u.Hostname() == "" test refuses
 		// every one of these and breaks every native and MCP client. These rows are the only
 		// thing that catches it mechanically.
 		{"myapp://callback", true},
 		{"myapp:/cb", true},
+		{"myapp://:8080/cb", true},
 		{"com.example.app:/oauth", true},
 		{"org.example.app.oauth://redirect", true},
 
@@ -72,6 +73,14 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		{`http:\\evil.example\cb`, false},
 		{`http:\/evil.example/cb`, false},
 		{`https:\\evil.example\cb`, false},
+
+		// http and https with a port (or bare port colon) and no hostname. Go sets Host to ":443",
+		// ":" or ":80" while Hostname() is empty; RFC 9110 sections 4.2.1 and 4.2.2 require a
+		// non-empty host identifier on http and https URIs.
+		{"https://:443/return", false},
+		{"https://:/return", false},
+		{"http://:80/return", false},
+		{"HTTPS://:443/return", false},
 
 		// the same family with the scheme cased. url.Parse lowercases the scheme, so these
 		// reach the rule as "http" and "https"; an implementation comparing the raw scheme
