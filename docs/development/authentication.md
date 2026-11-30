@@ -349,9 +349,10 @@ session and revokes that client's session-bound grants from it (#135 decision 9)
   (including an unexpired hint whose session is already gone) is parked in `parked_requests` via
   `parkedrequest.Park` under `parkedrequest.EndpointLogout` for five minutes, holding only the five
   parameters `/auth/logout` reads (`id_token_hint`, `client_id`, `post_logout_redirect_uri`,
-  `state`, `ui_locales`) with its query-beats-body reading, an empty `state=` kept apart from an
+  `state`, `ui_locales`) with its query-then-body reading (a non-empty query value wins, and an
+  empty query value falls back to a non-empty form value), an empty `state=` kept apart from an
   absent one, and an encrypted hint still encrypted, and answered `303 See Other` to
-  `/auth/logout?request_handle=…` with `Cache-Control: no-store`. A failing hint keeps the `303` to
+  `<baseURL>/auth/logout?request_handle=…` with `Cache-Control: no-store`. A failing hint keeps the `303` to
   `/auth/logout` without `id_token_hint` and `client_id`; a session/user lookup or park failure
   answers 500. `HandleLogoutGet` consumes the handle via `parkedrequest.Consume` for
   `EndpointLogout`, restores the five parameters before refining `ui_locales` and checking the hint

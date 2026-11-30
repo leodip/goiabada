@@ -229,14 +229,19 @@ func (w *Worker) reapRateLimitCounters(ctx context.Context) {
 
 // reapParkedRequests deletes parked requests whose expires_at has passed.
 //
-// It is the second sweep that runs outside the claim, for the reason the first one does. A POST to
-// /auth/authorize (and, with #948, /auth/logout) writes a row before anything else,
-// and the admission rate limiters bound how fast one address may spend those rows only while the
-// rate limiter switch is on, so with it off an unauthenticated caller can still produce them as
-// fast as it can send requests, each as large as the request it sent (#504, #948). A request stops
-// being consumable after five minutes (parkedrequest.Lifetime), and on the twelve hour claim the
-// row would go on EXISTING for up to twelve. Every five minutes keeps the physical bound within one
-// poll of the logical one, the relationship #266 decision 19 argued for browser sessions.
+// It is the second sweep that runs outside the claim, for the reason the first one does. Each
+// endpoint writes a row for every accepted POST that passes its admission checks: POST
+// /auth/authorize parks once its address and response-mode validation succeeds
+// (AuthorizationParking.Run, open to any unauthenticated caller that knows a real client and
+// redirect URI), and POST /auth/logout parks once its id_token_hint passes classification without
+// browser-session comparison (HandleLogoutPost, open to any holder of a valid ID token). The
+// admission rate limiters bound how fast one address may spend those rows only while the rate
+// limiter switch is on, so with it off a caller that can pass either gate can produce rows as fast
+// as it can send requests, each holding the stored parameters of the request (#504, #948). A
+// request stops being consumable after five minutes (parkedrequest.Lifetime), and on the twelve
+// hour claim the row would go on EXISTING for up to twelve. Every five minutes keeps the physical
+// bound within one poll of the logical one, the relationship #266 decision 19 argued for browser
+// sessions.
 //
 // Single-flight is given up on the same terms: the delete is idempotent and keyed on an indexed
 // column. Do not move this call into performTask (#437, #948).

@@ -30,9 +30,10 @@ import (
 // binding without the hint, and one that passes is parked under a one-time handle and answered with
 // a 303 to GET /auth/logout?request_handle=…. When the POST was a top-level form submission, the
 // browser sends its SameSite=Lax session cookie on that GET, where the handler checks the hint in
-// full against the browser's session and asks the End-User when the hint names another session. So
-// a cross-site POST carrying someone else's valid ID token ends at the consent page, the same
-// outcome as a plain link to /auth/logout.
+// full against the browser's session: if the browser holds a different live session, the handler
+// asks the End-User at the consent page; if the browser is not signed in (or the GET arrived
+// without the cookie from a cross-site script or embedded frame), the sign-out still leaves the
+// browser's session and any sign-ins in progress alone (#948 decisions 3 and 6).
 //
 // POST only. Everything the origin check refuses is a POST here in practice, and confining it means
 // the form parse below happens on one path and one method rather than on requests that have no

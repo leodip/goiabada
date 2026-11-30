@@ -194,7 +194,7 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
 
 ## Endpoints that write a row per request
 
-Every request to `/auth/authorize` that names a real client and redirect URI writes a row to the database, and anyone can send them. Every `POST /auth/logout` carrying an `id_token_hint` that passes validation writes a row too, and any account holder has an ID token. With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the built-in `authorize` and `logout` limits bound how fast one IP address can do that. If you turned it off, rate-limit `/auth/authorize` and `POST /auth/logout` in Nginx instead. See [Rate limits](/reference/environment-variables/#rate-limits).
+`/auth/authorize` can write a row to the database for each accepted request, and anyone who knows a client and redirect URI can send them. `POST /auth/logout` can write a row for each accepted request carrying a valid `id_token_hint`, and any account holder has an ID token. With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the built-in `authorize` and `logout` limits bound how fast one IP address can do that. If you turned it off, rate-limit `/auth/authorize` and `POST /auth/logout` in Nginx instead. See [Rate limits](/reference/environment-variables/#rate-limits).
 
 ## Next steps
 

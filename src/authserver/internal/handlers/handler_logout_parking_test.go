@@ -61,7 +61,7 @@ func TestHandleLogoutPost_ParksConfirmedHintAndRedirectsToGet(t *testing.T) {
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	logoutTokens := &recordingLogoutTokens{}
 
-	handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens)
+	handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
 
 	// Even when the request carries a DIFFERENT browser session on its context, the POST checks the
 	// hint without comparing it to the browser's session; that comparison runs on the redirected GET.
@@ -95,7 +95,7 @@ func TestHandleLogoutPost_ParksConfirmedHintAndRedirectsToGet(t *testing.T) {
 	assert.Empty(t, rr.Header().Values("Set-Cookie"))
 
 	location := mustParseURL(t, rr.Header().Get("Location"))
-	assert.Equal(t, "/auth/logout", location.Path)
+	assert.Equal(t, testBaseURL+"/auth/logout", location.Scheme+"://"+location.Host+location.Path)
 	require.Len(t, location.Query(), 1, "the redirect carries only request_handle")
 	handle := location.Query().Get(parkedrequest.HandleParameter)
 	assert.True(t, parkedrequest.IsWellFormedHandle(handle))
@@ -134,7 +134,7 @@ func TestHandleLogoutPost_UnexpiredHintWithGoneSessionIsStillParked(t *testing.T
 	tokenParser := handlersmocks.NewTokenParser(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+	handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 	req := hintedRequest(t, http.MethodPost, url.Values{"id_token_hint": {hintedToken}}, "")
 	rr := httptest.NewRecorder()
@@ -159,14 +159,14 @@ func TestHandleLogoutPost_UnexpiredHintWithGoneSessionIsStillParked(t *testing.T
 }
 
 func TestHandleLogoutPost_ParkedParameterRules(t *testing.T) {
-	t.Run("query value beats body value for all five parameters", func(t *testing.T) {
+	t.Run("non-empty query value beats body value for all five parameters", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		httpSession := sessionstoremocks.NewStore(t)
 		database := datamocks.NewDatabase(t)
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		query := url.Values{
 			"id_token_hint":            {hintedToken},
@@ -227,7 +227,7 @@ func TestHandleLogoutPost_ParkedParameterRules(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				form := url.Values{"id_token_hint": {hintedToken}}
 				if tc.sendState {
@@ -265,7 +265,7 @@ func TestHandleLogoutPost_ParkedParameterRules(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		secret := "super-secret-client-key-for-jwe-parking"
 		encryptedSecret, err := testDataCipher.Encrypt(secret)
@@ -314,7 +314,7 @@ func TestHandleLogoutPost_HintFailureAndDatabaseErrors(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		claims := hintedClaims()
 		claims["exp"] = float64(time.Now().UTC().Add(-time.Hour).Unix())
@@ -349,7 +349,7 @@ func TestHandleLogoutPost_HintFailureAndDatabaseErrors(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		stubConfirmedHint(database, tokenParser, hintedClaims())
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), hintedSessionID).
@@ -376,7 +376,7 @@ func TestHandleLogoutPost_HintFailureAndDatabaseErrors(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		client := &record.Client{ID: 11, ClientIdentifier: hintedClientID}
 		tokenParser.On("DecodeAndValidateTokenString", mock.Anything, hintedToken, false).
@@ -408,7 +408,7 @@ func TestHandleLogoutPost_HintFailureAndDatabaseErrors(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		stubConfirmedHint(database, tokenParser, hintedClaims())
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), hintedSessionID).

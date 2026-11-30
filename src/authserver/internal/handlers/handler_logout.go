@@ -81,8 +81,9 @@ type logoutRequestParameters struct {
 	uiLocales             string
 }
 
-// readLogoutParameters reads the five sign-out parameters with the endpoint's query-beats-body
-// precedence, the same extractor the origin-check exemption reads id_token_hint with (#109, #948).
+// readLogoutParameters reads the five sign-out parameters with the endpoint's query-then-body
+// precedence (a non-empty query value wins, and an empty query value falls back to a non-empty form
+// value), the same extractor the origin-check exemption reads id_token_hint with (#109, #948).
 func readLogoutParameters(r *http.Request) logoutRequestParameters {
 	hint, hintPresent := render.LookupQueryOrFormValue(r, "id_token_hint")
 	clientID, clientIDPresent := render.LookupQueryOrFormValue(r, "client_id")
@@ -177,11 +178,13 @@ type logoutTokenSender interface {
 // support the use of the HTTP GET and POST methods", so every parameter is read through
 // render's query-then-form functions, the ones the CSRF middleware reads id_token_hint with.
 //
-// A hinted POST parks its request under a one-time handle and answers 303 See Other to a GET here,
-// where the browser sends its SameSite=Lax session cookie so the server can compare the hint's sid
-// with the browser's session (#948 decision 1). HandleLogoutGet consumes that handle, restores the
-// five stored parameters before choosing the page's language and checking the hint again in full,
-// and answers an unusable handle with the "Do you want to sign out?" page and no return to the app.
+// A hinted POST parks its request under a one-time handle and answers 303 See Other to a GET here;
+// when the POST was a top-level form submission, the browser sends its SameSite=Lax session cookie
+// on that GET so the server can compare the hint's sid with the browser's session (without a
+// cookie, a confirmed hint still leaves the browser's session alone; #948 decisions 1 and 3).
+// HandleLogoutGet consumes that handle, restores the five stored parameters before choosing the
+// page's language and checking the hint again in full, and answers an unusable handle with the
+// "Do you want to sign out?" page and no return to the app.
 func HandleLogoutGet(
 	pageRenderer PageRenderer,
 	httpSession sessionstore.Store,
@@ -392,9 +395,9 @@ func decryptIDTokenHint(ctx context.Context, idTokenHint, clientID string, datab
 	return decryptedToken, nil
 }
 
-// hintState is what classifyIDTokenHint decided about a request's id_token_hint, and it has three
-// values rather than two on purpose. Collapsing "supplied and rejected" into "absent" is what let a
-// detected client_id/aud mismatch go on to authorize a post-logout redirect: the rejected hint
+// hintState is what classifyIDTokenHintParams decided about a request's id_token_hint, and it has
+// three values rather than two on purpose. Collapsing "supplied and rejected" into "absent" is what
+// let a detected client_id/aud mismatch go on to authorize a post-logout redirect: the rejected hint
 // vanished, the unauthenticated client_id beside it survived, and client_id then chose the target.
 // OpenID Connect RP-Initiated Logout 1.0 section 4 forbids that twice over, once as "any operations
 // requiring the information that failed to correctly validate MUST be aborted and the information
@@ -422,9 +425,9 @@ func (h hintState) String() string {
 	}
 }
 
-// hintClassification is classifyIDTokenHint's answer. client and sessionIdentifier are populated for
-// hintConfirmed and left empty otherwise, so a caller that forgets to check the state still cannot
-// scope a teardown or authorize a redirect from a hint that failed to validate.
+// hintClassification is classifyIDTokenHintParams's answer. client and sessionIdentifier are
+// populated for hintConfirmed and left empty otherwise, so a caller that forgets to check the state
+// still cannot scope a teardown or authorize a redirect from a hint that failed to validate.
 type hintClassification struct {
 	state             hintState
 	client            *record.Client
@@ -439,13 +442,13 @@ type hintClassification struct {
 	browserSignedInToHintSession bool
 }
 
-// rejectIDTokenHint is the one answer for a hint classifyIDTokenHint refuses: the record every
+// rejectIDTokenHint is the one answer for a hint classifyIDTokenHintParams refuses: the record every
 // refusal writes, and the classification the caller falls back to a hintless logout on. The gate
 // rides as an attribute rather than inside the message, so the twenty rejections are one greppable
 // message a collector can group and count, and Warn rather than Error because every one of them is
 // a hint refused and handled (#320 decisions 4 and 5).
 //
-// A package function rather than a closure in classifyIDTokenHint, which it was until the review
+// A package function rather than a closure in the classifier, which it was until the review
 // of #320: sloglint reads the attribute keys at a call site only for a function it can name, and a
 // closure has no name to give it. It is registered under custom-funcs in .golangci.yml and in
 // slogSpreadSites in core/guard, which together are what let it spread attrs below.
@@ -457,15 +460,20 @@ func rejectIDTokenHint(ctx context.Context, gate string, args ...any) (hintClass
 	return hintClassification{state: hintRejected}, nil
 }
 
-// classifyIDTokenHint decides whether a request's id_token_hint can be trusted, and returns which of
-// the three states it is in along with the client and session a confirmed hint names.
+// classifyIDTokenHintParams decides whether a request's id_token_hint can be trusted, and returns
+// which of the three states it is in along with the client and session a confirmed hint names.
+// Passing an empty browserSessionIdentifier leaves out the comparison with the browser's session:
+// HandleLogoutPost does this when deciding whether to park a hinted POST, because a cross-site POST
+// arrives without the SameSite=Lax session cookie and the redirected GET runs the full comparison
+// against the browser's session (#948 decision 1).
 //
-// The error return is reserved for the two lookups that decide whether the hint's session may be
-// trusted: the session the hint's sid names, and the user its sub names. Every other failure is a
-// rejection, because a hint the OP cannot confirm is not an error to report, it is a reason to ask
-// the End-User. RP-Initiated Logout 1.0 section 2: "the OP MUST ask the End-User this question if an
-// id_token_hint was not provided or if the supplied ID Token does not belong to the current OP
-// session with the RP and/or currently logged in End-User".
+// The error return is reserved for the three database lookups that decide whether the hint's session
+// may be trusted: a differing browser session (to tell whether it is still live), the session the
+// hint's sid names, and the user its sub names. Every other failure is a rejection, because a hint
+// the OP cannot confirm is not an error to report, it is a reason to ask the End-User. RP-Initiated
+// Logout 1.0 section 2: "the OP MUST ask the End-User this question if an id_token_hint was not
+// provided or if the supplied ID Token does not belong to the current OP session with the RP and/or
+// currently logged in End-User".
 //
 // Three properties are worth stating because losing any of them turns this into a hole rather than a
 // bug.
@@ -489,25 +497,9 @@ func rejectIDTokenHint(ctx context.Context, gate string, args ...any) (hintClass
 // one that skips the consent page. That is the ownership gate at the bottom, and it is the reason the
 // session is now looked up whether or not the hint has expired (#133).
 //
-// settings carries this OP's issuer and session lifetimes, which doLogout reads from the context
-// and passes down, so this helper has no failure of its own to answer when settings are missing
-// (#433, #948 decision 6).
-func classifyIDTokenHint(
-	r *http.Request,
-	settings *record.Settings,
-	database logoutDatabase,
-	tokenParser TokenParser,
-	dataCipher *encryption.DataCipher,
-) (hintClassification, error) {
-	sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-	return classifyIDTokenHintParams(r.Context(), readLogoutParameters(r), sessionIdentifier, settings, database, tokenParser, dataCipher)
-}
-
-// classifyIDTokenHintParams runs the hint classification over params and browserSessionIdentifier.
-// Passing an empty browserSessionIdentifier leaves out the comparison with the browser's session:
-// HandleLogoutPost does this when deciding whether to park a hinted POST, because a cross-site POST
-// arrives without the SameSite=Lax session cookie and the redirected GET runs the full comparison
-// against the browser's session (#948 decision 1).
+// settings carries this OP's issuer and session lifetimes, which doLogout and HandleLogoutPost read
+// from the context and pass down, so this helper has no failure of its own to answer when settings
+// are missing (#433, #948 decision 6).
 func classifyIDTokenHintParams(
 	ctx context.Context,
 	params logoutRequestParameters,
@@ -760,9 +752,9 @@ func classifyIDTokenHintParams(
 // client's offline grants and every other client's grants are untouched.
 //
 // The sid guard this used to open with is gone. Whether the hint names the browser's session is part
-// of whether the hint can be confirmed at all, and classifyIDTokenHint decides that before anything
-// reaches here. It used to be decided here, by returning an error the caller turned into a 500, which
-// is what a user whose session had merely been reaped or replaced saw (#109 decision 11).
+// of whether the hint can be confirmed at all, and classifyIDTokenHintParams decides that before
+// anything reaches here. It used to be decided here, by returning an error the caller turned into a
+// 500, which is what a user whose session had merely been reaped or replaced saw (#109 decision 11).
 //
 // A lookup or delete failure is returned so the caller can surface a 500. A session row that is not
 // there is nothing to tear down rather than a failure, and those two used to be one branch returning
@@ -848,7 +840,7 @@ func sessionLive(settings *record.Settings, userSession *record.UserSession) boo
 // SameSite=Lax session cookie, so it ends nothing and writes nothing to the browser's session (#948
 // decisions 1 and 7). It checks the hint without comparing it to the browser's session and answers
 // in one of three ways: a passing hint is parked under a one-time handle for five minutes and
-// answered 303 See Other to GET /auth/logout?request_handle=… (with Cache-Control: no-store); a
+// answered 303 See Other to baseURL + /auth/logout?request_handle=… (with Cache-Control: no-store); a
 // failing hint keeps the 303 to GET /auth/logout without the hint or client_id; a database failure
 // in the session/user lookups or the park answers 500.
 func HandleLogoutPost(
@@ -859,6 +851,7 @@ func HandleLogoutPost(
 	auditLogger AuditLogger,
 	dataCipher *encryption.DataCipher,
 	logoutTokens logoutTokenSender,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		settings, ok := reqctx.SettingsFrom(r.Context())
@@ -893,7 +886,7 @@ func HandleLogoutPost(
 		}
 
 		w.Header().Set("Cache-Control", "no-store")
-		location := logoutFormPath + "?" + url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
+		location := baseURL + logoutFormPath + "?" + url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
 		http.Redirect(w, r, location, http.StatusSeeOther)
 	}
 }
@@ -930,9 +923,10 @@ func doLogout(
 	hint, err := classifyIDTokenHintParams(r.Context(), params, browserSessionID, settings, database, tokenParser, dataCipher)
 	if err != nil {
 		// Classification propagates a failure instead of rejecting for one narrow reason: a database
-		// fault in either of the two lookups that decide whether the hint's session may be trusted,
-		// the session its sid names and the user its sub names. Everything else is a rejection,
-		// because a hint the OP cannot confirm is a reason to ask rather than an error to report.
+		// fault in any of the three lookups that decide whether the hint's session may be trusted —
+		// a differing browser session (to tell whether it is still live), the session its sid names,
+		// and the user its sub names. Everything else is a rejection, because a hint the OP cannot
+		// confirm is a reason to ask rather than an error to report.
 		pageRenderer.InternalServerError(w, r, err)
 		return
 	}

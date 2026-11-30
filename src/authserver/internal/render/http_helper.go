@@ -334,8 +334,9 @@ func (h *Renderer) EncodeJSON(w http.ResponseWriter, r *http.Request, data inter
 // consent. A second implementation beside this one is how that drift arrives, so there is one
 // implementation and both halves call it.
 
-// QueryOrFormValue returns the value of key from the URL query, falling back to the
-// form body. It cannot distinguish an absent parameter from one supplied empty: both are "".
+// QueryOrFormValue returns the value of key from the URL query when non-empty, falling back to the
+// form body when absent or empty. It cannot distinguish an absent parameter from one supplied
+// empty: both are "".
 func QueryOrFormValue(r *http.Request, key string) string {
 	value := r.URL.Query().Get(key)
 	if len(value) == 0 {
@@ -355,10 +356,10 @@ func QueryOrFormValue(r *http.Request, key string) string {
 // did (#109).
 //
 // The value comes from QueryOrFormValue rather than being re-derived, so the
-// query-beats-body precedence cannot drift between the two helpers. Presence is only
-// consulted when that value is empty, and r.PostForm is populated by then: an empty
-// query value is exactly the case where the legacy helper falls through to r.FormValue,
-// which parses the body.
+// query-then-body precedence (non-empty query wins, empty query falls back to a non-empty form
+// value) cannot drift between the two helpers. Presence is only consulted when that value is empty,
+// and r.PostForm is populated by then: an empty query value is exactly the case where
+// QueryOrFormValue falls through to r.FormValue, which parses the body.
 func LookupQueryOrFormValue(r *http.Request, key string) (string, bool) {
 	value := QueryOrFormValue(r, key)
 	if len(value) > 0 {

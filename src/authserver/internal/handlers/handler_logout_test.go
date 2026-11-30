@@ -1414,7 +1414,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := withSessionIdentifier(logoutPostRequest(t, url.Values{}), "test-session")
 		rr := httptest.NewRecorder()
@@ -1460,7 +1460,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := withSessionIdentifier(logoutPostRequest(t, url.Values{
 			"post_logout_redirect_uri": {"https://example.com/out?state=registered&lang=en"},
@@ -1520,7 +1520,7 @@ func TestHandleLogoutPost(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				req := withSessionIdentifier(logoutPostRequest(t, url.Values{
 					"post_logout_redirect_uri": {target},
@@ -1907,7 +1907,7 @@ func TestHandleLogoutPost(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				redirectURI := tc.redirectURI
 				if redirectURI == "" {
@@ -1998,7 +1998,7 @@ func TestHandleLogoutPost(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				req := withSessionIdentifier(logoutPostRequest(t, url.Values{}), "test-session")
 				rr := httptest.NewRecorder()
@@ -2051,7 +2051,7 @@ func TestHandleLogoutPost(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				req := logoutPostRequest(t, url.Values{})
 				if tc.sessionIdentifier != "" {
@@ -2091,7 +2091,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := logoutPostRequest(t, url.Values{"ui_locales": {"pt-BR"}})
 		rr := httptest.NewRecorder()
@@ -2122,7 +2122,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := hintedRequest(t, http.MethodPost, url.Values{
 			"id_token_hint": {hintedToken},
@@ -2167,7 +2167,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		// Rejected at the client_id gate, which refuses before any lookup: the parameter names a
 		// different client from the aud the hint is signed over.
@@ -2228,7 +2228,7 @@ func TestHandleLogoutPost(t *testing.T) {
 				tokenParser := handlersmocks.NewTokenParser(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
-				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+				handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 				form := url.Values{"id_token_hint": {hintedToken}, "client_id": {"another_client"}}
 				if tc.present {
@@ -2260,7 +2260,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := logoutPostRequest(t, url.Values{})
 		rr := httptest.NewRecorder()
@@ -2290,7 +2290,7 @@ func TestHandleLogoutPost(t *testing.T) {
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{})
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, testBaseURL)
 
 		req := logoutPostRequest(t, url.Values{})
 		rr := httptest.NewRecorder()
@@ -3193,14 +3193,15 @@ func TestClassifyIDTokenHint(t *testing.T) {
 			}
 			stubDB(database)
 
-			got, err := classifyIDTokenHint(req, &record.Settings{
+			browserSessionID, _ := reqctx.SessionIdentifierFrom(req.Context())
+			got, err := classifyIDTokenHintParams(req.Context(), readLogoutParameters(req), browserSessionID, &record.Settings{
 				Issuer:                          theIssuer,
 				UserSessionIdleTimeoutInSeconds: 7200,
 				UserSessionMaxLifetimeInSeconds: 86400,
 			}, database, tokenParser, testDataCipher)
 
 			if tc.wantErr {
-				require.Error(t, err, "a database failure in either lookup that decides whether the hint's session may be trusted must propagate")
+				require.Error(t, err, "a database failure in a session or user lookup that decides whether the hint's session may be trusted must propagate")
 			} else {
 				require.NoError(t, err)
 			}

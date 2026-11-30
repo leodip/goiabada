@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -20,7 +21,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/config"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/routing"
 	"github.com/stretchr/testify/assert"
@@ -163,11 +166,20 @@ func TestLogoutRateLimiter_MountedChain(t *testing.T) {
 		assertRefused(t, env.serve(logoutCrossSitePost("id_token_hint=not-a-jwt", clientA)), logoutWindow, shapeBrowser)
 
 		// Even while POST /auth/logout is refusing this IP with 429, GET /auth/logout (bare, with
-		// a handle, or with a hint) and GET /auth/logout/declined keep answering normally.
+		// a well-formed unknown handle exercising the parked-request lookup, or with a hint) and
+		// GET /auth/logout/declined keep answering normally.
+		unknownHandle := strings.Repeat("A", 43)
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(env.database, tx)
+		env.database.On("GetParkedRequestByEndpointAndHandleHash",
+			mock.Anything, tx, string(parkedrequest.EndpointLogout), hashutil.HashString(unknownHandle), mock.Anything).
+			Return((*record.ParkedRequest)(nil), nil).Once()
+
 		assert.Equal(t, http.StatusOK, env.serve(logoutGet("/auth/logout", clientA)).Code)
-		assert.Equal(t, http.StatusOK, env.serve(logoutGet("/auth/logout?request_handle=unknown", clientA)).Code)
+		assert.Equal(t, http.StatusOK, env.serve(logoutGet("/auth/logout?request_handle="+unknownHandle, clientA)).Code)
 		assert.Equal(t, http.StatusOK, env.serve(logoutGet("/auth/logout?id_token_hint=not-a-jwt", clientA)).Code)
 		assert.Equal(t, http.StatusOK, env.serve(logoutGet("/auth/logout/declined", clientA)).Code)
+		env.database.AssertExpectations(t)
 	})
 
 	t.Run("with the rate limiter switch off, POST /auth/logout is not limited", func(t *testing.T) {
@@ -184,6 +196,7 @@ func TestLogoutRateLimiter_MountedChain(t *testing.T) {
 
 type logoutRateLimitEnv struct {
 	server       *Server
+	database     *datamocks.Database
 	validIDToken string
 	parked       *atomic.Int64
 
@@ -214,6 +227,11 @@ func (e *logoutRateLimitEnv) rateLimitAuditEvents() []map[string]any {
 
 func newLogoutRateLimitEnv(t *testing.T, rateLimiterEnabled bool) *logoutRateLimitEnv {
 	t.Helper()
+	return newLogoutRouteEnv(t, routesTestIssuer, rateLimiterEnabled)
+}
+
+func newLogoutRouteEnv(t *testing.T, baseURL string, rateLimiterEnabled bool) *logoutRateLimitEnv {
+	t.Helper()
 
 	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -223,7 +241,7 @@ func newLogoutRateLimitEnv(t *testing.T, rateLimiterEnabled bool) *logoutRateLim
 
 	now := time.Now().UTC()
 	idToken := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-		"iss": routesTestIssuer,
+		"iss": baseURL,
 		"sub": routesTestSubject,
 		"aud": routesTestClientID,
 		"sid": "logout-rate-limit-sid",
@@ -235,6 +253,7 @@ func newLogoutRateLimitEnv(t *testing.T, rateLimiterEnabled bool) *logoutRateLim
 	require.NoError(t, err)
 
 	settings := routesTestSettings()
+	settings.Issuer = baseURL
 	settings.AuditLogsInDatabaseEnabled = true
 
 	database := datamocks.NewDatabase(t)
@@ -250,10 +269,9 @@ func newLogoutRateLimitEnv(t *testing.T, rateLimiterEnabled bool) *logoutRateLim
 	database.On("ClientHasLogo", mock.Anything, mock.Anything, int64(1)).Return(false, nil).Maybe()
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "logout-rate-limit-sid").
 		Return((*record.UserSession)(nil), nil).Maybe()
-	database.On("ConsumeParkedRequest", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return((*record.ParkedRequest)(nil), nil).Maybe()
 
 	env := &logoutRateLimitEnv{
+		database:     database,
 		validIDToken: signedToken,
 		parked:       &atomic.Int64{},
 	}
@@ -268,7 +286,7 @@ func newLogoutRateLimitEnv(t *testing.T, rateLimiterEnabled bool) *logoutRateLim
 		}).Return(nil).Maybe()
 
 	cfg := &config.Config{}
-	cfg.AuthServer.BaseURL = routesTestIssuer
+	cfg.AuthServer.BaseURL = baseURL
 	cfg.AuthServer.RateLimiterEnabled = rateLimiterEnabled
 	cfg.AuthServer.ProfilePictureMaxSizeBytes = testProfilePictureMaxSizeBytes
 

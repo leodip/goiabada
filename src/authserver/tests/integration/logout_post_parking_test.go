@@ -19,8 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// parkedLogoutHandle asserts that resp is a 303 See Other to /auth/logout?request_handle=<handle>
-// with Cache-Control: no-store and returns the parsed handle and full follow-up URL.
+// parkedLogoutHandle asserts that resp is a 303 See Other to
+// <AuthServer.BaseURL>/auth/logout?request_handle=<handle> with Cache-Control: no-store and
+// returns the parsed handle and full follow-up URL.
 func parkedLogoutHandle(t *testing.T, resp *http.Response) (handle string, followURL string) {
 	t.Helper()
 	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
@@ -29,16 +30,12 @@ func parkedLogoutHandle(t *testing.T, resp *http.Response) (handle string, follo
 	rawLoc := resp.Header.Get("Location")
 	loc, err := url.Parse(rawLoc)
 	require.NoError(t, err)
-	assert.Equal(t, "/auth/logout", loc.Path)
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/auth/logout", loc.Scheme+"://"+loc.Host+loc.Path)
 	require.Len(t, loc.Query(), 1, "the 303 carries only the handle, never the hint: %q", rawLoc)
 	handle = loc.Query().Get(parkedrequest.HandleParameter)
 	require.True(t, parkedrequest.IsWellFormedHandle(handle), "handle must be well-formed: %q", handle)
 
-	base, err := url.Parse(appConfig.AuthServer.BaseURL)
-	require.NoError(t, err)
-	resolved, err := base.Parse(rawLoc)
-	require.NoError(t, err)
-	return handle, resolved.String()
+	return handle, loc.String()
 }
 
 // assertNoSessionCookieDeleted asserts that resp carries no Set-Cookie deleting the auth server's
@@ -143,10 +140,11 @@ func TestLogout_CrossOriginPost_AnotherSessionsHint_AsksVisitorAndKeepsSession(t
 }
 
 // TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint verifies #948 decision 2 end to
-// end against the mounted route: query beats body for every parameter, an empty state stays distinct
-// from an absent state across the parking hop, and an encrypted hint stays encrypted in the table.
+// end against the mounted route: a non-empty query value beats the body for every parameter, an
+// empty query value falls back to a non-empty body value, an empty state stays distinct from an
+// absent state across the parking hop, and an encrypted hint stays encrypted in the table.
 func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testing.T) {
-	t.Run("query beats body", func(t *testing.T) {
+	t.Run("non-empty query beats body", func(t *testing.T) {
 		grant := createOfflineGrant(t)
 		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
 		queryState := "state-from-query"
@@ -185,6 +183,54 @@ func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testin
 		require.NoError(t, err)
 		assert.Equal(t, grant.signOutRedirectURI, loc.Scheme+"://"+loc.Host+loc.Path)
 		assert.Equal(t, queryState, loc.Query().Get("state"))
+	})
+
+	t.Run("empty query state falls back to non-empty body state", func(t *testing.T) {
+		grant := createOfflineGrant(t)
+		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+		bodyState := "state-from-body-fallback"
+
+		query := url.Values{
+			"state": {""},
+		}
+		body := url.Values{
+			"id_token_hint":            {idToken},
+			"client_id":                {grant.client.ClientIdentifier},
+			"post_logout_redirect_uri": {grant.signOutRedirectURI},
+			"state":                    {bodyState},
+		}
+
+		req, err := http.NewRequest(http.MethodPost,
+			appConfig.AuthServer.BaseURL+"/auth/logout?"+query.Encode(),
+			strings.NewReader(body.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "https://relying-party.example")
+
+		postResp, err := createHTTPClient(t).Do(req)
+		require.NoError(t, err)
+		handle, handleURL := parkedLogoutHandle(t, postResp)
+		_ = postResp.Body.Close()
+
+		// Inspect the parked row before the GET consumes it: the empty query state must have
+		// fallen back to the non-empty body state.
+		row, err := database.GetParkedRequestByEndpointAndHandleHash(
+			context.Background(), nil, string(parkedrequest.EndpointLogout), hashutil.HashString(handle), time.Now().UTC())
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		parkedForm, err := url.ParseQuery(row.RequestForm)
+		require.NoError(t, err)
+		assert.Equal(t, bodyState, parkedForm.Get("state"))
+
+		getResp, err := grant.httpClient.Get(handleURL)
+		require.NoError(t, err)
+		defer func() { _ = getResp.Body.Close() }()
+
+		require.Equal(t, http.StatusFound, getResp.StatusCode)
+		loc, err := url.Parse(getResp.Header.Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, grant.signOutRedirectURI, loc.Scheme+"://"+loc.Host+loc.Path)
+		assert.Equal(t, bodyState, loc.Query().Get("state"))
 	})
 
 	t.Run("empty state stays apart from absent state", func(t *testing.T) {

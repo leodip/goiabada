@@ -4,10 +4,11 @@
 //
 // A cross-site POST arrives without the browser's SameSite=Lax session cookie, so the POST cannot
 // see whose browser it is and must not touch the browser's own session. The POST therefore parks
-// the request here under its endpoint and answers with a 303 redirect to a GET. That GET is a
-// top-level safe navigation and does carry the cookie, so it consumes the request for its own
-// endpoint and runs from what the row held. A handle parked by one endpoint is never found or
-// consumed by another.
+// the request here under its endpoint and answers with a 303 redirect to a GET. When the POST was
+// a top-level form submission, that redirected GET is a top-level safe navigation and carries the
+// cookie (a cross-site script or embedded frame still arrives without it); either way, the GET
+// consumes the request for its own endpoint and runs from what the row held. A handle parked by
+// one endpoint is never found or consumed by another.
 //
 // It is an application service in the shape #387 gave the others: it takes no http.ResponseWriter,
 // *http.Request, template data or status code, and it imports no handler package. Which
