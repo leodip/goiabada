@@ -637,3 +637,113 @@ func TestAPIClientRedirectURIsPut_AStoredPlainHTTPURIBlocksTheSaveUntilRemoved(t
 	require.Equal(t, http.StatusOK, resp.StatusCode, "the save that removes the http URI must go through")
 	assert.ElementsMatch(t, removed, readRedirectURIs(t, accessToken, client.ID))
 }
+
+// Stored rows breaking each new rule (userinfo, invalid_syntax, reserved_query_parameter, and a
+// trailing U+00A0 space) can be carried back unchanged while adding a valid URI, cannot be added
+// fresh or smuggled through expectedRedirectURIs, and a trailing U+00A0 row sent corrected is
+// replaced in one save. A stored plain-http row with userinfo still blocks the save as
+// insecure_http without repeating the URI or password (#712 decisions 6, 8, 16, 19 and 20).
+func TestAPIClientRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+	client := newRedirectURIsClient(t, "redir-saveback-")
+	baseURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/redirect-uris"
+
+	const (
+		storedUserinfo = "https://alice:s3cr3t@app.example.com/cb"
+		storedSyntax   = "https://app.example.com/cb[bad]"
+		storedReserved = "https://app.example.com/cb?state=fixed"
+		storedNBSP     = "https://app.example.com/cb\u00a0"
+		addedValid     = "https://added.example.com/cb?mystate=1"
+	)
+	initial := []string{storedUserinfo, storedSyntax, storedReserved, storedNBSP}
+	for _, uri := range initial {
+		require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{ClientID: client.ID, URI: uri}))
+	}
+	loaded := readRedirectURIs(t, accessToken, client.ID)
+	require.ElementsMatch(t, initial, loaded)
+
+	// Carry every stored rule-breaking row back verbatim while adding a valid URI: 200 OK and each
+	// stored row survives byte for byte (including the trailing U+00A0).
+	withAdded := append(append([]string{}, loaded...), addedValid)
+	resp := makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
+		RedirectURIs:         withAdded,
+		ExpectedRedirectURIs: loaded,
+	})
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	afterAdd := readRedirectURIs(t, accessToken, client.ID)
+	assert.ElementsMatch(t, withAdded, afterAdd)
+
+	// Trying to add a new rule-breaking URI not in expectedRedirectURIs is refused 400 and leaves
+	// the stored list untouched.
+	resp = makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
+		RedirectURIs:         append(append([]string{}, afterAdd...), "https://new.example.com/cb?code=1"),
+		ExpectedRedirectURIs: afterAdd,
+	})
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, "handler.client_redirect_uris.reserved_query_parameter", body["error_code"])
+	assert.ElementsMatch(t, afterAdd, readRedirectURIs(t, accessToken, client.ID))
+
+	// Naming a rule-breaking URI in expectedRedirectURIs that is not stored answers 409 and writes
+	// nothing, and omitting a stored row while carrying others back answers 409 too.
+	for _, tc := range []struct {
+		name     string
+		wanted   []string
+		expected []string
+	}{
+		{
+			name:     "extra rule-breaking URI named in expected",
+			wanted:   append(append([]string{}, afterAdd...), "https://smuggled.example.com/cb[bad]"),
+			expected: append(append([]string{}, afterAdd...), "https://smuggled.example.com/cb[bad]"),
+		},
+		{
+			name:     "expected omits a stored row",
+			wanted:   []string{storedSyntax, addedValid},
+			expected: []string{storedSyntax, addedValid},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conflictResp := makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
+				RedirectURIs:         tc.wanted,
+				ExpectedRedirectURIs: tc.expected,
+			})
+			var errBody map[string]any
+			require.NoError(t, json.NewDecoder(conflictResp.Body).Decode(&errBody))
+			_ = conflictResp.Body.Close()
+			assert.Equal(t, http.StatusConflict, conflictResp.StatusCode)
+			assert.Equal(t, "CONCURRENT_UPDATE", errBody["error_code"])
+			assert.ElementsMatch(t, afterAdd, readRedirectURIs(t, accessToken, client.ID))
+		})
+	}
+
+	// Sending the trailing-U+00A0 row corrected without its trailing space replaces it in one save.
+	corrected := []string{storedUserinfo, storedSyntax, storedReserved, "https://app.example.com/cb", addedValid}
+	resp = makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
+		RedirectURIs:         corrected,
+		ExpectedRedirectURIs: afterAdd,
+	})
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.ElementsMatch(t, corrected, readRedirectURIs(t, accessToken, client.ID))
+
+	// A stored plain-http row off loopback that also carries userinfo skips userinfo when carried
+	// back and hits insecure_http without repeating the URI or password.
+	const storedHTTPUserinfo = "http://alice:s3cr3t@intranet.example.com/cb"
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{ClientID: client.ID, URI: storedHTTPUserinfo}))
+	withHTTP := readRedirectURIs(t, accessToken, client.ID)
+	resp = makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
+		RedirectURIs:         withHTTP,
+		ExpectedRedirectURIs: withHTTP,
+	})
+	var httpBody map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&httpBody))
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, "handler.client_redirect_uris.insecure_http", httpBody["error_code"])
+	assert.Equal(t, "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).", httpBody["error_description"])
+	assert.NotContains(t, httpBody["error_description"], "s3cr3t")
+	assert.NotContains(t, httpBody["error_description"], "intranet.example.com")
+}

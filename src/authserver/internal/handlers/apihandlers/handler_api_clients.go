@@ -1359,7 +1359,7 @@ func HandleClientRedirectURIsPut(
 		}
 		expected := expectedURIList(req.ExpectedRedirectURIs)
 
-		normalized, refusal := normalizeURIList(req.RedirectURIs, redirectURIRefusals)
+		normalized, carriedBackPass, refusal := normalizeURIList(req.RedirectURIs, req.ExpectedRedirectURIs, urlmatch.RedirectURIListRedirect, redirectURIRefusals)
 		if refusal != nil {
 			writeValidationError(w, r, refusal)
 			return
@@ -1370,7 +1370,8 @@ func HandleClientRedirectURIsPut(
 			return
 		}
 
-		redirectURIKey := func(ru record.RedirectURI) string { return strings.TrimSpace(ru.URI) }
+		redirectURITrimmedKey := func(ru record.RedirectURI) string { return strings.TrimSpace(ru.URI) }
+		redirectURIExactKey := func(ru record.RedirectURI) string { return ru.URI }
 		redirectURIID := func(ru record.RedirectURI) int64 { return ru.ID }
 
 		// One transaction, so a failure part way through commits nothing and the 500 is true: an
@@ -1388,11 +1389,11 @@ func HandleClientRedirectURIsPut(
 			if loadErr := database.ClientLoadRedirectURIs(r.Context(), tx, client); loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client redirect URIs before update")
 			}
-			if !sameSet(client.RedirectURIs, redirectURIKey, expected) {
+			if !sameSet(client.RedirectURIs, redirectURITrimmedKey, expected) || !allStoredExact(client.RedirectURIs, redirectURIExactKey, carriedBackPass) {
 				return errListChanged
 			}
 
-			insert, remove := replaceSet(client.RedirectURIs, redirectURIKey, redirectURIID, normalized)
+			insert, remove := replaceSet(client.RedirectURIs, redirectURIExactKey, redirectURIID, normalized)
 			for _, rid := range remove {
 				if deleteErr := database.DeleteRedirectURI(r.Context(), tx, rid); deleteErr != nil {
 					return errs.Wrapf(deleteErr, "database error deleting redirect URI %d", rid)

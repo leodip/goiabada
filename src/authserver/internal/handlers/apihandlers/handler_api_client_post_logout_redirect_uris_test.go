@@ -25,8 +25,9 @@ import (
 )
 
 // PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris saves a client's sign-out redirect URIs
-// under exactly the rules of its redirect URI save (#147 decision 4), so these tests mirror that
-// save's, rule by rule, with the sign-out list's own messages and audit event.
+// under the rules of its redirect URI save apart from reserved query parameter names (#147
+// decision 4, #712 decision 2), so these tests mirror that save's, rule by rule, with the
+// sign-out list's own messages and audit event.
 
 // postLogoutRedirectURIsBody is the save's JSON body. A nil expected list is sent as null, which the
 // save refuses; the absent-key case is written as a literal where it is tested.
@@ -348,6 +349,7 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 		body            string
 		wantCode        string
 		wantDescription string
+		forbidInDesc    []string
 	}{
 		{
 			name:            "the loaded list is absent",
@@ -399,6 +401,13 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "Invalid sign-out redirect URI: not-a-url",
 		},
 		{
+			// IPvFuture is valid RFC 3986 grammar, but the earlier parse step refuses it.
+			name:            "an IPvFuture literal is still refused by the parse step",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://[v1.x]/bye"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.invalid",
+			wantDescription: "Invalid sign-out redirect URI: https://[v1.x]/bye",
+		},
+		{
 			name:            "a scheme-relative URI",
 			body:            postLogoutRedirectURIsBody(t, []string{"//evil.example/bye"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",
@@ -425,10 +434,32 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "an http or https URI must name a host): com.example.app:%zz",
 		},
 		{
+			name:            "an https URI carrying a user name and password",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/bye"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.userinfo",
+			wantDescription: "An http or https sign-out redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"s3cr3t", "alice", "app.example.com"},
+		},
+		{
+			// Check order (decision 8): userinfo answers before insecure_http.
+			name:            "a plain-http URI off loopback carrying a user name and password",
+			body:            postLogoutRedirectURIsBody(t, []string{"http://alice:s3cr3t@app.example.com/bye"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.userinfo",
+			wantDescription: "An http or https sign-out redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"s3cr3t", "alice", "app.example.com"},
+		},
+		{
 			name:            "a plain-http URI on a host other than loopback",
 			body:            postLogoutRedirectURIsBody(t, []string{"http://app.example.com/bye"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.insecure_http",
 			wantDescription: "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/bye",
+		},
+		{
+			// Check order (decision 8): plain http off loopback answers before invalid_syntax.
+			name:            "a plain-http URI off loopback that also breaks syntax",
+			body:            postLogoutRedirectURIsBody(t, []string{"http://app.example.com/bye[bad]"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.insecure_http",
+			wantDescription: "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/bye[bad]",
 		},
 		{
 			// A stored plain-http row receives nothing at sign-out, so a save that carries it
@@ -443,6 +474,17 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "(127.0.0.1, [::1] or localhost): http://intranet.example.com/bye",
 		},
 		{
+			// A stored plain-http row with userinfo skips userinfo when carried back and hits
+			// insecure_http without repeating the URI (#712 decision 19).
+			name: "a stored plain-http URI with userinfo, carried back by the save",
+			body: postLogoutRedirectURIsBody(t,
+				[]string{"https://replacement.example.com/bye", "http://alice:s3cr3t@intranet.example.com/bye"},
+				[]string{"http://alice:s3cr3t@intranet.example.com/bye", "https://retired.example.com/bye"}),
+			wantCode:        "handler.client_post_logout_redirect_uris.insecure_http",
+			wantDescription: "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			forbidInDesc:    []string{"s3cr3t", "alice", "intranet.example.com"},
+		},
+		{
 			// Its uppercase spelling is the same cleartext http, stored or not.
 			name: "a stored plain-HTTP URI in upper case, carried back by the save",
 			body: postLogoutRedirectURIsBody(t,
@@ -450,6 +492,24 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 				[]string{"HTTP://intranet.example.com/bye"}),
 			wantCode:        "handler.client_post_logout_redirect_uris.insecure_http",
 			wantDescription: "(127.0.0.1, [::1] or localhost): HTTP://intranet.example.com/bye",
+		},
+		{
+			name:            "a URI with unencoded brackets in its path",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://app.example.com/bye[bad]"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.invalid_syntax",
+			wantDescription: "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/bye[bad]",
+		},
+		{
+			name:            "a multi-byte URI of exactly 2048 bytes with unencoded non-ASCII",
+			body:            postLogoutRedirectURIsBody(t, []string{uriOfBytes(t, 2048, "é")}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.invalid_syntax",
+			wantDescription: "Sign-out redirect URI must be valid RFC 3986 syntax",
+		},
+		{
+			name:            "a four-byte emoji URI of exactly 2048 bytes with unencoded non-ASCII",
+			body:            postLogoutRedirectURIsBody(t, []string{uriOfBytes(t, 2048, "😀")}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.invalid_syntax",
+			wantDescription: "Sign-out redirect URI must be valid RFC 3986 syntax",
 		},
 		{
 			name:            "a repeated URI, once with surrounding spaces",
@@ -471,7 +531,12 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			code, description := decodeErrorEnvelope(t, rr)
 			assert.Equal(t, test.wantCode, code)
 			assert.Contains(t, description, test.wantDescription)
-			assert.Less(t, len(description), 400, "the refusal names an overlong value by its beginning, not whole")
+			for _, forbidden := range test.forbidInDesc {
+				assert.NotContains(t, description, forbidden)
+			}
+			if test.wantCode == "handler.client_post_logout_redirect_uris.too_long" {
+				assert.Less(t, len(description), 400, "the refusal names an overlong value by its beginning, not whole")
+			}
 			database.AssertExpectations(t)
 			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
@@ -512,16 +577,16 @@ func TestHandleClientPostLogoutRedirectURIsPut_TheAdmittedShapesAreStored(t *tes
 	database.AssertExpectations(t)
 }
 
-// The other side of every bound: 60 URIs of exactly 2048 bytes are stored, and a 2048-byte URI in
-// two-byte and in four-byte characters too. Literals rather than the model's constants, so a bound
-// moved past its column is caught.
+// The other side of every bound: 60 URIs of exactly 2048 bytes are stored, ASCII and percent-encoded
+// UTF-8 alike. Literals rather than the model's constants, so a bound moved past its column is
+// caught (#712).
 func TestHandleClientPostLogoutRedirectURIsPut_TheBoundsAreAdmitted(t *testing.T) {
 	sixty := make([]string, 60)
 	for i := range sixty {
 		sixty[i] = uriOfBytes(t, 2048, fmt.Sprintf("%02d", i%100))
 	}
-	sixty[0] = uriOfBytes(t, 2048, "é")
-	sixty[1] = uriOfBytes(t, 2048, "😀")
+	sixty[0] = uriOfBytes(t, 2048, "%C3%A9")
+	sixty[1] = uriOfBytes(t, 2048, "%F0%9F%98%80")
 	sixty[2] = uriOfBytes(t, 2048, "a")
 
 	database := datamocks.NewDatabase(t)
@@ -613,5 +678,104 @@ func TestHandleClientPostLogoutRedirectURIsPut_TheRequestsOwnRefusals(t *testing
 		code, _ := decodeErrorEnvelope(t, rr)
 		assert.Equal(t, "INVALID_REQUEST_BODY", code)
 		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+	})
+}
+
+// Stored sign-out redirect URIs breaking userinfo or invalid_syntax can be carried back unchanged
+// when named in expectedPostLogoutRedirectURIs (#712 decision 16), and a stored row ending in
+// U+00A0 is recognized by its exact text first (#712 decision 20).
+func TestHandleClientPostLogoutRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
+	t.Run("stored rows breaking the new rules are carried back while adding a valid URI", func(t *testing.T) {
+		stored := []record.PostLogoutRedirectURI{
+			{ID: 11, ClientID: 7, URI: "https://user:pw@app.example.com/bye"},
+			{ID: 12, ClientID: 7, URI: "https://app.example.com/bye[bad]"},
+			{ID: 13, ClientID: 7, URI: "https://app.example.com/bye\u00a0"},
+		}
+		expected := []string{
+			"https://user:pw@app.example.com/bye",
+			"https://app.example.com/bye[bad]",
+			"https://app.example.com/bye\u00a0",
+		}
+		wanted := append(append([]string{}, expected...), "https://added.example.com/bye")
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database, stored...)
+		var created []string
+		database.On("CreatePostLogoutRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.PostLogoutRedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedPostLogoutRedirectURIs, mock.Anything).Return().Once()
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t, wanted, expected))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://added.example.com/bye"}, created)
+		assertNotAttemptedOnClientDatabase(t, database, "DeletePostLogoutRedirectURI")
+		database.AssertExpectations(t)
+	})
+
+	t.Run("a stored row ending in U+00A0 sent corrected without the stray space is replaced in one save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database, record.PostLogoutRedirectURI{ID: 13, ClientID: 7, URI: "https://app.example.com/bye\u00a0"})
+		database.On("DeletePostLogoutRedirectURI", mock.Anything, clientUpdateTx, int64(13)).Return(nil).Once()
+		var created []string
+		database.On("CreatePostLogoutRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.PostLogoutRedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedPostLogoutRedirectURIs, mock.Anything).Return().Once()
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"https://app.example.com/bye"},
+			[]string{"https://app.example.com/bye\u00a0"}))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://app.example.com/bye"}, created)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("expected naming a rule-breaking URI not in the stored rows answers 409 and writes nothing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database, record.PostLogoutRedirectURI{ID: 11, ClientID: 7, URI: "https://clean.example.com/bye"})
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"https://clean.example.com/bye", "https://app.example.com/bye[bad]"},
+			[]string{"https://clean.example.com/bye", "https://app.example.com/bye[bad]"}))
+
+		assert.Equal(t, http.StatusConflict, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		require.ErrorIs(t, stub.BodyErr, errListChanged)
+		assertNotAttemptedOnClientDatabase(t, database, "CreatePostLogoutRedirectURI", "DeletePostLogoutRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a trailing U+00A0 in expected against a clean stored row cannot smuggle the broken row in", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredPostLogoutRedirectURIs(database, record.PostLogoutRedirectURI{ID: 13, ClientID: 7, URI: "https://app.example.com/bye"})
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"https://app.example.com/bye\u00a0"},
+			[]string{"https://app.example.com/bye\u00a0"}))
+
+		assert.Equal(t, http.StatusConflict, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		require.ErrorIs(t, stub.BodyErr, errListChanged)
+		assertNotAttemptedOnClientDatabase(t, database, "CreatePostLogoutRedirectURI", "DeletePostLogoutRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

@@ -142,6 +142,16 @@ func writeListSaveFailure(w http.ResponseWriter, r *http.Request, err error, att
 // A refusal made with refusalAt also names the member of the request body it is about, as
 // error_field (#814 decision 10).
 func writeValidationError(w http.ResponseWriter, r *http.Request, err error) {
+	var coded *codedRefusal
+	if errors.As(err, &coded) {
+		var at *fieldRefusal
+		field := ""
+		if errors.As(err, &at) {
+			field = at.pointer
+		}
+		apiresponse.WriteErrorAt(w, coded.message.Localize(r.Context()), coded.code, field, http.StatusBadRequest)
+		return
+	}
 	var localizedErr *i18n.LocalizedError
 	if errors.As(err, &localizedErr) {
 		var at *fieldRefusal
@@ -159,6 +169,16 @@ func writeValidationError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	writeJSONError(w, err.Error(), "VALIDATION_ERROR", http.StatusBadRequest)
 }
+
+// codedRefusal is a localized validation refusal whose wire error_code is another catalog key than
+// the sentence it renders: for example, a carried-back plain-http URI with userinfo keeps the
+// list's insecure_http wire code while rendering a sentence that omits the URI (#712 decision 19).
+type codedRefusal struct {
+	code    string
+	message *i18n.LocalizedError
+}
+
+func (e *codedRefusal) Error() string { return e.message.Error() }
 
 // fieldRefusal is a validator's refusal about one member of the request body, which
 // writeValidationError answers with that member as error_field: a JSON Pointer into the body, as a

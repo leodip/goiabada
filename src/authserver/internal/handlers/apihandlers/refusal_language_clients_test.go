@@ -458,6 +458,45 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "A URI de redirecionamento não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/cb",
 		},
 		{
+			name: "a stored plain-http redirect URI carrying userinfo",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				return serveClient(http.MethodPut, "/api/v1/admin/clients/7/redirect-uris",
+					redirectURIsBody(t, []string{"http://user:pw@app.example.com/cb"}, []string{"http://user:pw@app.example.com/cb"}),
+					codeFlow(), nil,
+					func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+						return HandleClientRedirectURIsPut(database, auditLogger)
+					})(t, acceptLanguage)
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.insecure_http",
+			english:    "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			portuguese: "A URI de redirecionamento não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
+		},
+		{
+			name:       "a redirect URI carrying a user name or password",
+			serve:      save(codeFlow(), []string{"https://user:pw@app.example.com/cb"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.userinfo",
+			english:    "An http or https redirect URI must not carry a user name or password.",
+			portuguese: "Uma URI de redirecionamento http ou https não pode conter nome de usuário nem senha.",
+		},
+		{
+			name:       "a redirect URI breaking RFC 3986 syntax",
+			serve:      save(codeFlow(), []string{"https://app.example.com/cb[bad]"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.invalid_syntax",
+			english:    "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]",
+			portuguese: "A URI de redirecionamento precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/cb[bad]",
+		},
+		{
+			name:       "a redirect URI using a reserved query parameter",
+			serve:      save(codeFlow(), []string{"https://app.example.com/cb?state=fixed"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.reserved_query_parameter",
+			english:    "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?state=fixed",
+			portuguese: "A URI de redirecionamento não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização): https://app.example.com/cb?state=fixed",
+		},
+		{
 			name:       "a redirect URI twice",
 			serve:      save(codeFlow(), []string{"https://example.com/cb", "https://example.com/cb"}),
 			status:     http.StatusBadRequest,
@@ -543,6 +582,37 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			code:       "handler.client_post_logout_redirect_uris.insecure_http",
 			english:    "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/bye",
 			portuguese: "A URI de redirecionamento de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/bye",
+		},
+		{
+			name: "a stored plain-http sign-out redirect URI carrying userinfo",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				return serveClient(http.MethodPut, "/api/v1/admin/clients/7/post-logout-redirect-uris",
+					postLogoutRedirectURIsBody(t, []string{"http://user:pw@app.example.com/bye"}, []string{"http://user:pw@app.example.com/bye"}),
+					codeFlow(), nil,
+					func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+						return HandleClientPostLogoutRedirectURIsPut(database, auditLogger)
+					})(t, acceptLanguage)
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.insecure_http",
+			english:    "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			portuguese: "A URI de redirecionamento de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
+		},
+		{
+			name:       "a sign-out redirect URI carrying a user name or password",
+			serve:      save(codeFlow(), []string{"https://user:pw@app.example.com/bye"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.userinfo",
+			english:    "An http or https sign-out redirect URI must not carry a user name or password.",
+			portuguese: "Uma URI de redirecionamento de saída http ou https não pode conter nome de usuário nem senha.",
+		},
+		{
+			name:       "a sign-out redirect URI breaking RFC 3986 syntax",
+			serve:      save(codeFlow(), []string{"https://app.example.com/bye[bad]"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.invalid_syntax",
+			english:    "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/bye[bad]",
+			portuguese: "A URI de redirecionamento de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/bye[bad]",
 		},
 		{
 			name:       "a sign-out redirect URI twice",

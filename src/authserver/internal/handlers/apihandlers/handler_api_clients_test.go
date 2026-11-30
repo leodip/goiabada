@@ -1463,42 +1463,51 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 	tests := []struct {
 		name            string
 		body            string
+		wantCode        string
 		wantDescription string
+		forbidInDesc    []string
 	}{
 		{
 			name:            "the loaded list is absent",
 			body:            `{"redirectURIs":["https://a.example.com/cb"]}`,
+			wantCode:        "VALIDATION_ERROR",
 			wantDescription: "expectedRedirectURIs is required",
 		},
 		{
 			name:            "the loaded list is null",
 			body:            `{"redirectURIs":["https://a.example.com/cb"],"expectedRedirectURIs":null}`,
+			wantCode:        "VALIDATION_ERROR",
 			wantDescription: "expectedRedirectURIs is required",
 		},
 		{
 			name:            "61 redirect URIs",
 			body:            redirectURIsBody(t, sixtyOne, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_many",
 			wantDescription: "at most 60 redirect URIs",
 		},
 		{
 			name:            "an ASCII URI of 2049 bytes",
 			body:            redirectURIsBody(t, []string{uriOfBytes(t, 2049, "a")}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
 			wantDescription: "too long (2049 bytes, the maximum is 2048)",
 		},
 		{
 			name:            "a multi-byte URI of 2049 bytes",
 			body:            redirectURIsBody(t, []string{uriOfBytes(t, 2049, "é")}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
 			wantDescription: "too long (2049 bytes, the maximum is 2048)",
 		},
 		{
 			name:            "a four-byte URI of 2049 bytes",
 			body:            redirectURIsBody(t, []string{uriOfBytes(t, 2049, "😀")}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
 			wantDescription: "too long (2049 bytes, the maximum is 2048)",
 		},
 		{
 			// Length is checked before the parse, so an overlong value is never parsed.
 			name:            "an overlong URI that is also malformed",
 			body:            redirectURIsBody(t, []string{"not a url " + strings.Repeat("x", 2048)}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
 			wantDescription: "too long",
 		},
 		{
@@ -1506,12 +1515,59 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			body: redirectURIsBody(t,
 				[]string{uriOfBytes(t, 3000, "a"), "https://b.example.com/cb"},
 				[]string{uriOfBytes(t, 3000, "a")}),
+			wantCode:        "handler.client_redirect_uris.too_long",
 			wantDescription: "too long (3000 bytes, the maximum is 2048)",
+		},
+		{
+			// IPvFuture is valid RFC 3986 grammar, but the earlier parse step refuses it.
+			name:            "an IPvFuture literal is still refused by the parse step",
+			body:            redirectURIsBody(t, []string{"https://[v1.x]/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid",
+			wantDescription: "Invalid redirect URI: https://[v1.x]/cb",
+		},
+		{
+			name:            "an https URI carrying a user name and password",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.userinfo",
+			wantDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"s3cr3t", "alice", "app.example.com"},
+		},
+		{
+			name:            "an https URI with an empty user name before @",
+			body:            redirectURIsBody(t, []string{"https://@app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.userinfo",
+			wantDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"@app.example.com"},
+		},
+		{
+			// Check order (decision 8): userinfo answers before insecure_http so a password is
+			// never repeated in the plain-http message.
+			name:            "a plain-http URI off loopback carrying a user name and password",
+			body:            redirectURIsBody(t, []string{"http://alice:s3cr3t@app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.userinfo",
+			wantDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"s3cr3t", "alice", "app.example.com"},
+		},
+		{
+			// Check order (decision 8): userinfo answers before invalid_syntax and reserved_query_parameter.
+			name:            "a URI breaking userinfo, syntax and reserved query parameter",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb[bad]?state=1"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.userinfo",
+			wantDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"s3cr3t", "alice", "app.example.com"},
 		},
 		{
 			name:            "a plain-http URI on a host other than loopback",
 			body:            redirectURIsBody(t, []string{"http://app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.insecure_http",
 			wantDescription: "must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/cb",
+		},
+		{
+			// Check order (decision 8): plain http off loopback answers before invalid_syntax and reserved_query_parameter.
+			name:            "a plain-http URI off loopback that also breaks syntax and reserved query parameter",
+			body:            redirectURIsBody(t, []string{"http://app.example.com/cb[bad]?state=1"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.insecure_http",
+			wantDescription: "must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/cb[bad]?state=1",
 		},
 		{
 			// A stored plain-http row receives nothing at sign-in or sign-out, so a save that
@@ -1522,7 +1578,20 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			body: redirectURIsBody(t,
 				[]string{"https://replacement.example.com/cb", "http://intranet.example.com/cb"},
 				[]string{"http://intranet.example.com/cb", "https://compromised.example.com/cb"}),
+			wantCode:        "handler.client_redirect_uris.insecure_http",
 			wantDescription: "must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://intranet.example.com/cb",
+		},
+		{
+			// A stored plain-http row that also carries userinfo skips the new userinfo rule
+			// when carried back and hits insecure_http, keeping that code while omitting the URI
+			// so the password is never repeated (#712 decision 19).
+			name: "a stored plain-http URI with userinfo, carried back by the save",
+			body: redirectURIsBody(t,
+				[]string{"https://replacement.example.com/cb", "http://alice:s3cr3t@intranet.example.com/cb"},
+				[]string{"http://alice:s3cr3t@intranet.example.com/cb", "https://compromised.example.com/cb"}),
+			wantCode:        "handler.client_redirect_uris.insecure_http",
+			wantDescription: "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			forbidInDesc:    []string{"s3cr3t", "alice", "intranet.example.com"},
 		},
 		{
 			// Its uppercase spelling is the same cleartext http, stored or not.
@@ -1530,11 +1599,75 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			body: redirectURIsBody(t,
 				[]string{"HTTP://intranet.example.com/cb"},
 				[]string{"HTTP://intranet.example.com/cb"}),
+			wantCode:        "handler.client_redirect_uris.insecure_http",
 			wantDescription: "loopback interface (127.0.0.1, [::1] or localhost): HTTP://intranet.example.com/cb",
+		},
+		{
+			name:            "a URI with unencoded brackets in its path",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb[bad]"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]",
+		},
+		{
+			name:            "a URI with unencoded brackets in its query",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?a[]=1"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "https://app.example.com/cb?a[]=1",
+		},
+		{
+			name:            "an IPv6 literal with a zone",
+			body:            redirectURIsBody(t, []string{"https://[fe80::1%25eth0]/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "https://[fe80::1%25eth0]/cb",
+		},
+		{
+			name:            "a multi-byte URI of exactly 2048 bytes with unencoded non-ASCII",
+			body:            redirectURIsBody(t, []string{uriOfBytes(t, 2048, "é")}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "Redirect URI must be valid RFC 3986 syntax",
+		},
+		{
+			name:            "a four-byte emoji URI of exactly 2048 bytes with unencoded non-ASCII",
+			body:            redirectURIsBody(t, []string{uriOfBytes(t, 2048, "😀")}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "Redirect URI must be valid RFC 3986 syntax",
+		},
+		{
+			// Check order (decision 8): invalid_syntax answers before reserved_query_parameter.
+			name:            "a URI breaking both syntax and reserved query parameter",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb[bad]?state=1"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid_syntax",
+			wantDescription: "https://app.example.com/cb[bad]?state=1",
+		},
+		{
+			name:            "a URI with reserved query parameter state",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?state=fixed"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
+			wantDescription: "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?state=fixed",
+		},
+		{
+			name:            "a URI with percent-encoded reserved query parameter state",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?%73tate=x"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
+			wantDescription: "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?%73tate=x",
+		},
+		{
+			name:            "a URI with reserved query parameter error",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?lang=en&error=route&iss=x"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
+			wantDescription: "Redirect URI must not use the reserved query parameter error (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?lang=en&error=route&iss=x",
+		},
+		{
+			// Check order (decision 8): reserved_query_parameter answers before duplicate.
+			name:            "a repeated URI with a reserved query parameter",
+			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?code=1", "https://app.example.com/cb?code=1"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
+			wantDescription: "reserved query parameter code",
 		},
 		{
 			name:            "a repeated URI",
 			body:            redirectURIsBody(t, []string{"https://a.example.com/cb", " https://a.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.duplicate",
 			wantDescription: "Duplicate redirect URIs are not allowed",
 		},
 	}
@@ -1550,32 +1683,30 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			code, description := decodeErrorEnvelope(t, rr)
-			// A refusal of a value answers its catalog key; the loaded list missing is an
-			// integrator's mistake, answered in English with VALIDATION_ERROR.
-			if strings.HasPrefix(test.wantDescription, "expected") {
-				assert.Equal(t, "VALIDATION_ERROR", code)
-			} else {
-				assert.Regexp(t, `^handler\.client_redirect_uris\.[a-z_]+$`, code, "the refusal answers its catalog key")
-			}
+			assert.Equal(t, test.wantCode, code)
 			assert.Contains(t, description, test.wantDescription)
-			assert.Less(t, len(description), 400, "the refusal names an overlong value by its beginning, not whole")
+			for _, forbidden := range test.forbidInDesc {
+				assert.NotContains(t, description, forbidden)
+			}
+			if test.wantCode == "handler.client_redirect_uris.too_long" {
+				assert.Less(t, len(description), 400, "the refusal names an overlong value by its beginning, not whole")
+			}
 			database.AssertExpectations(t)
 			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		})
 	}
 }
 
-// The other side of every bound: 60 URIs of exactly 2048 bytes are stored, and a 2048-byte URI in
-// two-byte and in four-byte characters too, each reaching CreateRedirectURI on the save's
-// transaction. Literals rather than the model's constants, so a bound moved past its column is
-// caught (#428).
+// The other side of every bound: 60 URIs of exactly 2048 bytes are stored, ASCII and percent-encoded
+// UTF-8 alike, each reaching CreateRedirectURI on the save's transaction. Literals rather than the
+// model's constants, so a bound moved past its column is caught (#428, #712).
 func TestHandleClientRedirectURIsPut_TheBoundsAreAdmitted(t *testing.T) {
 	sixty := make([]string, 60)
 	for i := range sixty {
 		sixty[i] = uriOfBytes(t, 2048, fmt.Sprintf("%02d", i%100))
 	}
-	sixty[0] = uriOfBytes(t, 2048, "é")
-	sixty[1] = uriOfBytes(t, 2048, "😀")
+	sixty[0] = uriOfBytes(t, 2048, "%C3%A9")
+	sixty[1] = uriOfBytes(t, 2048, "%F0%9F%98%80")
 	sixty[2] = uriOfBytes(t, 2048, "a")
 
 	database := datamocks.NewDatabase(t)
@@ -1623,4 +1754,165 @@ func TestHandleClientRedirectURIsPut_ExpandedIPv6LoopbackIsAdmitted(t *testing.T
 	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, []string{expanded}, created)
 	database.AssertExpectations(t)
+}
+
+// A query parameter whose name is not one of the five reserved ones, such as mystate, is admitted.
+func TestHandleClientRedirectURIsPut_NonReservedQueryParameterIsAdmitted(t *testing.T) {
+	const uri = "https://app.example.com/cb?mystate=x&lang=en"
+
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	expectRedirectURIsClient(database)
+	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectStoredRedirectURIs(database)
+	var created []string
+	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+		Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.RedirectURI).URI) }).
+		Return(nil).Once()
+	stubClientResponseLoads(database)
+	auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+	rr := httptest.NewRecorder()
+	HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+		redirectURIsBody(t, []string{uri}, []string{})))
+
+	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, []string{uri}, created)
+	database.AssertExpectations(t)
+}
+
+// Stored rows breaking the new rules (userinfo, invalid_syntax, reserved_query_parameter) can be
+// carried back unchanged when named in expectedRedirectURIs, alongside newly added valid URIs,
+// while naming a rule-breaking URI in expectedRedirectURIs that is not stored answers 409 and
+// writes nothing (#712 decision 16). A stored row ending in a Unicode space (U+00A0) is recognized
+// by its exact text first: sent back verbatim it stays untouched; sent back trimmed it is replaced
+// in one save; fabricated against a clean stored row it answers 409 (#712 decision 20).
+func TestHandleClientRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
+	t.Run("stored rows breaking each new rule are carried back while adding a valid URI", func(t *testing.T) {
+		stored := []record.RedirectURI{
+			{ID: 11, ClientID: 7, URI: "https://user:pw@app.example.com/cb"},
+			{ID: 12, ClientID: 7, URI: "https://app.example.com/cb[bad]"},
+			{ID: 13, ClientID: 7, URI: "https://app.example.com/cb?state=fixed"},
+			{ID: 14, ClientID: 7, URI: "https://app.example.com/cb\u00a0"},
+		}
+		expected := []string{
+			"https://user:pw@app.example.com/cb",
+			"https://app.example.com/cb[bad]",
+			"https://app.example.com/cb?state=fixed",
+			"https://app.example.com/cb\u00a0",
+		}
+		wanted := append(append([]string{}, expected...), "https://added.example.com/cb")
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database, stored...)
+		var created []string
+		database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.RedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t, wanted, expected)))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://added.example.com/cb"}, created)
+		assertNotAttemptedOnClientDatabase(t, database, "DeleteRedirectURI")
+		database.AssertExpectations(t)
+	})
+
+	t.Run("expected naming a rule-breaking URI not in the stored rows answers 409 and writes nothing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database, record.RedirectURI{ID: 11, ClientID: 7, URI: "https://clean.example.com/cb"})
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://clean.example.com/cb", "https://app.example.com/cb[bad]"},
+				[]string{"https://clean.example.com/cb", "https://app.example.com/cb[bad]"})))
+
+		assert.Equal(t, http.StatusConflict, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		require.ErrorIs(t, stub.BodyErr, errListChanged)
+		assertNotAttemptedOnClientDatabase(t, database, "CreateRedirectURI", "DeleteRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("expected lacking a stored row while carrying another back answers 409 and writes nothing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database,
+			record.RedirectURI{ID: 11, ClientID: 7, URI: "https://app.example.com/cb[bad]"},
+			record.RedirectURI{ID: 12, ClientID: 7, URI: "https://added-meanwhile.example.com/cb"},
+		)
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://app.example.com/cb[bad]"},
+				[]string{"https://app.example.com/cb[bad]"})))
+
+		assert.Equal(t, http.StatusConflict, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		require.ErrorIs(t, stub.BodyErr, errListChanged)
+		assertNotAttemptedOnClientDatabase(t, database, "CreateRedirectURI", "DeleteRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a stored row ending in U+00A0 sent corrected without the stray space is replaced in one save", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database, record.RedirectURI{ID: 14, ClientID: 7, URI: "https://app.example.com/cb\u00a0"})
+		database.On("DeleteRedirectURI", mock.Anything, clientUpdateTx, int64(14)).Return(nil).Once()
+		var created []string
+		database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) { created = append(created, args.Get(2).(*record.RedirectURI).URI) }).
+			Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRedirectURIs, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://app.example.com/cb"},
+				[]string{"https://app.example.com/cb\u00a0"})))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"https://app.example.com/cb"}, created)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("a trailing U+00A0 in expected against a clean stored row cannot smuggle the broken row in", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredRedirectURIs(database, record.RedirectURI{ID: 14, ClientID: 7, URI: "https://app.example.com/cb"})
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"https://app.example.com/cb\u00a0"},
+				[]string{"https://app.example.com/cb\u00a0"})))
+
+		assert.Equal(t, http.StatusConflict, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		require.ErrorIs(t, stub.BodyErr, errListChanged)
+		assertNotAttemptedOnClientDatabase(t, database, "CreateRedirectURI", "DeleteRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }

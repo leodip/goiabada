@@ -3410,7 +3410,19 @@ paths:
     put:
       tags: [Clients]
       summary: Update redirect URIs
-      description: Replace redirect URIs for a client
+      description: |
+        Replace a client's redirect URIs, the addresses authorization responses may be sent to, and
+        return the updated client. At most 60 entries may be stored.
+
+        Each newly added entry must be an absolute URI in valid RFC 3986 syntax with no fragment,
+        at most 2048 bytes, listed once, plain `http` only on 127.0.0.1, ::1 (in any bracketed IPv6
+        spelling without a zone) or localhost, with no user name or password when `http` or
+        `https`, and without `code`, `state`, `error`, `error_description` or `iss` as a query
+        parameter name. A stored entry that breaks the RFC 3986 syntax, userinfo or reserved query
+        parameter rule may be carried back unchanged when sent verbatim in both `redirectURIs` and
+        `expectedRedirectURIs`. Any other entry is trimmed, and sending a stored entry without a
+        trailing space character replaces it. The client needs the authorization code flow or the
+        implicit flow. On an administrator client, only `authserver:manage` may save it.
       operationId: updateClientRedirectURIs
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -3455,12 +3467,16 @@ paths:
         back to as `post_logout_redirect_uri`. The list is apart from the redirect URIs: this call
         never changes them, and the 60-entry limit counts each list on its own.
 
-        Each entry follows the redirect URI rules: an absolute URI with no fragment, at most 2048
-        bytes, listed once, and plain `http` only on 127.0.0.1, ::1 (in any bracketed IPv6 spelling
-        without a zone) or localhost. A custom
-        scheme and a query, `state` included, are accepted. The client needs the authorization
-        code flow or the implicit flow. On an administrator client, only `authserver:manage` may
-        save it.
+        Each newly added entry follows the redirect URI rules, except that any query parameter name
+        (including `state`) is allowed: an absolute URI in valid RFC 3986 syntax with no fragment,
+        at most 2048 bytes, listed once, plain `http` only on 127.0.0.1, ::1 (in any bracketed IPv6
+        spelling without a zone) or localhost, and no user name or password when `http` or `https`.
+        A custom scheme is accepted. A stored entry that breaks the RFC 3986 syntax or userinfo
+        rule may be carried back unchanged when sent verbatim in both `postLogoutRedirectURIs` and
+        `expectedPostLogoutRedirectURIs`. Any other entry is trimmed, and sending a stored entry
+        without a trailing space character replaces it. The client needs the authorization code
+        flow or the implicit flow. On an administrator client, only `authserver:manage` may save
+        it.
       operationId: updateClientPostLogoutRedirectURIs
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'

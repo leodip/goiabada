@@ -166,7 +166,7 @@ for (const viewport of viewports) {
     test("no page scrolls sideways, and forms and dialogs fit the screen", async ({ page, browser, clients, users }) => {
       const client = await clients.create();
       // A long redirect URI, which its list wraps rather than widen the page with.
-      await addRedirectUri(page, client.id, `${env.webtest1Url}/callback/${"a-long-path-segment-".repeat(6)}end?state=${"x".repeat(40)}`);
+      await addRedirectUri(page, client.id, `${env.webtest1Url}/callback/${"a-long-path-segment-".repeat(6)}end?route=${"x".repeat(40)}`);
       await addSignOutRedirectUri(page, client.id, `${env.webtest1Url}/signed-out/${"a-long-path-segment-".repeat(6)}end?state=${"x".repeat(40)}`);
       const user = await users.create();
       await page.setViewportSize(size);

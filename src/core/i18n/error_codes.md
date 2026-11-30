@@ -204,6 +204,8 @@ key per cause, each a whole sentence.
 | `handler.settings_email.message_refused` | (none) | The SMTP server refused the message. |
 | `handler.settings_keys.rotation_in_progress` | (none) | Another key rotation is in progress |
 | `handler.settings_keys.commit_outcome_unknown` | `requestId` (string) | The key rotation may or may not have happened. Check the signing keys before you rotate again. Request Id: {{.requestId}} |
+| `handler.client_redirect_uris.insecure_http_no_uri` | (none) | Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
+| `handler.client_post_logout_redirect_uris.insecure_http_no_uri` | (none) | Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
 
 ## Refusals the admin API answers by key
 
@@ -251,16 +253,21 @@ cause, each a whole sentence.
 | `handler.client_redirect_uris.empty` | (none) | Redirect URI cannot be empty |
 | `handler.client_redirect_uris.too_long` | `length` (int), `max` (int), `prefix` (string) | Redirect URI is too long ({{.length}} bytes, the maximum is {{.max}}): {{.prefix}}... |
 | `handler.client_redirect_uris.invalid` | `uri` (string) | Invalid redirect URI: {{.uri}} |
+| `handler.client_redirect_uris.userinfo` | (none) | An http or https redirect URI must not carry a user name or password. |
 | `handler.client_redirect_uris.insecure_http` | `uri` (string) | Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): {{.uri}} |
 | `handler.client_redirect_uris.not_absolute` | `uri` (string) | Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): {{.uri}} |
+| `handler.client_redirect_uris.invalid_syntax` | `uri` (string) | Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): {{.uri}} |
+| `handler.client_redirect_uris.reserved_query_parameter` | `uri` (string), `parameter` (string) | Redirect URI must not use the reserved query parameter {{.parameter}} (code, state, error, error_description and iss are reserved for authorization responses): {{.uri}} |
 | `handler.client_redirect_uris.duplicate` | (none) | Duplicate redirect URIs are not allowed |
 | `handler.client_post_logout_redirect_uris.no_redirect_flow` | (none) | Sign-out redirect URIs are used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client. |
 | `handler.client_post_logout_redirect_uris.too_many` | `max` (int), `count` (int) | A client can have at most {{.max}} sign-out redirect URIs, and this list has {{.count}}. |
 | `handler.client_post_logout_redirect_uris.empty` | (none) | Sign-out redirect URI cannot be empty |
 | `handler.client_post_logout_redirect_uris.too_long` | `length` (int), `max` (int), `prefix` (string) | Sign-out redirect URI is too long ({{.length}} bytes, the maximum is {{.max}}): {{.prefix}}... |
 | `handler.client_post_logout_redirect_uris.invalid` | `uri` (string) | Invalid sign-out redirect URI: {{.uri}} |
+| `handler.client_post_logout_redirect_uris.userinfo` | (none) | An http or https sign-out redirect URI must not carry a user name or password. |
 | `handler.client_post_logout_redirect_uris.insecure_http` | `uri` (string) | Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): {{.uri}} |
 | `handler.client_post_logout_redirect_uris.not_absolute` | `uri` (string) | Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): {{.uri}} |
+| `handler.client_post_logout_redirect_uris.invalid_syntax` | `uri` (string) | Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): {{.uri}} |
 | `handler.client_post_logout_redirect_uris.duplicate` | (none) | Duplicate sign-out redirect URIs are not allowed |
 | `handler.client_backchannel_logout.uri_required` | (none) | backchannelLogoutUri is required: send the back-channel logout URI, or an empty string for none. |
 | `handler.client_backchannel_logout.session_required_required` | (none) | backchannelLogoutSessionRequired is required: send true or false. |

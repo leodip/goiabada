@@ -95,13 +95,15 @@ A redirect URI is the address the auth server sends the browser back to after si
 Every redirect URI must:
 
 - **be absolute,** with a scheme. `/callback` and `//example.com/callback` are refused.
+- **use valid RFC 3986 syntax.** Percent-encode spaces, non-ASCII characters (write an internationalized host in its `xn--` form) and `[` or `]` outside a bracketed IPv6 address, the query included (`?a%5B%5D=1`, not `?a[]=1`). IPv6 addresses with a zone (`[fe80::1%25eth0]`) are refused.
 - **name a host,** when it's `http` or `https`. `https:///example.com/callback` is refused. A custom scheme such as `com.example.app:/oauth2redirect` needs no host.
+- **carry no user name or password,** when it's `http` or `https`. `https://user:pw@app.example.com/callback` is refused.
 - **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone, such as `[::1]` or `[0:0:0:0:0:0:0:1]`) or `localhost`, on any port, is fine.
 - **have no fragment.** `https://example.com/callback#done` is refused. An encoded `%23` is fine.
 - **have well-formed percent-escapes.** `https://example.com/a%zz` is refused.
 - **fit the limits:** at most 2048 bytes each, at most 60 per client, and no duplicates.
 
-**A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. The one exception is a parameter the response owns: `code`, `state`, `error`, `error_description` and `iss` are removed from the registered query in the default `query` response mode, even when the response doesn't set them. So a `state` in the callback is always the one your app sent, and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
+**A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names. In the default `query` response mode, the auth server removes those names from any already-stored query, even when the response doesn't set them, so a `state` in the callback is always the one your app sent and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
 
 The authorization code is bound to the redirect URI it was issued for. Your app must send that same `redirect_uri` when it exchanges the code at `/auth/token`.
 
@@ -126,6 +128,7 @@ A sign-out redirect URI is an address the auth server may send the browser back 
 The [redirect URI rules](#redirect-uris) apply to each one, with these differences:
 
 - **The list is its own.** A client can have up to 60 sign-out redirect URIs, besides its redirect URIs.
+- **Any query parameter name is allowed.** `code`, `state`, `error`, `error_description` and `iss` are accepted here, since sign-out removes none of them on its own (`state` is replaced only when the sign-out request supplies one).
 - **The port of a loopback address counts.** Register the exact port your app listens on: `http://127.0.0.1/signed-out` doesn't match `http://127.0.0.1:54321/signed-out`. An app that picks its port at startup needs a fixed port to be sent back.
 
 Through the Admin API, replace the list whole with [`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`](/reference/api/admin/operations/updateclientpostlogoutredirecturis/), sending the list as you read it in `expectedPostLogoutRedirectURIs`. Each save leaves an `updated_post_logout_redirect_uris` entry in the [audit log](/concepts/audit-log/).
