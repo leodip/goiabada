@@ -886,7 +886,7 @@ func HandleLogoutPost(
 		}
 
 		w.Header().Set("Cache-Control", "no-store")
-		location := baseURL + logoutFormPath + "?" + url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
+		location := strings.TrimRight(baseURL, "/") + logoutFormPath + "?" + url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
 		http.Redirect(w, r, location, http.StatusSeeOther)
 	}
 }

@@ -158,6 +158,63 @@ func TestHandleLogoutPost_UnexpiredHintWithGoneSessionIsStillParked(t *testing.T
 	database.AssertExpectations(t)
 }
 
+func TestHandleLogoutPost_JoinsBaseURLWithSingleSlash(t *testing.T) {
+	testCases := []struct {
+		name     string
+		baseURL  string
+		wantBase string
+	}{
+		{
+			name:     "bare origin without trailing slash",
+			baseURL:  "https://auth.example.com",
+			wantBase: "https://auth.example.com/auth/logout",
+		},
+		{
+			name:     "bare origin with trailing slash",
+			baseURL:  "https://auth.example.com/",
+			wantBase: "https://auth.example.com/auth/logout",
+		},
+		{
+			name:     "prefixed base URL without trailing slash",
+			baseURL:  "https://auth.example.com/goiabada",
+			wantBase: "https://auth.example.com/goiabada/auth/logout",
+		},
+		{
+			name:     "prefixed base URL with trailing slash",
+			baseURL:  "https://auth.example.com/goiabada/",
+			wantBase: "https://auth.example.com/goiabada/auth/logout",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			httpSession := sessionstoremocks.NewStore(t)
+			database := datamocks.NewDatabase(t)
+			tokenParser := handlersmocks.NewTokenParser(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, &recordingLogoutTokens{}, tc.baseURL)
+
+			stubConfirmedHint(database, tokenParser, hintedClaims())
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), hintedSessionID).
+				Return(nil, nil).Once()
+			database.On("CreateParkedRequest", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+
+			req := hintedRequest(t, http.MethodPost, url.Values{"id_token_hint": {hintedToken}}, "")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusSeeOther, rr.Code)
+			location := mustParseURL(t, rr.Header().Get("Location"))
+			assert.Equal(t, tc.wantBase, location.Scheme+"://"+location.Host+location.Path)
+			require.Len(t, location.Query(), 1)
+			assert.True(t, parkedrequest.IsWellFormedHandle(location.Query().Get(parkedrequest.HandleParameter)))
+			database.AssertExpectations(t)
+		})
+	}
+}
+
 func TestHandleLogoutPost_ParkedParameterRules(t *testing.T) {
 	t.Run("non-empty query value beats body value for all five parameters", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)

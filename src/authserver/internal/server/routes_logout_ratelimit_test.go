@@ -199,6 +199,7 @@ type logoutRateLimitEnv struct {
 	database     *datamocks.Database
 	validIDToken string
 	parked       *atomic.Int64
+	lastParked   atomic.Pointer[record.ParkedRequest]
 
 	auditMu sync.Mutex
 	audits  []*record.AuditLog
@@ -276,7 +277,10 @@ func newLogoutRouteEnv(t *testing.T, baseURL string, rateLimiterEnabled bool) *l
 		parked:       &atomic.Int64{},
 	}
 	database.On("CreateParkedRequest", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(mock.Arguments) { env.parked.Add(1) }).Return(nil).Maybe()
+		Run(func(args mock.Arguments) {
+			env.parked.Add(1)
+			env.lastParked.Store(args.Get(2).(*record.ParkedRequest))
+		}).Return(nil).Maybe()
 	database.On("CreateAuditLog", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			entry := args.Get(2).(*record.AuditLog)
