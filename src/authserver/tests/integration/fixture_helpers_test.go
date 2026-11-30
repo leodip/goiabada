@@ -484,6 +484,8 @@ type authCodeOptions struct {
 	// dpopJkt is the authorization request's dpop_jkt, which binds the code to that DPoP key (#42
 	// decision 14), left out when empty.
 	dpopJkt string
+	// administrativeScopesAllowed enables the client's administrative-scopes allowance switch.
+	administrativeScopesAllowed bool
 }
 
 func createAuthCode(t *testing.T, clientSecret string, scope string, opts ...authCodeOptions) (*http.Client, *record.Code) {
@@ -497,14 +499,15 @@ func createAuthCode(t *testing.T, clientSecret string, scope string, opts ...aut
 	require.NoError(t, err)
 
 	client := &record.Client{
-		ClientIdentifier:         "test-client-" + fake.LetterN(8),
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		IsPublic:                 opt.isPublic,
-		ConsentRequired:          false,
-		DefaultACRLevel:          record.ACRLevel2Optional,
-		ClientSecretEncrypted:    clientSecretEncrypted,
-		PKCERequired:             opt.pkceRequired,
+		ClientIdentifier:            "test-client-" + fake.LetterN(8),
+		Enabled:                     true,
+		AuthorizationCodeEnabled:    true,
+		IsPublic:                    opt.isPublic,
+		ConsentRequired:             false,
+		DefaultACRLevel:             record.ACRLevel2Optional,
+		ClientSecretEncrypted:       clientSecretEncrypted,
+		PKCERequired:                opt.pkceRequired,
+		AdministrativeScopesAllowed: opt.administrativeScopesAllowed,
 	}
 	if opt.isPublic {
 		// A public client holds no secret. Leaving the encrypted one on the row would be a

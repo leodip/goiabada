@@ -612,6 +612,10 @@ type Database interface {
 	// has written. It is what the last-administrator guard counts, under AcquireManagePermissionRow,
 	// before and after a write that can remove a holder of authserver:manage (#402 decision 10).
 	CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error)
+	// GetUserPermissionIdentifiersForResource returns the distinct permission identifiers userID
+	// holds on resourceIdentifier, directly or through any of their groups, in one indexed read.
+	// Read on tx, it sees what the transaction itself has written (#944 decision 1).
+	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
 
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
 	UpdateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error

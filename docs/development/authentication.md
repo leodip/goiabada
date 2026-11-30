@@ -227,7 +227,7 @@ One check decides whether an access token is one under RFC 9068 and still stands
   session decides, its generation included, and the token's own generation claim is ignored; without
   `sid`, the token's claim decides, an absent one reading as 0. Every token past its header needs the
   settings, for the issuer
-- Last, a token carrying `grant_id` is live only while its grant is: `IsRefreshTokenFamilyLive`
+- Next, a token carrying `grant_id` is live only while its grant is: `IsRefreshTokenFamilyLive`
   answers whether the family has no revocation record and still has a member that is not revoked,
   in one indexed read. Every revocation that ends a grant writes the record in its transaction, for
   every family it reads: a disconnect, a client made public or renamed, a session's termination,
@@ -240,14 +240,29 @@ One check decides whether an access token is one under RFC 9068 and still stands
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
+- Last, for a user's token carrying any of the six administrative scopes on `authserver`
+  (`permissions.IsAdministrativeScope`: `manage`, `admin-read`, `manage-users`, `manage-clients`,
+  `manage-settings` and `browser-sessions`), its client must still be allowed to request
+  administrative scopes (`record.Client.MayRequestAdministrativeScopes`, which always admits the
+  admin console's own client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and
+  the user must still hold each administrative permission the token carries, directly or through a
+  group (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
+  `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`). A
+  token carrying no administrative scope pays no extra read, and a client credentials token is not
+  judged by the allowance switch. Restoring the authority before the token expires makes it live
+  again if every other check still passes. Known limit: the check runs once per request, before any
+  handler or transaction runs, so requests that passed it before the authority removal commits may
+  still complete and write, including granting the permission back (#944 decisions 1 to 3 and 5)
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
   admin console's browser session API (`/api/v1/sessions`), and owns
-  the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant answers
-  "The access token is invalid." as a refusal of the token or its client does, and so does a
-  revoked jti; a fault is a 500,
-  never a refusal (#106, #133, #676)
+  the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
+  revoked jti, a withdrawn client administrative-scope allowance and a lost administrative
+  permission each answer "The access token is invalid." as a refusal of the token or its client
+  does, with one Warn record naming the holder's identifier and the scope (and the issuing client
+  when its allowance was withdrawn) and no audit entry; a fault is a 500,
+  never a refusal (#106, #133, #676, #944 decision 4)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -284,8 +299,12 @@ A client ends one of its grants by sending a token of it.
   any other against the current key and then each stored one; the token says its type (an access token by its `at+jwt` header, a refresh token by its `typ` claim), and
   `token_type_hint` is never read
 - Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
-  by `liveness.FindRefreshToken` and `liveness.RefreshToken`; a token that is not live is answered
-  200 with nothing revoked or recorded, whatever client it names. A live token of another client is
+  by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
+  refused only because its user lost an administrative permission or its client's administrative
+  scope allowance was withdrawn (`verdict.Revocable()`, every other check having passed) is still
+  revoked under the same ownership rules so restoring the authority afterwards leaves the token
+  refused (#944 decision 10). Any other non-live token is answered 200 with nothing revoked or
+  recorded, whatever client it names. A revocable token of another client is
   400 `invalid_grant`, "The token was issued to another client.", and `token_revocation_refused`;
   a refresh token's owner is read to tell a disabled or deleted owner's token (invalid) from a live
   one

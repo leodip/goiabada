@@ -14138,6 +14138,86 @@ func (_c *Database_GetUserPermissionByUserIDAndPermissionID_Call) RunAndReturn(r
 	return _c
 }
 
+// GetUserPermissionIdentifiersForResource provides a mock function for the type Database
+func (_mock *Database) GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error) {
+	ret := _mock.Called(ctx, tx, userID, resourceIdentifier)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserPermissionIdentifiersForResource")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) ([]string, error)); ok {
+		return returnFunc(ctx, tx, userID, resourceIdentifier)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) []string); ok {
+		r0 = returnFunc(ctx, tx, userID, resourceIdentifier)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string) error); ok {
+		r1 = returnFunc(ctx, tx, userID, resourceIdentifier)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetUserPermissionIdentifiersForResource_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserPermissionIdentifiersForResource'
+type Database_GetUserPermissionIdentifiersForResource_Call struct {
+	*mock.Call
+}
+
+// GetUserPermissionIdentifiersForResource is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - resourceIdentifier string
+func (_e *Database_Expecter) GetUserPermissionIdentifiersForResource(ctx any, tx any, userID any, resourceIdentifier any) *Database_GetUserPermissionIdentifiersForResource_Call {
+	return &Database_GetUserPermissionIdentifiersForResource_Call{Call: _e.mock.On("GetUserPermissionIdentifiersForResource", ctx, tx, userID, resourceIdentifier)}
+}
+
+func (_c *Database_GetUserPermissionIdentifiersForResource_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string)) *Database_GetUserPermissionIdentifiersForResource_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserPermissionIdentifiersForResource_Call) Return(strings []string, err error) *Database_GetUserPermissionIdentifiersForResource_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *Database_GetUserPermissionIdentifiersForResource_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)) *Database_GetUserPermissionIdentifiersForResource_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetUserPermissionsByUserID provides a mock function for the type Database
 func (_mock *Database) GetUserPermissionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserPermission, error) {
 	ret := _mock.Called(ctx, tx, userID)
