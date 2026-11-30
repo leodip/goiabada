@@ -279,7 +279,7 @@ cause, each a whole sentence.
 | `handler.client_backchannel_logout.uri_invalid` | `uri` (string) | Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: {{.uri}} |
 | `handler.client_backchannel_logout.uri_invalid_syntax` | (none) | Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 | `handler.client_backchannel_logout.uri_scheme_invalid` | `uri` (string) | Back-channel logout URI must use https or http: {{.uri}} |
-| `handler.client_backchannel_logout.uri_userinfo` | `uri` (string) | Back-channel logout URI must not carry a user name or password: {{.uri}} |
+| `handler.client_backchannel_logout.uri_userinfo` | (none) | Back-channel logout URI must not carry a user name or password. |
 | `handler.client_backchannel_logout.uri_http_public_client` | `uri` (string) | Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created: {{.uri}} |
 | `handler.client_backchannel_logout.uri_http_self_registered` | `uri` (string) | Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created: {{.uri}} |
 | `handler.client_dpop.dpop_bound_access_tokens_required` | (none) | dpopBoundAccessTokens is required: send true or false. |

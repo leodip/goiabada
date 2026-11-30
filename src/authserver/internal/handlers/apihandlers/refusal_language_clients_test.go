@@ -822,8 +822,8 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			serve:      saveURI(codeFlow(), "https://me@example.com/bcl"),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_userinfo",
-			english:    "Back-channel logout URI must not carry a user name or password: https://me@example.com/bcl",
-			portuguese: "A URI de logout back-channel não pode conter nome de usuário nem senha: https://me@example.com/bcl",
+			english:    "Back-channel logout URI must not carry a user name or password.",
+			portuguese: "A URI de logout back-channel não pode conter nome de usuário nem senha.",
 		},
 		{
 			name:    "an http URI on a public client",

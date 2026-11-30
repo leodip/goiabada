@@ -2408,7 +2408,7 @@
 "handler.client_backchannel_logout.uri_invalid" = "Back-channel logout URI 必须是指明主机的绝对 URI，不能有片段，百分号转义必须格式正确，且不能包含空格或 URI 不允许的字符：{{.uri}}"
 "handler.client_backchannel_logout.uri_invalid_syntax" = "Back-channel logout URI 必须符合 RFC 3986 语法（请对空格、非 ASCII 字符以及 IPv6 地址外的方括号进行百分号编码）。"
 "handler.client_backchannel_logout.uri_scheme_invalid" = "Back-channel logout URI 必须使用 https 或 http：{{.uri}}"
-"handler.client_backchannel_logout.uri_userinfo" = "Back-channel logout URI 不得包含用户名或密码：{{.uri}}"
+"handler.client_backchannel_logout.uri_userinfo" = "Back-channel logout URI 不得包含用户名或密码。"
 "handler.client_backchannel_logout.uri_http_public_client" = "公共 client 的 back-channel logout URI 必须使用 https。只有管理员创建的机密 client 才允许使用纯 http：{{.uri}}"
 "handler.client_backchannel_logout.uri_http_self_registered" = "自行注册的 client 无论类型如何，其 back-channel logout URI 都必须使用 https。只有管理员创建的机密 client 才允许使用纯 http：{{.uri}}"
 "handler.client_dpop.dpop_bound_access_tokens_required" = "dpopBoundAccessTokens 为必填项：请发送 true 或 false。"

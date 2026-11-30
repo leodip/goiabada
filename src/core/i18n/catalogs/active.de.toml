@@ -2397,7 +2397,7 @@
 "handler.client_backchannel_logout.uri_invalid" = "Die Back-Channel-Logout-URI muss eine absolute URI sein, die einen Host nennt, ohne Fragment, mit wohlgeformten Prozent-Escapes und ohne Leerzeichen oder Zeichen, die eine URI ausschließt: {{.uri}}"
 "handler.client_backchannel_logout.uri_invalid_syntax" = "Die Back-Channel-Logout-URI muss der RFC-3986-Syntax entsprechen (Leerzeichen, Nicht-ASCII-Zeichen und eckige Klammern außerhalb einer IPv6-Adresse müssen prozentcodiert werden)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "Die Back-Channel-Logout-URI muss https oder http verwenden: {{.uri}}"
-"handler.client_backchannel_logout.uri_userinfo" = "Die Back-Channel-Logout-URI darf keinen Benutzernamen und kein Passwort enthalten: {{.uri}}"
+"handler.client_backchannel_logout.uri_userinfo" = "Die Back-Channel-Logout-URI darf keinen Benutzernamen und kein Passwort enthalten."
 "handler.client_backchannel_logout.uri_http_public_client" = "Die Back-Channel-Logout-URI muss bei einem öffentlichen Client https verwenden. Einfaches http ist nur bei einem vertraulichen Client erlaubt, den ein Administrator angelegt hat: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_self_registered" = "Die Back-Channel-Logout-URI muss bei einem Client, der sich selbst registriert hat, unabhängig von seinem Typ https verwenden. Einfaches http ist nur bei einem vertraulichen Client erlaubt, den ein Administrator angelegt hat: {{.uri}}"
 "handler.client_dpop.dpop_bound_access_tokens_required" = "dpopBoundAccessTokens muss angegeben werden: Senden Sie true oder false."

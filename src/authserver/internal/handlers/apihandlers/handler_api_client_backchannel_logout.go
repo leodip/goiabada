@@ -238,7 +238,7 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 	case urlmatch.BackchannelLogoutURISchemeNotHTTP:
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURISchemeInvalid, map[string]any{"uri": uri})
 	case urlmatch.BackchannelLogoutURIUserinfo:
-		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIUserinfo, map[string]any{"uri": uri})
+		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIUserinfo, nil)
 	case urlmatch.BackchannelLogoutURIPlainHTTP:
 		return backchannelLogoutHTTPRefusal(uri, client)
 	default:

@@ -50,16 +50,20 @@ test("a URI the auth server refuses is shown at its field, as typed, and nothing
   const uri = page.locator("#backchannelLogoutUri");
   await page.goto(clientUrl(client.id, "backchannel-logout"));
 
-  for (const [typed, refusal, hidden] of [
-    ["ftp://app.example.com/backchannel-logout", "Back-channel logout URI must use https or http: ftp://app.example.com/backchannel-logout", ""],
-    ["https://user:secret@app.example.com/backchannel-logout", "Back-channel logout URI must not carry a user name or password", ""],
-    ["https://app.example.com/backchannel-logout#here", "Back-channel logout URI must be an absolute URI that names a host, with no fragment", ""],
-    ["https://app.example.com/backchannel-logout[bad]", "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).", "app.example.com"],
+  for (const [typed, refusal, hidden, exact] of [
+    ["ftp://app.example.com/backchannel-logout", "Back-channel logout URI must use https or http: ftp://app.example.com/backchannel-logout", "", false],
+    ["https://user:secret@app.example.com/backchannel-logout", "Back-channel logout URI must not carry a user name or password.", "secret", true],
+    ["https://app.example.com/backchannel-logout#here", "Back-channel logout URI must be an absolute URI that names a host, with no fragment", "", false],
+    ["https://app.example.com/backchannel-logout[bad]", "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).", "app.example.com", false],
   ] as const) {
     await uri.fill(typed);
     await page.locator("#btnSave").click();
     const alert = page.getByRole("alert");
-    await expect(alert).toContainText(refusal);
+    if (exact) {
+      await expect(alert).toHaveText(refusal);
+    } else {
+      await expect(alert).toContainText(refusal);
+    }
     if (hidden) {
       await expect(alert).not.toContainText(hidden);
     }

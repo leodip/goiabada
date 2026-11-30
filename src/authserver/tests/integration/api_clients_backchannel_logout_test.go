@@ -171,7 +171,7 @@ func TestAPIClientBackchannelLogoutPut_TheURIRules(t *testing.T) {
 		{"a custom scheme", confidential, "com.example.app:/bcl", "uri_scheme_invalid",
 			"Back-channel logout URI must use https or http: com.example.app:/bcl"},
 		{"userinfo", confidential, "https://user:secret@app.example.com/bcl", "uri_userinfo",
-			"Back-channel logout URI must not carry a user name or password: https://user:secret@app.example.com/bcl"},
+			"Back-channel logout URI must not carry a user name or password."},
 		{"a fragment", confidential, "https://app.example.com/bcl#done", "uri_invalid",
 			"Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: https://app.example.com/bcl#done"},
 		{"no host", confidential, "https:///bcl", "uri_invalid",

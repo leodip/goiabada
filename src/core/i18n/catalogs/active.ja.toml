@@ -2404,7 +2404,7 @@
 "handler.client_backchannel_logout.uri_invalid" = "back-channel logout URI は、ホストを指定した絶対 URI にしてください。フラグメントを含めず、パーセントエスケープを正しい形式で記述し、スペースや URI で使用できない文字を含めないでください：{{.uri}}"
 "handler.client_backchannel_logout.uri_invalid_syntax" = "back-channel logout URI は有効な RFC 3986 構文にしてください（スペース、非 ASCII 文字、および IPv6 アドレス以外の角括弧はパーセントエンコードしてください）。"
 "handler.client_backchannel_logout.uri_scheme_invalid" = "back-channel logout URI には https または http を使用してください：{{.uri}}"
-"handler.client_backchannel_logout.uri_userinfo" = "back-channel logout URI にユーザー名やパスワードを含めることはできません：{{.uri}}"
+"handler.client_backchannel_logout.uri_userinfo" = "back-channel logout URI にユーザー名やパスワードを含めることはできません。"
 "handler.client_backchannel_logout.uri_http_public_client" = "パブリック client の back-channel logout URI には https を使用してください。暗号化されていない http を使用できるのは、管理者が作成したコンフィデンシャル client のみです：{{.uri}}"
 "handler.client_backchannel_logout.uri_http_self_registered" = "自己登録した client の back-channel logout URI には、種類にかかわらず https を使用してください。暗号化されていない http を使用できるのは、管理者が作成したコンフィデンシャル client のみです：{{.uri}}"
 "handler.client_dpop.dpop_bound_access_tokens_required" = "dpopBoundAccessTokens は必須です。true または false を送信してください。"

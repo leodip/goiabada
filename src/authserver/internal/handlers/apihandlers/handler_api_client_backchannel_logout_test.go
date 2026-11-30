@@ -424,6 +424,41 @@ func TestHandleClientBackchannelLogoutPut_RFC3986SyntaxCheck(t *testing.T) {
 	})
 }
 
+// Decision 7: the refusal of a back-channel logout URI carrying a user name or password stops
+// repeating the URI so credentials are not echoed in responses or logs.
+func TestHandleClientBackchannelLogoutPut_UserinfoRefusalDoesNotRepeatURI(t *testing.T) {
+	const wantDesc = "Back-channel logout URI must not carry a user name or password."
+
+	for _, tc := range []struct {
+		name      string
+		uri       string
+		forbidden []string
+	}{
+		{"user and password", "https://alice:secret@app.example.com/bcl", []string{"alice", "secret", "app.example.com"}},
+		{"empty userinfo before at-sign", "https://@app.example.com/bcl", []string{"@", "app.example.com"}},
+		{"userinfo and broken syntax", "https://bob:pw@app.example.com/bcl[bad]", []string{"bob", "pw", "app.example.com"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
+
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim, backchannelLogoutBody(t, tc.uri, true))
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			code, description := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client_backchannel_logout.uri_userinfo", code)
+			assert.Equal(t, wantDesc, description)
+			assert.NotContains(t, description, tc.uri)
+			for _, f := range tc.forbidden {
+				assert.NotContains(t, description, f)
+			}
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
 // Decisions 9 and 20: a stored back-channel logout URI that breaks RFC 3986 (including one ending
 // in a Unicode space such as U+00A0) can be saved back unchanged when sent verbatim, kept byte for
 // byte so the flag can still be toggled. Sending it trimmed replaces the stored row with the

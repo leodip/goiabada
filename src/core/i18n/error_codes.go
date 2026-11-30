@@ -320,7 +320,7 @@ const (
 	ErrCodeClientBackchannelLogoutURIInvalid              = "handler.client_backchannel_logout.uri_invalid"              // Args: {"uri": string}
 	ErrCodeClientBackchannelLogoutURIInvalidSyntax        = "handler.client_backchannel_logout.uri_invalid_syntax"       // No URI arg (#712 decision 10)
 	ErrCodeClientBackchannelLogoutURISchemeInvalid        = "handler.client_backchannel_logout.uri_scheme_invalid"       // Args: {"uri": string}
-	ErrCodeClientBackchannelLogoutURIUserinfo             = "handler.client_backchannel_logout.uri_userinfo"             // Args: {"uri": string}
+	ErrCodeClientBackchannelLogoutURIUserinfo             = "handler.client_backchannel_logout.uri_userinfo"             // No URI arg (#712 decision 7)
 	ErrCodeClientBackchannelLogoutURIHTTPPublicClient     = "handler.client_backchannel_logout.uri_http_public_client"   // Args: {"uri": string}
 	ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered   = "handler.client_backchannel_logout.uri_http_self_registered" // Args: {"uri": string}
 

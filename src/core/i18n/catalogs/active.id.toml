@@ -2396,7 +2396,7 @@
 "handler.client_backchannel_logout.uri_invalid" = "URI back-channel logout harus berupa URI absolut yang menyebutkan host, tanpa fragmen, dengan percent-escape yang ditulis dengan benar dan tanpa spasi atau karakter yang tidak diizinkan dalam URI: {{.uri}}"
 "handler.client_backchannel_logout.uri_invalid_syntax" = "URI back-channel logout harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "URI back-channel logout harus menggunakan https atau http: {{.uri}}"
-"handler.client_backchannel_logout.uri_userinfo" = "URI back-channel logout tidak boleh memuat nama pengguna atau kata sandi: {{.uri}}"
+"handler.client_backchannel_logout.uri_userinfo" = "URI back-channel logout tidak boleh memuat nama pengguna atau kata sandi."
 "handler.client_backchannel_logout.uri_http_public_client" = "URI back-channel logout harus menggunakan https pada client publik. http biasa hanya diizinkan pada client rahasia yang dibuat oleh administrator: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_self_registered" = "URI back-channel logout harus menggunakan https pada client yang mendaftarkan dirinya sendiri, apa pun jenisnya. http biasa hanya diizinkan pada client rahasia yang dibuat oleh administrator: {{.uri}}"
 "handler.client_dpop.dpop_bound_access_tokens_required" = "dpopBoundAccessTokens wajib diisi: kirim true atau false."
