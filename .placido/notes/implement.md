@@ -4,12 +4,18 @@
   issue's own Docker stack, in the devcontainer, with the environment it needs.
   Never run `go test` on the host: without that environment the integration tier
   times out with zero tests.
-- **Iterate fast, then widen.** Narrow any tier with `--run '<regex>'`, and the unit
-  tiers by module with `--type internal|core|adminconsole`; a pattern that matches no
-  test fails the run. Run the data and integration tiers on SQLite while you work
-  (`data-sqlite`, `integration-sqlite`). When the slice touches SQL that differs between engines, run
-  the changed tier on MySQL, PostgreSQL, and SQL Server too (`data mysql`, and so on)
-  before you write your result: CI runs all four.
+- **Your slice's gates are the build and the lint: `vet` and `lint`.** Placido commits
+  your slice on those two. Do not run a whole test tier (`unit`, `data-sqlite`,
+  `integration-sqlite`): they run once for all slices, after the last one, and a
+  failure there goes to a fixer. Tests first still holds: see each new test fail,
+  then pass.
+- **Run the tests you wrote, and the existing ones nearest your change, narrowed.**
+  Narrow any tier with `--run '<regex>'`, and the unit tiers by module with
+  `--type internal|core|adminconsole`; a pattern that matches no test fails the run.
+  Use SQLite for the data and integration tiers (`data-sqlite`,
+  `integration-sqlite`). When the slice touches SQL that differs between engines, run
+  the tests of the changed tier on MySQL, PostgreSQL, and SQL Server too
+  (`data mysql`, and so on) before you write your result: CI runs all four.
 - **Before you write your result, regenerate what your change affects,** and leave
   the regenerated files in the worktree. Each one turns CI red when forgotten:
   - a migration added or changed: `schema` (the four `schema.golden` files);
