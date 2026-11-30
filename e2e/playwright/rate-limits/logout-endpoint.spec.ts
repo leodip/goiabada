@@ -12,10 +12,14 @@ import { emptyBrowser } from "../lib/rfc6749";
 const logoutEndpoint = `${env.authUrl}/auth/logout`;
 // The POST requests one address may make to /auth/logout in a minute.
 const budget = 120;
-// The limiter's window slides by weighing the previous minute's count, so a minute rolling over
-// during the burst pushes the refusal back by a few. Nothing brings it forward: the test starts
-// with the budget whole.
-const slack = 8;
+const windowMs = 60_000;
+// The limiter's window slides by weighing the previous minute's count linearly down to zero across
+// the new minute. Over any span of elapsedMs, even across one or more rollovers, a correct limiter
+// can admit at most budget + budget * (elapsedMs / windowMs) + 0.5 requests (round(rate) + 1 <=
+// budget); + 1 absorbs the 0.5 rounding margin and sub-millisecond clock skew. Nothing brings the
+// refusal forward: the test starts with the budget whole.
+const maxAdmittedFor = (elapsedMs: number) =>
+  budget + Math.ceil((budget * Math.max(0, elapsedMs)) / windowMs) + 1;
 // A page on another site, which posts to /auth/logout as a client's own page would.
 const clientPage = "https://client.example/sign-out";
 const clientOrigin = "https://client.example";
@@ -45,9 +49,11 @@ test("POST /auth/logout refuses one address past 120 requests a minute while cro
     // Spend the budget with cross-site hinted POSTs (whose invalid hint is answered 303 without
     // parking, yet still counted by the limiter). Eight at a time, so the burst lands within the
     // minute.
+    const burstStartedAt = performance.now();
     let admitted = 0;
     let refused = false;
-    while (!refused && admitted <= budget + slack) {
+    let elapsedMs = 0;
+    while (!refused && admitted <= maxAdmittedFor(elapsedMs) && elapsedMs < windowMs) {
       const statuses = await Promise.all(
         Array.from({ length: 8 }, async () => {
           const answer = await anonymous.request.post(logoutEndpoint, {
@@ -66,15 +72,23 @@ test("POST /auth/logout refuses one address past 120 requests a minute while cro
       expect(statuses.filter((status) => status >= 500), `statuses ${statuses}`).toEqual([]);
       admitted += statuses.filter((status) => status !== 429).length;
       refused = statuses.includes(429);
+      elapsedMs = performance.now() - burstStartedAt;
     }
+    const upperBound = maxAdmittedFor(elapsedMs);
     expect(refused, "POST /auth/logout never refused the address").toBe(true);
     expect(admitted, "the whole budget was admitted before the refusal (the 403s spent none)").toBeGreaterThanOrEqual(budget);
-    expect(admitted).toBeLessThanOrEqual(budget + slack);
+    expect(
+      admitted,
+      `admitted ${admitted} over ${Math.round(elapsedMs)}ms, past the sliding-window upper bound ${upperBound}`,
+    ).toBeLessThanOrEqual(upperBound);
 
     // A refusal holds nothing: the limiter weighs the previous minute's count less every second,
     // so each check below brings the address back to refusal before sending its own request.
     const spendUntilRefused = async () => {
-      for (let sent = 0; sent <= budget + slack; sent++) {
+      const startedAt = performance.now();
+      let sent = 0;
+      let spentElapsedMs = 0;
+      while (sent <= maxAdmittedFor(spentElapsedMs) && spentElapsedMs < windowMs) {
         const answer = await anonymous.request.post(logoutEndpoint, {
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -87,6 +101,8 @@ test("POST /auth/logout refuses one address past 120 requests a minute while cro
         });
         expect(answer.status(), "a hinted POST").toBeLessThan(500);
         if (answer.status() === 429) return;
+        sent++;
+        spentElapsedMs = performance.now() - startedAt;
       }
       throw new Error("POST /auth/logout never refused the address");
     };

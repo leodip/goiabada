@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/golang-jwt/jwt/v5"
@@ -1451,6 +1452,8 @@ func TestLogout_CrossOriginPost_WithHintInTheBody_LogsTheUserOut(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, before, "the ceremony should have left a session row to tear down")
 
+	cookieBefore := requireSessionCookie(t, grant.httpClient)
+
 	// Model a real browser: the cross-site POST arrives without the SameSite=Lax session cookie,
 	// and the browser follows the 303 GET carrying its own cookie.
 	cookieless := createHTTPClient(t)
@@ -1483,6 +1486,28 @@ func TestLogout_CrossOriginPost_WithHintInTheBody_LogsTheUserOut(t *testing.T) {
 
 	require.Equal(t, http.StatusFound, followed.StatusCode,
 		"the hint reached the GET out of the parked row, so it authorized the target and the RP gets its redirect")
+
+	var sessionCookies []*http.Cookie
+	for _, c := range followed.Cookies() {
+		if c.Name == cookieBefore.Name {
+			sessionCookies = append(sessionCookies, c)
+		}
+	}
+	require.NotEmpty(t, sessionCookies,
+		"the follow-up GET must send a Set-Cookie clearing the OP session cookie")
+	finalCookie := sessionCookies[len(sessionCookies)-1]
+	// In net/http, MaxAge < 0 means Max-Age<=0 was parsed (immediate deletion), MaxAge == 0 means
+	// no Max-Age attribute was present (so a past nonzero Expires deletes it), and MaxAge > 0
+	// overrides Expires per RFC 6265 section 4.1.2.2.
+	expired := finalCookie.MaxAge < 0 ||
+		(finalCookie.MaxAge == 0 && !finalCookie.Expires.IsZero() && finalCookie.Expires.Before(time.Now()))
+	assert.True(t, expired,
+		"the follow-up GET's final Set-Cookie for %q must expire it, got MaxAge=%d Expires=%v",
+		cookieBefore.Name, finalCookie.MaxAge, finalCookie.Expires)
+	for _, c := range browserCookies(t, grant.httpClient) {
+		assert.NotEqual(t, cookieBefore.Name, c.Name,
+			"the client's cookie jar must no longer send the OP session cookie to the auth server")
+	}
 
 	location, err := url.Parse(followed.Header.Get("Location"))
 	require.NoError(t, err)
