@@ -126,7 +126,10 @@ Only a confidential client can encrypt a hint, since a public client has no secr
 
 ## Errors
 
-`/auth/logout` never sends your app an error. Apart from the `403` above, the one failure is the auth server's own: when its database or session store fails, it shows an error page with `500 Internal Server Error`, and the sign-out may not have happened.
+`/auth/logout` never sends your app an error. Apart from the `403` above, two failures are answered on the auth server's own page:
+
+- **Rate limit (`429 Too Many Requests`).** With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, `POST /auth/logout` carries the `logout` limit: 120 requests a minute from one IPv4 address or IPv6 `/64`, in each auth server process, counting every POST that reaches the endpoint, with a hint or without. A request past it gets `429 Too Many Requests` with a `Retry-After` header and the "Too many attempts" page, and nothing is stored or ended. A cross-site POST without a hint is still refused `403` before the limit counts it, and `GET /auth/logout` isn't limited. See [rate limits](/reference/environment-variables/#rate-limits) and [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/).
+- **Server error (`500 Internal Server Error`).** When the database or session store fails, the auth server shows an error page, and the sign-out may not have happened.
 
 ## Calling it from a browser
 

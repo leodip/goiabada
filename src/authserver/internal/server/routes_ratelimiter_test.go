@@ -125,8 +125,12 @@ const (
 	pwdIPCeiling = 120
 	// The admission tier on the authorization endpoint: every request per minute per /64,
 	// shared by the GET and the POST (#504).
-	authorizeBudget      = 120
-	authorizeWindow      = 60
+	authorizeBudget = 120
+	authorizeWindow = 60
+	// The logout endpoint's POST tier: every POST reaching /auth/logout per minute per /64
+	// (#948 decision 5).
+	logoutBudget         = 120
+	logoutWindow         = 60
 	routesTestCeremonyID = "9f1c2c2f-2a0f-4a3b-8b6d-1f0a5c9e7d21"
 	// A well-formed base32 TOTP secret, so the code the OTP case submits is refused for
 	// being wrong rather than for the secret being unreadable.
@@ -558,6 +562,11 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 			// tier counts it anyway, for the GET case's reason (#504).
 			return browserForm(http.MethodPost, "/auth/authorize", "")
 		}},
+		{"POST /auth/logout", logoutBudget, logoutWindow, shapeBrowser, func(int) *http.Request {
+			// An unconfirmable hint is answered 303 without parking; the tier counts
+			// every POST reaching the route, with a hint or without (#948 decision 5).
+			return browserForm(http.MethodPost, "/auth/logout", "id_token_hint=invalid")
+		}},
 	} {
 		t.Run(tc.name+" is limited", func(t *testing.T) {
 			server := newRoutesTestServer(t)
@@ -938,6 +947,35 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 			"the ROPC grant keeps its own budget when the password form's is spent")
 	})
 
+	t.Run("POST /auth/logout and /auth/authorize hold separate budgets", func(t *testing.T) {
+		// Both are 120 requests per minute on the client block in the browser class (#504, #948
+		// decision 5). Wiring POST /auth/logout to LimitAuthorize would leave every single-route
+		// check green and let a burst of sign-outs refuse sign-ins from the same address.
+		server := newRoutesTestServer(t)
+		assertRefused(t, exhaust(t, server, logoutBudget, func(int) *http.Request {
+			return browserForm(http.MethodPost, "/auth/logout", "id_token_hint=invalid")
+		}), logoutWindow, shapeBrowser)
+
+		assert.True(t, reachesHandler(server, browserRequest(http.MethodGet, "/auth/authorize")),
+			"GET /auth/authorize keeps its own budget when logout's is spent")
+		assert.True(t, reachesHandler(server, browserForm(http.MethodPost, "/auth/authorize", "")),
+			"POST /auth/authorize keeps its own budget when logout's is spent")
+		assert.True(t, reachesHandler(server, browserRequest(http.MethodGet, "/auth/logout")),
+			"GET /auth/logout is never rate-limited")
+	})
+
+	t.Run("authorize's budget is not logout's", func(t *testing.T) {
+		// The mirror, spending authorize's counter rather than logout's, so wiring /auth/authorize
+		// to LimitLogout or sharing one bucket across both is caught in either direction.
+		server := newRoutesTestServer(t)
+		assertRefused(t, exhaust(t, server, authorizeBudget, func(int) *http.Request {
+			return browserForm(http.MethodPost, "/auth/authorize", "")
+		}), authorizeWindow, shapeBrowser)
+
+		assert.True(t, reachesHandler(server, browserForm(http.MethodPost, "/auth/logout", "id_token_hint=invalid")),
+			"POST /auth/logout keeps its own budget when authorize's is spent")
+	})
+
 	// What the per-address tiers count since #564: a request whose password is not found wrong
 	// spends nothing. Requests that check no password stand for it here, an empty sign-in form
 	// and a password grant naming a client the grant is not enabled for, which this test server
@@ -1226,6 +1264,10 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 		for i := 0; i < 2*pwdIPBudget; i++ {
 			require.True(t, reachesHandler(server, guess(i)), "wrong password %d at the sign-in form", i+1)
 			require.True(t, reachesHandler(server, ropcGuess(i)), "wrong password %d through the password grant", i+1)
+		}
+		for i := 0; i < logoutBudget+5; i++ {
+			require.True(t, reachesHandler(server, browserForm(http.MethodPost, "/auth/logout", "id_token_hint=invalid")),
+				"logout POST %d with limiter off", i+1)
 		}
 	})
 }

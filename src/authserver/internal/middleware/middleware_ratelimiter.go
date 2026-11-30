@@ -432,6 +432,9 @@ type RateLimiter struct {
 	// row and whose POST parks a request, on every request that passes its first validation
 	// (#504).
 	authorize *requestTier
+	// logout is the per-address tier on POST /auth/logout, which parks a request row on every
+	// hinted POST whose hint passes validation (#948 decision 5).
+	logout *requestTier
 
 	// refusals counts every refusal by the tier that refused it, on the metrics listener (#400
 	// decision 5). Every refusal, where the audit event is one per key per window: a rate is what an
@@ -624,6 +627,15 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// Off by default with every tier that reads the client's address (#219); PreAuthLifetime
 		// and the reaper bound how long a row lives, never how many arrive.
 		authorize: request("authorize", countedByIP, "ip", 120, time.Minute),
+		// per-IP: POST /auth/logout, every POST that reaches the route counted, with a hint or
+		// without and whatever becomes of the hint (#948 decision 5). A hinted POST whose hint
+		// passes validation writes a parked_requests row, which any account holder can drive with
+		// their own ID token, so this bounds row writes per client block in each process while the
+		// switch is on, as authorize does for /auth/authorize (#504). Kept apart from authorize so
+		// a burst of sign-outs cannot spend sign-ins' budget or report under authorize's name. A
+		// cross-site POST without a hint is refused 403 by the CSRF origin check ahead of the
+		// route and is not counted; GET /auth/logout is not limited.
+		logout: request("logout", countedByIP, "ip", 120, time.Minute),
 	}
 	m.refusals = reg.Counter("goiabada_rate_limit_refusals_total",
 		"Requests the rate limiter refused, by the limiter that refused them.",
@@ -1022,10 +1034,10 @@ func tokenSubjectRateLimitKey(r *http.Request) (string, bool) {
 }
 
 // limitRequests writes the body of a limiter every request spends, keyed on what its one tier
-// counts by and refusing in the shape class names. LimitActivate, LimitResetPwd and LimitDCR are
-// this over a tier counted by the client block, and LimitEmailVerificationSend,
-// LimitAccountEmailChange, LimitAccountCredentialChange and LimitAccountExport over one counted by
-// the token's user
+// counts by and refusing in the shape class names. LimitActivate, LimitResetPwd, LimitDCR,
+// LimitAuthorize and LimitLogout are this over a tier counted by the client block, and
+// LimitEmailVerificationSend, LimitAccountEmailChange, LimitAccountCredentialChange and
+// LimitAccountExport over one counted by the token's user
 // (#439). LimitRegister was too, until it gained a per-address tier (#207).
 //
 // A request with no subject of the tier's kind passes through to the handler, which answers it
@@ -1170,6 +1182,17 @@ func (m *RateLimiter) LimitDCR(next http.Handler) http.Handler {
 // a row lives rather than how many arrive.
 func (m *RateLimiter) LimitAuthorize(next http.Handler) http.Handler {
 	return m.limitRequests(next, m.authorize, rejectBrowser)
+}
+
+// LimitLogout rate limits POST /auth/logout, counting every POST that reaches the route, with a
+// hint or without and whatever becomes of the hint (#948 decision 5). A hinted POST whose hint
+// passes validation parks a row in parked_requests, so this bounds those writes per client block in
+// each process while the rate limiter switch is on, separate from LimitAuthorize so sign-outs and
+// sign-ins do not share a budget. A cross-site POST without a hint is refused 403 by the CSRF
+// origin check ahead of the route and never reaches this middleware; GET /auth/logout is not
+// limited.
+func (m *RateLimiter) LimitLogout(next http.Handler) http.Handler {
+	return m.limitRequests(next, m.logout, rejectBrowser)
 }
 
 // bucket is the bucket r spends on t: its key, derived from what t counts by and from nothing

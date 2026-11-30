@@ -980,8 +980,9 @@ columns are `dont-update` (#242).
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
 and email changes, account deletion, email verification and its resend, forgot/reset password, self-registration,
-activation, DCR, and the authorization endpoint, both methods of which share one admission budget
-per client block, #504). Credential checks count failures only, so a successful attempt spends
+activation, DCR, the authorization endpoint, both methods of which share one admission budget
+per client block (#504), and `POST /auth/logout`, which has its own `logout` budget of 120 a minute
+per client block while the switch is on, #948 decision 5). Credential checks count failures only, so a successful attempt spends
 nothing. At the sign-in form and the password grant alike a failure is a wrong password, an
 address with no account or an account with no password yet; a password grant refused after a right
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
