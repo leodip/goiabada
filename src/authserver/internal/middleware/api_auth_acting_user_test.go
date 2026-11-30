@@ -60,8 +60,11 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 			wantUser: true,
 		},
 		{
-			label:    "a client credentials token",
-			arm:      func(mockDB *datamocks.Database) {},
+			label: "a client credentials token",
+			arm: func(mockDB *datamocks.Database) {
+				mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), int64(7), "authserver").
+					Return([]string{"manage"}, nil).Once()
+			},
 			token:    map[string]interface{}{"sub": guardClientIdentifier, "scope": "authserver:manage"},
 			wantUser: false,
 		},

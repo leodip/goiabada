@@ -90,6 +90,8 @@ func TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly(t *testing.T) {
 		capture := newSMTPCapture(t)
 
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), int64(3), builtin.AuthServerResourceIdentifier).
+			Return([]string{builtin.ManagePermissionIdentifier}, nil).Once()
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:      1,
 			Enabled: true,

@@ -240,19 +240,22 @@ One check decides whether an access token is one under RFC 9068 and still stands
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
-- Last, for a user's token carrying any of the six administrative scopes on `authserver`
+- Last, for an access token carrying any of the six administrative scopes on `authserver`
   (`permissions.IsAdministrativeScope`: `manage`, `admin-read`, `manage-users`, `manage-clients`,
-  `manage-settings` and `browser-sessions`), its client must still be allowed to request
+  `manage-settings` and `browser-sessions`), its holder must still hold each administrative
+  permission the token carries: for a user's token, its client must still be allowed to request
   administrative scopes (`record.Client.MayRequestAdministrativeScopes`, which always admits the
   admin console's own client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and
-  the user must still hold each administrative permission the token carries, directly or through a
-  group (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
-  `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`). A
-  token carrying no administrative scope pays no extra read, and a client credentials token is not
-  judged by the allowance switch. Restoring the authority before the token expires makes it live
-  again if every other check still passes. Known limit: the check runs once per request, before any
-  handler or transaction runs, so requests that passed it before the authority removal commits may
-  still complete and write, including granting the permission back (#944 decisions 1 to 3 and 5)
+  the user must hold each permission directly or through a group
+  (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
+  `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`); for a
+  client's own token (client credentials), the allowance switch does not apply and the client must
+  still hold each permission (`GetClientPermissionIdentifiersForResource`, one indexed read on
+  `clients_permissions`; refusing with `AdministrativePermissionNotHeld`). A token carrying no
+  administrative scope pays no extra read. Restoring the authority before the token expires makes it
+  live again if every other check still passes. Known limit: the check runs once per request, before
+  any handler or transaction runs, so requests that passed it before the authority removal commits
+  may still complete and write, including granting the permission back (#944 decisions 1 to 3 and 5)
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
@@ -300,8 +303,9 @@ A client ends one of its grants by sending a token of it.
   `token_type_hint` is never read
 - Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
   by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
-  refused only because its user lost an administrative permission or its client's administrative
-  scope allowance was withdrawn (`verdict.Revocable()`, every other check having passed) is still
+  refused only because its holder lost an administrative permission or, for a user's token, its
+  client's administrative scope allowance was withdrawn (`verdict.Revocable()`, every other check
+  having passed) is still
   revoked under the same ownership rules so restoring the authority afterwards leaves the token
   refused (#944 decision 10). Any other non-live token is answered 200 with nothing revoked or
   recorded, whatever client it names. A revocable token of another client is
@@ -316,7 +320,7 @@ A client ends one of its grants by sending a token of it.
 - Revocation: `revocation.RevokeGrantTx`, the sixth operation, records the family under
   `client_revoked` and revokes every member in one transaction; `revoked_grant` is written after the
   commit. It ends no session and no other grant
-- A live access token without `grant_id` (client credentials, implicit) is revoked by its jti:
+- A revocable access token without `grant_id` (client credentials, implicit) is revoked by its jti:
   `revocation.RevokeAccessToken` stores the jti with the token's `exp` in `revoked_access_tokens`,
   on no transaction (a lookup, then an insert a concurrent revocation's row refuses as a duplicate),
   and `revoked_access_token` is written only by the call that stored it. `liveness.AccessToken` refuses a token without `grant_id` while its jti is stored, or

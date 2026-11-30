@@ -21,10 +21,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// RequireValidSession refuses a user's administrative token whose permission is no longer held or
-// whose client's allowance was withdrawn (#944 decisions 1, 3 and 4): 401 with the invalid_token
-// challenge and "The access token is invalid." in each surface's existing body, plus one Warn
-// record naming the holder's identifier and the scope and stating which cause it was.
+// RequireValidSession refuses an administrative token (user or client credentials) whose
+// permission is no longer held or, for a user's token, whose client's allowance was withdrawn
+// (#944 decisions 1, 3 and 4): 401 with the invalid_token challenge and "The access token is
+// invalid." in each surface's existing body, plus one Warn record naming the holder's identifier
+// and the scope and stating which cause it was.
 func TestRequireValidSession_AdministrativeAuthorityRefusals(t *testing.T) {
 	const (
 		grantID = "grant-admin-1"
@@ -56,8 +57,10 @@ func TestRequireValidSession_AdministrativeAuthorityRefusals(t *testing.T) {
 			},
 		},
 		{
-			name:  "userinfo",
-			build: func() *BearerToken { return NewBearerTokenForUserInfo(nil, render.New(nil, nil, nil), ResourceProofs{}) },
+			name: "userinfo",
+			build: func() *BearerToken {
+				return NewBearerTokenForUserInfo(nil, render.New(nil, nil, nil), ResourceProofs{})
+			},
 			checkBody: func(t *testing.T, body []byte) {
 				var resp map[string]string
 				require.NoError(t, json.Unmarshal(body, &resp))
@@ -253,4 +256,119 @@ func TestRequireValidSession_ScopeGuardAheadStillRefusesFirst(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 	mockDB.AssertExpectations(t)
+}
+
+func TestRequireValidSession_ClientCredentialsAdministrativePermissionRefusal(t *testing.T) {
+	const scope = "authserver:browser-sessions"
+	logs := logtest.CaptureSlog(t)
+	mockDB := datamocks.NewDatabase(t)
+	client := &record.Client{
+		ID:                          9,
+		ClientIdentifier:            guardClientIdentifier,
+		Description:                 "Admin Console Session Store",
+		Enabled:                     true,
+		AdministrativeScopesAllowed: false,
+	}
+	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
+		Return(client, nil).Once()
+	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
+		Return(false, nil).Once()
+	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
+		Return([]string{}, nil).Once()
+
+	token := issuedAccessToken(map[string]interface{}{
+		"sub":   guardClientIdentifier,
+		"scope": scope,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/load", nil)
+	req = req.WithContext(reqctx.WithSettings(reqctx.WithBearerToken(req.Context(), token), guardSettings()))
+	rr := httptest.NewRecorder()
+	nextCalled := false
+
+	apiBearerForTest.RequireValidSession(mockDB)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		nextCalled = true
+	})).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+	assert.False(t, nextCalled, "a refused client token must not reach the handler")
+	assert.Equal(t, challengeInvalidToken, rr.Header().Get("WWW-Authenticate"))
+	var resp api.ErrorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, api.ErrorResponse{
+		ErrorCode:        "INVALID_TOKEN",
+		ErrorDescription: "The access token is invalid.",
+	}, resp)
+
+	records := logs.Records()
+	require.Len(t, records, 1, "one warning per refused request")
+	assert.Equal(t, slog.LevelWarn, records[0].Level)
+	assert.Equal(t, "rejecting bearer token: client no longer holds administrative permission", records[0].Message)
+	assert.Equal(t, guardClientIdentifier, records[0].Attrs["client_id"])
+	assert.Equal(t, scope, records[0].Attrs["scope"])
+	assert.NotContains(t, records[0].Attrs, "user_id")
+	assert.NotContains(t, logs.Text(), client.Description, "warning must not log client description")
+}
+
+func TestRequireValidSession_LiveClientCredentialsAdministrativeTokenPasses(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+	mockDB := datamocks.NewDatabase(t)
+	client := &record.Client{
+		ID:                          10,
+		ClientIdentifier:            guardClientIdentifier,
+		Enabled:                     true,
+		AdministrativeScopesAllowed: false,
+	}
+	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
+		Return(client, nil).Once()
+	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
+		Return(false, nil).Once()
+	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
+		Return([]string{"manage"}, nil).Once()
+
+	token := issuedAccessToken(map[string]interface{}{
+		"sub":   guardClientIdentifier,
+		"scope": "authserver:manage",
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
+	req = req.WithContext(reqctx.WithSettings(reqctx.WithBearerToken(req.Context(), token), guardSettings()))
+	rr := httptest.NewRecorder()
+	var hasActingUser bool
+
+	apiBearerForTest.RequireValidSession(mockDB)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, hasActingUser = reqctx.ActingUserIDFrom(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.False(t, hasActingUser)
+	assert.Empty(t, logs.Records())
+}
+
+func TestRequireValidSession_ClientCredentialsPermissionLookupFaultAnswers500(t *testing.T) {
+	mockDB := datamocks.NewDatabase(t)
+	client := &record.Client{
+		ID:               11,
+		ClientIdentifier: guardClientIdentifier,
+		Enabled:          true,
+	}
+	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
+		Return(client, nil).Once()
+	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
+		Return(false, nil).Once()
+	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
+		Return(nil, errors.New("database unreachable")).Once()
+
+	token := issuedAccessToken(map[string]interface{}{
+		"sub":   guardClientIdentifier,
+		"scope": "authserver:manage",
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
+	req = req.WithContext(reqctx.WithSettings(reqctx.WithBearerToken(req.Context(), token), guardSettings()))
+	rr := httptest.NewRecorder()
+
+	apiBearerForTest.RequireValidSession(mockDB)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("handler must not run on a database fault")
+	})).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 }

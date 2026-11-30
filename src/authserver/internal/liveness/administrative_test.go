@@ -14,16 +14,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Administrative authority checks for a user's access token (#944 decisions 1 to 3 and 10):
+// Administrative authority checks for user and client credentials access tokens (#944 decisions 1
+// to 3 and 10):
 //
 //   - A user's token carrying any of the six administrative scopes is refused if its client is no
 //     longer allowed to request administrative scopes (AdministrativeScopeNotAllowed, 0 extra
 //     reads) or if the user no longer holds each administrative permission the token carries
 //     (AdministrativePermissionNotHeld, 1 extra read).
-//   - The admin console's own client is always allowed regardless of its stored flag; a client's
-//     own token (no auth_time) is not judged by the allowance switch.
+//   - A client's own token (no auth_time) carrying any of the six administrative scopes is never
+//     judged by the allowance switch and is refused if the client no longer holds each
+//     administrative permission the token carries (AdministrativePermissionNotHeld, 1 extra read).
+//   - The admin console's own client is always allowed regardless of its stored flag.
 //   - A token carrying no administrative scope costs no extra read, even when the client is not
-//     allowed administrative scopes or the user lost manage-account or a non-admin permission.
+//     allowed administrative scopes or the holder lost manage-account or a non-admin permission.
 //   - Every existing check runs ahead of this one, so a token refused by an earlier check never
 //     pays the extra read and is not revocable, whereas a token refused only here is revocable.
 
@@ -254,6 +257,8 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+			Return([]string{"manage"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
@@ -263,7 +268,181 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, Live, verdict.Refusal)
+		assert.Nil(t, verdict.User)
+		assert.Same(t, enabledClient, verdict.Client)
 		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestAccessToken_ClientCredentialsAdministrativePermissions_AllSixCoveredScopes(t *testing.T) {
+	allSix := []struct {
+		scope      string
+		identifier string
+	}{
+		{scope: "authserver:manage", identifier: "manage"},
+		{scope: "authserver:admin-read", identifier: "admin-read"},
+		{scope: "authserver:manage-users", identifier: "manage-users"},
+		{scope: "authserver:manage-clients", identifier: "manage-clients"},
+		{scope: "authserver:manage-settings", identifier: "manage-settings"},
+		{scope: "authserver:browser-sessions", identifier: "browser-sessions"},
+	}
+
+	for _, tc := range allSix {
+		t.Run(tc.scope+" held", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			// enabledClient has AdministrativeScopesAllowed: false; client credentials tokens are
+			// never judged by that switch (#944 decision 3).
+			expectEnabledClient(database)
+			database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+			database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+				Return([]string{tc.identifier}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"sub":   clientIdentifier,
+				"scope": tc.scope,
+			})
+			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.Equal(t, Live, verdict.Refusal)
+			assert.True(t, verdict.Live())
+			assert.True(t, verdict.Revocable())
+			assert.Empty(t, verdict.Scope)
+			assert.Nil(t, verdict.User)
+			assert.Same(t, enabledClient, verdict.Client)
+			database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run(tc.scope+" no longer held", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			expectEnabledClient(database)
+			database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+			database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+				Return([]string{"manage-account"}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"sub":   clientIdentifier,
+				"scope": tc.scope,
+			})
+			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+			assert.False(t, verdict.Live())
+			assert.True(t, verdict.Revocable(), "refused only for lost client permission remains revocable")
+			assert.Equal(t, tc.scope, verdict.Scope)
+			assert.Nil(t, verdict.User)
+			assert.Same(t, enabledClient, verdict.Client)
+			database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAndNonAdmin(t *testing.T) {
+	t.Run("two administrative scopes, both held, costs one read", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+			Return([]string{"manage-users", "manage-clients"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage-users authserver:manage-clients",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, Live, verdict.Refusal)
+	})
+
+	t.Run("two administrative scopes, second lost, refuses naming the missing scope in one read", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+			Return([]string{"manage-users"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage-users authserver:manage-clients",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "authserver:manage-clients", verdict.Scope)
+		assert.True(t, verdict.Revocable())
+	})
+
+	t.Run("administrative scope beside lost unrelated permission stays live", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+			Return([]string{"manage"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "other-api:read authserver:custom authserver:manage",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, Live, verdict.Refusal)
+	})
+
+	t.Run("non-administrative client credentials token costs no extra read", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "other-api:manage authserver:custom authserver:manage-account",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, Live, verdict.Refusal)
+		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("revoked jti wins over missing client permission and makes no permission read", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(true, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, AccessTokenRevoked, verdict.Refusal)
+		assert.False(t, verdict.Revocable())
+		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("client permission lookup error is a fault, never a refusal", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+			Return(nil, errors.New("db down")).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.Error(t, err)
+		assert.Equal(t, Refusal(0), verdict.Refusal)
+		assert.False(t, verdict.Live())
+		assert.False(t, verdict.Revocable())
 	})
 }
 

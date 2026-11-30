@@ -226,7 +226,7 @@ const guardStaticFile = "/static/favicon/favicon.ico"
 // guardBearerToken is the decoded bearer token the guard's API requests carry, so each passes its
 // group's authentication and reaches its route: a user's token from the guard's issuer, holding the
 // account API's scope and the session API's, of the client and user armGuardBearerToken has the
-// database find. It holds no administrative scope, so an admin route refuses it behind the route
+// database find. It holds no admin-API scope, so an admin route refuses it behind the route
 // itself, which the guard does not ask past.
 func guardBearerToken() oauth.JWTToken {
 	return routesTestAccessToken(jwt.MapClaims{
@@ -241,14 +241,17 @@ func guardBearerToken() oauth.JWTToken {
 // guardIssuer is the issuer the guard's settings name, and its bearer token.
 const guardIssuer = "https://issuer.example"
 
-// armGuardBearerToken has the liveness check find guardBearerToken live: its client enabled and its
-// user enabled, at the generation the token, carrying none, names. Registered ahead of
+// armGuardBearerToken has the liveness check find guardBearerToken live: its client enabled and
+// allowed to request administrative scopes, its user enabled and holding browser-sessions, at the
+// generation the token, carrying none, names. Registered ahead of
 // answerEveryOtherCallWithNothing, whose nothing would refuse it.
 func armGuardBearerToken(database *datamocks.Database) {
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true}, nil).Maybe()
+		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true, AdministrativeScopesAllowed: true}, nil).Maybe()
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).
 		Return(&record.User{ID: 7, Subject: routesTestSubject, Enabled: true}, nil).Maybe()
+	database.On("GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, int64(7), builtin.AuthServerResourceIdentifier).
+		Return([]string{builtin.BrowserSessionsPermissionIdentifier}, nil).Maybe()
 }
 
 // guardRequest is the request the guard sends a route, by the method and the name the walk gives it.

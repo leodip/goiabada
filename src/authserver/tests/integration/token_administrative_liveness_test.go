@@ -17,9 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A user's administrative access token stops being live the moment the user loses any
-// administrative permission the token carries (directly, from a group, by leaving a group or by
-// deleting the group) or its client is no longer allowed to request administrative scopes (#944
+// An administrative access token stops being live the moment its holder loses any administrative
+// permission the token carries: for a user's token, directly, from a group, by leaving a group or
+// by deleting the group, or when its client is no longer allowed to request administrative scopes;
+// for a client's own token (client credentials), when the client loses the permission (#944
 // decisions 1 to 5 and 10).
 //
 // Each test drives the removal through the Admin API's own saves with an independent administrator's
@@ -68,6 +69,53 @@ func saveGroupPermissions(t *testing.T, adminToken string, groupID int64, wanted
 	resp, _ := putPermissions(t, adminToken, "/api/v1/admin/groups/"+strconv.FormatInt(groupID, 10)+"/permissions", wanted, expected)
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func saveClientPermissions(t *testing.T, adminToken string, clientID int64, wanted, expected []int64) {
+	t.Helper()
+	if wanted == nil {
+		wanted = []int64{}
+	}
+	if expected == nil {
+		expected = []int64{}
+	}
+	resp, _ := putPermissions(t, adminToken, "/api/v1/admin/clients/"+strconv.FormatInt(clientID, 10)+"/permissions", wanted, expected)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// issueClientCredentialsToken creates a confidential client with client credentials enabled
+// (AdministrativeScopesAllowed left false), grants permissionIDs through the Admin API, and
+// requests a client_credentials token for scope.
+func issueClientCredentialsToken(t *testing.T, adminToken string, scope string, permissionIDs []int64) (string, *record.Client, string) {
+	t.Helper()
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	client := &record.Client{
+		ClientIdentifier:         "admin-cc-" + fake.LetterN(8),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		IsPublic:                 false,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	saveClientPermissions(t, adminToken, client.ID, permissionIDs, []int64{})
+
+	formData := url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"scope":         {scope},
+	}
+	data := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", formData)
+	accessToken, ok := data["access_token"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, accessToken)
+	return accessToken, client, clientSecret
 }
 
 func saveUserGroups(t *testing.T, adminToken string, userID int64, wanted, expected []int64) {
@@ -443,4 +491,189 @@ func TestAdminTokenLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 	saveUserPermissions(t, adminToken, code.UserID, heldBefore, withoutManage)
 	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, endpoint, userToken, nil)
 	assertInactive(t, introspector.introspect(t, userToken))
+}
+
+func TestAdminTokenLiveness_ClientPermissionRemovedAndRestored(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	introspector := authserverAPI(t)
+
+	manageID := authServerPermissionID(t, builtin.ManagePermissionIdentifier)
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
+		builtin.AuthServerResourceIdentifier+":"+builtin.ManagePermissionIdentifier, []int64{manageID})
+	require.False(t, client.AdministrativeScopesAllowed, "client credentials token is not judged by the allowance switch")
+
+	clientPermsPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
+	clientPermsURL := appConfig.AuthServer.BaseURL + clientPermsPath
+
+	// Control: works at the Admin API and introspects active.
+	resp := makeAPIRequest(t, http.MethodGet, clientPermsURL, clientToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Independent administrator removes authserver:manage through the Admin API's save.
+	heldBefore := getClientPermissionIDs(t, adminToken, client.ID)
+	withoutManage := withoutID(heldBefore, manageID)
+	saveClientPermissions(t, adminToken, client.ID, withoutManage, heldBefore)
+
+	// Client's old token is refused on reads and writes (with no audit entry for the refusal) and
+	// introspects inactive, while the independent administrator keeps working.
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, clientPermsURL, clientToken, nil)
+	refusedResp, refusedRequestID := putPermissions(t, clientToken, clientPermsPath,
+		append(append([]int64{}, withoutManage...), manageID), withoutManage)
+	require.Equal(t, http.StatusUnauthorized, refusedResp.StatusCode)
+	assert.Contains(t, refusedResp.Header.Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.Contains(t, refusedResp.Header.Get("WWW-Authenticate"), `error_description="The access token is invalid."`)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(refusedResp.Body).Decode(&errResp))
+	_ = refusedResp.Body.Close()
+	assert.Equal(t, api.ErrorResponse{
+		ErrorCode:        "INVALID_TOKEN",
+		ErrorDescription: "The access token is invalid.",
+	}, errResp)
+	assert.Zero(t, requireAuditLogs(t, adminToken, "requestId="+url.QueryEscape(refusedRequestID)).Total,
+		"a bearer refusal for lost client administrative permission writes no audit entry")
+
+	assertInactive(t, introspector.introspect(t, clientToken))
+	assert.NotContains(t, getClientPermissionIDs(t, adminToken, client.ID), manageID, "demoted client did not grant manage back")
+
+	// Restoring authserver:manage before expiry makes the client's token live again.
+	saveClientPermissions(t, adminToken, client.ID, heldBefore, withoutManage)
+	resp = makeAPIRequest(t, http.MethodGet, clientPermsURL, clientToken, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assertActive(t, introspector.introspect(t, clientToken))
+}
+
+func TestAdminTokenLiveness_ClientBrowserSessionsRemovedAndRestored(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	introspector := authserverAPI(t)
+
+	browserSessionsID := authServerPermissionID(t, builtin.BrowserSessionsPermissionIdentifier)
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
+		builtin.AuthServerResourceIdentifier+":"+builtin.BrowserSessionsPermissionIdentifier, []int64{browserSessionsID})
+
+	// Control: admitted at the console's session store and active at introspection.
+	assertSessionsAdmitToken(t, clientToken)
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Remove browser-sessions through the Admin API's save.
+	saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{browserSessionsID})
+	assertSessionsRefuseToken(t, clientToken)
+	assertInactive(t, introspector.introspect(t, clientToken))
+
+	// Restoring browser-sessions makes the token live again.
+	saveClientPermissions(t, adminToken, client.ID, []int64{browserSessionsID}, []int64{})
+	assertSessionsAdmitToken(t, clientToken)
+	assertActive(t, introspector.introspect(t, clientToken))
+}
+
+func TestAdminTokenLiveness_ClientTwoAdministrativeScopesOneLost(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	introspector := authserverAPI(t)
+
+	manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
+	manageClientsID := authServerPermissionID(t, builtin.ManageClientsPermissionIdentifier)
+	scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " +
+		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, manageClientsID})
+
+	usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
+	resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Lose manage-clients while keeping manage-users: the whole token stops being live.
+	saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, manageClientsID})
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, clientToken, nil)
+	assertInactive(t, introspector.introspect(t, clientToken))
+}
+
+func TestAdminTokenLiveness_ClientUnrelatedAndNonAdministrativeUnaffected(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	authIntrospector := authserverAPI(t)
+
+	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+	customPerm := createPermission(t, customResource.ID)
+	customScope := customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
+	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+	t.Run("non-administrative client token stays live when its permission is removed", func(t *testing.T) {
+		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, customScope, []int64{customPerm.ID})
+		assertActive(t, customIntrospector.introspect(t, clientToken))
+
+		saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
+		assertActive(t, customIntrospector.introspect(t, clientToken))
+	})
+
+	t.Run("administrative client token stays live when an unrelated permission is removed", func(t *testing.T) {
+		manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
+		scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " + customScope
+		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, customPerm.ID})
+
+		usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
+		resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assertActive(t, authIntrospector.introspect(t, clientToken))
+
+		// Remove the custom permission while keeping authserver:manage-users.
+		saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, customPerm.ID})
+		resp = makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assertActive(t, authIntrospector.introspect(t, clientToken))
+	})
+}
+
+func TestAdminTokenLiveness_ClientRevocationDuringRefusalStaysFinal(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	introspector := authserverAPI(t)
+
+	manageID := authServerPermissionID(t, builtin.ManagePermissionIdentifier)
+	clientToken, client, clientSecret := issueClientCredentialsToken(t, adminToken,
+		builtin.AuthServerResourceIdentifier+":"+builtin.ManagePermissionIdentifier, []int64{manageID})
+	payload := decodeJWTPayload(t, clientToken)
+	require.NotContains(t, payload, "grant_id", "client credentials token has no grant")
+	require.NotEmpty(t, payload["jti"])
+	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
+
+	// Another client, for the ownership refusal check.
+	otherClient, otherSecret := createClientWithSecret(t, func(*record.Client) {})
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, otherClient.ID) })
+
+	// Control: live before removal.
+	resp := makeAPIRequest(t, http.MethodGet, endpoint, clientToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Remove authserver:manage via Admin API.
+	saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{manageID})
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, endpoint, clientToken, nil)
+	assertInactive(t, introspector.introspect(t, clientToken))
+
+	// Another client trying to revoke during the refusal still meets 400 invalid_grant.
+	otherAnswer := postRevoke(t, revokeRequest{form: url.Values{
+		"token":         {clientToken},
+		"client_id":     {otherClient.ClientIdentifier},
+		"client_secret": {otherSecret},
+	}})
+	assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+
+	// The token's own client revokes it during the refusal: its jti is stored.
+	revokeAs(t, client.ClientIdentifier, clientSecret, clientToken)
+
+	// Restoring authserver:manage afterwards leaves the token refused and inactive.
+	saveClientPermissions(t, adminToken, client.ID, []int64{manageID}, []int64{})
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, endpoint, clientToken, nil)
+	assertInactive(t, introspector.introspect(t, clientToken))
 }

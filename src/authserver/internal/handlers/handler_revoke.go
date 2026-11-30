@@ -65,7 +65,7 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // Then the token is judged by the same liveness checks the auth server's own endpoints apply, and
 // only then is its owner compared with the caller (decision 8): a token that is not revocable is
 // answered 200 whatever client it names (RFC 7009 section 2.2), and a revocable one of another
-// client 400 invalid_grant, with nothing revoked. An access token refused only because its user
+// client 400 invalid_grant, with nothing revoked. An access token refused only because its holder
 // lost an administrative permission or its client's allowance was switched off is still revocable
 // so restoring the authority afterwards leaves it refused (#944 decision 10).
 //
@@ -216,7 +216,7 @@ func (e revocationEndpoint) revokeAccessToken(w http.ResponseWriter, r *http.Req
 	e.revokeGrant(w, r, client, userID, grantID, revocation.TokenTypeAccessToken)
 }
 
-// revokeByJTI revokes a live access token without a grant, of the client credentials grant or the
+// revokeByJTI revokes a revocable access token without a grant, of the client credentials grant or the
 // implicit flow, by storing its jti until it expires (decision 1), audits it, and answers 200 with
 // an empty body. The check found its jti not stored, so it carries one. A revocation that overlapped
 // this one and stored the jti first leaves nothing for this one to do: it is answered as a token

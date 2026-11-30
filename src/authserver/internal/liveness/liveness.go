@@ -1,12 +1,12 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation, the grant and, for a user's
-// administrative token, the client's allowance and the user's administrative permissions still
-// hold, and, for an access token, whether it is one at all under RFC 9068 and, without a grant,
-// whether its jti was revoked. It reads the stored state and returns a verdict; what to answer and
-// what to log are the caller's. The bearer guard in front of /userinfo, the admin and account APIs
-// and the browser session API calls AccessToken, the refresh grant calls RefreshToken, and
-// revocation and introspection call the same checks, so they can never disagree about a token
-// (#676 decisions 1 and 7, #944 decisions 1 to 3).
+// client, the user, the session, the authentication generation, the grant and, for an
+// administrative token, the holder's administrative permissions (and, for a user's token, the
+// client's allowance) still hold, and, for an access token, whether it is one at all under RFC 9068
+// and, without a grant, whether its jti was revoked. It reads the stored state and returns a
+// verdict; what to answer and what to log are the caller's. The bearer guard in front of /userinfo,
+// the admin and account APIs and the browser session API calls AccessToken, the refresh grant calls
+// RefreshToken, and revocation and introspection call the same checks, so they can never disagree
+// about a token (#676 decisions 1 and 7, #944 decisions 1 to 3).
 package liveness
 
 import (
@@ -91,8 +91,8 @@ const (
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
 // the session its sid names, the grant its grant_id names, for a token without one whether its jti
-// is stored as revoked, and for a user's administrative token which permissions the user holds on
-// the authserver resource.
+// is stored as revoked, and for an administrative token which permissions the user or client holds
+// on the authserver resource.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
@@ -101,6 +101,7 @@ type Database interface {
 	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
 	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
+	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
 }
 
 // Verdict is the check's answer, with what it read on the way so a caller can log it: the client,
@@ -162,15 +163,18 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // token carrying grant_id is live only while its grant is, and a token without one only while its
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
-// Last, for a user's token carrying any of the six administrative scopes on the authserver
-// resource, its client must still be allowed to request administrative scopes and the user must
-// still hold each of those permissions, directly or through a group (#944 decisions 1 to 3). See
+// Last, for a token carrying any of the six administrative scopes on the authserver resource, its
+// holder must still hold each of those permissions: for a user's token, its client must still be
+// allowed to request administrative scopes and the user must hold each permission directly or
+// through a group; for a client's own token (client credentials), the client must still hold each
+// permission, never judged by the allowance switch (#944 decisions 1 to 3). See
 // administrativeAccessToken.
 //
-// A token with no `auth_time` claim is a client's, from the client credentials grant, and is live
-// once its client is and its jti is not stored as revoked: it has no user to check anything about. `auth_time`, not `sid`, is the "this
-// is a user token" discriminator. sid is conditional: password-grant and offline tokens have none,
-// so keying on it would let exactly those tokens past every check below.
+// A token with no `auth_time` claim is a client's, from the client credentials grant: it has no
+// user to check anything about, and is live once its client is, its jti is not stored as revoked,
+// and the client still holds any administrative permissions the token carries. `auth_time`, not
+// `sid`, is the "this is a user token" discriminator. sid is conditional: password-grant and
+// offline tokens have none, so keying on it would let exactly those tokens past every check below.
 //
 // A user's token is checked for four things, and which apply depends on the token:
 //
@@ -431,26 +435,39 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 // and costs no read. For a user's token carrying any of them, its client must still be allowed to
 // request administrative scopes (record.Client.MayRequestAdministrativeScopes, which always admits
 // the admin console's own client and costs no read), and the user must still hold every
-// administrative scope the token carries, directly or through a group, read in one query.
+// administrative scope the token carries, directly or through a group, read in one query. For a
+// client's own token (client credentials, verdict.User == nil) carrying any of them, the allowance
+// switch does not apply, and the client must still hold every administrative scope the token
+// carries, read in one query.
 func administrativeAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
-	if verdict.User == nil {
-		return verdict, nil
-	}
 	adminScopes := administrativeScopes(token)
 	if len(adminScopes) == 0 {
 		return verdict, nil
 	}
-	if !verdict.Client.MayRequestAdministrativeScopes() {
-		verdict.Refusal = AdministrativeScopeNotAllowed
-		verdict.Scope = adminScopes[0]
-		return verdict, nil
+
+	var (
+		held []string
+		err  error
+	)
+	if verdict.User != nil {
+		if !verdict.Client.MayRequestAdministrativeScopes() {
+			verdict.Refusal = AdministrativeScopeNotAllowed
+			verdict.Scope = adminScopes[0]
+			return verdict, nil
+		}
+		held, err = database.GetUserPermissionIdentifiersForResource(ctx, nil, verdict.User.ID, builtin.AuthServerResourceIdentifier)
+		if err != nil {
+			verdict.Refusal = 0
+			return verdict, errs.Wrap(err, "failed to look up the user's administrative permissions for bearer token validation")
+		}
+	} else {
+		held, err = database.GetClientPermissionIdentifiersForResource(ctx, nil, verdict.Client.ID, builtin.AuthServerResourceIdentifier)
+		if err != nil {
+			verdict.Refusal = 0
+			return verdict, errs.Wrap(err, "failed to look up the client's administrative permissions for bearer token validation")
+		}
 	}
 
-	held, err := database.GetUserPermissionIdentifiersForResource(ctx, nil, verdict.User.ID, builtin.AuthServerResourceIdentifier)
-	if err != nil {
-		verdict.Refusal = 0
-		return verdict, errs.Wrap(err, "failed to look up the user's administrative permissions for bearer token validation")
-	}
 	heldSet := make(map[string]bool, len(held))
 	for _, identifier := range held {
 		heldSet[identifier] = true

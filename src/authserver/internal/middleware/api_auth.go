@@ -62,7 +62,7 @@ func (m *BearerToken) RequireBearerTokenScopeAnyOf(requiredScopes []string) func
 //
 // Neither existing guard catches this. RequireBearerTokenScope checks only the scope
 // string, and RequireValidSession finds no user in a client_credentials token, so it judges
-// only the token itself, its client and its jti.
+// only the token itself, its client, its jti and any administrative permissions it carries.
 //
 // The discriminator is the `auth_time` claim, NOT `sid`. `sid` is conditional: it is set
 // only when a session exists, so ROPC tokens issued without a browser session have none
@@ -118,8 +118,9 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 // RequireValidSession rejects bearer tokens that are not access tokens under RFC 9068 or no
 // longer represent live, current authentication state, as liveness.AccessToken judges it: the
 // at+jwt header, the configured issuer and the client the token names, then the user, the session
-// the token names and the authentication generation, the grant or jti, and last, for a user's
-// administrative token, the client's allowance and the user's administrative permissions. The check
+// the token names and the authentication generation, the grant or jti, and last, for an
+// administrative token, the holder's administrative permissions (and, for a user's token, the
+// client's allowance). The check
 // decides; this guard answers and logs. Each refusal is 401 invalid_token. A refusal of the token
 // itself, of its client, of its grant or jti, or of its administrative authority answers what a
 // token that does not parse answers, "The access token is invalid.", so an access token issued
@@ -131,8 +132,9 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 // presenter has already proven it holds the token, but the wording still reaches a caller, and a
 // distinct message would say which sessions exist.
 //
-// A client credentials token passes once its own checks, its client's and its jti's do, since the
-// check finds no user to check anything about. The middleware also passes through when the request has no bearer token at all, since
+// A client credentials token passes once its own checks, its client's, its jti's and any
+// administrative permissions it carries do, since the check finds no user to check anything about.
+// The middleware also passes through when the request has no bearer token at all, since
 // enforcing "must be authenticated" belongs to a scope middleware running alongside this one.
 //
 // A live user's token puts that user's id on the context with reqctx.WithActingUserID, the user
@@ -215,9 +217,15 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return
 			case liveness.AdministrativePermissionNotHeld:
-				slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds administrative permission",
-					"user_id", verdict.User.ID,
-					"scope", verdict.Scope)
+				if verdict.User != nil {
+					slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds administrative permission",
+						"user_id", verdict.User.ID,
+						"scope", verdict.Scope)
+				} else {
+					slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds administrative permission",
+						"client_id", verdict.Client.ClientIdentifier,
+						"scope", verdict.Scope)
+				}
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return
 			case liveness.BlankSubject:
