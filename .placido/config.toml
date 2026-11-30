@@ -62,9 +62,10 @@ run   = "$PLACIDO_REPO/.placido/e2e.sh"
 about = "Rebuilds the one shared e2e environment on the VPS from this worktree's src/ and runs the e2e suite against it (e2e/run.sh --source), the rate limiter off, about twenty minutes. When at most 20 tests fail in a run given no Playwright option, it reruns them once against the same environment, alone and one at a time, after the setup project's sweep, a few minutes more. A failure the rerun passes prints FLAKY with the tests' names in the gate's log and exits 0; a test that fails the rerun fails the gate. The rate-limits suite is not part of it: the user runs it by hand, before a release. Placido runs it as the last gate, after the review, and again on a fix of it; do not run it yourself."
 
 [gates]
-slice = ["vet", "unit", "lint"]  # lint too (about 8 seconds), so a finding stops the slice or fix that made it
-final = ["lint", "setup-wizard", "data-sqlite", "integration-sqlite"]
-last  = ["e2e"]   # after the review, before the push: the browser suite against an environment built from the branch
+slice = ["vet", "lint"]  # the build and the lint alone, under a minute: a slice's implementer runs the tests it wrote, and every tier runs once in final
+final = ["lint", "unit", "setup-wizard", "data-sqlite", "integration-sqlite"]  # every test tier once, when all slices are in, before the review
+last  = ["e2e"]   # last of all, once CI, the review comments and the follow-ups are done: the browser suite against an environment built from the branch
+fix   = ["vet", "unit", "lint"]  # a fix made after the review (a finding, a review comment, a follow-up) is tested before placido commits it
 
 # placido pr: reviewing contributors' pull requests. The reviewers are placido's
 # defaults (claude opus xhigh, then agy gemini-4-neon high); the gates default to the
