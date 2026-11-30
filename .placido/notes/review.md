@@ -41,6 +41,13 @@
   against the code, including the settings that switch the behavior and the scopes
   that gate it. An overreach is a finding. The review bot found three in #908 and
   three in #943 after the review had passed both.
+  Ask for the fix that narrows the word or cuts the sentence. When only an edge case
+  breaks it (a retired or replayed token, one refusal winning over another, a rare
+  fault), do not ask for that case to be written into the page: `site/STYLE.md`
+  **What belongs** leaves the order of checks and such cases to code comments and
+  `docs/development/`. Such a finding is minor, and the narrower wording meets it.
+  In #903 a finding asked the token reference to tell a retired token from a live
+  one, the fix's new sentences overreached in turn, and round 2 reopened it.
 - **Comments:** a stale or misplaced comment in a function or test the change edits
   is in scope. Raise it as a minor finding, not as a follow-up.
 - **Look at the pages the change touches.** Reading the CSS does not show how a page

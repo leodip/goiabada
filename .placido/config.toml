@@ -63,6 +63,7 @@ about = "Rebuilds the one shared e2e environment on the VPS from this worktree's
 
 [gates]
 slice = ["vet", "lint"]  # the build and the lint alone, under a minute: a slice's implementer runs the tests it wrote, and every tier runs once in final
+slice_extra = []         # the spec gives no slice a gate of its own: in #903 it gave all four the integration tier, five minutes each
 final = ["lint", "unit", "setup-wizard", "data-sqlite", "integration-sqlite"]  # every test tier once, when all slices are in, before the review
 last  = ["e2e"]   # last of all, once CI, the review comments and the follow-ups are done: the browser suite against an environment built from the branch
 fix   = ["vet", "unit", "lint"]  # a fix made after the review (a finding, a review comment, a follow-up) is tested before placido commits it

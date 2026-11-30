@@ -45,6 +45,10 @@
   name the condition ("while the rate limiter switch is on", "for a token with
   `authserver:manage-account`") or narrow the noun ("spends no failure budget", not
   "spends nothing"). A sentence that lists cases lists every case the code has.
+  When only an edge case breaks the sentence (a retired or replayed token, one
+  refusal winning over another, a rare fault), do not add that case to the page:
+  narrow the word or cut the sentence. `site/STYLE.md` **What belongs** leaves the
+  order of checks and such cases to code comments and `docs/development/`.
 - **Comments follow the rule.** When the slice changes a rule, a count, a name or an
   order, search the whole repository, tests, `site/` and `e2e/` included, for the
   words that described the old one: the removed type's name, the old condition, the
