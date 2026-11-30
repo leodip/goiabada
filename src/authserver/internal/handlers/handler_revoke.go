@@ -42,8 +42,8 @@ type revokeDatabase interface {
 // read (decision 12), so a repeated one is ignored with it.
 var revokeRequestParameters = []string{"token", "client_id", "client_secret"}
 
-// errAnotherClientsToken is decision 8's answer to a client that sent another client's live token:
-// RFC 6749 section 5.2's invalid_grant names a grant "issued to another client".
+// errAnotherClientsToken is decision 8's answer to a client that sent another client's revocable
+// token: RFC 6749 section 5.2's invalid_grant names a grant "issued to another client".
 var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 	"The token was issued to another client.", http.StatusBadRequest)
 
@@ -53,7 +53,7 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // revoked, which ends the grant's access tokens at the auth server's own endpoints too. An access
 // token without a grant, of the client credentials grant or the implicit flow, is revoked on its own:
 // its jti is stored until it expires, which ends it at those endpoints as well. A second revocation
-// of it finds the token no longer live, and is answered as any invalid token is.
+// of it finds the token no longer revocable, and is answered as any invalid token is.
 //
 // The order is decision 10's countermeasure: the client is authenticated before anything else, as at
 // the token endpoint, so a request with no client costs one read of it. The token parser refuses a
@@ -302,8 +302,8 @@ func (e revocationEndpoint) revokeGrant(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusOK)
 }
 
-// invalid answers a token that is not live, RFC 7009 section 2.2's 200: nothing happened, so nothing
-// is recorded.
+// invalid answers a token that is not revocable, RFC 7009 section 2.2's 200: nothing happened, so
+// nothing is recorded.
 func (e revocationEndpoint) invalid(w http.ResponseWriter) {
 	e.metrics.Count(revocationmetrics.InvalidToken)
 	w.WriteHeader(http.StatusOK)

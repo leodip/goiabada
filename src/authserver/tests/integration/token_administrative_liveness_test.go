@@ -346,19 +346,8 @@ func TestAdminTokenLiveness_TwoAdministrativeScopesOneLost(t *testing.T) {
 
 	manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
 	manageClientsID := authServerPermissionID(t, builtin.ManageClientsPermissionIdentifier)
-	userToken, user, _, _, _ := issueUserTokenThroughGroup(t, adminToken,
+	userToken, user, group, _, _ := issueUserTokenThroughGroup(t, adminToken,
 		"openid authserver:manage-users authserver:manage-clients", []int64{manageUsersID, manageClientsID})
-
-	// Grant manage-users directly and drop manage-clients from the group, or remove manage-clients
-	// from the group via the Admin API. Wait: we need the group id to update group permissions.
-	groupsResp := makeAPIRequest(t, http.MethodGet,
-		appConfig.AuthServer.BaseURL+"/api/v1/admin/users/"+strconv.FormatInt(user.ID, 10)+"/groups", adminToken, nil)
-	defer func() { _ = groupsResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, groupsResp.StatusCode)
-	var userGroups api.GetUserGroupsResponse
-	require.NoError(t, json.NewDecoder(groupsResp.Body).Decode(&userGroups))
-	require.Len(t, userGroups.Groups, 1)
-	groupID := userGroups.Groups[0].ID
 
 	// Control: works on a manage-users route and introspects active.
 	usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/permissions"
@@ -368,7 +357,7 @@ func TestAdminTokenLiveness_TwoAdministrativeScopesOneLost(t *testing.T) {
 	assertActive(t, introspector.introspect(t, userToken))
 
 	// Lose manage-clients while keeping manage-users: the whole token stops being live.
-	saveGroupPermissions(t, adminToken, groupID, []int64{manageUsersID}, []int64{manageUsersID, manageClientsID})
+	saveGroupPermissions(t, adminToken, group.ID, []int64{manageUsersID}, []int64{manageUsersID, manageClientsID})
 	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, userToken, nil)
 	assertInactive(t, introspector.introspect(t, userToken))
 }

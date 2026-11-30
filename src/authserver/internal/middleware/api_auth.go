@@ -166,8 +166,10 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				return
 			}
 
-			// Each refusal is logged here. The two that say why answer at once; the rest share the
-			// refusal below the switch.
+			// Each refusal is logged here. Token, client, grant, jti and administrative refusals
+			// answer invalidTokenDescription directly, and BlankSubject and SessionExpired answer
+			// their own descriptions; the remaining user and session refusals share "Session has
+			// been terminated" below the switch.
 			sid := verdict.SessionIdentifier
 			switch verdict.Refusal {
 			case liveness.Live:
