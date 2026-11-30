@@ -1046,6 +1046,20 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 			description: "Scope 'reports-api:read' is not recognized. The original access token does not grant the 'reports-api:read' permission.",
 			wantScope:   "openid reports-api:read",
 		},
+		{
+			name:        "ROPC offline_access alone is audited",
+			grantType:   "password",
+			form:        "grant_type=password&client_id=test_client&username=u&password=p&scope=offline_access",
+			description: "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope.",
+			wantScope:   "offline_access",
+		},
+		{
+			name:        "a refresh narrowed to offline_access alone is audited",
+			grantType:   "refresh_token",
+			form:        "grant_type=refresh_token&client_id=test_client&client_secret=s&refresh_token=rt&scope=offline_access",
+			description: "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope.",
+			wantScope:   "offline_access",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jsonWriter, tokenValidator, _, auditLogger, handler := newHandler(t)

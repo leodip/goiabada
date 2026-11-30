@@ -265,8 +265,12 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
   issuers, keeps PKCE, which it answers before the family and session refusals, and the scope
-  checks. A token refused only for its own revoked row goes on to the redemption, which contains its
-  family (#676)
+  checks. For a live token only (`!refreshToken.Revoked`), `validateRefreshTokenGrant` also refuses
+  a stored grant holding only `offline_access` (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`,
+  unrevoked and unaudited) and a request narrowed to `offline_access` alone
+  (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`, unrevoked and audited as
+  `token_scope_denied`, #903). A token refused only for its own revoked row skips both and goes on to
+  the redemption, which contains its family (#676, #903)
 - Implementation: `handler_token_refresh_token.go`,
   `protocolvalidation/token_grant_refresh_token.go`, `liveness/refresh.go`,
   `issuance/grant_refresh_token.go`
@@ -483,7 +487,9 @@ exposure.
   on every `invalid_grant`, but charges the failure budgets only for a
   `protocolvalidation.WrongCredentialsError`, the validator's one answer to a wrong password, an
   address with no account and an account with no password yet: a refusal after a right password
-  spends nothing, as at the sign-in form (#908)
+  spends nothing, as at the sign-in form (#908). After password verification, `validateROPCScopes`
+  refuses `offline_access` alone through `oidc.ScopeGrantsNothing` with `invalid_scope` (audited as
+  `token_scope_denied`; an omitted scope still defaults to `openid`, #903)
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and a
   password grant has no code to mark, so the initial grant writes its first refresh token in a

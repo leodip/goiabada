@@ -87,6 +87,11 @@ func NewAuthorizeValidator(database authorizeValidatorDatabase) *AuthorizeValida
 	}
 }
 
+// offlineAccessOnlyScopeMessage is the invalid_scope description shared by the three places that
+// refuse a requested scope holding only offline_access: the authorization endpoint, the password
+// grant, and a refresh narrowing its scope (#244, #903 decisions 4 and 5).
+const offlineAccessOnlyScopeMessage = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
+
 // ValidateScopes validates the scope parameter of an authorization request, exactly as the client
 // sent it. A scope that is not one space between each two values, with none at either end, is
 // refused as malformed before anything else is read of it (RFC 6749 section 3.3, #244), which is why
@@ -127,7 +132,7 @@ func (val *AuthorizeValidator) ValidateScopes(ctx context.Context, scope string)
 	// scope that is "invalid, unknown, or malformed" (#244, #903).
 	if oidc.ScopeGrantsNothing(scope) {
 		return oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
-			"The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope.",
+			offlineAccessOnlyScopeMessage,
 			http.StatusBadRequest)
 	}
 

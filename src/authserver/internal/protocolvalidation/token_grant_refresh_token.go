@@ -51,6 +51,10 @@ const BoundRefreshTokenMessage = "The refresh token is bound to a DPoP key, and 
 // it names nothing a holder of the token cannot read from its exp (#680).
 const expiredRefreshTokenMessage = "The refresh token is invalid because it has expired."
 
+// offlineAccessOnlyGrantMessage refuses a live refresh of a grant whose stored scope holds only
+// offline_access, which grants nothing by itself and cannot be renewed (#903 decision 6).
+const offlineAccessOnlyGrantMessage = "The grant holds only 'offline_access', which grants nothing by itself. The user must sign in again."
+
 // RefreshTokenGrant is a validated refresh: the presented token as it was read, which may already be
 // revoked (the issuer contains its family then, #128), the client that owns it, and the narrower
 // scope the request asked for, empty to keep the token's own.
@@ -262,6 +266,19 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 
 	refreshTokenType := refreshTokenInfo.StringClaim("typ")
 
+	// A live grant holding only offline_access grants nothing on its own (OpenID Connect Core 1.0
+	// section 11) and cannot be refreshed, whether born of a sign-in or the password grant and
+	// whether or not the request sends a scope (RFC 6749 section 5.2, #903 decision 6). Refused
+	// with invalid_grant before the token is spent: its row stays unrevoked, no successor is
+	// issued, and no token_scope_denied audit entry is written (decision 7).
+	//
+	// Live tokens only: a retired (revoked) token goes on to replay containment whenever it would
+	// have reached it, so its live successor is revoked and the replay recorded (decision 12).
+	if !refreshToken.Revoked && oidc.ScopeGrantsNothing(tokenScope) {
+		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			offlineAccessOnlyGrantMessage, http.StatusBadRequest)
+	}
+
 	if len(input.Scope) > 0 {
 		// must be equal to, or a subset of the original scopes requested
 		scopesFromOriginal := oidc.SplitScope(tokenScope)
@@ -278,6 +295,18 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 					fmt.Sprintf("Scope '%v' is not recognized. The original access token does not grant the '%v' permission.", inputScopeStr, inputScopeStr),
 					http.StatusBadRequest)
 			}
+		}
+
+		// A live refresh narrowing its scope to offline_access alone is refused with invalid_scope
+		// and the authorization endpoint's sentence (RFC 6749 section 6, #903 decision 5). Checked
+		// after the subset loop so asking for offline_access on a grant that does not hold it keeps
+		// the beyond-the-grant refusal, and only for a live token so a retired one still reaches
+		// replay containment (decision 12). The token is not spent, so retrying with a scope the
+		// grant holds succeeds; HandleTokenPost audits the refusal as token_scope_denied
+		// (decision 7).
+		if !refreshToken.Revoked && oidc.ScopeGrantsNothing(input.Scope) {
+			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+				offlineAccessOnlyScopeMessage, http.StatusBadRequest)
 		}
 	}
 

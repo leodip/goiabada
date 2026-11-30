@@ -1610,6 +1610,9 @@ type storedGrant struct {
 	// revoked makes the token's own row revoked, a replay, which the arm hands on to the refresh
 	// redemption to contain.
 	revoked bool
+	// offline makes an authorization code grant an Offline refresh token (typ="Offline" with
+	// offline_access_max_lifetime), as issued when the grant holds offline_access.
+	offline bool
 }
 
 // newStoredGrantRefresh wires a validator over strict mocks for one refresh of g, and hands back the
@@ -1665,12 +1668,13 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 			Scope:           g.scope,
 			User:            user,
 			Client:          *client,
+			Revoked:         g.revoked,
 		}
 		mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
 		mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
 	} else {
-		// Session-bound, which is what a release before #425 issued for OFFLINE_ACCESS: issuance
-		// matched offline_access exactly, so the uppercase spelling never made a grant offline.
+		// Session-bound unless g.offline is set; a release before #425 issued session-bound tokens
+		// for OFFLINE_ACCESS since issuance matched offline_access exactly.
 		clientSecretEncrypted, err := testDataCipher.Encrypt("client_secret")
 		require.NoError(t, err)
 		client = &record.Client{
@@ -1682,28 +1686,45 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 			ConsentRequired:          g.consentScope != "" && !g.readsConsent,
 		}
 		input.ClientSecret = "client_secret"
-		refreshTokenJWT = &oauth.JWTToken{Claims: jwt.MapClaims{
-			"jti": "stored_grant_jti",
-			"typ": "Refresh",
-			"sub": "user123",
-		}}
-		refreshToken = &record.RefreshToken{
-			RefreshTokenJTI:   "stored_grant_jti",
-			SessionIdentifier: "test_session",
-			CodeID:            sql.NullInt64{Int64: 1, Valid: true},
-			Code:              record.Code{ClientID: 1, UserID: 1, Scope: g.scope, User: user},
-			Revoked:           g.revoked,
+		if g.offline {
+			refreshTokenJWT = &oauth.JWTToken{Claims: jwt.MapClaims{
+				"jti":                         "stored_grant_jti",
+				"typ":                         "Offline",
+				"sub":                         "user123",
+				"offline_access_max_lifetime": float64(time.Now().UTC().Add(24 * time.Hour).Unix()),
+			}}
+			refreshToken = &record.RefreshToken{
+				RefreshTokenJTI: "stored_grant_jti",
+				CodeID:          sql.NullInt64{Int64: 1, Valid: true},
+				Code:            record.Code{ClientID: 1, UserID: 1, Scope: g.scope, User: user},
+				Revoked:         g.revoked,
+			}
+			mockDB.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, &refreshToken.Code).Return(nil).Once()
+		} else {
+			refreshTokenJWT = &oauth.JWTToken{Claims: jwt.MapClaims{
+				"jti": "stored_grant_jti",
+				"typ": "Refresh",
+				"sub": "user123",
+			}}
+			refreshToken = &record.RefreshToken{
+				RefreshTokenJTI:   "stored_grant_jti",
+				SessionIdentifier: "test_session",
+				CodeID:            sql.NullInt64{Int64: 1, Valid: true},
+				Code:              record.Code{ClientID: 1, UserID: 1, Scope: g.scope, User: user},
+				Revoked:           g.revoked,
+			}
+			userSession := &record.UserSession{
+				SessionIdentifier: "test_session",
+				UserID:            1,
+				Started:           time.Now().UTC().Add(-30 * time.Minute),
+				LastAccessed:      time.Now().UTC().Add(-5 * time.Minute),
+			}
+			mockDB.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, &refreshToken.Code).Return(nil).Once()
+			mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "test_session").
+				Return(userSession, nil).Once()
 		}
-		userSession := &record.UserSession{
-			SessionIdentifier: "test_session",
-			UserID:            1,
-			Started:           time.Now().UTC().Add(-30 * time.Minute),
-			LastAccessed:      time.Now().UTC().Add(-5 * time.Minute),
-		}
-		mockDB.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
-		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, &refreshToken.Code).Return(nil).Once()
-		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "test_session").
-			Return(userSession, nil).Once()
 	}
 
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, clientIdentifier).Return(client, nil).Once()
@@ -2749,6 +2770,176 @@ func TestValidateTokenRequest_RefreshToken_AKeyStoreFaultIsAServerFault(t *testi
 
 			// The fault keeps the token endpoint's Error record; the refusal's Warn is not written.
 			assert.Empty(t, warnRecords(outcome.records))
+		})
+	}
+}
+
+// TestValidateTokenRequest_RefreshToken_OfflineAccessAlone pins decisions 5, 6 and 12 of #903:
+//   - a live refresh whose scope narrows the grant to offline_access alone is refused with
+//     invalid_scope (not ErrMalformedScope, so the handler audits it as token_scope_denied);
+//   - a live refresh of a grant holding only offline_access is refused with invalid_grant, for
+//     authorization-code and password grants alike and whether or not scope is sent;
+//   - a grant without offline_access still gets the existing beyond-the-grant refusal when asked
+//     for offline_access;
+//   - both new refusals apply to a live token only: a retired (revoked) refresh token still passes
+//     through to the refresh redemption's replay containment whenever it would have reached it.
+func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
+	const offlineOnlyScopeDesc = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
+	const offlineOnlyGrantDesc = "The grant holds only 'offline_access', which grants nothing by itself. The user must sign in again."
+
+	testCases := []struct {
+		name           string
+		grant          storedGrant
+		requestedScope string
+		wantCode       string // empty means accepted (or handed to replay containment when revoked)
+		wantDesc       string
+	}{
+		{
+			name:           "live auth code grant narrowed to offline_access alone is invalid_scope",
+			grant:          storedGrant{offline: true, scope: "openid offline_access"},
+			requestedScope: "offline_access",
+			wantCode:       "invalid_scope",
+			wantDesc:       offlineOnlyScopeDesc,
+		},
+		{
+			name:           "live auth code grant narrowed to repeated offline_access alone is invalid_scope",
+			grant:          storedGrant{offline: true, scope: "openid offline_access"},
+			requestedScope: "offline_access offline_access",
+			wantCode:       "invalid_scope",
+			wantDesc:       offlineOnlyScopeDesc,
+		},
+		{
+			name:           "live ROPC grant narrowed to offline_access alone is invalid_scope",
+			grant:          storedGrant{ropc: true, scope: "openid offline_access"},
+			requestedScope: "offline_access",
+			wantCode:       "invalid_scope",
+			wantDesc:       offlineOnlyScopeDesc,
+		},
+		{
+			// Existing rejection keeps its place: when the grant does not hold offline_access,
+			// asking for it is still refused as exceeding the grant.
+			name:           "live grant without offline_access asked for offline_access is beyond the grant",
+			grant:          storedGrant{scope: "openid"},
+			requestedScope: "offline_access",
+			wantCode:       "invalid_scope",
+			wantDesc:       "Scope 'offline_access' is not recognized. The original access token does not grant the 'offline_access' permission.",
+		},
+		{
+			name:     "live auth code grant holding only offline_access, scope omitted, is invalid_grant",
+			grant:    storedGrant{offline: true, scope: "offline_access"},
+			wantCode: "invalid_grant",
+			wantDesc: offlineOnlyGrantDesc,
+		},
+		{
+			name:           "live auth code grant holding only offline_access, scope=offline_access, is invalid_grant",
+			grant:          storedGrant{offline: true, scope: "offline_access"},
+			requestedScope: "offline_access",
+			wantCode:       "invalid_grant",
+			wantDesc:       offlineOnlyGrantDesc,
+		},
+		{
+			name:           "live auth code grant holding only offline_access, scope=openid, is invalid_grant",
+			grant:          storedGrant{offline: true, scope: "offline_access"},
+			requestedScope: "openid",
+			wantCode:       "invalid_grant",
+			wantDesc:       offlineOnlyGrantDesc,
+		},
+		{
+			name:     "live ROPC grant holding only offline_access, scope omitted, is invalid_grant",
+			grant:    storedGrant{ropc: true, scope: "offline_access"},
+			wantCode: "invalid_grant",
+			wantDesc: offlineOnlyGrantDesc,
+		},
+		{
+			name:           "live ROPC grant holding only offline_access, scope=offline_access, is invalid_grant",
+			grant:          storedGrant{ropc: true, scope: "offline_access"},
+			requestedScope: "offline_access",
+			wantCode:       "invalid_grant",
+			wantDesc:       offlineOnlyGrantDesc,
+		},
+		{
+			name:           "live ROPC grant holding only offline_access, scope=openid, is invalid_grant",
+			grant:          storedGrant{ropc: true, scope: "offline_access"},
+			requestedScope: "openid",
+			wantCode:       "invalid_grant",
+			wantDesc:       offlineOnlyGrantDesc,
+		},
+		{
+			// Negative controls: a grant holding another scope beside offline_access still refreshes.
+			name:           "live auth code grant narrowed to openid succeeds",
+			grant:          storedGrant{offline: true, scope: "openid offline_access", consentScope: "openid offline_access"},
+			requestedScope: "openid",
+		},
+		{
+			name:           "live ROPC grant keeping openid beside offline_access succeeds",
+			grant:          storedGrant{ropc: true, scope: "openid offline_access"},
+			requestedScope: "openid offline_access",
+		},
+		{
+			// Decision 12: retired (revoked) refresh tokens skip both new refusals and continue to
+			// replay containment whenever they would have reached it.
+			name:           "retired auth code grant narrowed to offline_access alone reaches replay containment",
+			grant:          storedGrant{offline: true, revoked: true, scope: "openid offline_access", consentScope: "openid offline_access"},
+			requestedScope: "offline_access",
+		},
+		{
+			name:           "retired ROPC grant narrowed to offline_access alone reaches replay containment",
+			grant:          storedGrant{ropc: true, revoked: true, scope: "openid offline_access"},
+			requestedScope: "offline_access",
+		},
+		{
+			name:  "retired auth code grant holding only offline_access, scope omitted, reaches replay containment",
+			grant: storedGrant{offline: true, revoked: true, scope: "offline_access", consentScope: "offline_access"},
+		},
+		{
+			name:           "retired auth code grant holding only offline_access, scope=offline_access, reaches replay containment",
+			grant:          storedGrant{offline: true, revoked: true, scope: "offline_access", consentScope: "offline_access"},
+			requestedScope: "offline_access",
+		},
+		{
+			name:  "retired ROPC grant holding only offline_access, scope omitted, reaches replay containment",
+			grant: storedGrant{ropc: true, revoked: true, scope: "offline_access"},
+		},
+		{
+			name:           "retired ROPC grant holding only offline_access, scope=offline_access, reaches replay containment",
+			grant:          storedGrant{ropc: true, revoked: true, scope: "offline_access"},
+			requestedScope: "offline_access",
+		},
+		{
+			// Existing rejection keeps its place on a retired token too: asking beyond the grant
+			// was refused before replay containment before this change and stays so.
+			name:           "retired ROPC grant holding only offline_access asked for openid stays beyond the grant",
+			grant:          storedGrant{ropc: true, revoked: true, scope: "offline_access"},
+			requestedScope: "openid",
+			wantCode:       "invalid_scope",
+			wantDesc:       "Scope 'openid' is not recognized. The original access token does not grant the 'openid' permission.",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			reachesUser := tc.wantCode == ""
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, reachesUser)
+
+			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
+
+			if tc.wantCode == "" {
+				require.NoError(t, err)
+				grant, ok := result.(*RefreshTokenGrant)
+				require.True(t, ok, "expected *RefreshTokenGrant, got %T", result)
+				assert.Equal(t, tc.grant.revoked, grant.RefreshToken.Revoked)
+				return
+			}
+
+			assert.Nil(t, result)
+			var customErr *oauth.ErrorDetail
+			require.ErrorAs(t, err, &customErr)
+			assert.Equal(t, tc.wantCode, customErr.Code())
+			assert.Equal(t, tc.wantDesc, customErr.Description())
+			assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
+			require.NotErrorIs(t, err, ErrMalformedScope,
+				"a scope denial of offline_access alone must not match ErrMalformedScope")
+			mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

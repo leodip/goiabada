@@ -76,7 +76,7 @@ A permission scope names a permission: `product-api:read` is the permission `rea
 
 ## Rules
 
-Scopes are case-sensitive and separated by exactly one space, with none at either end. Asking for `offline_access` alone is refused, since it grants nothing by itself. A scope the auth server doesn't know, or a permission the client may not have, is refused with `invalid_scope`: see [invalid_scope](/troubleshooting/invalid-scope/).
+Scopes are case-sensitive and separated by exactly one space, with none at either end. Asking for `offline_access` alone is refused at both the authorization endpoint and the token endpoint (the password grant and a narrowed refresh alike), since it grants nothing by itself. A scope the auth server doesn't know, or a permission the client may not have, is refused with `invalid_scope`: see [invalid_scope](/troubleshooting/invalid-scope/).
 
 ## Next steps
 

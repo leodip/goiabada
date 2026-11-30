@@ -156,6 +156,8 @@ func passwordRefusals(t *testing.T) []passwordRefusal {
 			user: user(nil)},
 		{name: "an administrative scope", form: form(func(v url.Values) { v.Set("scope", "openid authserver:manage") }),
 			user: user(nil)},
+		{name: "offline_access alone", form: form(func(v url.Values) { v.Set("scope", "offline_access") }),
+			user: user(nil)},
 	}
 }
 

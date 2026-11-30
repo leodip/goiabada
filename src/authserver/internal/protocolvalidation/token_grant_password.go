@@ -221,6 +221,16 @@ func (val *TokenValidator) validateROPCScopes(ctx context.Context, scope string,
 		return "", err
 	}
 
+	// offline_access asks only for a refresh token that outlives the user's session (OpenID
+	// Connect Core 1.0 section 11) and names no claim and no permission. Refused after the
+	// password is verified so an unauthenticated caller learns nothing about the scope, with the
+	// authorization endpoint's sentence and invalid_scope (RFC 6749 section 5.2, #903 decision 4).
+	// Not ErrMalformedScope, so HandleTokenPost audits it as token_scope_denied (decision 7).
+	if oidc.ScopeGrantsNothing(scope) {
+		return "", oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+			offlineAccessOnlyScopeMessage, http.StatusBadRequest)
+	}
+
 	// Only a client allowed to request the administrative scopes may obtain one on a user's behalf,
 	// on this grant as at the authorization endpoint (#499 decision 6): invalid_scope, as a scope
 	// the user does not hold is answered below, with the authorization endpoint's sentence

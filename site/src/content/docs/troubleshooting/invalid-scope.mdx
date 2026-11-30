@@ -31,7 +31,7 @@ A scope is either an OpenID Connect scope, `openid`, `profile`, `email`, `addres
 | "Scope ... is invalid." or "Scope ... is not recognized. The resource identified by" | The resource has no permission with that identifier. |
 | "The 'scope' parameter is malformed." | Two spaces between scopes, or a space at either end. |
 | "The 'scope' parameter is missing." | The authorization request has no scope. |
-| "The 'scope' parameter holds only 'offline_access'" | `offline_access` grants nothing by itself. Ask for `openid` or a permission beside it. |
+| "The 'scope' parameter holds only 'offline_access'" | `offline_access` grants nothing by itself, at `/auth/authorize` and at `/auth/token` (the password grant and a narrowed refresh) alike. Ask for `openid` or a permission beside it. |
 
 **Fix it:** check the spelling against the resource's **Permissions** tab in the admin console, or create the permission.
 
@@ -53,7 +53,7 @@ The [password grant](/legacy-flows/ropc/) is the exception: it refuses a permiss
 
 ### A refresh asked for more
 
-A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." A refresh also checks again that the user still holds each permission and, for a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't. `authserver:manage-account` is checked against the user's consent for every client but the admin console's, whatever **Ask users for consent** says.
+A refresh can ask for the same scope as the original grant or less, never more: "Scope '...' is not recognized. The original access token does not grant the '...' permission." Narrowing `scope` to `offline_access` alone is also refused with `invalid_scope`, without spending the refresh token. A refresh also checks again that the user still holds each permission and, for a client that requires consent or an `offline_access` token, still consents to it, and answers `invalid_grant` when they don't, or when the grant itself holds only `offline_access`. `authserver:manage-account` is checked against the user's consent for every client but the admin console's, whatever **Ask users for consent** says.
 
 **Fix it:** send the user through the authorization request again with the wider scope.
 
