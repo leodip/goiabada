@@ -100,6 +100,34 @@ func TestHasOfflineAccessScope(t *testing.T) {
 	}
 }
 
+func TestHasOpenIDScope(t *testing.T) {
+	testCases := []struct {
+		name     string
+		scope    string
+		expected bool
+	}{
+		{"alone", "openid", true},
+		{"first", "openid profile", true},
+		{"middle", "profile openid email", true},
+		{"last", "profile email openid", true},
+		{"after a run of spaces", "profile  openid", true},
+		{"a resource scope containing the text", "profile res:openid", false},
+		{"a resource named for it", "openid:read", false},
+		{"a longer word", "openid_connect", false},
+		{"uppercase", "profile OPENID", false},
+		{"no openid", "profile email", false},
+		{"empty", "", false},
+		{"after a tab", "profile\topenid", false},
+		{"padded by a no-break space", "profile openid\u00a0", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, HasOpenIDScope(tc.scope))
+		})
+	}
+}
+
 // ScopeGrantsNothing is the one rule shared by request validation, sign-in narrowing and token
 // validation: an empty scope, spaces alone, or offline_access with nothing beside it grants
 // nothing (#903). Values are split on U+0020 alone and matched case-sensitively, as SplitScope

@@ -193,10 +193,11 @@ type ConsentSubmissionResult struct {
 //  2. Only when that asks for the held scope: loads the client and the user, and narrows the ticked
 //     selection to the permissions the user holds now; a failed read, or a client or user not found,
 //     is returned as an error, and nothing is written.
-//  3. A refusal: the cancel and the nothing-ticked refusal (nothing ticked, or offline_access
-//     alone) read the client's provenance (clientProvenance), since nothing loaded it; the
-//     nothing-held refusal (empty, or offline_access alone after filtering) is logged at warn.
-//     Each clears the ceremony and returns ClientError.
+//  3. A refusal: the cancel, the nothing-ticked refusal (nothing ticked, or offline_access alone)
+//     and an implicit ID token submission omitting openid read the client's provenance
+//     (clientProvenance), since nothing loaded it; the nothing-held refusal (empty, or
+//     offline_access alone after filtering) is logged at warn. Each clears the ceremony and
+//     returns ClientError.
 //  4. A grant: records the consent (userconsent.Record), sets the consented scope, audits
 //     EventSavedConsent after the commit, and saves the ceremony in ready_to_issue_code.
 //
@@ -210,7 +211,10 @@ type ConsentSubmissionResult struct {
 func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBrowser,
 	authContext *ceremony.AuthContext, body url.Values) (ConsentSubmissionResult, error) {
 
-	facts := consentSubmissionFacts{approved: consentApproved(body)}
+	facts := consentSubmissionFacts{
+		approved:     consentApproved(body),
+		responseType: authContext.ResponseType,
+	}
 	if facts.approved {
 		facts.ticked = tickedScopes(body, buildScopeInfoArray(ctx, authContext.Scope, nil))
 	}
@@ -248,7 +252,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	}
 
 	switch answer {
-	case consentSubmissionDeclined, consentSubmissionNothingTicked:
+	case consentSubmissionDeclined, consentSubmissionNothingTicked, consentSubmissionMissingOpenID:
 		// No request reaches both this read and the load above (#108).
 		refusedClient := clientProvenance(ctx, o.database, authContext.ClientID)
 		return ConsentSubmissionResult{

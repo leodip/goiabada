@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
@@ -139,6 +140,10 @@ const (
 	// consentSubmissionNothingTicked answers access_denied, as a cancel does, for an approval
 	// ticking no scope or only offline_access (#903 decision 3).
 	consentSubmissionNothingTicked
+	// consentSubmissionMissingOpenID answers access_denied, as a cancel does, for an implicit
+	// response type asking for an ID token (id_token, id_token token) when openid was unticked
+	// (#907, #903 decision 9).
+	consentSubmissionMissingOpenID
 	// consentSubmissionNothingHeld answers access_denied for a selection whose remaining held
 	// scopes grant nothing: empty, or offline_access alone (#903 decision 2).
 	consentSubmissionNothingHeld
@@ -150,6 +155,9 @@ const (
 // until ConsentSubmission.Run has loaded it.
 type consentSubmissionFacts struct {
 	approved bool
+	// responseType is the ceremony's response_type, read to require openid for an implicit ID
+	// token (#907, #903 decision 9).
+	responseType string
 	// ticked is the scopes the user ticked, read only for an approval.
 	ticked    []string
 	heldScope *string
@@ -163,16 +171,24 @@ type consentSubmissionFacts struct {
 //     refused as a cancel is (#903 decision 3). Refusal is decided by what was consented to, not by
 //     whether a key named consent... arrived: an empty consented scope reaches the issuers as "no
 //     consent screen was shown", which they answer with the full requested scope (#79).
-//  3. The held scope is asked for, only now, so a refusal the user chose reads no permission.
-//  4. A selection whose remaining held scopes grant nothing (empty, or offline_access alone) is
+//  3. In the implicit flow, an approval for a response type asking for an ID token (id_token,
+//     id_token token) whose ticked scopes omit openid is refused as a cancel is, before any
+//     permission is read (#907, #903 decision 9).
+//  4. The held scope is asked for, only now, so a refusal the user chose reads no permission.
+//  5. A selection whose remaining held scopes grant nothing (empty, or offline_access alone) is
 //     refused (#241 decision 3, #903 decision 2).
-//  5. Otherwise the consent is granted.
+//  6. Otherwise the consent is granted.
 func decideConsentSubmission(f consentSubmissionFacts) (consentSubmissionAnswer, consentSubmissionFact) {
 	if !f.approved {
 		return consentSubmissionDeclined, consentSubmissionFactNone
 	}
-	if oidc.ScopeGrantsNothing(strings.Join(f.ticked, " ")) {
+	ticked := strings.Join(f.ticked, " ")
+	if oidc.ScopeGrantsNothing(ticked) {
 		return consentSubmissionNothingTicked, consentSubmissionFactNone
+	}
+	rtInfo := protocolvalidation.ParseResponseType(f.responseType)
+	if rtInfo.IsImplicitFlow() && rtInfo.HasIDToken && !oidc.HasOpenIDScope(ticked) {
+		return consentSubmissionMissingOpenID, consentSubmissionFactNone
 	}
 	if f.heldScope == nil {
 		return consentSubmissionUndecided, consentSubmissionFactHeldScope

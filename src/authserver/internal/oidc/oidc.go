@@ -20,7 +20,10 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-const OfflineAccessScope = "offline_access"
+const (
+	OpenIDScope        = "openid"
+	OfflineAccessScope = "offline_access"
+)
 
 // claimScopes is openid and the claim scopes: the set that is answered from the user's own
 // profile rather than a resource permission, and that puts the userinfo audience in an access
@@ -46,6 +49,14 @@ func IsOfflineAccessScope(scope string) bool {
 // res:offline_access_read, is not offline access.
 func HasOfflineAccessScope(scope string) bool {
 	return slices.ContainsFunc(SplitScope(scope), IsOfflineAccessScope)
+}
+
+// HasOpenIDScope reports whether a whole scope string, space-delimited per RFC 6749 section 3.3,
+// carries openid as one of its values, read through SplitScope like every other reader of a
+// scope's values. A resource scope that merely contains the text, such as res:openid or
+// openid:read, is not openid.
+func HasOpenIDScope(scope string) bool {
+	return slices.Contains(SplitScope(scope), OpenIDScope)
 }
 
 // ScopeGrantsNothing reports whether a whole space-delimited scope string grants nothing on its

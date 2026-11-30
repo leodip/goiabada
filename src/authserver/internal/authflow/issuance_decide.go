@@ -68,6 +68,10 @@ const (
 	issuanceRefuseUserDisabled
 	// issuanceRefuseScopeDenied answers access_denied: the user holds none of the scopes.
 	issuanceRefuseScopeDenied
+	// issuanceRefuseImplicitOpenIDNotConsented answers access_denied ("The user did not provide
+	// consent"): the ceremony is an implicit one asking for an ID token (id_token, id_token token)
+	// and the scope to issue does not include openid (#907, #903 decision 9).
+	issuanceRefuseImplicitOpenIDNotConsented
 	// issuanceIssueImplicit issues tokens for an implicit response type.
 	issuanceIssueImplicit
 	// issuanceIssueCode issues an authorization code.
@@ -181,7 +185,9 @@ type issuanceFacts struct {
 //     against the live permissions just before anything is minted (#241, #903). The
 //     authorization_code grant never consults the permission checker, so this is the last live
 //     check a code gets. It comes after the binding check, so a ceremony about to be restarted
-//     pays none of it.
+//     pays none of it. After it, an implicit ceremony asking for an ID token (id_token, id_token
+//     token) must still have openid in the scope to issue, else it is refused as a declined consent
+//     without signing anything (#907, #903 decision 9).
 func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	decided := func(outcome issuanceOutcome) (issuanceAnswer, issuanceFact) {
 		return issuanceAnswer{outcome: outcome}, issuanceFactNone
@@ -272,6 +278,9 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	}
 	if oidc.ScopeGrantsNothing(*f.effectiveScope) {
 		return decided(issuanceRefuseScopeDenied)
+	}
+	if isImplicitFlow && rtInfo.HasIDToken && !oidc.HasOpenIDScope(*f.effectiveScope) {
+		return decided(issuanceRefuseImplicitOpenIDNotConsented)
 	}
 
 	if isImplicitFlow {

@@ -102,6 +102,66 @@ func TestDecideConsentSubmission(t *testing.T) {
 			facts: consentSubmissionFacts{approved: true, ticked: []string{"openid", "profile"}, heldScope: held("openid profile")},
 			want:  consentSubmissionGranted,
 		},
+		// #907 / #903 decision 9: in the implicit flow, a response type asking for an ID token
+		// (id_token, id_token token) needs openid in the ticked selection, refused before reading
+		// permissions when unticked; response_type=token and code stay untouched.
+		{
+			name:  "implicit id_token omitting openid is refused before any permission is read",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token", ticked: []string{"profile"}},
+			want:  consentSubmissionMissingOpenID,
+		},
+		{
+			name:  "implicit id_token token omitting openid is refused before any permission is read",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token token", ticked: []string{"profile", "res:perm"}},
+			want:  consentSubmissionMissingOpenID,
+		},
+		{
+			name:  "implicit token id_token omitting openid is refused before any permission is read",
+			facts: consentSubmissionFacts{approved: true, responseType: "token id_token", ticked: []string{"email"}},
+			want:  consentSubmissionMissingOpenID,
+		},
+		{
+			name:  "implicit id_token with uppercase OPENID is still refused as missing openid",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token", ticked: []string{"OPENID"}},
+			want:  consentSubmissionMissingOpenID,
+		},
+		{
+			name:  "implicit id_token with a resource scope naming openid is still refused as missing openid",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token", ticked: []string{"res:openid"}},
+			want:  consentSubmissionMissingOpenID,
+		},
+		{
+			name:  "implicit id_token ticking nothing is still refused as nothing ticked",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token", ticked: []string{}},
+			want:  consentSubmissionNothingTicked,
+		},
+		{
+			name:     "implicit id_token ticking openid asks for the held scope",
+			facts:    consentSubmissionFacts{approved: true, responseType: "id_token", ticked: []string{"openid"}},
+			want:     consentSubmissionUndecided,
+			wantNeed: consentSubmissionFactHeldScope,
+		},
+		{
+			name:  "implicit id_token token holding openid is granted",
+			facts: consentSubmissionFacts{approved: true, responseType: "id_token token", ticked: []string{"openid", "profile"}, heldScope: held("openid profile")},
+			want:  consentSubmissionGranted,
+		},
+		{
+			name:     "implicit token omitting openid still asks for the held scope",
+			facts:    consentSubmissionFacts{approved: true, responseType: "token", ticked: []string{"profile"}},
+			want:     consentSubmissionUndecided,
+			wantNeed: consentSubmissionFactHeldScope,
+		},
+		{
+			name:  "implicit token omitting openid is granted",
+			facts: consentSubmissionFacts{approved: true, responseType: "token", ticked: []string{"profile"}, heldScope: held("profile")},
+			want:  consentSubmissionGranted,
+		},
+		{
+			name:  "code flow omitting openid is granted",
+			facts: consentSubmissionFacts{approved: true, responseType: "code", ticked: []string{"profile"}, heldScope: held("profile")},
+			want:  consentSubmissionGranted,
+		},
 	}
 
 	for _, tc := range testCases {

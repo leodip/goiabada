@@ -904,3 +904,98 @@ func TestHandleIssueGet_TheImplicitIssuerIsHandedTheSessionAndAnswersAfterItsCom
 	assert.Same(t, f.client, handed.Client)
 	assert.Same(t, f.user, handed.User)
 }
+
+// #907 / #903 decision 9: the last check before issuing refuses an implicit ID token ceremony
+// whose scope to issue has no openid (for instance, one whose consent was submitted before an
+// upgrade) with access_denied, "The user did not provide consent", signing no token, writing or
+// removing no consent, and writing no audit event. response_type=token stays untouched.
+func TestHandleIssueGet_AnImplicitIDTokenWithoutOpenIDIsRefusedAsDeclinedConsent(t *testing.T) {
+	for _, responseType := range []string{"id_token", "id_token token", "token id_token"} {
+		t.Run(responseType+" without openid is refused in the fragment", func(t *testing.T) {
+			f := newRecheckFixture(t, responseType, "")
+			f.authContext.Scope = "openid profile"
+			f.authContext.ConsentedScope = "profile"
+			logs := logtest.CaptureSlog(t)
+
+			const clearedContextCookie = "cleared-auth-context"
+			f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).Run(func(args mock.Arguments) {
+				args.Get(0).(http.ResponseWriter).Header().Set("Set-Cookie", clearedContextCookie)
+			}).Return(nil).Once()
+
+			f.serve()
+
+			require.Equal(t, http.StatusFound, f.rr.Code)
+			params := answerParams(t, f.rr.Header().Get("Location"), true)
+			assert.Equal(t, "access_denied", params.Get("error"))
+			assert.Equal(t, "The user did not provide consent", params.Get("error_description"))
+			assert.Equal(t, "test-state", params.Get("state"))
+			assert.Empty(t, params.Get("id_token"), "no ID token may be signed")
+			assert.Empty(t, params.Get("access_token"), "no access token may be signed")
+			assert.Equal(t, clearedContextCookie, f.rr.Result().Header.Get("Set-Cookie"),
+				"the auth context must be cleared before the client response is committed")
+			f.assertNothingIssued(t)
+			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			f.ceremonyStore.AssertExpectations(t)
+
+			warning, ok := warningSaying(t, logs, "without openid")
+			if ok {
+				assert.EqualValues(t, 123, warning.Attrs["user_id"])
+				assert.Equal(t, "test-client", warning.Attrs["client_identifier"])
+				assert.Equal(t, responseType, warning.Attrs["response_type"])
+			}
+		})
+	}
+
+	t.Run("id_token token without openid with form_post is refused in the posted form", func(t *testing.T) {
+		f := newRecheckFixture(t, "id_token token", "")
+		f.authContext.Scope = "openid profile"
+		f.authContext.ConsentedScope = "profile"
+		f.authContext.ResponseMode = "form_post"
+		f.templateFS = web.TemplateFS()
+
+		f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).Return(nil).Once()
+
+		f.serve()
+
+		require.Equal(t, http.StatusOK, f.rr.Code)
+		assert.Empty(t, f.rr.Header().Get("Location"))
+		fields := map[string]string{}
+		for _, field := range formPostFields(f.rr.Body.String()) {
+			fields[field[0]] = field[1]
+		}
+		assert.Equal(t, "access_denied", fields["error"])
+		assert.Equal(t, "The user did not provide consent", fields["error_description"])
+		assert.Equal(t, "test-state", fields["state"])
+		assert.NotContains(t, fields, "id_token")
+		assert.NotContains(t, fields, "access_token")
+		f.assertNothingIssued(t)
+		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("response_type=token without openid still issues its access token", func(t *testing.T) {
+		f := newRecheckFixture(t, "token", "")
+		f.authContext.Scope = "openid profile"
+		f.authContext.ConsentedScope = "profile"
+
+		f.implicitIssuer.On("IssueImplicitTx", mock.Anything, theseSettings(f.settings), mock.MatchedBy(func(input *issuance.ImplicitGrantInput) bool {
+			return input.Scope == "profile"
+		}), true, false).Return(&issuance.ImplicitGrantResponse{
+			AccessToken: "the-access-token",
+			TokenType:   "Bearer",
+			ExpiresIn:   60,
+			Scope:       "profile",
+		}, nil).Once()
+		f.auditLogger.On("Log", mock.Anything, audit.EventTokenIssuedImplicitResponse, mock.Anything).Return().Once()
+		f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).Return(nil).Once()
+
+		f.serve()
+
+		require.Equal(t, http.StatusFound, f.rr.Code)
+		params := answerParams(t, f.rr.Header().Get("Location"), true)
+		assert.Equal(t, "the-access-token", params.Get("access_token"))
+		assert.Equal(t, "profile", params.Get("scope"))
+		assert.Empty(t, params.Get("id_token"))
+		assert.Empty(t, params.Get("error"))
+		f.implicitIssuer.AssertExpectations(t)
+	})
+}
