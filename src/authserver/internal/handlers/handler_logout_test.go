@@ -2700,11 +2700,11 @@ func TestClassifyIDTokenHint(t *testing.T) {
 		// all. The two are separate fields because the classifier reads client_id for presence, so a
 		// row that could only say "" would be unable to tell the gate's two sides apart, which is
 		// exactly the hole this pair was added to close.
-		clientID       *string
-		clientIDAbsent bool
-		noSession      bool
-		parserErr      error
-		stubDB         func(*datamocks.Database)
+		clientID                 *string
+		clientIDAbsent           bool
+		noSession                bool
+		parserErr                error
+		stubDB                   func(*datamocks.Database)
 		want                     hintState
 		wantErr                  bool
 		wantSid                  string

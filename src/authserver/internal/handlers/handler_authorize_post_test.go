@@ -138,13 +138,13 @@ func TestHandleAuthorizePost_ParksOnlyWhatTheEndpointReads(t *testing.T) {
 	stored := e.parks()
 
 	body := url.Values{
-		"client_id":                      {"test-client"},
-		"redirect_uri":                   {"https://example.com"},
-		"response_type":                  {"code"},
-		"id_token_hint":                  {"a.b.c"},
-		"request":                        {"a-request-object"},
-		"request_uri":                    {"https://example.com/ro"},
-		"login_hint":                     {"someone@example.com"},
+		"client_id":                   {"test-client"},
+		"redirect_uri":                {"https://example.com"},
+		"response_type":               {"code"},
+		"id_token_hint":               {"a.b.c"},
+		"request":                     {"a-request-object"},
+		"request_uri":                 {"https://example.com/ro"},
+		"login_hint":                  {"someone@example.com"},
 		"junk":                        {strings.Repeat("j", 1000)},
 		parkedrequest.HandleParameter: {"another-parked-request"},
 	}
