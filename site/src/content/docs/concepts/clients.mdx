@@ -214,7 +214,7 @@ Six permissions on the `authserver` resource let whoever holds them administer G
 
 Every other client starts not allowed, including one that registers itself, which has no way to ask.
 
-A client that isn't allowed and asks for an administrative scope is refused, never given the rest of what it asked for. It gets `invalid_scope` from the authorization endpoint and the password grant, and `invalid_grant` when it redeems a code or uses a refresh token. That holds for every flow where a client acts for a user, [`prompt=none`](/concepts/prompt/) included. The allowance is read again when a code or implicit tokens are issued, when a code is redeemed and at every refresh, so switching it off takes effect straight away. Access tokens already issued stay valid until they expire.
+A client that isn't allowed and asks for an administrative scope is refused, never given the rest of what it asked for. It gets `invalid_scope` from the authorization endpoint and the password grant, and `invalid_grant` when it redeems a code or uses a refresh token. That holds for every flow where a client acts for a user, [`prompt=none`](/concepts/prompt/) included. The allowance is read again when a code or implicit tokens are issued, when a code is redeemed and at every refresh, so switching it off takes effect straight away. The auth server's own endpoints also refuse user access tokens already issued that carry an administrative scope: see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 The client credentials flow isn't affected. There a client gets only the permissions granted to the client itself, and granting it an administrative one already takes `authserver:manage`.
 
