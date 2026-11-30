@@ -259,9 +259,8 @@ func TestHandleLogoutGet(t *testing.T) {
 		httpSession.AssertExpectations(t)
 	})
 
-	// A self-registered client loses the hintless redirect, but not this one: a confirmed hint proves
-	// the End-User signed in to the client its signed aud names, which is what registration alone
-	// cannot show.
+	// A self-registered client loses the hintless redirect, and earns a hinted redirect only when
+	// the browser is signed in to the live session the confirmed hint names (#682, #948 decision 4).
 	t.Run("A confirmed hint redirects to a self-registered client", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		httpSession := sessionstoremocks.NewStore(t)

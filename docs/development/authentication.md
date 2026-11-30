@@ -1025,10 +1025,14 @@ secret key takes no slot and has its own transport, so a flood cannot block savi
 
 `src/authserver/internal/handlers/handler_logout.go` resolves a hintless sign-out's client through
 `clientForPostLogoutRedirect`. An absent, unknown, unreadable or self-registered (`CreatedViaDCR`)
-client earns no redirect. A self-registered client's chosen URIs do not establish a trusted target;
-a confirmed `id_token_hint` can still earn its redirect (#682). An unauthenticated `client_id`
-never scopes session teardown. See the [logout endpoint reference](../../site/src/content/docs/reference/endpoints/logout.mdx)
-for the full confirmation and redirect rules.
+client earns no redirect. A self-registered client's chosen URIs do not establish a trusted target
+(#682); on a confirmed `id_token_hint`, `doLogout` still refuses the return (writing a Warn record
+naming `client_identifier`, without the URI or state) unless `browserSignedInToHintSession` is true,
+meaning the browser is currently signed in to the live session the hint names (#948 decision 4). An
+administrator's client is not subject to that browser-session condition. An unauthenticated
+`client_id` never scopes session teardown. See the
+[logout endpoint reference](../../site/src/content/docs/reference/endpoints/logout.mdx) for the full
+confirmation and redirect rules.
 
 ## Standards
 

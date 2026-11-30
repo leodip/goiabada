@@ -434,8 +434,8 @@ type hintClassification struct {
 	subject string
 	// browserSignedInToHintSession reports whether the browser currently holds a live session
 	// (within its idle timeout and maximum lifetime under settings) matching the session the
-	// confirmed hint names. Only then does a hinted sign-out clear the browser's session (#948
-	// decisions 3 and 6).
+	// confirmed hint names. Only then does a hinted sign-out clear the browser's session or return
+	// the browser to a self-registered client (#948 decisions 3, 4 and 6).
 	browserSignedInToHintSession bool
 }
 
@@ -984,9 +984,18 @@ func doLogout(
 		// A rejected hint never arrives here at all, because step 2 always asks first, and the consent
 		// page it renders drops client_id. That is how a detected error is kept from becoming a
 		// redirect (#109 decision 15).
+		//
+		// A self-registered client earns a post-logout redirect only when the browser is currently
+		// signed in to the live session the confirmed hint names: an ID token alone proves that
+		// somebody signed in to the client, not that the person at this browser did (RFC 9700
+		// section 4.11.2, #948 decision 4).
 		client := hint.client
 		if hint.state == hintAbsent {
 			client = clientForPostLogoutRedirect(r.Context(), params.clientID, database)
+		} else if client != nil && client.CreatedViaDCR && !hint.browserSignedInToHintSession {
+			slog.WarnContext(r.Context(), "id_token_hint names a self-registered client and the browser is not signed in to the hinted session, not redirecting",
+				"client_identifier", client.ClientIdentifier)
+			client = nil
 		}
 		location = postLogoutRedirectLocation(r, database, client, params)
 	}
@@ -1229,8 +1238,8 @@ func clientForPostLogoutRedirect(ctx context.Context, clientID string, database 
 		// client chose them, with no account, so honouring one here would make this server's own
 		// sign-out page a redirector to a host the caller picked. RFC 9700 section 4.11.2 is the
 		// same reason ClientErrorResponder.RedirectWillBeEmitted never redirects an error to such a
-		// client. A confirmed hint still earns the redirect, since it proves the End-User signed in
-		// to the client its aud names, and that path does not come through here (#682).
+		// client. A confirmed hint earns the redirect only when the browser is currently signed in
+		// to the live session the hint names, enforced in doLogout (#682, #948 decision 4).
 		slog.WarnContext(ctx, "client_id names a self-registered client and there is no id_token_hint, not redirecting",
 			"client_identifier", clientID)
 		return nil

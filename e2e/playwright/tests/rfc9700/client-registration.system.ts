@@ -1,10 +1,11 @@
 // RFC 9700 at dynamic client registration (RFC 7591). Section 2.6: no http redirect URI but on
 // loopback, for any client. Section 4.15.1: a client does not choose its own client_id, which could
 // pass for a user's subject in a client credentials token. Section 4.11.2: a client anyone could
-// register is not where a declined authorization sends the user, nor where a sign-out without a hint
-// does (#682). A registration's post_logout_redirect_uris take the redirect URI rules, and are the
-// only addresses a sign-out returns to (#147). A system test because registration is a global switch,
-// put back afterwards; the clients it registers are deleted.
+// register is not where a declined authorization sends the user, nor where a sign-out sends them
+// unless the browser is signed in to the session a confirmed hint names (#682, #948). A
+// registration's post_logout_redirect_uris take the redirect URI rules, and are the only addresses
+// a sign-out returns to (#147). A system test because registration is a global switch, put back
+// afterwards; the clients it registers are deleted.
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { clientIdFromList, deleteClient } from "../../lib/admin-console";
@@ -134,12 +135,13 @@ test("declining a client that registered itself sends the user nowhere: the page
 });
 
 // The same attack at /auth/logout: anyone registers a client pointing at their own host, and a link
-// naming it and that URI, with no id_token_hint, would make the auth server's own Sign out button
-// deliver the browser there. A self-registered client's URIs confirm nothing about where the user
-// should go, so without a hint the sign-out ends on the auth server's page, session or none. A hint
-// the auth server confirms proves the user signed in to the client, and still sends them back, to a
-// sign-out redirect URI it registered and never to one of its redirect URIs.
-test("a sign-out without a hint never sends the user to a client that registered itself; one with a confirmed hint does, to its sign-out redirect URI (section 4.11.2)", async ({
+// naming it and that URI, with no id_token_hint or with an ID token for another browser's session,
+// would make the auth server deliver the visitor's browser there. A self-registered client's URIs
+// confirm nothing about where the user should go, and an ID token alone proves only that somebody
+// signed in to the client, not the person at this browser. So a self-registered client gets the
+// return only with a confirmed hint while the browser is signed in to that session, to a sign-out
+// redirect URI it registered and never to one of its redirect URIs.
+test("a sign-out returns to a client that registered itself only with a confirmed hint for the browser's session, and to its sign-out redirect URI (section 4.11.2)", async ({
   page,
   browser,
   request,
@@ -214,7 +216,19 @@ test("a sign-out without a hint never sends the user to a client that registered
       await context.close();
     });
 
-    await test.step("with the ID token the client was issued as the hint, the browser goes back to its sign-out redirect URI", async () => {
+    await test.step("with a confirmed hint from a browser with no session, the user stays on the auth server", async () => {
+      const { context, idToken } = await signInWithIdToken();
+      const visitor = await emptyBrowser(browser);
+      const tab = await visitor.newPage();
+      await tab.goto(
+        `${env.authUrl}/auth/logout?${new URLSearchParams({ id_token_hint: idToken, post_logout_redirect_uri: signOutUri, state: "s" })}`,
+      );
+      await expectSignedOutHere(tab);
+      await visitor.close();
+      await context.close();
+    });
+
+    await test.step("with the ID token the client was issued as the hint from the signed-in browser, the browser goes back to its sign-out redirect URI", async () => {
       const { context, idToken } = await signInWithIdToken();
       const tab = await signOut(context, { id_token_hint: idToken, post_logout_redirect_uri: signOutUri, state: "s" });
       const landed = new URL(tab.url());
