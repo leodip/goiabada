@@ -53,7 +53,8 @@ var baseRegistryBuilders = []baseRegistryBuilder{
 	{file: checkWorkflow, dockerfiles: baseRegistryDockerfiles, mirror: true},
 	// The Release workflow's Images job builds and pushes the release images with this script.
 	{file: "src/build/build-docker-images.sh", dockerfiles: baseRegistryDockerfiles[:2]},
-	{file: ".github/workflows/docs.yml", dockerfiles: baseRegistryDockerfiles[2:]},
+	// The Docs workflow builds and pushes the docs image with this script.
+	{file: docsScript, dockerfiles: baseRegistryDockerfiles[2:]},
 }
 
 // baseRegistryDockerfileFindings holds one Dockerfile to taking its bases' registry from
