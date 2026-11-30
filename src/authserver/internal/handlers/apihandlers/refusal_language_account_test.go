@@ -123,7 +123,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	assertRefusalLanguages(t, []refusalCase{
 		{
 			name:       "an email change with no current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: " "}, nil),
+			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "Current password is required.",
@@ -161,7 +161,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name:       "a password change with no new password",
-			serve:      passwordChange(password, " ", nil),
+			serve:      passwordChange(password, "", nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "New password is required.",
@@ -310,7 +310,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "a change with no password",
-			serve:      put(map[string]interface{}{"enabled": false, "password": " "}, noEnrollment),
+			serve:      put(map[string]interface{}{"enabled": false, "password": ""}, noEnrollment),
 			status:     http.StatusBadRequest,
 			code:       "AUTHENTICATION_FAILED",
 			english:    "That password isn't right. Try again.",

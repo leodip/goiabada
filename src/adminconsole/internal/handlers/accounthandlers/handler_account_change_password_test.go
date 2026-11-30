@@ -53,3 +53,36 @@ func TestHandleChangePasswordPost_SendsPasswordsAsTyped(t *testing.T) {
 	assert.Equal(t, current, apiClient.sent[0].CurrentPassword)
 	assert.Equal(t, next, apiClient.sent[0].NewPassword)
 }
+
+// TestHandleChangePasswordPost_SendsWhitespaceOnlyPasswordsUnchanged verifies that passwords made
+// only of whitespace reach the Account API client intact (#719).
+func TestHandleChangePasswordPost_SendsWhitespaceOnlyPasswordsUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current string
+		next    string
+	}{
+		{"15 spaces", "               ", "               "},
+		{"tabs", "\t\t\t", "\t\t\t\t\t\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &passwordRecordingAPIClient{}
+			form := url.Values{
+				"currentPassword":         {tc.current},
+				"newPassword":             {tc.next},
+				"newPasswordConfirmation": {tc.next},
+			}
+			req := handlertest.Request(http.MethodPost, "/account/change-password",
+				handlertest.WithAccessToken(), handlertest.WithForm(form))
+			rr := httptest.NewRecorder()
+
+			HandleChangePasswordPost(handlersmocks.NewHTTPHelper(t), newFlashTestStore(), apiClient, consoleBaseURL).
+				ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusFound, rr.Code)
+			require.Len(t, apiClient.sent, 1)
+			assert.Equal(t, tc.current, apiClient.sent[0].CurrentPassword)
+			assert.Equal(t, tc.next, apiClient.sent[0].NewPassword)
+		})
+	}
+}

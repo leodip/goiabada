@@ -234,16 +234,17 @@ func TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing(t *testing.
 	assert.Equal(t, u.Email, persisted.Email, "a refused change writes nothing")
 }
 
-// TestAPIAccountEmailPut_ABlankPasswordIsAValidationError is #404 decision 3: a request that
-// carries no password is refused 400 VALIDATION_ERROR, which is the breaking change to the wire
-// contract a caller sending the old body meets.
-func TestAPIAccountEmailPut_ABlankPasswordIsAValidationError(t *testing.T) {
+// TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError is #404 decision 3 and #719: a
+// request that carries an omitted or empty password is refused 400 VALIDATION_ERROR, whereas a
+// whitespace-only password is compared and refused 400 AUTHENTICATION_FAILED when it does not
+// match the stored password.
+func TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError(t *testing.T) {
 	accessToken, u := accountEmailUserWithPassword(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
 	for _, body := range []interface{}{
 		map[string]string{"email": strings.ToLower(fake.LetterN(8)) + "@example.com"},
-		api.UpdateAccountEmailRequest{Email: strings.ToLower(fake.LetterN(8)) + "@example.com", CurrentPassword: "  "},
+		api.UpdateAccountEmailRequest{Email: strings.ToLower(fake.LetterN(8)) + "@example.com", CurrentPassword: ""},
 	} {
 		resp := makeAPIRequest(t, "PUT", url, accessToken, body)
 		var errResp api.ErrorResponse
@@ -254,6 +255,15 @@ func TestAPIAccountEmailPut_ABlankPasswordIsAValidationError(t *testing.T) {
 		assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
 		assert.Equal(t, "Current password is required.", errResp.ErrorDescription)
 	}
+
+	wsResp := makeAPIRequest(t, "PUT", url, accessToken,
+		api.UpdateAccountEmailRequest{Email: strings.ToLower(fake.LetterN(8)) + "@example.com", CurrentPassword: "  "})
+	var wsErr api.ErrorResponse
+	_ = json.NewDecoder(wsResp.Body).Decode(&wsErr)
+	_ = wsResp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, wsResp.StatusCode)
+	assert.Equal(t, "AUTHENTICATION_FAILED", wsErr.ErrorCode)
+	assert.Equal(t, "That password isn't right. Try again.", wsErr.ErrorDescription)
 
 	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)

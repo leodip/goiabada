@@ -82,7 +82,7 @@ func HandleEmailGet(
 // accountEmailErrorFields maps the refusals the email change can meet to the field each is about: the
 // address the validator refused or another account holds, found before the write or by the unique
 // key at it, and the current password the auth server found wrong. A missing password answers
-// VALIDATION_ERROR, which names no field, so the field is the one sent blank.
+// VALIDATION_ERROR, which names no field, so the field is the one sent empty.
 var accountEmailErrorFields = map[string]string{
 	i18n.ErrCodeEmailRequired:          "email",
 	i18n.ErrCodeEmailInvalidFormat:     "email",

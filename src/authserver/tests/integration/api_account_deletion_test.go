@@ -215,7 +215,7 @@ func TestAPIAccountDeletion_AWrongPasswordSpendsTheSharedBudget(t *testing.T) {
 	user := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 
-	// A blank password compares nothing and spends nothing.
+	// An empty password compares nothing and spends nothing.
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: ""})
 	require.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "AUTHENTICATION_FAILED", body["error_code"])

@@ -279,3 +279,28 @@ func TestHandleAccountDeletedGet_DrawsTheStaticPageWithoutAMenu(t *testing.T) {
 
 	assert.Empty(t, rec.Result().Cookies())
 }
+
+// A whitespace-only password reaches the Account API deletion endpoint unchanged (#719).
+func TestHandleDeleteAccountPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		password string
+	}{
+		{"15 spaces", "               "},
+		{"tab", "\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+
+			client := &deleteAccountAPI{}
+			rec := httptest.NewRecorder()
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(
+				rec, deletePostRequest(url.Values{"password": {tc.password}}))
+
+			assert.Equal(t, http.StatusSeeOther, rec.Code)
+			require.Equal(t, 1, client.deletions)
+			assert.Equal(t, tc.password, client.sent.Password)
+		})
+	}
+}

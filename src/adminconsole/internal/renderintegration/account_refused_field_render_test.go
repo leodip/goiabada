@@ -17,7 +17,7 @@ import (
 )
 
 // A refusal marks the field it is about, invalid and naming the notice, through the handler and the
-// real renderer: a required field sent blank, which the admin API answers as VALIDATION_ERROR and
+// real renderer: a required field sent empty, which the admin API answers as VALIDATION_ERROR and
 // names no field, and an address another account took at the write, which it answers as
 // EMAIL_ALREADY_EXISTS (#617).
 
@@ -74,6 +74,8 @@ func TestRender_AccountChangePassword_ABlankFieldIsTheOneMarked(t *testing.T) {
 		{"the current password", url.Values{"newPassword": {"A-new-password-2026!"}, "newPasswordConfirmation": {"A-new-password-2026!"}},
 			"Informe sua senha atual.", "currentPassword"},
 		{"the new password", url.Values{"currentPassword": {"the-old-one"}}, "Informe a nova senha.", "newPassword"},
+		{"the new password when the current password is spaces", url.Values{"currentPassword": {"               "}},
+			"Informe a nova senha.", "newPassword"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := serveRefusal(t,

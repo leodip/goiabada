@@ -54,9 +54,9 @@ func HandleAccountEmailPut(
 		}
 
 		// The change requires the current password, as the password change beside it does (#404).
-		// A blank one is refused before the account is read and charges nothing: no password was
-		// compared, so charging it would let a caller spend the budget without guessing (#219).
-		if strings.TrimSpace(req.CurrentPassword) == "" {
+		// An empty one is refused before the account is read and charges nothing: no password was
+		// compared, so charging it would let a caller spend the budget without guessing (#219, #719).
+		if req.CurrentPassword == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}

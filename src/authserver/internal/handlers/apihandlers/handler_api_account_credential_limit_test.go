@@ -137,7 +137,7 @@ func (e *credentialEnv) putOTP(t *testing.T, password, code string) *httptest.Re
 }
 
 // putEmail submits one email change and reports the response. Nothing here gets as far as the
-// address: a wrong or blank password stops before it, and a right one is only ever sent with the
+// address: a wrong or empty password stops before it, and a right one is only ever sent with the
 // account's own address, which is answered without a write (#404 decision 10).
 func (e *credentialEnv) putEmail(t *testing.T, password, email string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -334,15 +334,15 @@ func TestAccountCredentialBudget_TheEmailChangeSpendsTheSameBudget(t *testing.T)
 			env.putPassword(t, "wrong-password", "N3wP4ss!word").Code)
 	})
 
-	t.Run("a blank password and a right one spend nothing", func(t *testing.T) {
+	t.Run("an empty password and a right one spend nothing", func(t *testing.T) {
 		env := newCredentialEnv(t)
 
-		// Well past the budget. A blank password compares nothing (#219), and the right one
+		// Well past the budget. An empty password compares nothing (#219, #719), and the right one
 		// is not a failure; the right one is sent with the account's own address, which is
 		// answered without a write, so the case reaches no database method it did not stub.
 		for i := 0; i < budget*2; i++ {
 			rr := env.putEmail(t, "", "attacker@example.com")
-			require.Equal(t, http.StatusBadRequest, rr.Code, "blank attempt %d", i+1)
+			require.Equal(t, http.StatusBadRequest, rr.Code, "empty attempt %d", i+1)
 			assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
 		}
 		for i := 0; i < budget*2; i++ {

@@ -56,12 +56,13 @@ func HandleAccountPasswordPut(
 			return
 		}
 
-		// Validate required fields
-		if strings.TrimSpace(req.CurrentPassword) == "" {
+		// Validate required fields: only an empty password is missing; whitespace-only
+		// passwords are compared and judged by the password policy (#719).
+		if req.CurrentPassword == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}
-		if strings.TrimSpace(req.NewPassword) == "" {
+		if req.NewPassword == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountNewPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}

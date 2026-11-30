@@ -351,13 +351,13 @@ func HandleAccountOTPPut(
 		}
 
 		// Verify password for both enable and disable operations
-		if strings.TrimSpace(req.Password) == "" {
+		if req.Password == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return
 		}
 		if !passwordhash.Verify(user.PasswordHash, req.Password) {
 			// The one branch here that is a guess at the password, and so the only one that
-			// spends the budget shared with PUT /api/v1/account/password. The blank check
+			// spends the budget shared with PUT /api/v1/account/password. The empty check
 			// above compares nothing, and the enable branch's wrong code and replay below are
 			// deliberately unbounded: only the admin console's own client reaches the enable,
 			// and its token is the one handed the seed that code is checked against, at GET

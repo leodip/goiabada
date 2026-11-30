@@ -9,7 +9,7 @@ package apihandlers
 // it is the answer decision 18 flattened the spellings into.
 var apiErrorCodes = map[string]string{
 	// The three generic conditions decision 18 settled.
-	"VALIDATION_ERROR":     "category: a rejected value, 400. The console's render.ErrorFieldOrBlank marks the first required field sent blank on it.",
+	"VALIDATION_ERROR":     "category: a rejected value, 400. The console's render.ErrorFieldOrBlank marks the first required field sent empty on it.",
 	"INVALID_REQUEST_BODY": "category: a body that will not parse, 400.",
 	"NOT_FOUND":            "category: an absent entity, 404.",
 
