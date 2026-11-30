@@ -137,10 +137,10 @@ const (
 	// consentSubmissionDeclined answers access_denied for a cancel.
 	consentSubmissionDeclined
 	// consentSubmissionNothingTicked answers access_denied, as a cancel does, for an approval
-	// ticking no scope.
+	// ticking no scope or only offline_access (#903 decision 3).
 	consentSubmissionNothingTicked
-	// consentSubmissionNothingHeld answers access_denied for a selection holding no scope the user
-	// still has.
+	// consentSubmissionNothingHeld answers access_denied for a selection whose remaining held
+	// scopes grant nothing: empty, or offline_access alone (#903 decision 2).
 	consentSubmissionNothingHeld
 	// consentSubmissionGranted records the consent and goes on to issuance.
 	consentSubmissionGranted
@@ -159,24 +159,25 @@ type consentSubmissionFacts struct {
 // needs to decide that. In order of precedence:
 //
 //  1. A cancel is declined.
-//  2. An approval ticking nothing is refused as a cancel is. Refusal is decided by what was
-//     consented to, not by whether a key named consent... arrived: an empty consented scope reaches
-//     the issuers as "no consent screen was shown", which they answer with the full requested
-//     scope (#79).
+//  2. An approval whose ticked scopes grant nothing (nothing ticked, or offline_access alone) is
+//     refused as a cancel is (#903 decision 3). Refusal is decided by what was consented to, not by
+//     whether a key named consent... arrived: an empty consented scope reaches the issuers as "no
+//     consent screen was shown", which they answer with the full requested scope (#79).
 //  3. The held scope is asked for, only now, so a refusal the user chose reads no permission.
-//  4. A selection holding nothing the user still has is refused (#241 decision 3).
+//  4. A selection whose remaining held scopes grant nothing (empty, or offline_access alone) is
+//     refused (#241 decision 3, #903 decision 2).
 //  5. Otherwise the consent is granted.
 func decideConsentSubmission(f consentSubmissionFacts) (consentSubmissionAnswer, consentSubmissionFact) {
 	if !f.approved {
 		return consentSubmissionDeclined, consentSubmissionFactNone
 	}
-	if len(f.ticked) == 0 {
+	if oidc.ScopeGrantsNothing(strings.Join(f.ticked, " ")) {
 		return consentSubmissionNothingTicked, consentSubmissionFactNone
 	}
 	if f.heldScope == nil {
 		return consentSubmissionUndecided, consentSubmissionFactHeldScope
 	}
-	if *f.heldScope == "" {
+	if oidc.ScopeGrantsNothing(*f.heldScope) {
 		return consentSubmissionNothingHeld, consentSubmissionFactNone
 	}
 	return consentSubmissionGranted, consentSubmissionFactNone

@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -1329,6 +1330,160 @@ func TestHandleConsentPost(t *testing.T) {
 		ceremonyStore.AssertExpectations(t)
 		database.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)
+	})
+
+	// #903 decision 2: when an administrator removes every permission the user ticked on the
+	// consent screen and leaves offline_access alone, the submission is refused with the same
+	// "nothing left" answer and warning log, and no consent is read or written.
+	t.Run("A selection the filter reduces to offline_access alone is refused with a warning log", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		stubRegisteredRedirectURI(database, "https://example.com/callback")
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		permissionChecker := handlersmocks.NewPermissionChecker(t)
+		logs := logtest.CaptureSlog(t)
+
+		handler := buildConsentPost(consentPostDeps{
+			pageRenderer:      pageRenderer,
+			ceremonyStore:     ceremonyStore,
+			database:          database,
+			auditLogger:       auditLogger,
+			permissionChecker: permissionChecker,
+		})
+
+		form := url.Values{}
+		form.Add("btnSubmit", "submit")
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("consent0", "on")
+		form.Add("consent1", "on")
+		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
+		req = withSettings(req, &record.Settings{})
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+
+		authContext := &ceremony.AuthContext{
+			AuthState:    ceremony.AuthStateRequiresConsent,
+			CeremonyID:   testCeremonyID,
+			UserID:       1,
+			ClientID:     "test-client",
+			Scope:        "offline_access backend:read",
+			ResponseMode: "query",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		}
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
+
+		user := &record.User{ID: 1}
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+
+		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "offline_access backend:read", user).
+			Return("offline_access", nil)
+
+		const clearedContextCookie = "cleared-auth-context"
+		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Run(func(args mock.Arguments) {
+			args.Get(0).(http.ResponseWriter).Header().Set("Set-Cookie", clearedContextCookie)
+		}).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+
+		location, err := url.Parse(rr.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "access_denied", location.Query().Get("error"))
+		assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+			location.Query().Get("error_description"))
+		assert.Equal(t, "test-state", location.Query().Get("state"))
+
+		assert.Equal(t, clearedContextCookie, rr.Result().Header.Get("Set-Cookie"),
+			"the auth context must be cleared before the client response is committed")
+
+		warning, ok := warningSaying(t, logs, "the consented selection holds no permission the user still has, so no consent is recorded")
+		if ok {
+			assert.EqualValues(t, 1, warning.Attrs["user_id"])
+			assert.Equal(t, "test-client", warning.Attrs["client_identifier"])
+		}
+
+		// No consent row is read and none is written, and no audit event is recorded.
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		permissionChecker.AssertExpectations(t)
+	})
+
+	// #903 decision 3: approving with only offline_access ticked is the user's choice, answered as
+	// a declined consent before reading the user's permissions, with no warning log and no consent
+	// read or written.
+	t.Run("Approving with only offline_access ticked is refused as declined before reading permissions", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		stubRegisteredRedirectURI(database, "https://example.com/callback")
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		permissionChecker := handlersmocks.NewPermissionChecker(t)
+		logs := logtest.CaptureSlog(t)
+
+		handler := buildConsentPost(consentPostDeps{
+			pageRenderer:      pageRenderer,
+			ceremonyStore:     ceremonyStore,
+			database:          database,
+			auditLogger:       auditLogger,
+			permissionChecker: permissionChecker,
+		})
+
+		form := url.Values{}
+		form.Add("btnSubmit", "submit")
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("consent0", "on")
+		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
+		req = withSettings(req, &record.Settings{})
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+
+		authContext := &ceremony.AuthContext{
+			AuthState:    ceremony.AuthStateRequiresConsent,
+			CeremonyID:   testCeremonyID,
+			UserID:       1,
+			ClientID:     "test-client",
+			Scope:        "offline_access openid",
+			ResponseMode: "query",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		}
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+		stubClientProvenanceLookup(database)
+
+		const clearedContextCookie = "cleared-auth-context"
+		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Run(func(args mock.Arguments) {
+			args.Get(0).(http.ResponseWriter).Header().Set("Set-Cookie", clearedContextCookie)
+		}).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+
+		location, err := url.Parse(rr.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "access_denied", location.Query().Get("error"))
+		assert.Equal(t, "The user did not provide consent", location.Query().Get("error_description"))
+		assert.Equal(t, "test-state", location.Query().Get("state"))
+
+		assert.Equal(t, clearedContextCookie, rr.Result().Header.Get("Set-Cookie"),
+			"the auth context must be cleared before the client response is committed")
+
+		noRecordSays(t, logs, "the consented selection holds no permission")
+
+		// No user read, no permission filter, no consent read/write, and no audit event.
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		permissionChecker.AssertExpectations(t)
 	})
 
 	// The refusal above answers the client by redirect, so it has the same two failure modes every

@@ -46,8 +46,26 @@ func TestDecideConsentSubmission(t *testing.T) {
 			want:  consentSubmissionNothingTicked,
 		},
 		{
+			// #903 decision 3: approving with only offline_access ticked is the user's choice,
+			// answered as a declined consent before reading permissions.
+			name:  "an approval ticking only offline_access is refused before any permission is read",
+			facts: consentSubmissionFacts{approved: true, ticked: []string{"offline_access"}},
+			want:  consentSubmissionNothingTicked,
+		},
+		{
+			name:  "an approval ticking repeated offline_access is refused before any permission is read",
+			facts: consentSubmissionFacts{approved: true, ticked: []string{"offline_access", "offline_access"}},
+			want:  consentSubmissionNothingTicked,
+		},
+		{
 			name:     "an approval ticking a scope asks for the held scope",
 			facts:    consentSubmissionFacts{approved: true, ticked: []string{"openid"}},
+			want:     consentSubmissionUndecided,
+			wantNeed: consentSubmissionFactHeldScope,
+		},
+		{
+			name:     "an approval ticking offline_access beside a permission asks for the held scope",
+			facts:    consentSubmissionFacts{approved: true, ticked: []string{"offline_access", "res:perm"}},
 			want:     consentSubmissionUndecided,
 			wantNeed: consentSubmissionFactHeldScope,
 		},
@@ -58,8 +76,25 @@ func TestDecideConsentSubmission(t *testing.T) {
 			want:  consentSubmissionNothingHeld,
 		},
 		{
+			// #903 decision 2: a selection whose ticked permissions were all removed, leaving
+			// offline_access alone, is refused as nothing held.
+			name:  "a selection the filter reduces to offline_access alone is refused as nothing held",
+			facts: consentSubmissionFacts{approved: true, ticked: []string{"offline_access", "res:perm"}, heldScope: held("offline_access")},
+			want:  consentSubmissionNothingHeld,
+		},
+		{
+			name:  "a selection the filter reduces to repeated offline_access is refused as nothing held",
+			facts: consentSubmissionFacts{approved: true, ticked: []string{"offline_access", "res:perm"}, heldScope: held("offline_access offline_access")},
+			want:  consentSubmissionNothingHeld,
+		},
+		{
 			name:  "a selection holding one scope is granted",
 			facts: consentSubmissionFacts{approved: true, ticked: []string{"openid", "res:perm"}, heldScope: held("openid")},
+			want:  consentSubmissionGranted,
+		},
+		{
+			name:  "a selection holding offline_access beside a permission is granted",
+			facts: consentSubmissionFacts{approved: true, ticked: []string{"offline_access", "res:perm"}, heldScope: held("offline_access res:perm")},
 			want:  consentSubmissionGranted,
 		},
 		{

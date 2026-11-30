@@ -382,3 +382,119 @@ func TestAuthorize_OfflineAccessBesideAllowedScope_SucceedsAndExchangesForRefres
 		})
 	}
 }
+
+// TestAuthorize_ConsentUntickedToOfflineAccessAlone_ReturnsAccessDeniedAndSavesNoConsent covers
+// the user unticking every other scope on the consent screen and approving with only
+// offline_access ticked: the sign-in ends with a declined consent's access_denied ("The user did
+// not provide consent"), no authorization code is issued, and no consent is saved (#903 decisions
+// 3 and 10).
+func TestAuthorize_ConsentUntickedToOfflineAccessAlone_ReturnsAccessDeniedAndSavesNoConsent(t *testing.T) {
+	adminToken, _ := createAdminClientWithToken(t)
+
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	permScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	cases := []struct {
+		name         string
+		requestScope string
+		grantScopes  []string
+	}{
+		{
+			name:         "unticking openid leaves offline_access alone",
+			requestScope: "offline_access openid",
+			grantScopes:  nil,
+		},
+		{
+			name:         "unticking a held permission leaves offline_access alone",
+			requestScope: "offline_access " + permScope,
+			grantScopes:  []string{permScope},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clientSecret := fake.LetterN(32)
+			parked := parkOnConsentScreen(t, tc.requestScope, clientSecret, testCodeVerifier, tc.grantScopes)
+			defer func() { _ = parked.consentPage.Body.Close() }()
+
+			// Index 0 is offline_access; index 1 (openid or permScope) is left unticked.
+			resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0})
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+			refusalURL, err := url.Parse(resp.Header.Get("Location"))
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), parked.redirectURI.URI),
+				"expected redirect back to client redirect_uri, got %s", resp.Header.Get("Location"))
+			assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+			assert.Equal(t, "The user did not provide consent", refusalURL.Query().Get("error_description"))
+			assert.Equal(t, parked.state, refusalURL.Query().Get("state"))
+			assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+			assert.Empty(t, consentsOf(t, adminToken, parked.user.ID, parked.client.ID),
+				"approving with only offline_access ticked must save no consent")
+
+			auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+				"auditEvent=saved_consent&userId="+strconv.FormatInt(parked.user.ID, 10))
+			defer func() { _ = auditHTTPResp.Body.Close() }()
+			assert.Equal(t, 0, auditResp.Total,
+				"approving with only offline_access ticked must write no saved_consent audit entry")
+		})
+	}
+}
+
+// TestAuthorize_ConsentTickedPermissionsRemovedBeforeSubmission_LeavingOfflineAccessAlone_ReturnsAccessDenied
+// covers an administrator removing the user's ticked permissions while they sit on the consent
+// screen, so submitting with offline_access and that permission ticked leaves offline_access alone
+// after live permission filtering: the sign-in ends with access_denied ("The user is not
+// authorized to access any of the requested scopes"), no code is issued, and no consent is saved
+// (#903 decisions 2 and 10).
+func TestAuthorize_ConsentTickedPermissionsRemovedBeforeSubmission_LeavingOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	adminToken, _ := createAdminClientWithToken(t)
+
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	permScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	clientSecret := fake.LetterN(32)
+	parked := parkOnConsentScreen(t, "offline_access "+permScope,
+		clientSecret, testCodeVerifier, []string{permScope})
+	defer func() { _ = parked.consentPage.Body.Close() }()
+
+	// Revoke the permission while the user is on the consent screen, BEFORE submission.
+	userPermissions, err := database.GetUserPermissionsByUserID(context.Background(), nil, parked.user.ID)
+	require.NoError(t, err)
+	revoked := false
+	for _, up := range userPermissions {
+		if up.PermissionID == permission.ID {
+			require.NoError(t, database.DeleteUserPermission(context.Background(), nil, up.ID))
+			revoked = true
+		}
+	}
+	require.True(t, revoked, "the permission must have been granted before it can be revoked")
+
+	// Submit with both boxes ticked (offline_access and the now-revoked permission).
+	resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1})
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	refusalURL, err := url.Parse(resp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), parked.redirectURI.URI),
+		"expected redirect back to client redirect_uri, got %s", resp.Header.Get("Location"))
+	assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+	assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+		refusalURL.Query().Get("error_description"))
+	assert.Equal(t, parked.state, refusalURL.Query().Get("state"))
+	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+	assert.Empty(t, consentsOf(t, adminToken, parked.user.ID, parked.client.ID),
+		"a consent submission reduced to offline_access alone must save no consent")
+
+	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+		"auditEvent=saved_consent&userId="+strconv.FormatInt(parked.user.ID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	assert.Equal(t, 0, auditResp.Total,
+		"a consent submission reduced to offline_access alone must write no saved_consent audit entry")
+}
