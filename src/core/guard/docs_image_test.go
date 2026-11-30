@@ -167,13 +167,15 @@ type docsRun struct {
 
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(gitEnvironment(dir),
 		"GIT_AUTHOR_NAME=Test Author",
 		"GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=Test Author",
 		"GIT_COMMITTER_EMAIL=test@example.com",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
 	)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %v in %s failed:\n%s", args, dir, out)
@@ -262,6 +264,8 @@ func (f *docsFixture) run(t *testing.T, env []string, args ...string) docsRun {
 		"HOME=" + f.stub,
 		"TMPDIR=" + t.TempDir(),
 		"GITHUB_STEP_SUMMARY=" + summaryFile,
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
 	}, env...)
 
 	out, err := cmd.CombinedOutput()
@@ -605,6 +609,22 @@ func TestDocsScript_FailedPushFailsRunWithoutSummary(t *testing.T) {
 	assert.Len(t, res.pushes(), 1)
 	assert.Empty(t, res.summary, "failed push must not write a published summary")
 	assert.False(t, f.registryImage(t, "leodip/goiabada:docs-latest").present)
+}
+
+// Fixture git commands ignore the parent environment's global git signing configuration.
+func TestDocsScript_FixtureIgnoresParentGitSigningConfig(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(cfg, []byte("[commit]\n\tgpgsign = true\n[tag]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent/gpg\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+
+	f := newDocsFixture(t)
+	c1 := f.commitMain(t, "initial", "guide v1\n")
+	f.tag(t, "v1.0.0", c1)
+	f.checkoutRef(t, "v1.0.0")
+
+	res := f.run(t, []string{"TAG_NAME=v1.0.0"}, "versioned")
+	require.True(t, res.ok, "versioned failed:\n%s", res.out)
+	assert.Equal(t, []string{"leodip/goiabada:docs-1.0.0"}, res.pushes())
 }
 
 // Usage errors exit 2 with nothing built or pushed.

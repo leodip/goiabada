@@ -10,8 +10,9 @@
 # (for prereleases too), and `latest` refreshes docs-latest from main's current
 # head without taking any value from the release. `latest` also runs on docs
 # pushes to main and manual dispatches, one at a time in a shared concurrency
-# group where every arrival waits and none is cancelled. The build, tag check,
-# OCI revision label, push, and step summary live in .github/docs/docs.sh.
+# group where up to 100 pending refreshes wait and a new arrival does not
+# replace an existing waiter. The build, tag check, OCI revision label, push,
+# and step summary live in .github/docs/docs.sh.
 
 name: Docs
 
@@ -56,8 +57,8 @@ jobs:
     # that declare it. The Check workflow pulls with a separate read-only token.
     environment: prod
     # One docs-latest build at a time across every trigger, each waiting its turn so the run that
-    # pushes last also read main last. queue: max keeps every waiting arrival instead of cancelling
-    # a release's refresh when another docs push arrives.
+    # pushes last also read main last. queue: max keeps up to 100 pending refreshes waiting so a
+    # new arrival does not replace an existing waiter, such as a release's refresh.
     concurrency:
       group: docs-latest
       queue: max

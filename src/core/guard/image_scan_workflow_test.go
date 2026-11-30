@@ -43,10 +43,16 @@ func imageScanWorkflowFindings(file, text string) []string {
 			if !ok {
 				continue
 			}
+			hasTitleVar := false
 			walkShellCommands(src.text, src.offset, func(line int, c shellCommand) {
+				for _, a := range c.assigns {
+					if val, ok := strings.CutPrefix(a.value, "title="); ok && strings.TrimSpace(val) != "" {
+						hasTitleVar = true
+					}
+				}
 				if isGhIssueList(c) {
 					lookups++
-					findings = append(findings, checkImageScanIssueLookup(file, job.name, line, c.words[3:])...)
+					findings = append(findings, checkImageScanIssueLookup(file, job.name, line, c.words[3:], hasTitleVar)...)
 				}
 			}, func(line int, p shellProblem) {
 				findings = append(findings, fmt.Sprintf("image scan workflow: %s:%d (%s) %s, which this reader cannot read as the shell would", file, line, job.name, p.what))
@@ -130,8 +136,8 @@ var ghIssueListValueFlags = wordSet(
 )
 
 // checkImageScanIssueLookup holds a gh issue list invocation to selecting open issues by
-// --app github-actions, --label security, and an exact title match in --jq.
-func checkImageScanIssueLookup(file, jobName string, line int, args []shellWord) []string {
+// --app github-actions, --label security, and an exact title match against $title in --jq.
+func checkImageScanIssueLookup(file, jobName string, line int, args []shellWord, hasTitleVar bool) []string {
 	at := fmt.Sprintf("image scan workflow: %s:%d (%s) gh issue list", file, line, jobName)
 	for _, w := range args {
 		if w.splits {
@@ -199,15 +205,15 @@ func checkImageScanIssueLookup(file, jobName string, line int, args []shellWord)
 		findings = append(findings, fmt.Sprintf("%s does not filter by the security label; pass --label security", at))
 	}
 
-	hasExactTitle := false
-	for _, expr := range jqExprs {
-		if strings.Contains(expr.value, ".title ==") {
-			hasExactTitle = true
-			break
-		}
-	}
-	if !hasExactTitle {
+	switch len(jqExprs) {
+	case 0:
 		findings = append(findings, fmt.Sprintf("%s does not filter to an exact title match with --jq", at))
+	case 1:
+		if !isExactTrackingTitleJQ(jqExprs[0]) || !hasTitleVar {
+			findings = append(findings, fmt.Sprintf("%s does not filter to an exact title match with --jq against the tracking title variable ($title)", at))
+		}
+	default:
+		findings = append(findings, fmt.Sprintf("%s passes --jq more than once; pass the exact-title --jq filter once", at))
 	}
 
 	for _, st := range states {
@@ -217,6 +223,16 @@ func checkImageScanIssueLookup(file, jobName string, line int, args []shellWord)
 	}
 
 	return findings
+}
+
+// isExactTrackingTitleJQ reports whether expr is the supported double-quoted jq filter comparing
+// .title to the expanded $title (or ${title}) tracking-title variable.
+func isExactTrackingTitleJQ(expr shellWord) bool {
+	if !expr.expands || strings.Contains(expr.raw, `\$`) {
+		return false
+	}
+	return expr.value == `map(select(.title == "$title")) | .[0].number // empty` ||
+		expr.value == `map(select(.title == "${title}")) | .[0].number // empty`
 }
 
 // assertImageScanWorkflow is the Image scan workflow guard's reporting half: each finding of
@@ -293,6 +309,10 @@ jobs:
 		src := edit(t, "--app github-actions --label security", "--app=github-actions -l=security")
 		assertFindings(t, imageScanWorkflowFindings("image-scan.yml", src))
 	})
+	t.Run("braced title variable passes", func(t *testing.T) {
+		src := edit(t, `.title == \"$title\"`, `.title == \"${title}\"`)
+		assertFindings(t, imageScanWorkflowFindings("image-scan.yml", src))
+	})
 
 	cases := []struct {
 		name string
@@ -353,6 +373,31 @@ jobs:
 		{
 			"missing exact title match in jq",
 			edit(t, `map(select(.title == \"$title\")) | `, ""),
+			[]string{"does not filter to an exact title match with --jq"},
+		},
+		{
+			"literal title instead of $title variable in jq",
+			edit(t, `.title == \"$title\"`, `.title == \"title\"`),
+			[]string{"does not filter to an exact title match with --jq"},
+		},
+		{
+			"single-quoted jq prevents $title expansion",
+			edit(t, `--jq "map(select(.title == \"$title\")) | .[0].number // empty"`, `--jq 'map(select(.title == "$title")) | .[0].number // empty'`),
+			[]string{"does not filter to an exact title match with --jq"},
+		},
+		{
+			"escaped dollar sign in jq prevents $title expansion",
+			edit(t, `.title == \"$title\"`, `.title == \"\$title\"`),
+			[]string{"does not filter to an exact title match with --jq"},
+		},
+		{
+			"second jq flag overrides the first",
+			edit(t, `--jq "map(select(.title == \"$title\")) | .[0].number // empty"`, `--jq "map(select(.title == \"$title\")) | .[0].number // empty" --jq ".[0].number"`),
+			[]string{"passes --jq more than once"},
+		},
+		{
+			"missing title variable assignment",
+			edit(t, "          title=\"Advisories in the published images\"\n", ""),
 			[]string{"does not filter to an exact title match with --jq"},
 		},
 		{

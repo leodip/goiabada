@@ -5,21 +5,24 @@ package guard
 //
 //   - Triggers: docs pushes to main (site/** and src/authserver/web/openapi.yaml), published
 //     releases, and manual workflow_dispatch.
+//   - No workflow-level concurrency, and no workflow-level env leaking release values (every job
+//     inherits workflow env).
 //   - Two independent jobs, both in environment: prod, neither waiting on the other:
-//     1. The versioned job runs only on published releases (prereleases included), passes
-//        TAG_NAME through env, and runs .github/docs/docs.sh versioned directly by its path.
+//     1. The versioned job runs only on published releases (prereleases included), checks out the
+//        triggering release commit with actions/checkout (no ref/repository/path override) before
+//        running .github/docs/docs.sh versioned directly by its path, and passes TAG_NAME through
+//        env.
 //     2. The docs-latest job runs on every trigger with no job-level if:, inside one shared
 //        concurrency group with a static name, queue: max, and no cancellation in progress,
-//        receives no value from the release, and runs .github/docs/docs.sh latest directly by
-//        its path.
-//   - No run: script anywhere in the workflow expands a GitHub expression (${{ ... }}).
+//        receives no value from the release, and runs .github/docs/docs.sh latest directly by its
+//        path.
+//   - Every run: step in the workflow is one of those two direct script invocations, and no run:
+//     script expands a GitHub expression (${{ ... }}).
 //
-// This guard reads the workflow as YAML through readWorkflow (never by matching lines) and
-// inspects run: scripts through readShell.
+// This guard reads the workflow as YAML through readWorkflow (never by matching lines).
 
 import (
 	"fmt"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,8 +37,8 @@ import (
 const docsWorkflow = ".github/workflows/docs.yml"
 
 // docsWorkflowFindings reads the Docs workflow as YAML and returns every violation of its
-// triggers, job wiring, concurrency group, release-value isolation, direct script invocation,
-// and expression-free scripts.
+// triggers, job wiring, checkout ref, concurrency group, release-value isolation (including
+// inherited workflow env), direct script invocation, and expression-free scripts.
 func docsWorkflowFindings(file, text string) []string {
 	wf, err := readWorkflow(text)
 	if err != nil {
@@ -45,28 +48,23 @@ func docsWorkflowFindings(file, text string) []string {
 		return []string{fmt.Sprintf("docs workflow: %s holds no YAML mapping, so this check read nothing", file)}
 	}
 
-	var findings []string
-	findings = append(findings, checkDocsTriggers(file, wf)...)
-
+	findings := checkDocsTriggers(file, wf)
 	if line, _ := wf.field("concurrency"); line != 0 {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d sets concurrency at the workflow level, where it belongs on the docs-latest job alone so versioned and docs-latest stay independent", file, line))
 	}
-
+	findings = append(findings, checkNoReleaseEnv(file, "workflow env", wf.root, true)...)
 	if len(wf.jobs) == 0 {
-		findings = append(findings, fmt.Sprintf("docs workflow: %s holds no jobs, so this check read nothing", file))
-		return findings
+		return append(findings, fmt.Sprintf("docs workflow: %s holds no jobs, so this check read nothing", file))
 	}
 
 	type scriptJob struct {
 		job  workflowJob
 		step workflowStep
 	}
-	var versionedJobs, latestJobs []scriptJob
-
+	byMode := map[string][]scriptJob{}
 	for _, job := range wf.jobs {
 		var modes []string
 		var modeSteps []workflowStep
-
 		for _, step := range job.steps {
 			src, ok := step.run()
 			if !ok {
@@ -77,46 +75,24 @@ func docsWorkflowFindings(file, text string) []string {
 					findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) expands a GitHub expression inside a script; pass values through env instead", file, src.offset+i+1, job.name))
 				}
 			}
-			script := readShell(src.text)
-			for _, p := range script.problems {
-				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) %s, which this reader cannot read as the shell would", file, src.offset+p.line, job.name, p.what))
-			}
-			for _, c := range script.commands {
-				at := fmt.Sprintf("docs workflow: %s:%d (%s)", file, src.offset+c.line, job.name)
-				if _, isBuild := isDockerBuild(c); isBuild {
-					findings = append(findings, fmt.Sprintf("%s runs docker build directly instead of calling %s", at, docsScript))
-					continue
-				}
-				if name, isPath := executedPath(c); isPath && path.Clean(name) == docsScript {
-					args := docsScriptArgs(c)
-					if len(args) != 1 || args[0].expands || (args[0].value != "versioned" && args[0].value != "latest") {
-						findings = append(findings, fmt.Sprintf("%s runs %s with unexpected arguments, where it must be 'versioned' or 'latest'", at, docsScript))
-						continue
-					}
-					modes = append(modes, args[0].value)
-					modeSteps = append(modeSteps, step)
-					continue
-				}
-				for _, w := range c.words {
-					if path.Clean(w.value) == docsScript || strings.HasSuffix(w.value, "/docs.sh") || w.value == "docs.sh" {
-						findings = append(findings, fmt.Sprintf("%s runs %s through %q instead of directly by its path %s", at, docsScript, c.words[0].value, docsScript))
-						break
-					}
-				}
+			switch cmd := strings.TrimSpace(src.text); cmd {
+			case docsScript + " versioned":
+				modes, modeSteps = append(modes, "versioned"), append(modeSteps, step)
+			case docsScript + " latest":
+				modes, modeSteps = append(modes, "latest"), append(modeSteps, step)
+			default:
+				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) runs unsupported script %q; run only %q or %q directly by its path", file, step.line, job.name, cmd, docsScript+" versioned", docsScript+" latest"))
 			}
 		}
-
-		if len(modes) == 0 {
-			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) does not run %s directly by its path", file, job.line, job.name, docsScript))
+		if len(modes) != 1 {
+			if len(modes) == 0 {
+				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) does not run %s directly by its path", file, job.line, job.name, docsScript))
+			} else {
+				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) runs %s multiple times (%s); versioned and docs-latest must be separate jobs", file, job.line, job.name, docsScript, strings.Join(modes, ", ")))
+			}
 			continue
 		}
-		if len(modes) > 1 {
-			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) runs %s multiple times (%s); versioned and docs-latest must be separate jobs", file, job.line, job.name, docsScript, strings.Join(modes, ", ")))
-			continue
-		}
-
-		_, envNode := job.field("environment")
-		if envVal, ok := yamlScalar(envNode); !ok || envVal != "prod" {
+		if _, envNode := job.field("environment"); func() bool { v, ok := yamlScalar(envNode); return !ok || v != "prod" }() {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must declare environment: prod", file, job.line, job.name))
 		}
 		if needsLine, _ := job.field("needs"); needsLine != 0 {
@@ -129,48 +105,27 @@ func docsWorkflowFindings(file, text string) []string {
 		if ceLine, ceNode := scriptStep.field("continue-on-error"); toleratesFailure(ceLine, ceNode) != 0 {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) sets continue-on-error on the %s step", file, ceLine, job.name, docsScript))
 		}
+		byMode[modes[0]] = append(byMode[modes[0]], scriptJob{job: job, step: scriptStep})
+	}
 
-		switch modes[0] {
-		case "versioned":
-			versionedJobs = append(versionedJobs, scriptJob{job: job, step: scriptStep})
-		case "latest":
-			latestJobs = append(latestJobs, scriptJob{job: job, step: scriptStep})
+	for _, mode := range []string{"versioned", "latest"} {
+		jobs := byMode[mode]
+		switch len(jobs) {
+		case 0:
+			findings = append(findings, fmt.Sprintf("docs workflow: %s has no job that runs %s %s", file, docsScript, mode))
+		case 1:
+			if mode == "versioned" {
+				findings = append(findings, checkDocsVersionedJob(file, jobs[0].job, jobs[0].step)...)
+			} else {
+				findings = append(findings, checkDocsLatestJob(file, jobs[0].job)...)
+			}
+		default:
+			findings = append(findings, fmt.Sprintf("docs workflow: %s has %d jobs running %s %s, expected 1", file, len(jobs), docsScript, mode))
 		}
 	}
-
-	switch len(versionedJobs) {
-	case 0:
-		findings = append(findings, fmt.Sprintf("docs workflow: %s has no job that runs %s versioned", file, docsScript))
-	case 1:
-		findings = append(findings, checkDocsVersionedJob(file, versionedJobs[0].job, versionedJobs[0].step)...)
-	default:
-		findings = append(findings, fmt.Sprintf("docs workflow: %s has %d jobs running %s versioned, expected 1", file, len(versionedJobs), docsScript))
-	}
-
-	switch len(latestJobs) {
-	case 0:
-		findings = append(findings, fmt.Sprintf("docs workflow: %s has no job that runs %s latest", file, docsScript))
-	case 1:
-		findings = append(findings, checkDocsLatestJob(file, latestJobs[0].job)...)
-	default:
-		findings = append(findings, fmt.Sprintf("docs workflow: %s has %d jobs running %s latest, expected 1", file, len(latestJobs), docsScript))
-	}
-
 	return findings
 }
 
-// docsScriptArgs returns the words after docsScript in a shell command that runs it directly.
-func docsScriptArgs(c shellCommand) []shellWord {
-	for i, w := range c.words {
-		if path.Clean(w.value) == docsScript {
-			return c.words[i+1:]
-		}
-	}
-	return nil
-}
-
-// checkDocsTriggers verifies the Docs workflow's triggers: push to main with the site and OpenAPI
-// paths, published releases, and workflow_dispatch, and nothing else.
 func checkDocsTriggers(file string, wf workflowDoc) []string {
 	_, onNode := wf.field("on")
 	if onNode == nil || onNode.Kind != yaml.MappingNode {
@@ -178,12 +133,10 @@ func checkDocsTriggers(file string, wf workflowDoc) []string {
 	}
 	var findings []string
 	for i := 0; i+1 < len(onNode.Content); i += 2 {
-		name := onNode.Content[i].Value
-		if name != "push" && name != "release" && name != "workflow_dispatch" {
+		if name := onNode.Content[i].Value; name != "push" && name != "release" && name != "workflow_dispatch" {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d has unexpected trigger %q; Docs runs only on push, release and workflow_dispatch", file, onNode.Content[i].Line, name))
 		}
 	}
-
 	if pushKey, pushNode := yamlField(onNode, "push"); pushKey == nil || pushNode == nil || pushNode.Kind != yaml.MappingNode {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s has no on.push mapping", file))
 	} else {
@@ -195,12 +148,10 @@ func checkDocsTriggers(file string, wf workflowDoc) []string {
 		paths, ok := yamlScalars(pathsNode)
 		sortedPaths := slices.Clone(paths)
 		slices.Sort(sortedPaths)
-		wantPaths := []string{"site/**", "src/authserver/web/openapi.yaml"}
-		if !ok || !slices.Equal(sortedPaths, wantPaths) {
+		if !ok || !slices.Equal(sortedPaths, []string{"site/**", "src/authserver/web/openapi.yaml"}) {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d on.push.paths must be ['site/**', 'src/authserver/web/openapi.yaml']", file, pushKey.Line))
 		}
 	}
-
 	if relKey, relNode := yamlField(onNode, "release"); relKey == nil || relNode == nil || relNode.Kind != yaml.MappingNode {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s has no on.release mapping", file))
 	} else {
@@ -209,48 +160,72 @@ func checkDocsTriggers(file string, wf workflowDoc) []string {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d on.release.types must be [published]", file, relKey.Line))
 		}
 	}
-
 	if dispatchKey, _ := yamlField(onNode, "workflow_dispatch"); dispatchKey == nil {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s has no on.workflow_dispatch trigger", file))
 	}
 	return findings
 }
 
-// checkDocsVersionedJob holds the versioned job to running only on published releases (prereleases
-// included) and passing TAG_NAME through env.
 func checkDocsVersionedJob(file string, job workflowJob, step workflowStep) []string {
 	var findings []string
 	_, ifNode := job.field("if")
-	ifVal, ok := yamlScalar(ifNode)
-	if !ok || normalizeWorkflowExpr(ifVal) != "github.event_name == 'release'" {
+	if ifVal, ok := yamlScalar(ifNode); !ok || normalizeWorkflowExpr(ifVal) != "github.event_name == 'release'" {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must gate the versioned job with if: github.event_name == 'release'", file, job.line, job.name))
 	}
-
-	tagVal, hasTag := yamlEnvValue(step.node, "TAG_NAME")
+	_, stepEnv := yamlField(step.node, "env")
+	_, tagNode := yamlField(stepEnv, "TAG_NAME")
+	tagVal, hasTag := yamlScalar(tagNode)
 	if !hasTag {
-		tagVal, hasTag = yamlEnvValue(job.node, "TAG_NAME")
+		_, jobEnv := yamlField(job.node, "env")
+		_, tagNode = yamlField(jobEnv, "TAG_NAME")
+		tagVal, hasTag = yamlScalar(tagNode)
 	}
 	if !hasTag || strings.TrimSpace(tagVal) != "${{ github.event.release.tag_name }}" {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must pass TAG_NAME: ${{ github.event.release.tag_name }} through env", file, step.line, job.name))
 	}
+	checkedOut := false
+	for _, s := range job.steps {
+		if s.index >= step.index {
+			break
+		}
+		if uses, _ := s.uses(); !strings.HasPrefix(uses, "actions/checkout@") {
+			continue
+		}
+		checkedOut = true
+		if ifLine := s.conditional(); ifLine != 0 {
+			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) puts a conditional if: on actions/checkout", file, ifLine, job.name))
+		}
+		if ceLine, ceNode := s.field("continue-on-error"); toleratesFailure(ceLine, ceNode) != 0 {
+			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) sets continue-on-error on actions/checkout", file, ceLine, job.name))
+		}
+		if withLine, withNode := s.field("with"); withLine != 0 {
+			if withNode == nil || withNode.Kind != yaml.MappingNode {
+				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) actions/checkout with: is not a mapping, which this check cannot read", file, withLine, job.name))
+				continue
+			}
+			for _, forbidden := range []string{"ref", "repository", "path"} {
+				if k, _ := yamlField(withNode, forbidden); k != nil {
+					findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) sets with.%s on actions/checkout, where the versioned job must check out the triggering release commit at the workspace root", file, k.Line, job.name, forbidden))
+				}
+			}
+		}
+	}
+	if !checkedOut {
+		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must check out the triggering release commit with actions/checkout before running %s versioned", file, job.line, job.name, docsScript))
+	}
 	return findings
 }
 
-// checkDocsLatestJob holds the docs-latest job to running on every trigger inside one shared
-// concurrency group with queue: max and no cancellation, and receiving no release value.
 func checkDocsLatestJob(file string, job workflowJob) []string {
 	var findings []string
 	if ifLine, _ := job.field("if"); ifLine != 0 {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must have no job-level if: so docs-latest refreshes on every trigger", file, ifLine, job.name))
 	}
-
-	concLine, concNode := job.field("concurrency")
-	if concLine == 0 || concNode == nil || concNode.Kind != yaml.MappingNode {
+	if concLine, concNode := job.field("concurrency"); concLine == 0 || concNode == nil || concNode.Kind != yaml.MappingNode {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must run in one concurrency group with queue: max", file, job.line, job.name))
 	} else {
 		_, groupNode := yamlField(concNode, "group")
-		group, ok := yamlScalar(groupNode)
-		if !ok || strings.TrimSpace(group) == "" || strings.Contains(group, "${{") {
+		if group, ok := yamlScalar(groupNode); !ok || strings.TrimSpace(group) == "" || strings.Contains(group, "${{") {
 			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) concurrency group must be one static name with no expression, not %q", file, concLine, job.name, group))
 		}
 		_, queueNode := yamlField(concNode, "queue")
@@ -263,35 +238,57 @@ func checkDocsLatestJob(file string, job workflowJob) []string {
 			}
 		}
 	}
-
-	yamlWalk(job.node, func(n *yaml.Node) {
-		if n.Kind == yaml.ScalarNode && strings.Contains(n.Value, "github.event.release") {
-			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) references github.event.release, where the docs-latest job must receive no value from the release", file, n.Line, job.name))
-		}
-	})
-	checkNoReleaseEnv := func(owner *yaml.Node) {
-		_, envNode := yamlField(owner, "env")
-		if envNode == nil || envNode.Kind != yaml.MappingNode {
-			return
-		}
-		for i := 0; i+1 < len(envNode.Content); i += 2 {
-			k := envNode.Content[i]
-			if k.Value == "TAG_NAME" || k.Value == "PRERELEASE" {
-				findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) sets %s in env, where the docs-latest job must receive no value from the release", file, k.Line, job.name, k.Value))
-			}
-		}
-	}
-	checkNoReleaseEnv(job.node)
+	findings = append(findings, findReleaseRefs(file, "("+job.name+")", job.node)...)
+	findings = append(findings, checkNoReleaseEnv(file, "("+job.name+")", job.node, false)...)
 	for _, step := range job.steps {
-		checkNoReleaseEnv(step.node)
+		findings = append(findings, checkNoReleaseEnv(file, "("+job.name+")", step.node, false)...)
 	}
 	return findings
 }
 
-// yamlScalars reads a YAML sequence of scalars, returning false if n is not such a sequence.
+func checkNoReleaseEnv(file, ownerDesc string, owner *yaml.Node, checkReleaseExpr bool) []string {
+	k, envNode := yamlField(owner, "env")
+	if k == nil {
+		return nil
+	}
+	if envNode == nil || envNode.Kind != yaml.MappingNode {
+		return []string{fmt.Sprintf("docs workflow: %s:%d %s is not a mapping, which this check cannot read", file, k.Line, ownerDesc)}
+	}
+	var findings []string
+	if checkReleaseExpr {
+		findings = append(findings, findReleaseRefs(file, ownerDesc, envNode)...)
+	}
+	for i := 0; i+1 < len(envNode.Content); i += 2 {
+		if key := envNode.Content[i]; key.Value == "TAG_NAME" || key.Value == "PRERELEASE" {
+			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d %s sets %s in env, where the docs-latest job must receive no value from the release", file, key.Line, ownerDesc, key.Value))
+		}
+	}
+	return findings
+}
+
+func findReleaseRefs(file, ownerDesc string, root *yaml.Node) []string {
+	var findings []string
+	seen := map[*yaml.Node]bool{}
+	var walk func(*yaml.Node)
+	walk = func(cur *yaml.Node) {
+		cur = yamlResolved(cur)
+		if cur == nil || seen[cur] {
+			return
+		}
+		seen[cur] = true
+		if cur.Kind == yaml.ScalarNode && strings.Contains(cur.Value, "github.event.release") {
+			findings = append(findings, fmt.Sprintf("docs workflow: %s:%d %s references github.event.release, where the docs-latest job must receive no value from the release", file, cur.Line, ownerDesc))
+		}
+		for _, child := range cur.Content {
+			walk(child)
+		}
+	}
+	walk(root)
+	return findings
+}
+
 func yamlScalars(n *yaml.Node) ([]string, bool) {
-	n = yamlResolved(n)
-	if n == nil || n.Kind != yaml.SequenceNode {
+	if n = yamlResolved(n); n == nil || n.Kind != yaml.SequenceNode {
 		return nil, false
 	}
 	out := make([]string, 0, len(n.Content))
@@ -305,14 +302,6 @@ func yamlScalars(n *yaml.Node) ([]string, bool) {
 	return out, true
 }
 
-// yamlEnvValue returns the scalar value of key in owner's env: mapping, if present.
-func yamlEnvValue(owner *yaml.Node, key string) (string, bool) {
-	_, envNode := yamlField(owner, "env")
-	_, valNode := yamlField(envNode, key)
-	return yamlScalar(valNode)
-}
-
-// normalizeWorkflowExpr strips an optional outer ${{ ... }} wrapper and surrounding spaces.
 func normalizeWorkflowExpr(s string) string {
 	s = strings.TrimSpace(s)
 	if inner, ok := strings.CutPrefix(s, "${{"); ok {
@@ -321,24 +310,6 @@ func normalizeWorkflowExpr(s string) string {
 		}
 	}
 	return s
-}
-
-// yamlWalk visits every node in the subtree rooted at n, resolving aliases without looping.
-func yamlWalk(n *yaml.Node, visit func(*yaml.Node)) {
-	seen := map[*yaml.Node]bool{}
-	var walk func(*yaml.Node)
-	walk = func(cur *yaml.Node) {
-		cur = yamlResolved(cur)
-		if cur == nil || seen[cur] {
-			return
-		}
-		seen[cur] = true
-		visit(cur)
-		for _, child := range cur.Content {
-			walk(child)
-		}
-	}
-	walk(n)
 }
 
 // assertDocsWorkflow is the Docs workflow structural guard's reporting half: each finding of
@@ -430,6 +401,10 @@ jobs:
 		src := edit(t, "      cancel-in-progress: false\n", "")
 		assertFindings(t, docsWorkflowFindings("docs.yml", src))
 	})
+	t.Run("versioned checkout with persist-credentials passes", func(t *testing.T) {
+		src := edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          persist-credentials: false\n      - name: Build and push versioned docs")
+		assertFindings(t, docsWorkflowFindings("docs.yml", src))
+	})
 
 	cases := []struct {
 		name string
@@ -464,7 +439,42 @@ jobs:
 		{
 			"script holding a GitHub expression",
 			edit(t, "run: .github/docs/docs.sh versioned", "run: |\n          echo ${{ github.event.release.tag_name }}\n          .github/docs/docs.sh versioned"),
-			[]string{"expands a GitHub expression inside a script"},
+			[]string{
+				"expands a GitHub expression inside a script",
+				"(versioned) runs unsupported script",
+				"(versioned) does not run .github/docs/docs.sh directly by its path",
+				"has no job that runs .github/docs/docs.sh versioned",
+			},
+		},
+		{
+			"workflow-level env passes release value inherited by docs-latest",
+			edit(t, "permissions:\n", "env:\n  RELEASE_TAG: ${{ github.event.release.tag_name }}\npermissions:\n"),
+			[]string{"workflow env references github.event.release"},
+		},
+		{
+			"workflow-level env sets TAG_NAME inherited by docs-latest",
+			edit(t, "permissions:\n", "env:\n  TAG_NAME: ${{ github.ref_name }}\npermissions:\n"),
+			[]string{"workflow env sets TAG_NAME"},
+		},
+		{
+			"versioned checkout overrides ref to main",
+			edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: main\n      - name: Build and push versioned docs"),
+			[]string{"(versioned) sets with.ref on actions/checkout"},
+		},
+		{
+			"versioned checkout overrides path",
+			edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          path: subdir\n      - name: Build and push versioned docs"),
+			[]string{"(versioned) sets with.path on actions/checkout"},
+		},
+		{
+			"versioned checkout is conditional",
+			edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        if: always()\n      - name: Build and push versioned docs"),
+			[]string{"(versioned) puts a conditional if: on actions/checkout"},
+		},
+		{
+			"versioned job missing actions/checkout before docs.sh",
+			edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - name: Build and push versioned docs"),
+			[]string{"(versioned) must check out the triggering release commit with actions/checkout"},
 		},
 		{
 			"docs-latest job given the release tag via env",
@@ -488,7 +498,7 @@ jobs:
 			"script run through bash instead of directly by its path",
 			edit(t, "run: .github/docs/docs.sh latest", "run: bash .github/docs/docs.sh latest"),
 			[]string{
-				"runs .github/docs/docs.sh through \"bash\" instead of directly by its path .github/docs/docs.sh",
+				`(latest) runs unsupported script "bash .github/docs/docs.sh latest"`,
 				"(latest) does not run .github/docs/docs.sh directly by its path",
 				"has no job that runs .github/docs/docs.sh latest",
 			},
@@ -497,7 +507,7 @@ jobs:
 			"versioned script run through sh instead of directly by its path",
 			edit(t, "run: .github/docs/docs.sh versioned", "run: sh .github/docs/docs.sh versioned"),
 			[]string{
-				"runs .github/docs/docs.sh through \"sh\" instead of directly by its path .github/docs/docs.sh",
+				`(versioned) runs unsupported script "sh .github/docs/docs.sh versioned"`,
 				"(versioned) does not run .github/docs/docs.sh directly by its path",
 				"has no job that runs .github/docs/docs.sh versioned",
 			},
@@ -555,7 +565,11 @@ jobs:
 		{
 			"inline docker build",
 			edit(t, "run: .github/docs/docs.sh latest", "run: |\n          docker build -f site/Dockerfile .\n          .github/docs/docs.sh latest"),
-			[]string{"runs docker build directly instead of calling .github/docs/docs.sh"},
+			[]string{
+				"(latest) runs unsupported script",
+				"(latest) does not run .github/docs/docs.sh directly by its path",
+				"has no job that runs .github/docs/docs.sh latest",
+			},
 		},
 		{
 			"continue-on-error on docs.sh step",
