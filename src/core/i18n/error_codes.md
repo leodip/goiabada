@@ -205,7 +205,10 @@ key per cause, each a whole sentence.
 | `handler.settings_keys.rotation_in_progress` | (none) | Another key rotation is in progress |
 | `handler.settings_keys.commit_outcome_unknown` | `requestId` (string) | The key rotation may or may not have happened. Check the signing keys before you rotate again. Request Id: {{.requestId}} |
 | `handler.client_redirect_uris.insecure_http_no_uri` | (none) | Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
+| `handler.client_redirect_uris.invalid_syntax_no_uri` | (none) | Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
+| `handler.client_redirect_uris.reserved_query_parameter_no_uri` | `parameter` (string) | Redirect URI must not use the reserved query parameter {{.parameter}} (code, state, error, error_description and iss are reserved for authorization responses). |
 | `handler.client_post_logout_redirect_uris.insecure_http_no_uri` | (none) | Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
+| `handler.client_post_logout_redirect_uris.invalid_syntax_no_uri` | (none) | Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 
 ## Refusals the admin API answers by key
 

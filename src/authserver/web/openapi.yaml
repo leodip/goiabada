@@ -8685,6 +8685,27 @@ components:
     # =========================================================================
     # Client Schemas
     # =========================================================================
+    URIProblemResponse:
+      type: object
+      description: >-
+        One rule a stored client URI breaks: the rule name and the sentence a save would refuse
+        that URI with, in the request's language.
+      properties:
+        rule:
+          type: string
+          enum: [userinfo, invalid_syntax, reserved_query_parameter]
+          description: >-
+            The rule broken: `userinfo`, `invalid_syntax` or `reserved_query_parameter`. A sign-out
+            redirect URI entry does not emit `reserved_query_parameter`.
+        message:
+          type: string
+          description: >-
+            The sentence a save would refuse that URI with, in the request's language. Omits the
+            URI when the row carries a user name or password.
+      required:
+        - rule
+        - message
+
     RedirectURI:
       type: object
       description: |
@@ -8708,11 +8729,19 @@ components:
         clientId:
           type: integer
           format: int64
+        problems:
+          type: array
+          description: >-
+            Rules this stored redirect URI breaks, in check order; empty when it is valid or when
+            an older check (parse, absolute URI or plain http off loopback) refuses it.
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
       required:
         - id
         - createdAt
         - uri
         - clientId
+        - problems
 
     PostLogoutRedirectURIResponse:
       type: object
@@ -8732,11 +8761,20 @@ components:
         clientId:
           type: integer
           format: int64
+        problems:
+          type: array
+          description: >-
+            Rules this stored sign-out redirect URI breaks (`userinfo`, `invalid_syntax`), in check
+            order; empty when it is valid or when an older check (parse, absolute URI or plain http
+            off loopback) refuses it.
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
       required:
         - id
         - createdAt
         - uri
         - clientId
+        - problems
 
     WebOrigin:
       type: object

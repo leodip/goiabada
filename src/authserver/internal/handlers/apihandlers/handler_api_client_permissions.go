@@ -69,7 +69,7 @@ func HandleClientPermissionsGet(
 		}
 
 		resp := api.GetClientPermissionsResponse{
-			Client:      *apimapping.ToClientResponse(client),
+			Client:      *apimapping.ToClientResponse(r.Context(), client),
 			Permissions: apimapping.ToPermissionResponses(client.Permissions),
 		}
 

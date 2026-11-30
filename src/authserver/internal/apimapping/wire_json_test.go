@@ -1,6 +1,7 @@
 package apimapping
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"testing"
@@ -85,11 +86,11 @@ func runWireCases(t *testing.T, cases []wireCase) {
 
 const (
 	wireRedirectURIJSON = `{"id":1,"createdAt":"2026-09-16T10:00:00Z",` +
-		`"uri":"https://app.example/cb","clientId":3}`
+		`"uri":"https://app.example/cb","clientId":3,"problems":[]}`
 
 	// A sign-out redirect URI reads exactly as a redirect URI does (#147 decision 5).
 	wirePostLogoutRedirectURIJSON = `{"id":4,"createdAt":"2026-09-16T10:00:00Z",` +
-		`"uri":"https://app.example/signed-out","clientId":3}`
+		`"uri":"https://app.example/signed-out","clientId":3,"problems":[]}`
 
 	// The one nested NULL timestamp in this file, and the whole of what the
 	// {"Time":...,"Valid":...} object became.
@@ -641,13 +642,27 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 	systemLevel.WebOrigins = nil
 	systemLevel.BrandID = sql.NullInt64{}
 
+	withProblems := *client
+	withProblems.RedirectURIs = []record.RedirectURI{{
+		ID:        1,
+		CreatedAt: wireNullTime(wireCreated),
+		URI:       "https://user:pw@app.example/cb[x]?state=y",
+		ClientID:  3,
+	}}
+	withProblems.PostLogoutRedirectURIs = []record.PostLogoutRedirectURI{{
+		ID:        4,
+		CreatedAt: wireNullTime(wireCreated),
+		URI:       "https://app.example/signed-out[x]",
+		ClientID:  3,
+	}}
+
 	runWireCases(t, []wireCase{
 		{
 			// clientSecret is absent, not empty: the mapper never sets it and the
 			// tag is omitempty, so only the detail handler that decrypts it puts
 			// it on the wire.
 			name:  "populated, with the nested redirect URI and web origin DTOs",
-			value: ToClientResponse(client),
+			value: ToClientResponse(context.Background(), client),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
 				clientScalars("web-app", false, "7") +
 				`,"redirectURIs":[` + wireRedirectURIJSON + `],` +
@@ -655,8 +670,22 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 				wireWebOriginJSON + `]}`,
 		},
 		{
+			name:  "populated, with redirect URI and sign-out redirect URI problems",
+			value: ToClientResponse(context.Background(), &withProblems),
+			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
+				clientScalars("web-app", false, "7") +
+				`,"redirectURIs":[{"id":1,"createdAt":"2026-09-16T10:00:00Z","uri":"https://user:pw@app.example/cb[x]?state=y","clientId":3,"problems":[` +
+				`{"rule":"userinfo","message":"An http or https redirect URI must not carry a user name or password."},` +
+				`{"rule":"invalid_syntax","message":"Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."},` +
+				`{"rule":"reserved_query_parameter","message":"Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses)."}` +
+				`]}],` +
+				`"postLogoutRedirectURIs":[{"id":4,"createdAt":"2026-09-16T10:00:00Z","uri":"https://app.example/signed-out[x]","clientId":3,"problems":[` +
+				`{"rule":"invalid_syntax","message":"Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example/signed-out[x]"}` +
+				`]}],"webOrigins":[` + wireWebOriginJSON + `]}`,
+		},
+		{
 			name:  "nil collections, and a system-level client",
-			value: ToClientResponse(&systemLevel),
+			value: ToClientResponse(context.Background(), &systemLevel),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
 				clientScalars(builtin.AdminConsoleClientIdentifier, true, "null") +
 				`,"redirectURIs":null,"postLogoutRedirectURIs":null,"webOrigins":null}`,
@@ -676,7 +705,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 	runWireCases(t, []wireCase{
 		{name: "ToGroupResponses", value: ToGroupResponses(nil, nil), literal: `[]`},
-		{name: "ToClientResponses", value: ToClientResponses(nil), literal: `[]`},
+		{name: "ToClientResponses", value: ToClientResponses(context.Background(), nil), literal: `[]`},
 		{name: "ToUserResponses", value: ToUserResponses(nil), literal: `null`},
 		{name: "ToSessionOwnerResponses", value: ToSessionOwnerResponses(nil), literal: `null`},
 		{name: "ToUserAttributeResponses", value: ToUserAttributeResponses(nil), literal: `null`},

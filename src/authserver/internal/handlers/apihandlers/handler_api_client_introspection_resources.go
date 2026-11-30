@@ -81,7 +81,7 @@ func HandleClientIntrospectionResourcesGet(
 			listed = []api.ResourceResponse{}
 		}
 		writeJSON(w, r, http.StatusOK, api.GetClientIntrospectionResourcesResponse{
-			Client:    *apimapping.ToClientResponse(client),
+			Client:    *apimapping.ToClientResponse(r.Context(), client),
 			Resources: listed,
 		})
 	}

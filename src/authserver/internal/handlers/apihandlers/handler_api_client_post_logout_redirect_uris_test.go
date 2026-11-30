@@ -140,8 +140,8 @@ func TestHandleClientPostLogoutRedirectURIsPut_SavesTheExactPlanInOneTransaction
 		Client map[string]json.RawMessage `json:"client"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
-	assert.JSONEq(t, `[{"id":12,"createdAt":"2026-10-31T09:00:00Z","uri":"https://keep.example.com/bye","clientId":7},`+
-		`{"id":14,"createdAt":null,"uri":"https://new.example.com/bye","clientId":7}]`,
+	assert.JSONEq(t, `[{"id":12,"createdAt":"2026-10-31T09:00:00Z","uri":"https://keep.example.com/bye","clientId":7,"problems":[]},`+
+		`{"id":14,"createdAt":null,"uri":"https://new.example.com/bye","clientId":7,"problems":[]}]`,
 		string(answer.Client["postLogoutRedirectURIs"]))
 	database.AssertExpectations(t)
 	auditLogger.AssertExpectations(t)

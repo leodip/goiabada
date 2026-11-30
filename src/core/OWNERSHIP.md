@@ -255,6 +255,7 @@ command itself and fails on a tree it changed.
 | `core/api` | `SettingsTokensResponse` | both-apps | — |
 | `core/api` | `SettingsTurnstileResponse` | both-apps | — |
 | `core/api` | `SuccessResponse` | both-apps | — |
+| `core/api` | `URIProblemResponse` | reachable | — |
 | `core/api` | `UpdateAccountEmailRequest` | both-apps | — |
 | `core/api` | `UpdateAccountOTPRequest` | both-apps | — |
 | `core/api` | `UpdateAccountOTPResponse` | both-apps | — |

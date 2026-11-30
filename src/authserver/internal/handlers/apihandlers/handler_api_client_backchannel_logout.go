@@ -190,7 +190,7 @@ func HandleClientBackchannelLogoutPut(
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(saved)})
+		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), saved)})
 	}
 }
 

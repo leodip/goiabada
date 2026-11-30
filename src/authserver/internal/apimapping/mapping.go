@@ -7,12 +7,14 @@ package apimapping
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
 	"strconv"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -468,7 +470,7 @@ func ToGroupAttributeResponses(attrs []record.GroupAttribute) []api.GroupAttribu
 // Both preserve nil rather than returning an empty slice, because a client loaded without its
 // collections puts "redirectURIs":null on the wire and a client loaded with an empty one puts [],
 // and a consumer has to tell "not loaded" from "none" (#350).
-func toRedirectURIResponses(uris []record.RedirectURI) []api.RedirectURIResponse {
+func toRedirectURIResponses(ctx context.Context, uris []record.RedirectURI) []api.RedirectURIResponse {
 	if uris == nil {
 		return nil
 	}
@@ -478,6 +480,7 @@ func toRedirectURIResponses(uris []record.RedirectURI) []api.RedirectURIResponse
 			ID:       uri.ID,
 			URI:      uri.URI,
 			ClientID: uri.ClientID,
+			Problems: redirectURIProblems(ctx, uri.URI, urlmatch.RedirectURIListRedirect),
 		}
 		if uri.CreatedAt.Valid {
 			responses[i].CreatedAt = &uris[i].CreatedAt.Time
@@ -488,7 +491,7 @@ func toRedirectURIResponses(uris []record.RedirectURI) []api.RedirectURIResponse
 
 // toPostLogoutRedirectURIResponses is toRedirectURIResponses for the sign-out list, preserving nil
 // for the same reason (#147).
-func toPostLogoutRedirectURIResponses(uris []record.PostLogoutRedirectURI) []api.PostLogoutRedirectURIResponse {
+func toPostLogoutRedirectURIResponses(ctx context.Context, uris []record.PostLogoutRedirectURI) []api.PostLogoutRedirectURIResponse {
 	if uris == nil {
 		return nil
 	}
@@ -498,6 +501,7 @@ func toPostLogoutRedirectURIResponses(uris []record.PostLogoutRedirectURI) []api
 			ID:       uri.ID,
 			URI:      uri.URI,
 			ClientID: uri.ClientID,
+			Problems: redirectURIProblems(ctx, uri.URI, urlmatch.RedirectURIListPostLogout),
 		}
 		if uri.CreatedAt.Valid {
 			responses[i].CreatedAt = &uris[i].CreatedAt.Time
@@ -524,7 +528,7 @@ func toWebOriginResponses(origins []record.WebOrigin) []api.WebOriginResponse {
 	return responses
 }
 
-func ToClientResponse(client *record.Client) *api.ClientResponse {
+func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientResponse {
 	if client == nil {
 		return nil
 	}
@@ -563,8 +567,8 @@ func ToClientResponse(client *record.Client) *api.ClientResponse {
 		IncludeOpenIDConnectClaimsInAccessToken: client.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     client.IncludeOpenIDConnectClaimsInIDToken,
 		DefaultACRLevel:                         string(client.DefaultACRLevel),
-		RedirectURIs:                            toRedirectURIResponses(client.RedirectURIs),
-		PostLogoutRedirectURIs:                  toPostLogoutRedirectURIResponses(client.PostLogoutRedirectURIs),
+		RedirectURIs:                            toRedirectURIResponses(ctx, client.RedirectURIs),
+		PostLogoutRedirectURIs:                  toPostLogoutRedirectURIResponses(ctx, client.PostLogoutRedirectURIs),
 		WebOrigins:                              toWebOriginResponses(client.WebOrigins),
 	}
 
@@ -586,7 +590,7 @@ func ToClientResponse(client *record.Client) *api.ClientResponse {
 	return resp
 }
 
-func ToClientResponses(clients []record.Client) []api.ClientResponse {
+func ToClientResponses(ctx context.Context, clients []record.Client) []api.ClientResponse {
 	if clients == nil {
 		return []api.ClientResponse{}
 	}
@@ -597,7 +601,7 @@ func ToClientResponses(clients []record.Client) []api.ClientResponse {
 
 	responses := make([]api.ClientResponse, 0, len(clients))
 	for _, client := range clients {
-		resp := ToClientResponse(&client)
+		resp := ToClientResponse(ctx, &client)
 		if resp != nil {
 			responses = append(responses, *resp)
 		}

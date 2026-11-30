@@ -347,7 +347,7 @@ func HandleClientsGet(
 			}
 		}
 
-		clientResponses := apimapping.ToClientResponses(clients)
+		clientResponses := apimapping.ToClientResponses(r.Context(), clients)
 
 		response := api.GetClientsResponse{
 			Clients: clientResponses,
@@ -411,7 +411,7 @@ func HandleClientGet(
 
 		// Do not include permissions in this endpoint for consistency with users/groups
 
-		clientResponse := apimapping.ToClientResponse(client)
+		clientResponse := apimapping.ToClientResponse(r.Context(), client)
 
 		response := api.GetClientResponse{
 			Client: *clientResponse,
@@ -667,7 +667,7 @@ func HandleClientCreatePost(
 		}
 
 		resp := api.CreateClientResponse{
-			Client: *apimapping.ToClientResponse(client),
+			Client: *apimapping.ToClientResponse(r.Context(), client),
 		}
 
 		writeJSON(w, r, http.StatusCreated, resp)
@@ -889,7 +889,7 @@ func HandleClientUpdatePut(
 		}
 
 		response := api.UpdateClientResponse{
-			Client: *apimapping.ToClientResponse(client),
+			Client: *apimapping.ToClientResponse(r.Context(), client),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
@@ -1089,7 +1089,7 @@ func HandleClientAuthenticationPut(
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -1187,7 +1187,7 @@ func HandleClientAdministrativeScopesPut(
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)})
+		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)})
 	}
 }
 
@@ -1287,7 +1287,7 @@ func HandleClientOAuth2FlowsPut(
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -1431,7 +1431,7 @@ func HandleClientRedirectURIsPut(
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -1609,7 +1609,7 @@ func HandleClientWebOriginsPut(
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -1722,7 +1722,7 @@ func HandleClientTokensPut(
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }

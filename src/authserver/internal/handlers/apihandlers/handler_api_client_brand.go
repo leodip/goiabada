@@ -158,6 +158,6 @@ func HandleClientBrandPut(
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)})
+		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)})
 	}
 }
