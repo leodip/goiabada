@@ -50,7 +50,7 @@ With `prompt=none`, the auth server runs every check it would otherwise show the
 | `interaction_required` | "Acceptance of a legal document is required" | accept the [legal documents](/guides/publish-legal-documents/) the app requires. |
 | `consent_required` | "User consent is required", "Additional consent is required" or "User consent is required for every request from this client" | approve the scopes on the consent screen. A public client with [**Remember consent**](/concepts/clients/#consent-required) off gets the last one whenever it needs consent, however often the user approves, so keep the user signed in with a refresh token instead. |
 | `access_denied` | "The user account is disabled" | nothing: an administrator disabled the user. Disabling a user also ends their sessions, so this request usually gets `login_required` instead. |
-| `access_denied` | "The user is not authorized to access any of the requested scopes" | nothing: the user holds none of the permissions asked for. |
+| `access_denied` | "The user is not authorized to access any of the requested scopes" | nothing: the user holds none of the scopes asked for other than `offline_access`. |
 
 An `id_token_hint` without `prompt=none` changes what the user sees, not the result: a browser signed in as another user is asked to sign in again, and if the person who signs in isn't the hint's user, the request ends in `login_required` too.
 

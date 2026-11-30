@@ -1,8 +1,6 @@
 package authflow
 
 import (
-	"strings"
-
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -85,7 +83,7 @@ type silentAuthenticationAnswer struct {
 //     interaction happened, which is what makes an identical second prompt=none request get the
 //     identical answer (#242 decision 1). Steps 5 to 7 are the step-up rule's three answers, in
 //     the order it gives them;
-//  8. the user holds at least one requested scope;
+//  8. the user holds at least one requested scope other than offline_access (#903 decisions 1, 2);
 //  9. the user owes the acceptance step no legal document for this client (#622 decision 7: the
 //     step cannot be shown, and OIDC Core 1.0 section 3.1.2.6 names interaction_required for a
 //     request that "cannot be completed without displaying a user interface"). Asked before the
@@ -149,7 +147,7 @@ func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticati
 	if f.EffectiveScope == nil {
 		return silentAuthenticationAnswer{}, silentFactEffectiveScope
 	}
-	if len(strings.TrimSpace(*f.EffectiveScope)) == 0 {
+	if oidc.ScopeGrantsNothing(*f.EffectiveScope) {
 		return refuse("access_denied", "The user is not authorized to access any of the requested scopes")
 	}
 

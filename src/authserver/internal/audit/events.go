@@ -565,9 +565,9 @@ const (
 	EventIssuanceRefusedSessionInvalid = "issuance_refused_session_invalid"
 
 	// EventIssuanceRefusedScopeDenied records a ceremony refused at /auth/issue because
-	// re-filtering the scope against the user's live permissions left nothing to grant. A
-	// filter that merely narrows the set issues the narrowed grant and writes no row: the
-	// client is told what it got through the response's scope parameter.
+	// re-filtering the scope against the user's live permissions left nothing to grant (empty or
+	// offline_access alone, #903). A filter that merely narrows the set issues the narrowed grant
+	// and writes no row: the client is told what it got through the response's scope parameter.
 	EventIssuanceRefusedScopeDenied = "issuance_refused_scope_denied"
 
 	// EventIssuanceRefusedRedirectURI records a ceremony refused at /auth/issue because the

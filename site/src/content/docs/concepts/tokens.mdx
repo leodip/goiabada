@@ -140,7 +140,7 @@ User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes
 
 ## Which scopes a token gets
 
-The scope your app asks for isn't always the scope it gets. Once the user has signed in, the auth server drops every [permission scope](/concepts/scopes/#permission-scopes) the user doesn't hold, directly or through a group, without an error. OpenID Connect scopes and `offline_access` are always kept. If that leaves nothing, the request ends with `access_denied`, "The user is not authorized to access any of the requested scopes".
+The scope your app asks for isn't always the scope it gets. Once the user has signed in, the auth server drops every [permission scope](/concepts/scopes/#permission-scopes) the user doesn't hold, directly or through a group, without an error. OpenID Connect scopes and `offline_access` are always kept. If that leaves nothing, or only `offline_access`, the request ends with `access_denied`, "The user is not authorized to access any of the requested scopes".
 
 What's left is what the [consent screen](/concepts/clients/#consent-required) asks about, when it's shown. The user can untick scopes there, and the tokens carry only the ones they approved.
 
@@ -153,7 +153,7 @@ A user can sit on the consent screen for as long as they like, so just before it
 3. The user who signed in is the one the [`id_token_hint`](/concepts/id-token-hint/) names, when there was one, or your app gets `login_required`, "The authenticated user does not match the id_token_hint".
 4. The user's session is still there, still valid, and still theirs, or the sign-in starts again from the password.
 5. The user is still enabled, or your app gets `access_denied` with "The user account is disabled." Their credentials haven't changed since they signed in, or the sign-in starts again from the password.
-6. The user still holds at least one of the scopes, or your app gets `access_denied`.
+6. The user still holds at least one of the scopes other than `offline_access`, or your app gets `access_denied`.
 
 A [silent request](/concepts/glossary/#silent-request) can't start a sign-in again, so it gets `login_required`, "User authentication is required", instead.
 

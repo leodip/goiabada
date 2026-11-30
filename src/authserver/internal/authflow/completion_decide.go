@@ -293,7 +293,8 @@ type afterBindingFacts struct {
 // disabled one, so the scope is filtered only for a user who may be issued something. In order of
 // precedence:
 //
-//   - a user holding none of the requested scopes is answered access_denied;
+//   - a scope that grants nothing (empty, or offline_access alone) is answered access_denied
+//     (#903 decisions 1 and 2);
 //   - prompt=consent, the client's ConsentRequired or offline_access goes to the consent screen,
 //     which then skips itself for a scope already consented unless offline_access or prompt=consent
 //     is there or the client does not remember consent;
@@ -310,7 +311,7 @@ func decideAfterBinding(f afterBindingFacts) (afterBindingAnswer, afterBindingFa
 	if f.EffectiveScope == nil {
 		return afterBindingUndecided, afterBindingFactEffectiveScope
 	}
-	if len(*f.EffectiveScope) == 0 {
+	if oidc.ScopeGrantsNothing(*f.EffectiveScope) {
 		return afterBindingNoScope, afterBindingFactNone
 	}
 	if f.PromptConsent || f.ConsentRequired || oidc.HasOfflineAccessScope(*f.EffectiveScope) {

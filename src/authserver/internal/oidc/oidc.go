@@ -48,6 +48,18 @@ func HasOfflineAccessScope(scope string) bool {
 	return slices.ContainsFunc(SplitScope(scope), IsOfflineAccessScope)
 }
 
+// ScopeGrantsNothing reports whether a whole space-delimited scope string grants nothing on its
+// own: it holds no values, or every value in it is offline_access. offline_access asks only for a
+// refresh token that outlives the user's session (OpenID Connect Core 1.0 section 11) and names
+// no claim and no permission, so a scope holding nothing else grants nothing anywhere in the
+// server (#903). Values are read through SplitScope, matching HasOfflineAccessScope and every
+// other scope reader.
+func ScopeGrantsNothing(scope string) bool {
+	return !slices.ContainsFunc(SplitScope(scope), func(s string) bool {
+		return !IsOfflineAccessScope(s)
+	})
+}
+
 // SplitScope splits a scope string, space-delimited per RFC 6749 section 3.3, into its values,
 // through oauth.SplitSpaceDelimited, the one splitter every space-delimited parameter reads
 // through (#244). Duplicates are kept; NormalizeScope drops them. Every site that reads a scope's

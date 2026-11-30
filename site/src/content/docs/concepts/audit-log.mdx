@@ -288,7 +288,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `saved_consent` | A user approved a client's consent screen, and the scopes they granted were saved. |
 | `created_auth_code` | An authorization code was issued to a client for a user. |
 | `issuance_refused_session_invalid` | The last step of a sign-in was refused because the user's session had passed its idle timeout or maximum lifetime. |
-| `issuance_refused_scope_denied` | The last step of a sign-in was refused because the user no longer held any of the scopes the client asked for. |
+| `issuance_refused_scope_denied` | The last step of a sign-in was refused because the user no longer held any of the scopes the client asked for other than `offline_access`. |
 | `issuance_refused_redirect_uri` | The last step of a sign-in was refused because the client's redirect URI was removed while the user was signing in. Nothing was sent to the client. |
 | `administrative_scope_refused` | A client that isn't allowed to ask for the administrative scopes asked for one on a signed-in user's behalf, and was refused. |
 

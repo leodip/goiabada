@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -176,10 +177,11 @@ type issuanceFacts struct {
 //     (ceremony.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
 //     sign-in that starts over owes every factor its level needs (#199 decisions 6 and 7). A moved
 //     generation, a removed authenticator or an unearned level is an unusable session.
-//  6. The user holds at least one of the scopes to be issued, filtered against the live permissions
-//     just before anything is minted (#241). The authorization_code grant never consults the
-//     permission checker, so this is the last live check a code gets. It comes after the binding
-//     check, so a ceremony about to be restarted pays none of it.
+//  6. The user holds at least one of the scopes to be issued other than offline_access, filtered
+//     against the live permissions just before anything is minted (#241, #903). The
+//     authorization_code grant never consults the permission checker, so this is the last live
+//     check a code gets. It comes after the binding check, so a ceremony about to be restarted
+//     pays none of it.
 func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	decided := func(outcome issuanceOutcome) (issuanceAnswer, issuanceFact) {
 		return issuanceAnswer{outcome: outcome}, issuanceFactNone
@@ -268,7 +270,7 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if f.effectiveScope == nil {
 		return issuanceAnswer{}, issuanceFactEffectiveScope
 	}
-	if *f.effectiveScope == "" {
+	if oidc.ScopeGrantsNothing(*f.effectiveScope) {
 		return decided(issuanceRefuseScopeDenied)
 	}
 

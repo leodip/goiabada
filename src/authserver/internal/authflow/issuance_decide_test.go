@@ -817,11 +817,29 @@ func TestDecideIssuance(t *testing.T) {
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 
-		// 6. The live scope (#241).
+		// 6. The live scope (#241, #903).
 		{
 			name:      "a user holding none of the scopes is refused",
 			world:     with(func(w *issuanceWorld) { w.scope = "" }),
 			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "offline_access alone grants nothing and is refused",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "repeated offline_access grants nothing and is refused",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access offline_access" }),
+			want:      issuanceAnswer{outcome: issuanceRefuseScopeDenied},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name:      "offline_access beside a permission issues a code",
+			world:     with(func(w *issuanceWorld) { w.scope = "offline_access billing:read" }),
+			want:      issuanceAnswer{outcome: issuanceIssueCode},
 			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
 		},
 		{

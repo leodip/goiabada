@@ -277,6 +277,27 @@ func TestDecideSilentAuthentication(t *testing.T) {
 			wantReads:       []silentFact{session, validity, scope},
 		},
 		{
+			// offline_access alone grants nothing; refused before legal documents or a stored
+			// consent (even one holding offline_access) are read (#903 decisions 1, 2, 10).
+			name: "offline_access alone grants nothing and is refused before legal documents or consent",
+			world: with(func(w *silentWorld) {
+				w.effectiveScope = "offline_access"
+				w.legalDocumentsOwed = true
+				w.consentRequired = true
+				w.consentScope = scopes("offline_access")
+			}),
+			wantCode:        "access_denied",
+			wantDescription: "The user is not authorized to access any of the requested scopes",
+			wantReads:       []silentFact{session, validity, scope},
+		},
+		{
+			name:            "repeated offline_access grants nothing and is refused",
+			world:           with(func(w *silentWorld) { w.effectiveScope = "offline_access offline_access" }),
+			wantCode:        "access_denied",
+			wantDescription: "The user is not authorized to access any of the requested scopes",
+			wantReads:       []silentFact{session, validity, scope},
+		},
+		{
 			name:            "a legal document owed for the app",
 			world:           with(func(w *silentWorld) { w.legalDocumentsOwed = true }),
 			wantCode:        oidc.ErrorInteractionRequired,
@@ -340,6 +361,14 @@ func TestDecideSilentAuthentication(t *testing.T) {
 			world: with(func(w *silentWorld) {
 				w.effectiveScope = "openid offline_access"
 				w.consentScope = scopes("openid offline_access")
+			}),
+			wantReads: []silentFact{session, validity, scope, legal, consent},
+		},
+		{
+			name: "offline_access beside an allowed permission covered by consent passes",
+			world: with(func(w *silentWorld) {
+				w.effectiveScope = "offline_access billing:read"
+				w.consentScope = scopes("offline_access billing:read")
 			}),
 			wantReads: []silentFact{session, validity, scope, legal, consent},
 		},

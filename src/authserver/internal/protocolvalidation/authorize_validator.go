@@ -120,12 +120,12 @@ func (val *AuthorizeValidator) ValidateScopes(ctx context.Context, scope string)
 		return err
 	}
 
-	// offline_access asks for a refresh token to outlive the session, and asks for nothing else: on
-	// its own the request names no resource and no claim, and an access token cannot be signed
-	// without an audience. Accepted, it was granted here and the code exchange then answered 500
-	// after it had claimed the code (#244). It is refused as an invalid scope, which RFC 6749
-	// 4.1.2.1 names for a scope that is "invalid, unknown, or malformed".
-	if !slices.ContainsFunc(scopes, func(s string) bool { return !oidc.IsOfflineAccessScope(s) }) {
+	// offline_access asks only for a refresh token that outlives the user's session (OpenID Connect
+	// Core 1.0 section 11) and names no claim and no permission. Accepted, a code with that scope
+	// exchanges for tokens (offline_access puts the auth server in aud, RFC 9068 section 2.2.3)
+	// that grant nothing. It is refused as an invalid scope, which RFC 6749 4.1.2.1 names for a
+	// scope that is "invalid, unknown, or malformed" (#244, #903).
+	if oidc.ScopeGrantsNothing(scope) {
 		return oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 			"The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope.",
 			http.StatusBadRequest)

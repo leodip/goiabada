@@ -1,0 +1,384 @@
+package integration
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/passwordhash"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/oauth"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// When permission filtering drops every permission scope and leaves only offline_access, the
+// sign-in has nothing to grant and ends with access_denied across every narrowing checkpoint:
+// after sign-in, after legal-documents acceptance, on a silent request, and at the last check
+// before issuing (#903 decisions 1 and 2). A grant that keeps another scope beside offline_access
+// still yields a code and exchanges for a refresh token.
+
+// TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied covers the sign-in
+// completion checkpoint: the app asks for offline_access and a permission the user does not hold,
+// permission filtering leaves offline_access alone, and /auth/completed ends the sign-in with
+// access_denied, no code, no saved consent, and no issuance_refused_scope_denied audit entry.
+func TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	adminToken, _ := createAdminClientWithToken(t)
+	client, redirectURI := createTestClientAndRedirectURI(t)
+
+	password := fake.Password(10)
+	passwordHashed, err := passwordhash.Hash(password)
+	require.NoError(t, err)
+	user := &record.User{
+		Subject:      fake.UUID(),
+		Enabled:      true,
+		Email:        fake.Email(),
+		PasswordHash: passwordHashed,
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+
+	// Permission exists, but is deliberately not granted to the user.
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	deniedScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	requestState := fake.LetterN(8)
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + randomCodeChallenge() +
+		"&scope=" + url.QueryEscape("offline_access "+deniedScope) +
+		"&state=" + requestState
+
+	httpClient := createHTTPClient(t)
+
+	resp, err := httpClient.Get(destURL)
+	require.NoError(t, err)
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	_ = resp.Body.Close()
+
+	resp = loadPage(t, httpClient, redirectLocation)
+	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+
+	pwdPage := loadPage(t, httpClient, redirectLocation)
+	resp = authenticateWithPassword(t, httpClient, redirectLocation, pwdPage, user.Email, password)
+	_ = pwdPage.Body.Close()
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, httpClient, redirectLocation)
+	completedURL := assertRedirect(t, resp, "/auth/completed")
+	_ = resp.Body.Close()
+
+	completedResp := loadPage(t, httpClient, completedURL)
+	defer func() { _ = completedResp.Body.Close() }()
+
+	assert.Equal(t, http.StatusFound, completedResp.StatusCode)
+	refusalURL, err := url.Parse(completedResp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(completedResp.Header.Get("Location"), redirectURI.URI),
+		"expected redirect back to client redirect_uri, got %s", completedResp.Header.Get("Location"))
+	assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+	assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+		refusalURL.Query().Get("error_description"))
+	assert.Equal(t, requestState, refusalURL.Query().Get("state"))
+	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+	assert.Empty(t, consentsOf(t, adminToken, user.ID, client.ID),
+		"no consent may be saved when the sign-in is refused after authentication")
+
+	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(user.ID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	assert.Equal(t, 0, auditResp.Total,
+		"a refusal after sign-in writes no issuance_refused_scope_denied audit entry")
+}
+
+// TestAuthorize_LegalAcceptance_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied covers
+// the legal-documents checkpoint: the user holds the requested permission at /auth/completed and
+// lands on /auth/legal-acceptance; the permission is revoked while they sit there, so accepting the
+// document narrows the scope to offline_access alone and ends the sign-in with access_denied.
+func TestAuthorize_LegalAcceptance_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	f := newLegalAcceptanceFixture(t)
+	f.mustAcceptFor(t, "offline-reduced", "Offline Terms")
+
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	permScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+	assignPermissionToUser(t, f.user.ID, permission.ID)
+
+	requestState := fake.LetterN(8)
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + f.client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(f.redirectURI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + oauth.GeneratePKCECodeChallenge(testCodeVerifier) +
+		"&scope=" + url.QueryEscape("offline_access "+permScope) +
+		"&state=" + requestState
+
+	browser := createHTTPClient(t)
+	resp, err := browser.Get(destURL)
+	require.NoError(t, err)
+	location := assertRedirect(t, resp, "/auth/level1")
+	_ = resp.Body.Close()
+
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+
+	pwdPage := loadPage(t, browser, location)
+	resp = authenticateWithPassword(t, browser, location, pwdPage, f.user.Email, f.password)
+	_ = pwdPage.Body.Close()
+
+	location = assertRedirect(t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/completed")
+	_ = resp.Body.Close()
+
+	completedResp := loadPage(t, browser, location)
+	page, stepURL := toStep(t, browser, completedResp)
+	defer func() { _ = page.Body.Close() }()
+	_, documents := readStep(t, page)
+	require.NotEmpty(t, documents)
+
+	// Revoke the permission while the user is reading the legal document.
+	userPermissions, err := database.GetUserPermissionsByUserID(context.Background(), nil, f.user.ID)
+	require.NoError(t, err)
+	revoked := false
+	for _, up := range userPermissions {
+		if up.PermissionID == permission.ID {
+			require.NoError(t, database.DeleteUserPermission(context.Background(), nil, up.ID))
+			revoked = true
+		}
+	}
+	require.True(t, revoked)
+
+	submitResp := postStep(t, browser, stepURL, page, versionsOf(documents), false)
+	defer func() { _ = submitResp.Body.Close() }()
+
+	assert.Equal(t, http.StatusSeeOther, submitResp.StatusCode)
+	refusalURL, err := url.Parse(submitResp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(submitResp.Header.Get("Location"), f.redirectURI),
+		"expected redirect back to client redirect_uri, got %s", submitResp.Header.Get("Location"))
+	assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+	assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+		refusalURL.Query().Get("error_description"))
+	assert.Equal(t, requestState, refusalURL.Query().Get("state"))
+	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+	assert.Empty(t, consentsOf(t, f.adminToken, f.user.ID, f.client.ID),
+		"no consent may be saved when the sign-in is refused after legal acceptance")
+
+	auditResp, auditHTTPResp := getAuditLogs(t, f.adminToken,
+		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(f.user.ID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	assert.Equal(t, 0, auditResp.Total,
+		"a refusal after legal acceptance writes no issuance_refused_scope_denied audit entry")
+}
+
+// TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied covers
+// prompt=none: even when the user already has a saved consent holding offline_access for the
+// client, a silent request whose permissions are all dropped leaves offline_access alone and is
+// refused with access_denied rather than silently issuing a code (#903 decisions 1, 2, 10).
+func TestAuthorize_SilentRequest_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	adminToken, _ := createAdminClientWithToken(t)
+	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
+
+	// Seed a stored consent covering offline_access so that, without this check, the silent
+	// request would pass consent and issue a code with no page shown.
+	require.NoError(t, database.CreateUserConsent(context.Background(), nil, &record.UserConsent{
+		ClientID: client.ID,
+		UserID:   user.ID,
+		Scope:    "offline_access",
+	}))
+
+	// Permission exists, but is not held by the user.
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	deniedScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	requestState := fake.LetterN(8)
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + randomCodeChallenge() +
+		"&scope=" + url.QueryEscape("offline_access "+deniedScope) +
+		"&state=" + requestState +
+		"&prompt=none"
+
+	resp, err := httpClient.Get(destURL)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusFound, resp.StatusCode)
+	refusalURL, err := url.Parse(resp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI),
+		"expected redirect back to client redirect_uri, got %s", resp.Header.Get("Location"))
+	assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+	assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+		refusalURL.Query().Get("error_description"))
+	assert.Equal(t, requestState, refusalURL.Query().Get("state"))
+	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(user.ID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	assert.Equal(t, 0, auditResp.Total,
+		"a silent refusal writes no issuance_refused_scope_denied audit entry")
+}
+
+// TestAuthorize_PermissionRevokedBeforeIssuance_LeavingOfflineAccessAlone_ReturnsAccessDenied
+// covers the last check before issuing (/auth/issue): the user holds the permission when they
+// approve consent (saving the consent with offline_access and the permission), and the permission
+// is revoked before /auth/issue runs. Issuance refuses with access_denied, writes its
+// issuance_refused_scope_denied audit entry, issues no code, and leaves the saved consent as
+// recorded (#903 decisions 1 and 2).
+func TestAuthorize_PermissionRevokedBeforeIssuance_LeavingOfflineAccessAlone_ReturnsAccessDenied(t *testing.T) {
+	adminToken, _ := createAdminClientWithToken(t)
+
+	resource := createResource(t)
+	permission := createPermission(t, resource.ID)
+	permScope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	clientSecret := fake.LetterN(32)
+	parked := parkOnConsentScreen(t, "offline_access "+permScope,
+		clientSecret, testCodeVerifier, []string{permScope})
+	defer func() { _ = parked.consentPage.Body.Close() }()
+
+	// Approve both offered scopes (offline_access and permScope).
+	resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1})
+	defer func() { _ = resp.Body.Close() }()
+
+	issueURL := assertRedirect(t, resp, "/auth/issue")
+
+	// Revoke the permission AFTER consent was saved and BEFORE /auth/issue runs.
+	userPermissions, err := database.GetUserPermissionsByUserID(context.Background(), nil, parked.user.ID)
+	require.NoError(t, err)
+	revoked := false
+	for _, up := range userPermissions {
+		if up.PermissionID == permission.ID {
+			require.NoError(t, database.DeleteUserPermission(context.Background(), nil, up.ID))
+			revoked = true
+		}
+	}
+	require.True(t, revoked, "the permission must have been granted before it can be revoked")
+
+	issueResp := loadPage(t, parked.httpClient, issueURL)
+	defer func() { _ = issueResp.Body.Close() }()
+
+	assert.Equal(t, http.StatusFound, issueResp.StatusCode)
+	refusalURL, err := url.Parse(issueResp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(issueResp.Header.Get("Location"), parked.redirectURI.URI),
+		"expected redirect back to client redirect_uri, got %s", issueResp.Header.Get("Location"))
+	assert.Equal(t, "access_denied", refusalURL.Query().Get("error"))
+	assert.Equal(t, "The user is not authorized to access any of the requested scopes",
+		refusalURL.Query().Get("error_description"))
+	assert.Equal(t, parked.state, refusalURL.Query().Get("state"))
+	assert.Empty(t, refusalURL.Query().Get("code"), "no authorization code may be issued")
+
+	// The consent saved one step earlier stays as recorded: a true account of what the user
+	// approved while they held the permission.
+	consents := consentsOf(t, adminToken, parked.user.ID, parked.client.ID)
+	require.Len(t, consents, 1, "the saved consent must remain as recorded")
+	assert.Contains(t, consents[0].Scope, "offline_access")
+	assert.Contains(t, consents[0].Scope, permScope)
+
+	// The last check writes its issuance_refused_scope_denied audit entry.
+	auditResp, auditHTTPResp := getAuditLogs(t, adminToken,
+		"auditEvent=issuance_refused_scope_denied&userId="+strconv.FormatInt(parked.user.ID, 10))
+	defer func() { _ = auditHTTPResp.Body.Close() }()
+	require.Equal(t, 1, auditResp.Total,
+		"refusal at /auth/issue must write an issuance_refused_scope_denied audit entry")
+	assert.Contains(t, auditResp.AuditLogs[0].Details, parked.client.ClientIdentifier)
+}
+
+// TestAuthorize_OfflineAccessBesideAllowedScope_SucceedsAndExchangesForRefreshToken verifies that
+// offline_access beside a scope the user still holds (a held permission or an OIDC scope) keeps
+// working: the unheld permission is dropped, consent is approved, a code is issued, and redeeming
+// it returns an access token and an offline refresh token.
+func TestAuthorize_OfflineAccessBesideAllowedScope_SucceedsAndExchangesForRefreshToken(t *testing.T) {
+	resource := createResource(t)
+	allowedPermission := createPermission(t, resource.ID)
+	deniedPermission := createPermission(t, resource.ID)
+
+	allowedScope := resource.ResourceIdentifier + ":" + allowedPermission.PermissionIdentifier
+	deniedScope := resource.ResourceIdentifier + ":" + deniedPermission.PermissionIdentifier
+
+	cases := []struct {
+		name           string
+		requestScope   string
+		grantScopes    []string
+		wantInGranted  []string
+		wantNotGranted string
+		wantIDToken    bool
+	}{
+		{
+			name:           "beside a held permission",
+			requestScope:   "offline_access " + allowedScope + " " + deniedScope,
+			grantScopes:    []string{allowedScope},
+			wantInGranted:  []string{"offline_access", allowedScope},
+			wantNotGranted: deniedScope,
+			wantIDToken:    false,
+		},
+		{
+			name:           "beside openid",
+			requestScope:   "openid offline_access " + deniedScope,
+			grantScopes:    nil,
+			wantInGranted:  []string{"openid", "offline_access"},
+			wantNotGranted: deniedScope,
+			wantIDToken:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clientSecret := fake.LetterN(32)
+			parked := parkOnConsentScreen(t, tc.requestScope, clientSecret, testCodeVerifier, tc.grantScopes)
+			defer func() { _ = parked.consentPage.Body.Close() }()
+
+			// Only the two surviving scopes are shown on the consent screen (deniedScope was dropped).
+			consentResp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1})
+			defer func() { _ = consentResp.Body.Close() }()
+
+			issueURL := assertRedirect(t, consentResp, "/auth/issue")
+			issueResp := loadPage(t, parked.httpClient, issueURL)
+			defer func() { _ = issueResp.Body.Close() }()
+
+			codeVal, stateVal := getCodeAndStateFromURL(t, issueResp)
+			assert.Equal(t, parked.state, stateVal)
+
+			tokenData := postToTokenEndpoint(t, parked.httpClient, appConfig.AuthServer.BaseURL+"/auth/token/",
+				url.Values{
+					"grant_type":    {"authorization_code"},
+					"code":          {codeVal},
+					"redirect_uri":  {parked.redirectURI.URI},
+					"code_verifier": {testCodeVerifier},
+					"client_id":     {parked.client.ClientIdentifier},
+					"client_secret": {clientSecret},
+				})
+
+			assert.NotEmpty(t, tokenData["access_token"], "expected an access token: %v", tokenData)
+			assert.NotEmpty(t, tokenData["refresh_token"], "expected an offline refresh token: %v", tokenData)
+			if tc.wantIDToken {
+				assert.NotEmpty(t, tokenData["id_token"], "expected an ID token when openid is granted")
+			}
+
+			grantedScope, _ := tokenData["scope"].(string)
+			for _, want := range tc.wantInGranted {
+				assert.Contains(t, grantedScope, want)
+			}
+			assert.NotContains(t, grantedScope, tc.wantNotGranted)
+		})
+	}
+}

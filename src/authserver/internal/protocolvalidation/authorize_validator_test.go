@@ -43,10 +43,9 @@ func TestValidateScopes(t *testing.T) {
 			expectedError: "",
 		},
 		{
-			// Reversed by #244: this row accepted "offline_access" alone, which was granted here and
-			// then answered 500 when the code was exchanged, having claimed the code. Keep the two
-			// rows below, which pin what is still accepted: offline_access is a fine scope beside
-			// another one, whichever side it sits on.
+			// offline_access alone grants nothing (#244, #903): keep the two rows below, which pin
+			// what is still accepted: offline_access is a fine scope beside another one, whichever
+			// side it sits on.
 			name:          "offline_access alone is refused",
 			scope:         "offline_access",
 			expectedError: "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope.",
