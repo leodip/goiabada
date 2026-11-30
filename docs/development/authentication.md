@@ -478,8 +478,12 @@ Direct username/password exchange for tokens. **Deprecated in OAuth 2.1** due to
 exposure.
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
-- Rate limited. Blocks users with 2FA enabled, and users who owe the acceptance step a legal
-  document for the client (`invalid_grant`, #622). Logs `audit.EventROPCAuthFailed` on failure
+- Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
+  step a legal document for the client (`invalid_grant`, #622). Logs `audit.EventROPCAuthFailed`
+  on every `invalid_grant`, but charges the failure budgets only for a
+  `protocolvalidation.WrongCredentialsError`, the validator's one answer to a wrong password, an
+  address with no account and an account with no password yet: a refusal after a right password
+  spends nothing, as at the sign-in form (#908)
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and a
   password grant has no code to mark, so the initial grant writes its first refresh token in a
@@ -941,7 +945,11 @@ Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, ac
 and email changes, account deletion, email verification and its resend, forgot/reset password, self-registration,
 activation, DCR, and the authorization endpoint, both methods of which share one admission budget
 per client block, #504). Credential checks count failures only, so a successful attempt spends
-nothing. Two tiers count every request beside a credential check: the email change's, since past
+nothing. At the sign-in form and the password grant alike a failure is a wrong password, an
+address with no account or an account with no password yet; a password grant refused after a right
+password (a disabled user, two-factor authentication, a legal document owed) spends none of
+`pwd_account`, `pwd_account_net` or `ropc_ip`, though, while `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` is on, every grant spends
+`ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
 the password it says whether another account holds the address (#683), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
 two-factor change and new set of recovery codes, mounted ahead of `account_password` so it counts

@@ -1247,7 +1247,7 @@ func TestHandleTokenPost_SupersededRefreshTokenIsSurfaced(t *testing.T) {
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly is seam 2 for the
+// TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly is seam 2 for the
 // password grant: the handler driven through a real middleware.RateLimiter, so what is
 // asserted is the limiter's own observable behaviour rather than a spy reporting that a
 // method was called.
@@ -1259,9 +1259,11 @@ func TestHandleTokenPost_SupersededRefreshTokenIsSurfaced(t *testing.T) {
 //
 // The budgets and keys are pinned at seam 1 in authserver/internal/middleware. What is new here is the
 // predicate: which of the validator's failures is a guess against an account, and which is
-// not. Charging one of the others would let a caller spend an account's budget, shared with
-// the browser password form, without ever guessing a password (#219).
-func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testing.T) {
+// not. Only a protocolvalidation.WrongCredentialsError is (#908 decision 2). Charging one of the
+// others would let a caller spend an account's budget, shared with the browser password form,
+// without ever guessing a password (#219), or let an app retrying a right password lock its user
+// out of the sign-in form (#908).
+func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing.T) {
 	const tightBudget = 10 // failures per 15 minutes per (account, client block)
 	const username = "victim@example.com"
 	// SHA-256 of username, computed outside this code: the address a password grant names is
@@ -1331,11 +1333,44 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testin
 		return post(handler) == http.StatusTooManyRequests
 	}
 
-	invalidGrant := oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-		"Invalid resource owner credentials.", http.StatusBadRequest)
+	// The validator's refusal of a wrong password, an address with no account and an account
+	// with no password yet.
+	wrongGuess := &protocolvalidation.WrongCredentialsError{Detail: oauth.NewErrorDetailWithHTTPStatus(
+		"invalid_grant", "Invalid resource owner credentials.", http.StatusBadRequest)}
 
-	t.Run("invalid_grant fills the budget and the next attempt gets the oauth 429", func(t *testing.T) {
-		handler, _ := newHandler(t, invalidGrant)
+	// passwordFormStillChecks drives attempts refusals of failure through one limiter, each
+	// reaching the handler, then reports whether the sign-in form's password check for the same
+	// account from the same address still runs: what the user the refusal sends to the browser
+	// needs (#908).
+	passwordFormStillChecks := func(t *testing.T, failure error, attempts int) bool {
+		t.Helper()
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		tokenValidator := handlersmocks.NewTokenValidator(t)
+		tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).Return(nil, failure)
+		jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Return()
+		quietAudit := handlersmocks.NewAuditLogger(t)
+		quietAudit.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+		rateLimiter := newTestRateLimiter(nil)
+		token := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, quietAudit, rateLimiter, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs()))
+		for i := 0; i < attempts; i++ {
+			require.Equal(t, http.StatusOK, post(token), "attempt %d should reach the handler", i+1)
+		}
+		reached := false
+		passwordForm := rateLimiter.LimitPwd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		req := httptest.NewRequest(http.MethodPost, "/auth/pwd",
+			strings.NewReader(url.Values{"email": {username}, "password": {"the-right-one"}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "203.0.113.7:5000"
+		rr := httptest.NewRecorder()
+		passwordForm.ServeHTTP(rr, req)
+		return rr.Code == http.StatusNoContent && reached
+	}
+
+	t.Run("a wrong guess fills the budget and the next attempt gets the oauth 429", func(t *testing.T) {
+		handler, _ := newHandler(t, wrongGuess)
 		for i := 0; i < tightBudget; i++ {
 			assert.Equal(t, http.StatusOK, post(handler), "attempt %d should reach the handler", i+1)
 		}
@@ -1343,8 +1378,12 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testin
 			"attempt %d should be refused by the limiter", tightBudget+1)
 	})
 
-	t.Run("invalid_grant emits ropc_auth_failed, with the account and the client named", func(t *testing.T) {
-		handler, auditLogger := newHandler(t, invalidGrant)
+	t.Run("a wrong guess closes the sign-in form's password check for the account", func(t *testing.T) {
+		assert.False(t, passwordFormStillChecks(t, wrongGuess, tightBudget), "shared means one budget")
+	})
+
+	t.Run("a wrong guess emits ropc_auth_failed, with the account and the client named", func(t *testing.T) {
+		handler, auditLogger := newHandler(t, wrongGuess)
 		assert.Equal(t, http.StatusOK, post(handler))
 		// Declared since the grant was written and never fired until now (#126).
 		auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
@@ -1354,7 +1393,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testin
 	})
 
 	t.Run("the recorded address is normalized, so it names the bucket the limiter keyed", func(t *testing.T) {
-		handler, auditLogger := newHandler(t, invalidGrant)
+		handler, auditLogger := newHandler(t, wrongGuess)
 		form := url.Values{
 			"grant_type": {"password"},
 			"client_id":  {"app"},
@@ -1372,14 +1411,49 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testin
 		})
 	})
 
-	// A disabled user is refused through UserDisabledError, whose detail is still the plain
-	// invalid_grant the predicate charges: the password was compared, so this is a guess against
-	// the account, and the wrapper must not hide the detail from it (#137).
-	t.Run("a disabled user spends the budget and emits both user_disabled and ropc_auth_failed", func(t *testing.T) {
+	// The refusals that come after a right password: invalid_grant on the wire, as a wrong guess is,
+	// and none of them a WrongCredentialsError. Each is recorded, as every invalid_grant on this
+	// grant is, and none is charged: the budget is the one the sign-in form spends, and an app
+	// retrying a right password must not lock the user out of the browser sign-in the refusal sends
+	// them to, nor its other users behind the same address out of the grant (#908 decision 1).
+	rightPasswordRefusals := []struct {
+		name string
+		err  error
+	}{
+		{"a user with two-factor authentication", oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			"Resource owner password credentials grant is not available for accounts with "+
+				"two-factor authentication enabled. Please use the authorization code flow instead.",
+			http.StatusBadRequest)},
+		{"a disabled user", &protocolvalidation.UserDisabledError{Detail: oauth.NewErrorDetailWithHTTPStatus(
+			"invalid_grant", "The user account is disabled.", http.StatusBadRequest), UserID: 42}},
+		{"a legal document owed", oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			protocolvalidation.LegalDocumentsOwedErrorMsg, http.StatusBadRequest)},
+		// Whatever its description: the code alone is no longer read as a guess (#908 decision 2).
+		{"an invalid_grant that is not a WrongCredentialsError", oauth.NewErrorDetailWithHTTPStatus(
+			"invalid_grant", "Invalid resource owner credentials.", http.StatusBadRequest)},
+	}
+	for _, tc := range rightPasswordRefusals {
+		t.Run(tc.name+" spends nothing", func(t *testing.T) {
+			assert.False(t, spends(t, tc.err), "the password was right, so the refusal is not a guess")
+		})
+		t.Run(tc.name+" leaves the sign-in form's password check open", func(t *testing.T) {
+			// Past pwd_account_net's 10 and ropc_ip's 30.
+			assert.True(t, passwordFormStillChecks(t, tc.err, 5*tightBudget),
+				"the sign-in form still checks the password of the account the refusal sends there")
+		})
+		t.Run(tc.name+" emits ropc_auth_failed", func(t *testing.T) {
+			handler, auditLogger := newHandler(t, tc.err)
+			assert.Equal(t, http.StatusOK, post(handler))
+			auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
+				"email_digest":      usernameDigest,
+				"client_identifier": "app",
+			})
+		})
+	}
+
+	t.Run("a disabled user also emits user_disabled", func(t *testing.T) {
 		disabled := &protocolvalidation.UserDisabledError{Detail: oauth.NewErrorDetailWithHTTPStatus(
 			"invalid_grant", "The user account is disabled.", http.StatusBadRequest), UserID: 42}
-		assert.True(t, spends(t, disabled), "a disabled user's refusal compared the password, so it is charged")
-
 		handler, auditLogger := newHandler(t, disabled)
 		assert.Equal(t, http.StatusOK, post(handler))
 		// The user the validator refused, as the event's other sites name it (#522 decision 7).
@@ -1387,55 +1461,6 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnInvalidGrantOnly(t *testin
 			"client_identifier": "app",
 			"user_id":           int64(42),
 		})
-		auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      usernameDigest,
-			"client_identifier": "app",
-		})
-	})
-
-	// A user who proved the password but owes the acceptance step a legal document is refused
-	// invalid_grant through LegalDocumentsOwedError, and told to accept in the browser. Recorded,
-	// as every invalid_grant on this grant is, but not charged: the budget is the one the browser's
-	// password page spends, and an app retrying a correct password must not lock the user out of
-	// the place the refusal sends them to (#622 decision 7).
-	t.Run("a legal document owed is recorded, not charged, and leaves the password page reachable", func(t *testing.T) {
-		owed := &protocolvalidation.LegalDocumentsOwedError{Detail: oauth.NewErrorDetailWithHTTPStatus(
-			"invalid_grant", protocolvalidation.LegalDocumentsOwedErrorMsg, http.StatusBadRequest)}
-		assert.False(t, spends(t, owed), "the password was right, so the refusal is not a guess")
-
-		handler, auditLogger := newHandler(t, owed)
-		assert.Equal(t, http.StatusOK, post(handler))
-		auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      usernameDigest,
-			"client_identifier": "app",
-		})
-
-		// Through one limiter: many refusals at the token endpoint, then the browser's password
-		// check for the same account from the same address still runs.
-		jsonWriter := handlersmocks.NewJSONWriter(t)
-		tokenValidator := handlersmocks.NewTokenValidator(t)
-		tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).Return(nil, owed)
-		jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Return()
-		quietAudit := handlersmocks.NewAuditLogger(t)
-		quietAudit.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-		rateLimiter := newTestRateLimiter(nil)
-		token := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, quietAudit, rateLimiter, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs()))
-		for i := 0; i < 5*tightBudget; i++ {
-			require.Equal(t, http.StatusOK, post(token), "attempt %d should reach the handler", i+1)
-		}
-		reached := false
-		passwordPage := rateLimiter.LimitPwd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reached = true
-			w.WriteHeader(http.StatusNoContent)
-		}))
-		req := httptest.NewRequest(http.MethodPost, "/auth/pwd",
-			strings.NewReader(url.Values{"email": {username}, "password": {"the-right-one"}}.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.RemoteAddr = "203.0.113.7:5000"
-		rr := httptest.NewRecorder()
-		passwordPage.ServeHTTP(rr, req)
-		assert.Equal(t, http.StatusNoContent, rr.Code)
-		assert.True(t, reached, "the password page the refusal sends the user to still checks their password")
 	})
 
 	// The three error codes that are not a guess against the account. Each names the gate that

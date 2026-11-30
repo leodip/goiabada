@@ -269,6 +269,50 @@ func auditTokenRefusal(r *http.Request, settings *record.Settings, database revo
 		})
 	}
 
+	// A password grant refused invalid_grant: record the event RFC 6749 Section 4.3.2
+	// contemplates when it names "generating alerts" beside rate limitation, and charge the rate
+	// limiter's reservation when the refusal was a wrong guess.
+	//
+	// The charge is by inclusion: only a protocolvalidation.WrongCredentialsError, the
+	// validator's answer to a wrong password, an address with no account and an account with no
+	// password yet, spends the failure budgets (#908 decision 2). That is the section's "MUST
+	// protect the endpoint against brute force attacks", and the same rule the sign-in form keeps,
+	// whose budgets these are. A refusal after a right password (a disabled user, two-factor
+	// authentication, a legal document owed) is no guess, and charging it would let an app that
+	// retries the right password lock its user out of the browser sign-in the refusal sends them
+	// to, and its other users behind the same address out of this grant (#908 decision 1). The
+	// limiter reserved the slots before the handler ran and drops them unless told otherwise.
+	//
+	// The audit event keeps its own, wider rule: every invalid_grant of a password grant, the
+	// wrong guess and the right password's refusals alike, which is the set EventROPCAuthFailed is
+	// documented to mean. The validator's other password-grant failures are unauthorized_client
+	// (the grant is switched off, or the client's default ACR level is one it cannot meet),
+	// invalid_request (a missing username or password) and invalid_client (client
+	// authentication, or a disabled client, #437), none of which compared a credential against an
+	// account, so recording them would fill the audit log with rows naming a username nothing
+	// checked.
+	var errDetail *oauth.ErrorDetail
+	if errors.As(err, &errDetail) &&
+		input.GrantType == oidc.GrantTypePassword && errDetail.Code() == "invalid_grant" {
+
+		var wrongCredentials *protocolvalidation.WrongCredentialsError
+		if errors.As(err, &wrongCredentials) {
+			credentialFailures.RecordCredentialFailure(r)
+		}
+		auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
+			// The address the caller typed, recorded only as its digest, as every address
+			// typed into an unauthenticated form is (#522 decision 10). Normalized to what
+			// the limiter keyed its bucket on and to what every write path stores, so the
+			// row and the budget name one account.
+			"email_digest": hashutil.HashString(strings.ToLower(strings.TrimSpace(input.Username))),
+			// client_identifier, the string from the request, for the reason
+			// EventTokenScopeDenied gives: the validator discards the client model on
+			// failure. A public client's identifier is caller-supplied, so read it as
+			// the client the caller named rather than as proof of who called.
+			"client_identifier": input.ClientID,
+		})
+	}
+
 	// Record scope validation failures, on any grant type. Nothing recorded them before.
 	//
 	// **What this is and is not.** It is every authenticated invalid_scope failure: the two
@@ -308,57 +352,6 @@ func auditTokenRefusal(r *http.Request, settings *record.Settings, database revo
 	// client_id into the audit log and let anyone manufacture rows implicating a legitimate public
 	// client. That degrades the exact signal this event exists to provide. A handler test asserts
 	// the ABSENCE of an event there; if it fails, do not "fix" it by dropping the exclusion.
-	// A resource-owner password guess that failed: charge the rate limiter's
-	// reservation and record the event RFC 6749 Section 4.3.2 contemplates when it
-	// names "generating alerts" beside rate limitation. Both belong here because
-	// this is the only place that knows the guess was wrong; the limiter reserved
-	// the account's slot before the handler ran and drops it silently otherwise.
-	//
-	// invalid_grant is the whole of the predicate, and it is narrower than it looks.
-	// The validator's other password-grant failures are unauthorized_client (the
-	// grant is switched off, or the client's default ACR level is one it cannot
-	// meet), invalid_request (a missing username or password) and
-	// invalid_client (client authentication), none of which compared a credential
-	// against an account, so charging them would let a caller spend an account's
-	// budget without guessing and would fill the audit log with rows naming a
-	// username nothing checked. What invalid_grant does cover is a wrong password,
-	// an unknown user, a disabled user, a 2FA-blocked user and a user who owes the
-	// acceptance step a legal document (#622), which is exactly the set
-	// EventROPCAuthFailed is documented to mean.
-	//
-	// The last of those is recorded and not charged. Its caller proved the password, and the
-	// refusal tells the user to accept in the browser, through the password page whose budget
-	// this is: charging it would let an app retrying a correct password lock the user out of
-	// the step that clears the refusal (#622 decision 7). It is matched by type, as a disabled
-	// user is, since its code is the wrong password's.
-	//
-	// The checks that run before the grant is looked at read no credential either, and none
-	// of them answers invalid_grant: a missing client_id is invalid_request, an unknown or
-	// disabled client invalid_client. The disabled client was invalid_grant until #437 and had
-	// to be excluded here by value (#219); if a prelude refusal ever becomes invalid_grant
-	// again, it needs that exclusion back.
-	var errDetail *oauth.ErrorDetail
-	if errors.As(err, &errDetail) &&
-		input.GrantType == oidc.GrantTypePassword && errDetail.Code() == "invalid_grant" {
-
-		var legalDocumentsOwed *protocolvalidation.LegalDocumentsOwedError
-		if !errors.As(err, &legalDocumentsOwed) {
-			credentialFailures.RecordCredentialFailure(r)
-		}
-		auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
-			// The address the caller typed, recorded only as its digest, as every address
-			// typed into an unauthenticated form is (#522 decision 10). Normalized to what
-			// the limiter keyed its bucket on and to what every write path stores, so the
-			// row and the budget name one account.
-			"email_digest": hashutil.HashString(strings.ToLower(strings.TrimSpace(input.Username))),
-			// client_identifier, the string from the request, for the reason
-			// EventTokenScopeDenied gives: the validator discards the client model on
-			// failure. A public client's identifier is caller-supplied, so read it as
-			// the client the caller named rather than as proof of who called.
-			"client_identifier": input.ClientID,
-		})
-	}
-
 	if errors.As(err, &errDetail) && errDetail.Code() == "invalid_scope" &&
 		!errors.Is(err, protocolvalidation.ErrMalformedScope) {
 		auditLogger.Log(r.Context(), audit.EventTokenScopeDenied, map[string]interface{}{

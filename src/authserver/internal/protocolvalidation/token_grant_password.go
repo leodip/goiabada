@@ -30,24 +30,30 @@ const ROPCNotAuthorizedErrorMsg = "The client is not authorized to use the resou
 const LegalDocumentsOwedErrorMsg = "The user has not accepted a legal document this app requires. " +
 	"Sign in to the app in a browser to accept it, then try again."
 
-// LegalDocumentsOwedError is the password grant's refusal of a user who proved their password but
-// owes the acceptance step a legal document for the client: invalid_grant on the wire, and a type
-// of its own so the token handler does not charge it to the account's wrong-password budget. That
-// budget is shared with the browser's password page, where the user is told to go to accept, so
-// charging a correct password would let an app that retries lock the user out of the one place
-// that clears the refusal (#622 decision 7).
-type LegalDocumentsOwedError struct {
+// WrongCredentialsError is the password grant's refusal of a wrong guess: a wrong password, an
+// address with no account, or an account with no password yet. It is the only refusal of this grant
+// the token handler charges to the rate limiter's failure budgets, which the browser's sign-in form
+// shares, so a refusal after a right password (a disabled user, two-factor authentication, a legal
+// document owed) spends none of them (#908 decision 2). invalid_grant on the wire, with the
+// description the three cases share, so the answer says none of them apart.
+type WrongCredentialsError struct {
 	Detail *oauth.ErrorDetail
 }
 
-func (e *LegalDocumentsOwedError) Error() string {
+func (e *WrongCredentialsError) Error() string {
 	return e.Detail.Error()
 }
 
 // Unwrap puts Detail on the chain, as UserDisabledError's does, so errors.As reaches the
 // *oauth.ErrorDetail every writer and classifier in this tree matches with.
-func (e *LegalDocumentsOwedError) Unwrap() error {
+func (e *WrongCredentialsError) Unwrap() error {
 	return e.Detail
+}
+
+// wrongCredentials is the one place a WrongCredentialsError is made.
+func wrongCredentials() *WrongCredentialsError {
+	return &WrongCredentialsError{Detail: oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+		"Invalid resource owner credentials.", http.StatusBadRequest)}
 }
 
 // PasswordGrant is a validated resource owner password credentials request: the client, the user
@@ -114,8 +120,8 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	//
 	// Deliberately not applied to the missing-username check above, which stays on the
 	// raw value: normalizing first would turn a whitespace-only username from
-	// invalid_grant into invalid_request, and only invalid_grant is a guess against an
-	// account.
+	// a wrong guess into invalid_request, and only a wrong guess is charged to the account's
+	// rate-limit budget.
 	username := strings.ToLower(strings.TrimSpace(input.Username))
 	user, err := val.database.GetUserByEmail(ctx, nil, username)
 	if err != nil {
@@ -129,14 +135,16 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// dummy hash's plaintext signs no one in. The answer is the wrong password's (#681).
 	if user == nil || user.PasswordHash == "" {
 		val.verifyPassword(passwordhash.DummyHash(), input.Password)
-		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			"Invalid resource owner credentials.", http.StatusBadRequest)
+		return nil, wrongCredentials()
 	}
 
 	if !val.verifyPassword(user.PasswordHash, input.Password) {
-		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			"Invalid resource owner credentials.", http.StatusBadRequest)
+		return nil, wrongCredentials()
 	}
+
+	// Past this line the password has matched, so no refusal below is a wrong guess: each answers
+	// invalid_grant without being a WrongCredentialsError, and the token handler charges none of
+	// them to the failure budgets (#908 decision 1).
 
 	// Named plainly, unlike a disabled user's code or refresh token (#137): this caller has just
 	// proved the account's password, so the account's state is its own to know.
@@ -163,8 +171,8 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 		return nil, err
 	}
 	if len(owed) > 0 {
-		return nil, &LegalDocumentsOwedError{Detail: oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			LegalDocumentsOwedErrorMsg, http.StatusBadRequest)}
+		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			LegalDocumentsOwedErrorMsg, http.StatusBadRequest)
 	}
 
 	// Validate scopes - follow authorization code flow pattern

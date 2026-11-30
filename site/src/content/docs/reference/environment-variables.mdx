@@ -189,7 +189,7 @@ The auth server limits these endpoints. The limits counted by a user or an email
 
 A few rules make these work:
 
-- **A limit on failures isn't spent by a success.** Signing in normally never uses it up, so many people signing in from one address, such as an office or a mobile network, never use up `pwd_ip` or `ropc_ip`. A failed sign-in is a wrong password or an email or username that names no account, and through the password grant also a disabled user or one with two-factor authentication.
+- **A limit on failures isn't spent by a success.** Signing in normally never uses it up, so many people signing in from one address, such as an office or a mobile network, never use up `pwd_ip` or `ropc_ip`. A failed sign-in is a wrong password, an email or username that names no account, or an account with no password yet. A disabled user or one with two-factor authentication, refused at the password grant with the right password, spends no failure budget.
 - **Every sign-in from one address still has a ceiling.** `pwd_ip_requests` and `ropc_ip_requests` count every request, right password or wrong, at 120 a minute, far more than people signing in from one office reach. Each password check is a deliberately slow hash, so this bounds the work one address can make the server do.
 - **Shared means one budget.** A wrong password counts once against the same budget whether it arrives at the sign-in form or at the password grant.
 - **Emails and usernames are compared in lowercase**, and IPv6 addresses are grouped by their `/64`, so a client can't step through its own network to reset a limit.

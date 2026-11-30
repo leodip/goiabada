@@ -1334,8 +1334,9 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 		}
 
 		// HandleTokenPost converts this reservation by calling RecordCredentialFailure, and
-		// only where the validator answered invalid_grant for a password grant. The defer
-		// charges it or drops it.
+		// only where the validator refused a wrong guess (a wrong password, an address with no
+		// account, an account with no password yet), never a refusal after a right password
+		// (#908). The defer charges it or drops it.
 		reservation := &reqctx.CredentialReservation{}
 		r = withCredentialReservation(r, reservation)
 		defer func() {
