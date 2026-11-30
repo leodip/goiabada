@@ -105,6 +105,8 @@ Every redirect URI must:
 
 **A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names. In the default `query` response mode, the auth server removes those names from any already-stored query, even when the response doesn't set them, so a `state` in the callback is always the one your app sent and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
 
+A stored URI that passes the other rules but breaks the RFC 3986 syntax, user name or password, or reserved query parameter rules keeps working. You can save it back unchanged while editing the rest of the list, and its tab (**Redirect URIs** or **Sign-out redirect URIs**) marks it with what to fix.
+
 The authorization code is bound to the redirect URI it was issued for. Your app must send that same `redirect_uri` when it exchanges the code at `/auth/token`.
 
 Removing a redirect URI takes effect on sign-ins already under way: [Invalid redirect_uri](/troubleshooting/invalid-redirect-uri/#how-redirect-uris-are-checked) says what the user sees.

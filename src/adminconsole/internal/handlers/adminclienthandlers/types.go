@@ -3,6 +3,7 @@ package adminclienthandlers
 import (
 	"time"
 
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -76,6 +77,13 @@ type listedResource struct {
 type IntrospectionPostInput struct {
 	ResourceIDs         []int64 `json:"resourceIds"`
 	ExpectedResourceIDs []int64 `json:"expectedResourceIds"`
+}
+
+// RedirectURIRow is one stored URI on a client's Redirect URIs or Sign-out redirect URIs tab,
+// beside the rules it breaks as reported by the admin API (#712 decision 4).
+type RedirectURIRow struct {
+	URI      string
+	Problems []api.URIProblemResponse
 }
 
 type RedirectURIsPostInput struct {

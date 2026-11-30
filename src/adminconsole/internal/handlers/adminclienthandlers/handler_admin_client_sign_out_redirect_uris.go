@@ -63,24 +63,29 @@ func HandleSignOutRedirectURIsGet(
 			return
 		}
 
-		uris := make([]string, 0, len(clientResp.PostLogoutRedirectURIs))
+		rows := make([]RedirectURIRow, 0, len(clientResp.PostLogoutRedirectURIs))
 		for _, uri := range clientResp.PostLogoutRedirectURIs {
-			uris = append(uris, uri.URI)
+			rows = append(rows, RedirectURIRow{
+				URI:      uri.URI,
+				Problems: uri.Problems,
+			})
 		}
-		sort.Strings(uris)
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i].URI < rows[j].URI
+		})
 
 		client := struct {
 			ClientID                     int64
 			ClientIdentifier             string
 			CanManageSignOutRedirectURIs bool
-			SignOutRedirectURIs          []string
+			SignOutRedirectURIs          []RedirectURIRow
 			IsSystemLevelClient          bool
 			IsPublic                     bool
 		}{
 			ClientID:                     clientResp.ID,
 			ClientIdentifier:             clientResp.ClientIdentifier,
 			CanManageSignOutRedirectURIs: usesARedirectFlow(clientResp, settingsResp),
-			SignOutRedirectURIs:          uris,
+			SignOutRedirectURIs:          rows,
 			IsSystemLevelClient:          clientResp.IsSystemLevelClient,
 			IsPublic:                     clientResp.IsPublic,
 		}

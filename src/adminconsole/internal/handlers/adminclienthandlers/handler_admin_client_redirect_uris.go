@@ -86,7 +86,7 @@ func HandleRedirectURIsGet(
 			ClientID              int64
 			ClientIdentifier      string
 			CanManageRedirectURIs bool
-			RedirectURIs          []string
+			RedirectURIs          []RedirectURIRow
 			IsSystemLevelClient   bool
 			IsPublic              bool
 		}{
@@ -97,16 +97,19 @@ func HandleRedirectURIsGet(
 			IsPublic:              clientResp.IsPublic,
 		}
 
-		sort.Slice(clientResp.RedirectURIs, func(i, j int) bool {
-			return clientResp.RedirectURIs[i].URI < clientResp.RedirectURIs[j].URI
-		})
-
-		// A slice, in the order just sorted: the page lists them alphabetically, which a map keyed by
-		// the row ids, which the template ranged in id order, did not.
-		adminClientRedirectURIs.RedirectURIs = make([]string, 0, len(clientResp.RedirectURIs))
+		// A slice, sorted by URI: the page lists them alphabetically and carries each row's
+		// admin API problems beside it (#712 decision 4).
+		rows := make([]RedirectURIRow, 0, len(clientResp.RedirectURIs))
 		for _, redirectURI := range clientResp.RedirectURIs {
-			adminClientRedirectURIs.RedirectURIs = append(adminClientRedirectURIs.RedirectURIs, redirectURI.URI)
+			rows = append(rows, RedirectURIRow{
+				URI:      redirectURI.URI,
+				Problems: redirectURI.Problems,
+			})
 		}
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i].URI < rows[j].URI
+		})
+		adminClientRedirectURIs.RedirectURIs = rows
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {

@@ -81,7 +81,10 @@ func TestHandleSignOutRedirectURIsGet_ListsTheSignOutList(t *testing.T) {
 
 	field := client.FieldByName("SignOutRedirectURIs")
 	require.True(t, field.IsValid(), "the bind carries no SignOutRedirectURIs")
-	assert.Equal(t, []string{"https://app.example.com/bye?state=fixed", "https://app.example.com/signed-out"}, field.Interface())
+	assert.Equal(t, []RedirectURIRow{
+		{URI: "https://app.example.com/bye?state=fixed"},
+		{URI: "https://app.example.com/signed-out"},
+	}, field.Interface())
 	assert.Equal(t, int64(7), client.FieldByName("ClientID").Int())
 	assert.Equal(t, "a-web-app", client.FieldByName("ClientIdentifier").String())
 }
