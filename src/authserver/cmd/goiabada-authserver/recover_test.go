@@ -173,6 +173,10 @@ func TestParseRecoverArgs(t *testing.T) {
 			recoverInvocation{password: "alongenoughpassword"}},
 		{"--password=<value>", []string{"--password=alongenoughpassword"},
 			recoverInvocation{password: "alongenoughpassword"}},
+		{"--password <space>", []string{"--password", " "},
+			recoverInvocation{password: " "}},
+		{"--password=<tab>", []string{"--password=\t"},
+			recoverInvocation{password: "\t"}},
 		{"--password-stdin", []string{"--password-stdin"}, recoverInvocation{passwordStdin: true}},
 	} {
 		t.Run("an action alone is enough: "+tc.name, func(t *testing.T) {
@@ -352,6 +356,8 @@ func TestReadRecoverCommand_ReadsThePasswordFromStdin(t *testing.T) {
 		// Sign-in compares the password untrimmed, so a trimmed one could never be signed in with.
 		{"spaces and tabs at either end", " \tLong Passw0rd!\t \n", " \tLong Passw0rd!\t "},
 		{"spaces and tabs at either end, CRLF", " \tLong Passw0rd!\t \r\n", " \tLong Passw0rd!\t "},
+		{"spaces and tabs alone", " \t \n", " \t "},
+		{"spaces and tabs alone, CRLF", " \t \r\n", " \t "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
@@ -543,12 +549,11 @@ func TestRecover_FindsTheUserByATrimmedLowercasedAddress(t *testing.T) {
 // TestRecover_HoldsThePasswordToTheStoredPolicy: the policy is the one the settings row stores,
 // not a default. "abcdefghij" passes the low policy's six characters and fails the high policy's
 // mixed classes, so only the stored policy tells its two cases apart (#498 round 3 F2). A password
-// of whitespace alone is refused before the policy, even the none policy, which would allow it:
-// sign-in refuses it as blank, so stored it could never be signed in with. It is refused from
-// --password and from --password-stdin alike, while spaces around a real password are kept.
+// made only of whitespace is held to the stored policy like any other, from --password and
+// --password-stdin alike, and hashed as typed; only an empty password is refused before the policy
+// (#719).
 func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
 	const policyRefusal = "the password is refused by the stored password policy"
-	const blankRefusal = "the password is blank"
 	for _, tc := range []struct {
 		name     string
 		policy   record.PasswordPolicy
@@ -560,8 +565,12 @@ func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
 		{"a password every policy refuses", record.PasswordPolicyLow, "short", "", false, policyRefusal},
 		{"the stored high policy refuses what the low one allows", record.PasswordPolicyHigh, "abcdefghij", "", false, policyRefusal},
 		{"the stored low policy allows it", record.PasswordPolicyLow, "abcdefghij", "", true, ""},
-		{"a space alone, under the none policy", record.PasswordPolicyNone, " ", "", false, blankRefusal},
-		{"spaces and tabs alone from stdin, under the none policy", record.PasswordPolicyNone, "", " \t \n", false, blankRefusal},
+		{"a space alone, under the none policy", record.PasswordPolicyNone, " ", "", true, ""},
+		{"spaces and tabs alone from stdin, under the none policy", record.PasswordPolicyNone, " \t ", " \t \n", true, ""},
+		{"15 spaces, under the nist policy", record.PasswordPolicyNist, "               ", "", true, ""},
+		{"14 spaces refused by the nist policy", record.PasswordPolicyNist, "              ", "", false, policyRefusal},
+		{"spaces and tabs refused by the low policy when too short", record.PasswordPolicyLow, " \t ", " \t \n", false, policyRefusal},
+		{"spaces alone refused by the high policy", record.PasswordPolicyHigh, "          ", "", false, policyRefusal},
 		{"spaces around a real password from stdin", record.PasswordPolicyLow, " \tabcdefghij\t ", " \tabcdefghij\t \n", true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -573,14 +582,17 @@ func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
 			require.NoError(t, db.UpdateSettings(ctx, nil, settings))
 			recorder := &recoverAuditRecorder{}
 
-			inv := recoverInvocation{email: "admin@example.com", password: tc.password}
+			var readErr bytes.Buffer
+			var inv recoverInvocation
+			var ok bool
 			if tc.stdin != "" {
-				var readErr bytes.Buffer
-				var ok bool
 				inv, ok = readRecoverCommand([]string{"--email", "admin@example.com", "--password-stdin"},
 					config.DatabaseConfig{Type: "sqlite"}, strings.NewReader(tc.stdin), &readErr)
-				require.True(t, ok, "stderr: %s", readErr.String())
+			} else {
+				inv, ok = readRecoverCommand([]string{"--email", "admin@example.com", "--password", tc.password},
+					config.DatabaseConfig{Type: "sqlite"}, strings.NewReader(""), &readErr)
 			}
+			require.True(t, ok, "stderr: %s", readErr.String())
 			code, _, stderr := runRecoverOn(t, db, recorder, inv)
 
 			after, err := db.GetUserByEmail(ctx, nil, "admin@example.com")
@@ -588,6 +600,7 @@ func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
 			if tc.accepted {
 				assert.Equal(t, migrateExitOK, code, stderr)
 				assert.True(t, passwordhash.Verify(after.PasswordHash, tc.password), "the new password verifies")
+				assert.False(t, passwordhash.Verify(after.PasswordHash, ""), "an empty password does not verify")
 				assert.Equal(t, int64(1), after.AuthStateGeneration)
 				assert.Equal(t, []string{audit.EventUpdatedUserAuthentication, audit.EventRevokedUserAuthState},
 					recorder.events)
@@ -829,6 +842,13 @@ func TestRecover_ReportsManageAlreadyHeldAndGrantsNothing(t *testing.T) {
 func TestRecoverUsage_NamesDisableTurnstile(t *testing.T) {
 	assert.Regexp(t, `(?m)^  --disable-turnstile\s`, recoverUsage)
 	assert.Contains(t, recoverUsage, "goiabada-authserver recover --disable-turnstile")
+}
+
+// TestRecoverUsage_DescribesThePasswordRule: a new password is held to the stored password policy
+// and only an empty password is refused; the usage no longer promises a whitespace refusal (#719).
+func TestRecoverUsage_DescribesThePasswordRule(t *testing.T) {
+	assert.Contains(t, recoverUsage, "A new password is held to the stored password policy, and one that is empty is refused.")
+	assert.NotContains(t, strings.ToLower(recoverUsage), "whitespace")
 }
 
 // turnTurnstileOn stores the challenge on with a site key and a sealed secret key, as a save on the
