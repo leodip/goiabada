@@ -659,6 +659,223 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		ceremonyStore.AssertExpectations(t)
 	})
 
+	// An explicitly empty password is still refused as missing, with the client read that draws
+	// the form, no user lookup, no audit record, and no credential failure recorded (#719).
+	t.Run("Empty password", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		failures := &credentialFailureSpy{}
+
+		handler := buildAuthPwdPost(authPwdPostDeps{
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			database:           database,
+			auditLogger:        auditLogger,
+			credentialFailures: failures,
+		})
+
+		form := url.Values{}
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("email", "test@example.com")
+		form.Add("password", "")
+		req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+
+		authContext := &ceremony.AuthContext{
+			AuthState:  ceremony.AuthStateLevel1Password,
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		}
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+		client := &record.Client{
+			ClientIdentifier: "test-client",
+		}
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
+
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+
+		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+			return data["error"] == "Password is required." && data["errorField"] == "password" &&
+				data["ceremonyId"] == testCeremonyID &&
+				data["layoutShowClientSection"] == true && data["layoutClientName"] == "test-client"
+		})).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Empty(t, failures.requests, "an empty password must record no credential failure")
+		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	// A password made only of whitespace is a password like any other: only an empty value is
+	// missing (#719). Spaces, a tab, and Unicode whitespace are all checked so the rule is
+	// "not empty" rather than "not only U+0020".
+	t.Run("Whitespace-only password signs in when right", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			password string
+		}{
+			{"15 spaces", "               "},
+			{"tab", "\t"},
+			{"spaces, tab, and non-breaking space", " \t\u00a0"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				pageRenderer := handlersmocks.NewPageRenderer(t)
+				ceremonyStore := handlersmocks.NewCeremonyStore(t)
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				failures := &credentialFailureSpy{}
+
+				handler := buildAuthPwdPost(authPwdPostDeps{
+					pageRenderer:       pageRenderer,
+					ceremonyStore:      ceremonyStore,
+					database:           database,
+					auditLogger:        auditLogger,
+					credentialFailures: failures,
+				})
+
+				passwordHash, err := passwordhash.Hash(tc.password)
+				require.NoError(t, err)
+
+				form := url.Values{}
+				form.Add(ceremony.IDField, testCeremonyID)
+				form.Add("email", "test@example.com")
+				form.Add("password", tc.password)
+				req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
+				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+				rr := httptest.NewRecorder()
+
+				authContext := &ceremony.AuthContext{
+					AuthState:  ceremony.AuthStateLevel1Password,
+					CeremonyID: testCeremonyID,
+					ClientID:   "test-client",
+				}
+				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+				user := &record.User{
+					ID:           1,
+					Email:        "test@example.com",
+					PasswordHash: passwordHash,
+					Enabled:      true,
+				}
+				database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessPwd, map[string]interface{}{
+					"user_id": int64(1),
+				}).Return().Once()
+				ceremonyStore.On("RegenerateSession", rr, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
+				ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+					return ac.UserID == 1 &&
+						ac.AuthState == ceremony.AuthStateLevel1PasswordCompleted &&
+						ac.Level1AuthCompleted
+				})).Return(nil).Once()
+
+				handler.ServeHTTP(rr, req)
+
+				assert.Equal(t, http.StatusSeeOther, rr.Code)
+				assert.Equal(t, testBaseURL+"/auth/level1completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+				assert.Empty(t, failures.requests)
+				database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
+				pageRenderer.AssertExpectations(t)
+				ceremonyStore.AssertExpectations(t)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	// A wrong whitespace-only password reaches the credential check: it is answered
+	// "Authentication failed." (marking neither field), audited, and recorded as a credential
+	// failure (#719).
+	t.Run("Wrong whitespace-only password is refused as failed authentication", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			stored    string
+			submitted string
+		}{
+			{"15 spaces against a non-whitespace password", "the-right-password", "               "},
+			{"14 spaces against a 15-space password", "               ", "              "},
+			{"tab against a 15-space password", "               ", "\t"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				pageRenderer := handlersmocks.NewPageRenderer(t)
+				ceremonyStore := handlersmocks.NewCeremonyStore(t)
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				failures := &credentialFailureSpy{}
+
+				handler := buildAuthPwdPost(authPwdPostDeps{
+					pageRenderer:       pageRenderer,
+					ceremonyStore:      ceremonyStore,
+					database:           database,
+					auditLogger:        auditLogger,
+					credentialFailures: failures,
+				})
+
+				passwordHash, err := passwordhash.Hash(tc.stored)
+				require.NoError(t, err)
+
+				form := url.Values{}
+				form.Add(ceremony.IDField, testCeremonyID)
+				form.Add("email", "alice@example.com")
+				form.Add("password", tc.submitted)
+				req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
+				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+				rr := httptest.NewRecorder()
+
+				authContext := &ceremony.AuthContext{
+					AuthState:  ceremony.AuthStateLevel1Password,
+					CeremonyID: testCeremonyID,
+					ClientID:   "test-client",
+				}
+				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+					Return(&record.Client{ClientIdentifier: "test-client"}, nil).Once()
+
+				user := &record.User{
+					ID:           31,
+					Email:        "alice@example.com",
+					PasswordHash: passwordHash,
+					Enabled:      true,
+				}
+				database.On("GetUserByEmail", mock.Anything, mock.Anything, "alice@example.com").Return(user, nil).Once()
+
+				// SHA-256 of "alice@example.com", computed outside this code.
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+					"user_id":      int64(31),
+				}).Return().Once()
+
+				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+					return data["error"] == "Authentication failed." && data["errorField"] == "" &&
+						data["ceremonyId"] == testCeremonyID &&
+						data["layoutShowClientSection"] == true && data["layoutClientName"] == "test-client"
+				})).Return(nil).Once()
+
+				handler.ServeHTTP(rr, req)
+
+				assert.Len(t, failures.requests, 1, "a wrong whitespace-only password must be recorded as one credential failure")
+				pageRenderer.AssertExpectations(t)
+				ceremonyStore.AssertExpectations(t)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
 	// Identical to "Missing password" except the password rides in the target's query rather
 	// than the body, and it must behave the same way. r.FormValue would merge the query behind
 	// the body and authenticate on it, putting the password in the browser's history, in the
@@ -1325,5 +1542,49 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 			assert.Equal(t, http.StatusSeeOther, post(handler, password),
 				"sign-in %d should succeed", i+1)
 		}
+	})
+
+	// A wrong whitespace-only password reaches the credential check and spends the failure
+	// budget like any other wrong password (#719).
+	t.Run("wrong whitespace-only passwords fill the budget and the next attempt is refused", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			submitted string
+		}{
+			{"15 spaces", "               "},
+			{"tab", "\t"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				handler, database, _ := newHandler(t, knownAccount())
+				for i := 0; i < tightBudget; i++ {
+					assert.Equal(t, http.StatusOK, post(handler, tc.submitted),
+						"attempt %d should reach the handler", i+1)
+				}
+				assert.Equal(t, http.StatusTooManyRequests, post(handler, tc.submitted),
+					"attempt %d should be refused by the limiter", tightBudget+1)
+				database.AssertNumberOfCalls(t, "GetUserByEmail", tightBudget)
+			})
+		}
+	})
+
+	// An empty password is refused before any lookup and spends none of the credential-failure
+	// budget (#719): after tightBudget empty submissions, the full failure budget is still intact
+	// for real guesses. (The per-IP request ceiling still counts every request, so this stays
+	// well under it.)
+	t.Run("an empty password spends none of the failure budget", func(t *testing.T) {
+		handler, database, _ := newHandler(t, knownAccount())
+		for i := 0; i < tightBudget; i++ {
+			assert.Equal(t, http.StatusOK, post(handler, ""),
+				"empty attempt %d should be answered by the handler", i+1)
+		}
+		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+
+		for i := 0; i < tightBudget; i++ {
+			assert.Equal(t, http.StatusOK, post(handler, "wrong"),
+				"wrong attempt %d should still have failure budget left", i+1)
+		}
+		assert.Equal(t, http.StatusTooManyRequests, post(handler, "wrong"),
+			"attempt %d should trip the failure budget", tightBudget+1)
+		database.AssertNumberOfCalls(t, "GetUserByEmail", tightBudget)
 	})
 }
