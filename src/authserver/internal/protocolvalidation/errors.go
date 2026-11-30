@@ -2,7 +2,7 @@ package protocolvalidation
 
 import "github.com/leodip/goiabada/core/oauth"
 
-// The comparison target the token validator constructs at the point of failure. Only this server
+// The comparison targets the token validator constructs at the point of failure. Only this server
 // issues or redeems a grant, so #385 moved it out of core/customerrors and beside the validator
 // that produces it; the admin console never names it. ErrUserDisabled stood beside it until #437
 // answered a disabled user's code or refresh token with the grant's generic wording, which no
@@ -25,4 +25,11 @@ var (
 	// code's", so reusing it would leave them unable to tell which of the two happened.
 	ErrCodeRedirectURIDeregistered = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 		"The redirect URI recorded on this authorization code is no longer registered on the client, so the code can no longer be redeemed.", 400)
+
+	// ErrMalformedScope is a comparison target too: the token validator refuses a scope that is not
+	// well formed with ValidateSpaceDelimited, whose refusal for scope is this same value, and the
+	// token handler leaves it out of the scope denial audit by errors.Is. The refusal comes before
+	// the grant authenticates its principal, a user's password or a refresh token, so for a public
+	// client its row would record a client_id nothing proved (#905).
+	ErrMalformedScope = malformedSpaceDelimited("scope", "invalid_scope")
 )

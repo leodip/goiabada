@@ -191,9 +191,12 @@ func TestValidateTokenRequest_ROPC_GlobalDisabled(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	// Public, so the client authenticates and the refusal is the grant's: a confidential client
+	// without its secret is answered invalid_client first (#905).
 	client := &record.Client{
 		ClientIdentifier:                        "ropc-client",
 		Enabled:                                 true,
+		IsPublic:                                true,
 		ResourceOwnerPasswordCredentialsEnabled: nil, // Inherit from global
 	}
 
@@ -282,9 +285,11 @@ func TestValidateTokenRequest_ROPC_ClientOverrideDisabled(t *testing.T) {
 	ctx := context.Background()
 
 	ropcDisabled := false
+	// Public, so the client authenticates and the refusal is the grant's (#905).
 	client := &record.Client{
 		ClientIdentifier:                        "ropc-client",
 		Enabled:                                 true,
+		IsPublic:                                true,
 		ResourceOwnerPasswordCredentialsEnabled: &ropcDisabled, // Client overrides to disable
 	}
 

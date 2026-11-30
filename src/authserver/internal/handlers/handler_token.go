@@ -144,8 +144,9 @@ var tokenRequestParameters = []string{
 
 // parseTokenRequest reads the token request's form into the validator's input, refusing what can be
 // refused before any client is known: a body that cannot be parsed, a repeated parameter, two
-// Authorization headers, Basic credentials that cannot be read or name no client, two client
-// authentication methods at once, and a scope that is not well formed.
+// Authorization headers, Basic credentials that cannot be read or name no client, and two client
+// authentication methods at once. Nothing else of the request is judged here: the validator
+// authenticates the client before it reads the rest (#905).
 func parseTokenRequest(r *http.Request) (*protocolvalidation.ValidateTokenRequestInput, error) {
 	// A body that cannot be parsed is the client's malformed request, RFC 6749 section 5.2's
 	// invalid_request, and not a server fault: a url-encoding broken by the client, or a body cut
@@ -174,58 +175,17 @@ func parseTokenRequest(r *http.Request) (*protocolvalidation.ValidateTokenReques
 		return nil, err
 	}
 
-	grantType := oidc.GrantType(r.PostForm.Get("grant_type"))
-
-	// Normalize the scope HERE, at the entry point, and not inside the validator. The
-	// placement is load-bearing in both directions:
-	//
-	//   - It must run before token_grant_client_credentials.go's `len(input.Scope) == 0`
-	//     test, which is what selects the client credentials "no scope given, grant everything the client holds"
-	//     branch. Normalizing after that test means a scope of "   " has non-zero length,
-	//     skips the branch, then trims to empty inside validateClientCredentialsScopes and
-	//     hits its early return, so the ownership loop never runs at all. That yields a 500
-	//     from the issuer rather than the 400 the request deserves.
-	//   - It must run before that same test for the opposite reason too: normalizing "   " to
-	//     "" WOULD select the all-permissions branch, turning an accidentally malformed
-	//     least-privilege request into a maximal one. The rejection below, which refuses a scope
-	//     of spaces alone as malformed, is what stops that.
-	//
-	// So the normalization and the rejection belong together, upstream of the validator.
-	// Moving either into the validator reopens one of the two holes.
-	rawScope := r.PostForm.Get("scope")
-
-	// A scope that is not well formed, one space between each two values and none at either end
-	// (RFC 6749 section 3.3), is refused as invalid_scope for the grant types that read it, before
-	// it is normalized, since normalizing would hide the runs of spaces it is refused for (#244).
-	// That covers a scope of spaces alone, which is refused rather than treated as omitted. An
-	// explicitly empty `scope=` is not refused: PostForm.Get cannot tell it from an absent
-	// parameter, RFC 6749 3.1 treats a parameter sent without a value as omitted, and plenty of
-	// clients serialize empty values.
-	//
-	// Deliberately NOT audited: this runs before the client is authenticated, so emitting an
-	// audit event here would record an unverified, caller-chosen client_id and let anyone
-	// manufacture log rows against a legitimate client.
-	//
-	// The message is grant-neutral by necessity. It fires for three grant types whose
-	// omitted-scope behaviour differs (client credentials grants everything the client holds,
-	// refresh preserves the original token's scope, ROPC defaults to "openid"), so naming any
-	// one of those would be wrong for the other two.
-	if grantType.ReadsScope() {
-		if err := protocolvalidation.ValidateSpaceDelimited("scope", "invalid_scope", rawScope); err != nil {
-			return nil, err
-		}
-	}
-	normalizedScope := oidc.NormalizeScope(rawScope)
-
+	// The scope goes to the validator as the request gave it: its syntax is a fault of the request,
+	// judged and normalized there once the client has authenticated (#905 decisions 2 and 4).
 	return &protocolvalidation.ValidateTokenRequestInput{
-		GrantType:        grantType,
+		GrantType:        oidc.GrantType(r.PostForm.Get("grant_type")),
 		Code:             r.PostForm.Get("code"),
 		RedirectURI:      r.PostForm.Get("redirect_uri"),
 		CodeVerifier:     r.PostForm.Get("code_verifier"),
 		ClientID:         clientID,
 		ClientSecret:     clientSecret,
 		ClientAuthMethod: method,
-		Scope:            normalizedScope,
+		Scope:            r.PostForm.Get("scope"),
 		RefreshToken:     r.PostForm.Get("refresh_token"),
 		// ROPC parameters (RFC 6749 Section 4.3)
 		Username: r.PostForm.Get("username"),
@@ -325,13 +285,17 @@ func auditTokenRefusal(r *http.Request, settings *record.Settings, database revo
 	// probe.
 	//
 	// Keyed on the error code rather than the grant type, deliberately: within the validator
-	// invalid_scope is returned only by the two scope validators and the refresh arm's
-	// beyond-the-grant check, so the predicate cannot pick up unrelated failures and stays
-	// correct if any of them gains another branch. It covers eleven of the twelve scope denial
-	// branches, among them a client credentials request that omits scope from a client holding
-	// no permissions, so that nothing is left to grant, and the same grant's refusal of an
-	// OpenID Connect scope, which answered invalid_request until #529. One is outside it: the
-	// provided-but-empty rejection in parseTokenRequest fires before authentication. The
+	// invalid_scope is returned only by the two scope validators, the refresh arm's
+	// beyond-the-grant check and the scope's syntax check, so the predicate cannot pick up
+	// unrelated failures and stays correct if any of them gains another branch. It covers eleven
+	// of the twelve scope denial branches, among them a client credentials request that omits
+	// scope from a client holding no permissions, so that nothing is left to grant, and the same
+	// grant's refusal of an OpenID Connect scope, which answered invalid_request until #529. One
+	// is outside it, by value: ErrMalformedScope, the scope's syntax check, which the validator
+	// makes right after the client authenticates and before any grant authenticates its
+	// principal, a user's password or a refresh token, so for a public client its row would
+	// record a client_id nothing proved. It ran in the handler before the client was known until
+	// #905, and was not audited there either. The
 	// refresh request beyond its grant was outside it too, and the one genuine authorization
 	// denial this missed, until #425 answered it with the invalid_scope RFC 6749 section 5.2
 	// names for it rather than invalid_grant, a code 22 unrelated failures share. The refresh
@@ -339,12 +303,11 @@ func auditTokenRefusal(r *http.Request, settings *record.Settings, database revo
 	// stored value this server does not issue) stay invalid_grant, and are not scope denials
 	// of the request.
 	//
-	// THIS IS THE ONLY CALL SITE, and adding a second at the provided-but-empty rejection is
-	// the obvious-looking completeness fix and is wrong: that branch runs before the client
-	// is authenticated, so it would write a caller-chosen client_id into the audit log and
-	// let anyone manufacture rows implicating a legitimate client. That degrades the exact
-	// signal this event exists to provide. A handler test asserts the ABSENCE of an event
-	// there; if it fails, do not "fix" it by adding the call.
+	// THIS IS THE ONLY CALL SITE, and auditing the malformed scope is the obvious-looking
+	// completeness fix and is wrong, for the reason above: it would write a caller-chosen
+	// client_id into the audit log and let anyone manufacture rows implicating a legitimate public
+	// client. That degrades the exact signal this event exists to provide. A handler test asserts
+	// the ABSENCE of an event there; if it fails, do not "fix" it by dropping the exclusion.
 	// A password grant refused invalid_grant: record the event RFC 6749 Section 4.3.2
 	// contemplates when it names "generating alerts" beside rate limitation, and charge the rate
 	// limiter's reservation when the refusal was a wrong guess.
@@ -389,7 +352,8 @@ func auditTokenRefusal(r *http.Request, settings *record.Settings, database revo
 		})
 	}
 
-	if errors.As(err, &errDetail) && errDetail.Code() == "invalid_scope" {
+	if errors.As(err, &errDetail) && errDetail.Code() == "invalid_scope" &&
+		!errors.Is(err, protocolvalidation.ErrMalformedScope) {
 		auditLogger.Log(r.Context(), audit.EventTokenScopeDenied, map[string]interface{}{
 			// client_identifier, the string from the request, and no client_id, the client's
 			// row id: the validator discards the client model on failure. See the constant's

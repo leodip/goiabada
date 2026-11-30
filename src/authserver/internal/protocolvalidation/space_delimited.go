@@ -21,6 +21,12 @@ func ValidateSpaceDelimited(parameter, errorCode, value string) error {
 	if oauth.IsWellFormedSpaceDelimited(value) {
 		return nil
 	}
+	return malformedSpaceDelimited(parameter, errorCode)
+}
+
+// malformedSpaceDelimited is ValidateSpaceDelimited's refusal of parameter, which ErrMalformedScope
+// also is for scope.
+func malformedSpaceDelimited(parameter, errorCode string) *oauth.ErrorDetail {
 	return oauth.NewErrorDetailWithHTTPStatus(errorCode,
 		fmt.Sprintf("The '%v' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last.", parameter),
 		http.StatusBadRequest)

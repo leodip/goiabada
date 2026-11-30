@@ -69,11 +69,13 @@ type RefreshTokenGrant struct {
 func (*RefreshTokenGrant) GrantType() oidc.GrantType { return oidc.GrantTypeRefreshToken }
 
 // validateRefreshTokenGrant validates a refresh (RFC 6749 section 6) for a client
-// ValidateTokenRequest has already found and found enabled. It serves both shapes of refresh
-// token: one descended from an authorization code, and one the password grant issued, which has
-// no code. The token's state is judged by the refresh token check, liveness.RefreshToken, which
-// introspection is to share (#676 decision 7); what is left here belongs to the request:
-// authenticating the client, matching it to the token, PKCE for a public client, and the scope.
+// ValidateTokenRequest has already found, authenticated and held to its DPoP requirement, so
+// nothing about the refresh token is answered to a request refused before this method (#905, #42
+// decision 12). It serves both shapes of refresh token: one descended from an authorization code,
+// and one the password grant issued, which has no code. The token's state is judged by the refresh
+// token check, liveness.RefreshToken, which introspection is to share (#676 decision 7); what is
+// left here belongs to the request: matching the client to the token, PKCE for a public client, and
+// the scope.
 func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settings *record.Settings,
 	client *record.Client, input *ValidateTokenRequestInput) (*RefreshTokenGrant, error) {
 	// No flow rule lives on this arm, deliberately. A refresh is governed by the switch
@@ -86,15 +88,6 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// so a thief replaying a token whose flow happens to be switched off would leave the
 	// rotation family live and nothing in the audit log. Whether a theft is detected must
 	// not depend on which switches are on (#250).
-	if err := val.clients.VerifySecret(client, input.ClientSecret, input.ClientAuthMethod); err != nil {
-		return nil, err
-	}
-
-	// Before the refresh token is read, so nothing about it is answered to a request refused here
-	// (#42 decision 12).
-	if err := refuseWithoutRequiredProof(ctx, client, input); err != nil {
-		return nil, err
-	}
 
 	if len(input.RefreshToken) == 0 {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_request",

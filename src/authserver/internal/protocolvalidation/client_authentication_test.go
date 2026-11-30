@@ -16,14 +16,15 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
 // TestValidateTokenRequest_ClientAuthentication is client authentication's table, one row per grant
 // that authenticates and per way a secret can be wrong. It is driven through the exported method
-// (seam 2), so every row also proves where in its grant's order authentication sits: each grant's
-// fixture arms only the reads that come before it, and a row that passes arms the one read or
-// refusal that comes next.
+// (seam 2), so every row also proves where in its grant's order authentication sits: it comes
+// before grant_type is read and before any read of the grant (#905 decisions 1 and 2), so no grant's
+// fixture arms a read, and a row that passes arms the one read or refusal that comes next.
 //
 // Every grant answers a wrong secret with the one text, and every invalid_client carries
 // BasicChallenge. How the secret arrived reaches the validator as the method the handler read, so a
@@ -40,9 +41,9 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 		challenge   string
 	}
 
-	// A grant's fixture: arrange arms every read before authentication and fills in the request's
-	// grant-specific fields; passed arms what comes after and asserts that authentication let the
-	// request through to it.
+	// A grant's fixture: arrange fills in the client's switches and the request's grant-specific
+	// fields and arms no read, since authentication comes before any; passed asserts that
+	// authentication let the request through to what comes after, which the row's test arms.
 	type grantFixture struct {
 		grant   oidc.GrantType
 		arrange func(t *testing.T, mockDB *datamocks.Database, client *record.Client, input *ValidateTokenRequestInput)
@@ -63,22 +64,16 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 	fixtures := []grantFixture{
 		{
 			grant: oidc.GrantTypeAuthorizationCode,
-			arrange: func(t *testing.T, mockDB *datamocks.Database, client *record.Client, input *ValidateTokenRequestInput) {
+			// Authentication comes before the code is read (#905 decision 1), so nothing is armed
+			// here: a row refused by authentication fails if it reads the code, and a passing row
+			// arms the code's reads below.
+			arrange: func(t *testing.T, _ *datamocks.Database, client *record.Client, input *ValidateTokenRequestInput) {
 				client.AuthorizationCodeEnabled = true
 				input.Code = "the_code"
 				input.RedirectURI = "https://example.com/callback"
 				// A verifier for a code that stored no challenge: the first refusal below
 				// authentication for a confidential client, so a passing row needs no further read.
 				input.CodeVerifier = "a_verifier"
-				code := &record.Code{
-					RedirectURI: "https://example.com/callback",
-					Client:      record.Client{ClientIdentifier: client.ClientIdentifier},
-					User:        record.User{Enabled: true},
-					CreatedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
-				}
-				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, false).Return(code, nil).Once()
-				mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil).Once()
-				mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
 			},
 			passed: func(t *testing.T, _ *datamocks.Database, client *record.Client, result TokenGrant, err error) {
 				assert.Nil(t, result)
@@ -211,9 +206,10 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "the_client").Return(client, nil).Once()
 				f.arrange(t, mockDB, client, input)
 
-				// The client credentials grant refuses a public client before it authenticates,
-				// so its public rows never reach the secret check (#437).
-				if f.grant == oidc.GrantTypeClientCredentials && r.isPublic {
+				// The client credentials grant authenticates a public client as every grant does, so a
+				// superfluous secret is refused as it is everywhere; one that sends none goes on to be
+				// refused as no client of the grant (#905 decision 3).
+				if f.grant == oidc.GrantTypeClientCredentials && r.isPublic && r.want == nil {
 					result, refusedErr := validator.ValidateTokenRequest(context.Background(), settings, input)
 					assert.Nil(t, result)
 					refusedWith(t, refusedErr, refusal{"unauthorized_client",
@@ -223,6 +219,17 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 				}
 
 				want := r.want
+				if want == nil && f.grant == oidc.GrantTypeAuthorizationCode {
+					code := &record.Code{
+						RedirectURI: "https://example.com/callback",
+						Client:      record.Client{ClientIdentifier: client.ClientIdentifier},
+						User:        record.User{Enabled: true},
+						CreatedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
+					}
+					mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, false).Return(code, nil).Once()
+					mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil).Once()
+					mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
+				}
 				if want == nil && f.grant == oidc.GrantTypeClientCredentials {
 					mockDB.On("ClientLoadPermissions", mock.Anything, mock.Anything, client).Return(nil).Once()
 					mockDB.On("PermissionsLoadResources", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -244,6 +251,307 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 	}
 }
 
+// TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant holds the order #905 sets on the
+// client credentials, password and authorization code grants, and on a missing grant_type or one
+// the endpoint does not accept: the client's authentication is answered before grant_type is read,
+// before the grant's switch, its missing parameters and, on the code grant, everything about the
+// code, so a request wrong in both ways is answered the failed authentication, and the same request
+// with the right secret is answered the grant's fault. RFC 6749 section 5.2 words
+// unauthorized_client for "the authenticated client", and section 4.1.3 authenticates the client
+// before it verifies the code (#942). Each fault is paired with every way a secret can fail, with
+// the right secret, and with a public client with and without a superfluous secret (#905
+// decision 3).
+//
+// The strict database mock arms only the client's lookup for a row refused by authentication, so
+// the row fails if any grant read comes before the answer; a fault about the code arms the code's
+// reads only for a row whose client authenticates. On the password grant no password is compared
+// for any row.
+func TestValidateTokenRequest_AuthenticationIsAnsweredBeforeTheGrant(t *testing.T) {
+	const theSecret = "the_client_secret"
+	off, on := false, true
+
+	type refusal struct {
+		code        string
+		description string
+		status      int
+		challenge   string
+	}
+
+	// A fault of the grant, answered only once the client has authenticated. arm, when set, arms
+	// the reads the grant makes once the client has authenticated, up to the fault.
+	type fault struct {
+		name    string
+		grant   oidc.GrantType
+		arrange func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings)
+		arm     func(mockDB *datamocks.Database, client *record.Client)
+		want    refusal
+	}
+
+	// The code grant's request, with every parameter it needs; a fault takes one away or arms a code
+	// that refuses it.
+	const theCode, theRedirectURI = "the_code", "https://example.com/callback"
+	codeRequest := func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+		client.AuthorizationCodeEnabled = true
+		input.Code, input.RedirectURI, input.CodeVerifier = theCode, theRedirectURI, "a_verifier"
+	}
+	// armCode arms the code's lookup to find code, its client named clientIdentifier.
+	armCode := func(mockDB *datamocks.Database, code *record.Code, clientIdentifier string) {
+		mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString(theCode), false).Return(code, nil).Once()
+		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).
+			Run(func(args mock.Arguments) { args.Get(2).(*record.Code).Client.ClientIdentifier = clientIdentifier }).
+			Return(nil).Maybe()
+		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Maybe()
+	}
+
+	malformedScope := refusal{"invalid_scope",
+		"The 'scope' parameter is malformed. Separate its values with a single space, with no space before the first value or after the last.",
+		http.StatusBadRequest, ""}
+
+	ropcOff := refusal{"unauthorized_client",
+		"The client is not authorized to use the resource owner password credentials grant type. " +
+			"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +
+			"The switch in 'Admin > General' enables it only for a client set to inherit the global setting.",
+		http.StatusBadRequest, ""}
+
+	faults := []fault{
+		{
+			name:  "the flow off",
+			grant: oidc.GrantTypeClientCredentials,
+			arrange: func(client *record.Client, _ *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ClientCredentialsEnabled = false
+			},
+			want: refusal{"unauthorized_client",
+				"The client associated with the provided client_id does not support client credentials flow.",
+				http.StatusBadRequest, ""},
+		},
+		{
+			name:  "the grant off for the client",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &off
+				settings.ResourceOwnerPasswordCredentialsEnabled = true
+				input.Username, input.Password = "someone@example.com", "a password"
+			},
+			want: ropcOff,
+		},
+		{
+			name:  "the grant off by the global setting",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = nil
+				settings.ResourceOwnerPasswordCredentialsEnabled = false
+				input.Username, input.Password = "someone@example.com", "a password"
+			},
+			want: ropcOff,
+		},
+		{
+			name:  "no username",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Password = "a password"
+			},
+			want: refusal{"invalid_request", "Missing required username parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:  "no password",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Username = "someone@example.com"
+			},
+			want: refusal{"invalid_request", "Missing required password parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:  "the flow off",
+			grant: oidc.GrantTypeAuthorizationCode,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				codeRequest(client, input, settings)
+				client.AuthorizationCodeEnabled = false
+			},
+			want: refusal{"unauthorized_client",
+				"The client associated with the provided client_id does not support authorization code flow.",
+				http.StatusBadRequest, ""},
+		},
+		{
+			name:  "no code",
+			grant: oidc.GrantTypeAuthorizationCode,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				codeRequest(client, input, settings)
+				input.Code = ""
+			},
+			want: refusal{"invalid_request", "Missing required code parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:  "no redirect_uri",
+			grant: oidc.GrantTypeAuthorizationCode,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, settings *record.Settings) {
+				codeRequest(client, input, settings)
+				input.RedirectURI = ""
+			},
+			want: refusal{"invalid_request", "Missing required redirect_uri parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:    "an unknown code",
+			grant:   oidc.GrantTypeAuthorizationCode,
+			arrange: codeRequest,
+			arm: func(mockDB *datamocks.Database, _ *record.Client) {
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString(theCode), false).Return(nil, nil).Once()
+				mockDB.On("GetCodeByCodeHash", mock.Anything, mock.Anything, hashutil.HashString(theCode), true).Return(nil, nil).Once()
+			},
+			want: refusal{"invalid_grant", "Code is invalid.", http.StatusBadRequest, ""},
+		},
+		{
+			name:    "a code issued for another redirect URI",
+			grant:   oidc.GrantTypeAuthorizationCode,
+			arrange: codeRequest,
+			arm: func(mockDB *datamocks.Database, client *record.Client) {
+				armCode(mockDB, &record.Code{ID: 31, RedirectURI: "https://example.com/another-callback"}, client.ClientIdentifier)
+			},
+			want: refusal{"invalid_grant", "Invalid redirect_uri.", http.StatusBadRequest, ""},
+		},
+		{
+			name:    "another client's code",
+			grant:   oidc.GrantTypeAuthorizationCode,
+			arrange: codeRequest,
+			arm: func(mockDB *datamocks.Database, _ *record.Client) {
+				armCode(mockDB, &record.Code{ID: 32, RedirectURI: theRedirectURI}, "another_client")
+			},
+			want: refusal{"invalid_grant", "The client_id provided does not match the client_id from code.",
+				http.StatusBadRequest, ""},
+		},
+		// grant_type is read only once the client has authenticated: a missing one and one the token
+		// endpoint does not accept are answered after the secret, like a fault of the grant (#905
+		// decision 2).
+		{
+			name:    "no grant_type",
+			grant:   "",
+			arrange: func(*record.Client, *ValidateTokenRequestInput, *record.Settings) {},
+			want:    refusal{"invalid_request", "Missing required grant_type parameter.", http.StatusBadRequest, ""},
+		},
+		{
+			name:    "a grant_type the token endpoint does not accept",
+			grant:   "urn:ietf:params:oauth:grant-type:device_code",
+			arrange: func(*record.Client, *ValidateTokenRequestInput, *record.Settings) {},
+			want:    refusal{"unsupported_grant_type", "Unsupported grant_type.", http.StatusBadRequest, ""},
+		},
+		// The scope's syntax is judged only once the client has authenticated, on each grant that
+		// reads the scope: a malformed one is a fault of the request like the ones above (#905
+		// decision 2).
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypeClientCredentials,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ClientCredentialsEnabled = true
+				input.Scope = " billing-api:read"
+			},
+			want: malformedScope,
+		},
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypePassword,
+			arrange: func(client *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				client.ResourceOwnerPasswordCredentialsEnabled = &on
+				input.Username, input.Password, input.Scope = "someone@example.com", "a password", "openid  profile"
+			},
+			want: malformedScope,
+		},
+		{
+			name:  "a malformed scope",
+			grant: oidc.GrantTypeRefreshToken,
+			arrange: func(_ *record.Client, input *ValidateTokenRequestInput, _ *record.Settings) {
+				input.RefreshToken, input.Scope = "a_refresh_token", "openid "
+			},
+			want: malformedScope,
+		},
+	}
+
+	required := &refusal{"invalid_client", "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	wrong := &refusal{"invalid_client", "Client authentication failed. Please review your client_secret.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	registeredForBasic := &refusal{"invalid_client",
+		"Client authentication failed: this client is registered for client_secret_basic. Send the client_secret in the Authorization header.",
+		http.StatusUnauthorized, `Basic realm="goiabada"`}
+	superfluous := &refusal{"invalid_request", "This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request.",
+		http.StatusBadRequest, ""}
+
+	post, basic, none := clientauth.ClientSecretPost, clientauth.ClientSecretBasic, clientauth.MethodNone
+	credentials := []struct {
+		name       string
+		isPublic   bool
+		secret     string
+		method     clientauth.Method
+		registered string
+		// want is the authentication's refusal; nil means the client authenticates, and the
+		// grant's fault is the answer.
+		want *refusal
+	}{
+		{"confidential, no secret", false, "", none, "", required},
+		{"confidential, wrong secret by basic", false, "not_the_secret", basic, "", wrong},
+		{"confidential, wrong secret in the body", false, "not_the_secret", post, "", wrong},
+		{"held to basic, right secret in the body", false, theSecret, post, "client_secret_basic", registeredForBasic},
+		{"confidential, right secret by basic", false, theSecret, basic, "", nil},
+		{"confidential, right secret in the body", false, theSecret, post, "", nil},
+		{"public, superfluous secret", true, "any_secret", post, "", superfluous},
+		{"public, no secret", true, "", none, "", nil},
+	}
+
+	for _, f := range faults {
+		label := f.name
+		if f.grant != "" {
+			label = f.grant.String() + ", " + f.name
+		}
+		for _, c := range credentials {
+			t.Run(label+": "+c.name, func(t *testing.T) {
+				mockDB := datamocks.NewDatabase(t)
+				validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
+					protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+				passwords := &passwordVerifierRecorder{answer: true}
+				validator.verifyPassword = passwords.verify
+
+				encryptedSecret, err := testDataCipher.Encrypt(theSecret)
+				require.NoError(t, err)
+				client := &record.Client{
+					ID:                      7,
+					ClientIdentifier:        "the_client",
+					Enabled:                 true,
+					IsPublic:                c.isPublic,
+					ClientSecretEncrypted:   encryptedSecret,
+					TokenEndpointAuthMethod: c.registered,
+				}
+				input := &ValidateTokenRequestInput{
+					GrantType:        f.grant,
+					ClientID:         "the_client",
+					ClientSecret:     c.secret,
+					ClientAuthMethod: c.method,
+				}
+				settings := &record.Settings{}
+				f.arrange(client, input, settings)
+				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "the_client").Return(client, nil).Once()
+				if f.arm != nil && c.want == nil {
+					f.arm(mockDB, client)
+				}
+
+				result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
+
+				assert.Nil(t, result)
+				want := f.want
+				if c.want != nil {
+					want = *c.want
+				}
+				var detail *oauth.ErrorDetail
+				require.ErrorAs(t, err, &detail)
+				assert.Equal(t, want.code, detail.Code())
+				assert.Equal(t, want.description, detail.Description())
+				assert.Equal(t, want.status, detail.HTTPStatus())
+				assert.Equal(t, want.challenge, detail.WWWAuthenticate())
+				assert.Empty(t, passwords.calls, "no password is compared for a request refused here")
+			})
+		}
+	}
+}
+
 // TestValidateTokenRequest_PreludeInvalidClient pins the checks ValidateTokenRequest runs before it
 // looks at the grant: an unknown and a disabled client are invalid_client, 401, with the Basic
 // challenge and their descriptions unchanged, for every grant and for a grant the token endpoint
@@ -252,6 +560,10 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 // none failed to authenticate (#437 decision 9).
 func TestValidateTokenRequest_PreludeInvalidClient(t *testing.T) {
 	const basicChallenge = `Basic realm="goiabada"`
+	// The secret every request below sends, and the one the passing control's client holds, so that
+	// client authenticates and reaches grant_type, read only once it has (#905 decision 2).
+	encryptedSecret, err := testDataCipher.Encrypt("a_secret")
+	require.NoError(t, err)
 
 	grants := []oidc.GrantType{
 		oidc.GrantTypeAuthorizationCode,
@@ -278,9 +590,10 @@ func TestValidateTokenRequest_PreludeInvalidClient(t *testing.T) {
 		// A public client has no secret to fail, and is still refused the same way when disabled.
 		{"disabled public client", &record.Client{ClientIdentifier: "the_client", Enabled: false, IsPublic: true},
 			"invalid_client", "Client is disabled.", http.StatusUnauthorized, basicChallenge},
-		// The passing control: the same client enabled gets past the prelude, to the grant check
-		// for a grant the endpoint does not accept.
-		{"enabled client, unaccepted grant", &record.Client{ClientIdentifier: "the_client", Enabled: true},
+		// The passing control: the same client enabled, with the secret the request sends, gets past
+		// the prelude, to the grant check for a grant the endpoint does not accept.
+		{"enabled client, unaccepted grant",
+			&record.Client{ClientIdentifier: "the_client", Enabled: true, ClientSecretEncrypted: encryptedSecret},
 			"unsupported_grant_type", "Unsupported grant_type.", http.StatusBadRequest, ""},
 	}
 

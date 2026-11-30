@@ -14,13 +14,17 @@ import (
 )
 
 func TestToken_AuthCode_MissingCode(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
+	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
+	// before it (#905).
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
 	formData := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
 		"redirect_uri":  {code.RedirectURI},
 		"code_verifier": {fake.LetterN(43)},
 	}
@@ -32,13 +36,17 @@ func TestToken_AuthCode_MissingCode(t *testing.T) {
 }
 
 func TestToken_AuthCode_MissingRedirectURI(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
+	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
+	// before it (#905).
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
 	formData := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
 		"code":          {code.Code},
 		"code_verifier": {fake.LetterN(43)},
 	}
@@ -89,13 +97,17 @@ func TestToken_AuthCode_ClientDoesNotExist(t *testing.T) {
 }
 
 func TestToken_AuthCode_CodeIsInvalid(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
+	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
+	// before it (#905).
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
 	formData := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
 		"code":          {"invalid_code"},
 		"redirect_uri":  {code.RedirectURI},
 		"code_verifier": {fake.LetterN(43)},
@@ -108,13 +120,17 @@ func TestToken_AuthCode_CodeIsInvalid(t *testing.T) {
 }
 
 func TestToken_AuthCode_RedirectURIIsInvalid(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
+	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
+	// before it (#905).
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 
 	formData := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
 		"code":          {code.Code},
 		"redirect_uri":  {"https://invalid-redirect-uri.com"},
 		"code_verifier": {fake.LetterN(43)},
@@ -129,15 +145,20 @@ func TestToken_AuthCode_RedirectURIIsInvalid(t *testing.T) {
 func TestToken_AuthCode_WrongClient(t *testing.T) {
 	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
 
-	// Create a new client to use as the wrong client
+	// Create a new client to use as the wrong client. It authenticates, so the refusal is the
+	// code's: a wrong or missing secret is answered before it (#905).
+	wrongClientSecret := fake.LetterN(32)
+	wrongClientSecretEncrypted, err := dataCipher.Encrypt(wrongClientSecret)
+	require.NoError(t, err)
 	wrongClient := &record.Client{
 		ClientIdentifier:         "wrong-client-" + fake.LetterN(8),
 		Enabled:                  true,
 		AuthorizationCodeEnabled: true,
 		ConsentRequired:          false,
 		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    wrongClientSecretEncrypted,
 	}
-	err := database.CreateClient(context.Background(), nil, wrongClient)
+	err = database.CreateClient(context.Background(), nil, wrongClient)
 	require.NoError(t, err)
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
@@ -145,6 +166,7 @@ func TestToken_AuthCode_WrongClient(t *testing.T) {
 	formData := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {wrongClient.ClientIdentifier}, // Use the wrong client ID
+		"client_secret": {wrongClientSecret},
 		"code":          {code.Code},
 		"redirect_uri":  {code.RedirectURI},
 		"code_verifier": {fake.LetterN(43)},

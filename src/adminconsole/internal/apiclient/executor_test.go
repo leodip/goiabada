@@ -2,17 +2,23 @@ package apiclient
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/leodip/goiabada/adminconsole/internal/noredirect"
 	"github.com/leodip/goiabada/adminconsole/internal/upstreammetrics"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/boundedread"
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -379,6 +385,328 @@ func TestExecutor_RefusesARedirect(t *testing.T) {
 			reg.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 			assert.Contains(t, rec.Body.String(),
 				`goiabada_upstream_requests_total{target="admin_api",status="`+strconv.Itoa(status)+`"} 1`+"\n")
+		})
+	}
+}
+
+// The error a console call to the auth server's API returns when it got no answer, as the console's
+// 500 logs it (#913 decisions 2 and 4). The search text an administrator typed reaches the call's
+// URL, and the standard library's error for a failed call quotes that URL whole, so the error is
+// where the text would enter the log. Every case asserts on the whole record the 500 writes, the
+// error's message, its stack and every error in its chain, never on the outer message alone.
+
+// searchTexts are what an administrator really types into a user search: an address and a name.
+var searchTexts = []string{"ana.souza@example.com", "Ana Souza"}
+
+// errTransportDown is the transport's own failure, which the code matching on a call's cause must
+// still find with errors.Is.
+var errTransportDown = errors.New("dial tcp 192.0.2.10:9090: connect: connection refused")
+
+// loggedAsTheConsoles500 writes err to a captured record exactly as render.InternalServerError
+// does, and returns the record's text. slog's text handler formats an error with %+v, so the text
+// holds the error's stack as well as its message.
+func loggedAsTheConsoles500(t *testing.T, err error) string {
+	t.Helper()
+	capture := logtest.CaptureSlog(t)
+	slog.ErrorContext(context.Background(), "internal server error", "error", errs.WithStack(err))
+	return capture.Text()
+}
+
+// assertHoldsNoSearchText asserts that neither the logged record nor any error in err's chain holds
+// searchText, the text the case sent: whole, in either of its URL encodings, or any of its words,
+// in any case.
+func assertHoldsNoSearchText(t *testing.T, record string, err error, searchText string) {
+	t.Helper()
+	require.NotEmpty(t, searchText, "a case without search text asserts only assertChainHoldsNoURLError")
+	forms := append([]string{
+		searchText,
+		url.QueryEscape(searchText),
+		url.PathEscape(searchText),
+	}, wordsOf(searchText)...)
+
+	lowered := strings.ToLower(record)
+	for _, form := range forms {
+		assert.NotContains(t, lowered, strings.ToLower(form), "the record holds the search text or a word of it")
+		for _, link := range chainOf(err) {
+			assert.NotContains(t, strings.ToLower(link.Error()), strings.ToLower(form),
+				"an error in the chain holds the search text or a word of it")
+		}
+	}
+}
+
+// wordsOf returns the words of a search text that identify the person: for an address, those of
+// the part before the @, since its domain may be the auth server's own; and only words of four
+// letters or more, since a shorter one can occur in any record by chance.
+func wordsOf(searchText string) []string {
+	person, _, _ := strings.Cut(searchText, "@")
+	var words []string
+	for _, word := range strings.FieldsFunc(person, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(word) >= 4 {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+// assertChainHoldsNoURLError asserts that no error in err's chain is a *url.Error, the standard
+// library's error for a failed call, whose text quotes the whole URL.
+func assertChainHoldsNoURLError(t *testing.T, err error) {
+	t.Helper()
+	for _, link := range chainOf(err) {
+		var stdlib *url.Error
+		if errors.As(link, &stdlib) {
+			t.Errorf("the chain carries the standard library's *url.Error, whose text quotes the URL: %q", stdlib.Error())
+		}
+	}
+}
+
+// chainOf walks err's whole tree, every Unwrap() error and Unwrap() []error, and returns each node.
+func chainOf(err error) []error {
+	var nodes []error
+	var walk func(error)
+	walk = func(e error) {
+		for e != nil {
+			nodes = append(nodes, e)
+			switch u := e.(type) { //nolint:errorlint // the walk visits each node itself
+			case interface{ Unwrap() error }:
+				e = u.Unwrap()
+			case interface{ Unwrap() []error }:
+				for _, child := range u.Unwrap() {
+					walk(child)
+				}
+				return
+			default:
+				return
+			}
+		}
+	}
+	walk(err)
+	return nodes
+}
+
+// clientOverFailingTransport returns a client whose every call fails at the transport with
+// errTransportDown, so no answer arrives, behind the redirect refusal the real client carries.
+func clientOverFailingTransport(t *testing.T) *AuthServerClient {
+	t.Helper()
+	client := NewAuthServerClient("http://auth.example.com", nil, nil)
+	client.httpClient = noredirect.Client(&http.Client{
+		Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errTransportDown
+		}),
+	})
+	return client
+}
+
+// userSearchCall is one of the three console pages' searches, run with page 3 and size 10.
+type userSearchCall struct {
+	name string
+	// target is the call's address, path and query as the record must render it: the values of
+	// page and size kept, every other value [redacted], the names sorted.
+	target string
+	call   func(ctx context.Context, client *AuthServerClient, searchText string) error
+}
+
+var userSearchCalls = []userSearchCall{
+	{
+		name:   "the users list",
+		target: "http://auth.example.com/api/v1/admin/users/search?page=3&query=[redacted]&size=10",
+		call: func(ctx context.Context, client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersPaginated(ctx, charAccessToken, searchText, 3, 10)
+			return err
+		},
+	},
+	{
+		name:   "a group's add members search",
+		target: "http://auth.example.com/api/v1/admin/users/search?annotateGroupMembership=[redacted]&page=3&query=[redacted]&size=10",
+		call: func(ctx context.Context, client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithGroupAnnotation(ctx, charAccessToken, searchText, 7, 3, 10)
+			return err
+		},
+	},
+	{
+		name:   "a permission's users search",
+		target: "http://auth.example.com/api/v1/admin/users/search?annotatePermissionId=[redacted]&page=3&query=[redacted]&size=10",
+		call: func(ctx context.Context, client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithPermissionAnnotation(ctx, charAccessToken, 9, searchText, 3, 10)
+			return err
+		},
+	},
+}
+
+func TestExecutor_AFailedSearchCallLogsItsQueryRedacted(t *testing.T) {
+	for _, search := range userSearchCalls {
+		for _, searchText := range searchTexts {
+			t.Run(search.name+"/"+searchText, func(t *testing.T) {
+				err := search.call(context.Background(), clientOverFailingTransport(t), searchText)
+				require.Error(t, err)
+
+				require.ErrorIs(t, err, errTransportDown, "the transport's own failure is still the cause")
+
+				record := loggedAsTheConsoles500(t, err)
+				assertHoldsNoSearchText(t, record, err, searchText)
+				assertChainHoldsNoURLError(t, err)
+				assert.Contains(t, record, "failed to make request")
+				assert.Contains(t, record, "GET "+search.target, "the method, the address, the path and the query by the request record's rule")
+				assert.Contains(t, record, "connection refused", "the cause")
+			})
+		}
+	}
+}
+
+// An auth server that accepted the connection and stopped answering: the deadline the call carries
+// passes. The search text is only in the URL, and the cause is still a passed deadline.
+func TestExecutor_ASearchCallWhoseDeadlinePassesLogsItsQueryRedacted(t *testing.T) {
+	released := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-released
+	}))
+	t.Cleanup(func() {
+		close(released)
+		server.Close()
+	})
+	client := NewAuthServerClient(server.URL, nil, nil)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, _, err := client.SearchUsersPaginated(ctx, charAccessToken, "ana.souza@example.com", 3, 10)
+	require.Error(t, err)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded, "got %v", err)
+	record := loggedAsTheConsoles500(t, err)
+	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
+	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/search?page=3&query=[redacted]&size=10")
+	assert.Contains(t, record, "context deadline exceeded")
+}
+
+// An administrator who navigates away cancels the call. The cause is still a cancellation.
+func TestExecutor_ACancelledSearchCallLogsItsQueryRedacted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _, err := NewAuthServerClient("http://auth.example.com", nil, nil).
+		SearchUsersPaginated(ctx, charAccessToken, "Ana Souza", 3, 10)
+	require.Error(t, err)
+
+	require.ErrorIs(t, err, context.Canceled, "got %v", err)
+	record := loggedAsTheConsoles500(t, err)
+	assertHoldsNoSearchText(t, record, err, "Ana Souza")
+	assertChainHoldsNoURLError(t, err)
+	assert.Contains(t, record, "GET http://auth.example.com/api/v1/admin/users/search?page=3&query=[redacted]&size=10")
+}
+
+// A redirect the console refuses is a call that got no answer it reads. The code that matches on
+// the refusal still finds it.
+func TestExecutor_ARefusedRedirectOfASearchCallLogsItsQueryRedacted(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://auth.example.com:8443/elsewhere")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	client := NewAuthServerClient(server.URL, nil, nil)
+
+	_, _, err := client.SearchUsersWithPermissionAnnotation(context.Background(), charAccessToken, 9, "ana.souza@example.com", 3, 10)
+	require.Error(t, err)
+
+	var refused *noredirect.Error
+	require.ErrorAs(t, err, &refused, "the refusal is still matched")
+	assert.Equal(t, http.StatusFound, refused.StatusCode)
+	record := loggedAsTheConsoles500(t, err)
+	assertHoldsNoSearchText(t, record, err, "ana.souza@example.com")
+	assertChainHoldsNoURLError(t, err)
+	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/search?annotatePermissionId=[redacted]&page=3&query=[redacted]&size=10")
+	assert.Contains(t, record, "GOIABADA_AUTHSERVER_INTERNALBASEURL", "the refusal's own sentence is the cause")
+}
+
+// The pass-through path, a user's export, fails the same way. Its query is empty, so its address
+// and path are logged as they are, and the chain holds no *url.Error.
+func TestExecutor_AFailedPassThroughCallLogsItsTargetWithoutTheStandardLibrarysError(t *testing.T) {
+	_, err := clientOverFailingTransport(t).GetUserExport(context.Background(), charAccessToken, 42)
+	require.Error(t, err)
+
+	require.ErrorIs(t, err, errTransportDown, "the transport's own failure is still the cause")
+	record := loggedAsTheConsoles500(t, err)
+	assertChainHoldsNoURLError(t, err)
+	assert.Contains(t, record, "failed to make request: GET http://auth.example.com/api/v1/admin/users/42/export: ")
+	assert.Contains(t, record, "connection refused")
+}
+
+func TestExecutor_APassThroughCallWhoseDeadlinePassesIsStillADeadline(t *testing.T) {
+	released := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-released
+	}))
+	t.Cleanup(func() {
+		close(released)
+		server.Close()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := NewAuthServerClient(server.URL, nil, nil).GetUserExport(ctx, charAccessToken, 42)
+	require.Error(t, err)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded, "got %v", err)
+	record := loggedAsTheConsoles500(t, err)
+	assertChainHoldsNoURLError(t, err)
+	assert.Contains(t, record, "GET "+server.URL+"/api/v1/admin/users/42/export: ")
+}
+
+// unparsableBaseURL is an auth server address with a typo, which does not parse as a URL: the
+// bracket of an IPv6 host never closes.
+const unparsableBaseURL = "http://[fd00::a1b2:9091"
+
+// A request that cannot be built, because the configured address does not parse, logs what failed,
+// the method and the parse's cause, and no part of the URL's text: neither the address, nor the
+// path, nor the query (#913 decision 4).
+func TestExecutor_ACallThatCannotBeBuiltLogsNoneOfItsURL(t *testing.T) {
+	type unbuildable struct {
+		name string
+		// searchText is the text the call sends, and empty for a call that sends none.
+		searchText string
+		call       func(client *AuthServerClient, searchText string) error
+	}
+	calls := []unbuildable{
+		{"the users list", "ana.souza@example.com", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersPaginated(context.Background(), charAccessToken, searchText, 3, 10)
+			return err
+		}},
+		{"a group's add members search", "Ana Souza", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithGroupAnnotation(context.Background(), charAccessToken, searchText, 7, 3, 10)
+			return err
+		}},
+		{"a permission's users search", "ana.souza@example.com", func(client *AuthServerClient, searchText string) error {
+			_, _, err := client.SearchUsersWithPermissionAnnotation(context.Background(), charAccessToken, 9, searchText, 3, 10)
+			return err
+		}},
+		{"a user's export, passed through", "", func(client *AuthServerClient, _ string) error {
+			_, err := client.GetUserExport(context.Background(), charAccessToken, 42)
+			return err
+		}},
+	}
+
+	for _, unbuilt := range calls {
+		t.Run(unbuilt.name, func(t *testing.T) {
+			err := unbuilt.call(NewAuthServerClient(unparsableBaseURL, nil, nil), unbuilt.searchText)
+			require.Error(t, err)
+
+			record := loggedAsTheConsoles500(t, err)
+			if unbuilt.searchText != "" {
+				assertHoldsNoSearchText(t, record, err, unbuilt.searchText)
+			}
+			assertChainHoldsNoURLError(t, err)
+			assert.Contains(t, record, "failed to create request: GET: missing ']' in host",
+				"what failed, the method and the parse's cause")
+			for _, part := range []string{"fd00", "a1b2", "9091", "api/v1", "users/search", "/export", "page=", "query=", "size=", "annotate"} {
+				assert.NotContains(t, record, part, "the record holds part of the URL's text")
+				for _, link := range chainOf(err) {
+					assert.NotContains(t, link.Error(), part, "an error in the chain holds part of the URL's text")
+				}
+			}
 		})
 	}
 }

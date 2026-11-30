@@ -120,6 +120,25 @@ test("a code is refused when missing, unknown, redeemed by another client, or wi
   await signIn.context.close();
 });
 
+// Section 4.1.3 authenticates the client before it verifies the code: with an unknown code, a wrong
+// secret is answered invalid_client, by Basic and in the body, and only the right one learns the code
+// is invalid.
+test("with an unknown code, a wrong secret is invalid_client and the right one invalid_grant", async ({ page, clients, request }) => {
+  const { client, secret } = await browserSignInClient(page, clients);
+  const { verifier } = codeRequest(client.identifier);
+  const unknown = { code: "not-a-code-this-server-issued", verifier, redirectUri: testRedirectUri };
+
+  expectInvalidClient(
+    await postToken(request, redemption(unknown), { headers: { Authorization: basicAuth(client.identifier, `${secret}x`) } }),
+    { viaBasic: true },
+  );
+  expectInvalidClient(await postToken(request, { ...redemption(unknown), client_id: client.identifier, client_secret: `${secret}x` }), {
+    viaBasic: false,
+  });
+  expectTokenError(await postToken(request, redemption(unknown), { headers: { Authorization: basicAuth(client.identifier, secret) } }), "invalid_grant");
+  expectTokenError(await postToken(request, { ...redemption(unknown), client_id: client.identifier, client_secret: secret }), "invalid_grant");
+});
+
 test("the token request must name the redirect URI the code was issued for", async ({ page, browser, clients, users, request }) => {
   const user = await users.create();
   const { client, secret } = await browserSignInClient(page, clients);
