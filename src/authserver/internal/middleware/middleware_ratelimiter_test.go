@@ -3300,8 +3300,8 @@ func TestLimitDCR_PerIP(t *testing.T) {
 // ran, and the response.
 //
 // failed is what the token handler found when it checked the credential: HandleTokenPost
-// calls RecordCredentialFailure only where ValidateTokenRequest answered invalid_grant for a
-// password grant. A case that drives requests without it spends no tier at all, ropc_ip
+// calls RecordCredentialFailure only where ValidateTokenRequest refused a wrong guess for a
+// password grant (protocolvalidation.WrongCredentialsError). A case that drives requests without it spends no tier at all, ropc_ip
 // included, whatever it says it is measuring (#219, #564).
 func runROPC(m *RateLimiter, grantType, username, clientID, ip string,
 	failed bool) (int, bool, *httptest.ResponseRecorder) {
