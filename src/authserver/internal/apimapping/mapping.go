@@ -546,6 +546,7 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		RememberConsent:                         client.RememberConsent,
 		BackchannelLogoutURI:                    client.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:        client.BackchannelLogoutSessionRequired,
+		BackchannelLogoutURIProblems:            backchannelLogoutURIProblems(ctx, client),
 		DPoPBoundAccessTokens:                   client.DPoPBoundAccessTokens,
 		CreatedViaDCR:                           client.CreatedViaDCR,
 		AdministrativeScopesAllowed:             client.MayRequestAdministrativeScopes(),

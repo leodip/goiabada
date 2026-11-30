@@ -318,6 +318,7 @@ const (
 	ErrCodeClientBackchannelLogoutNoSignInFlow            = "handler.client_backchannel_logout.no_sign_in_flow"
 	ErrCodeClientBackchannelLogoutURITooLong              = "handler.client_backchannel_logout.uri_too_long"             // Args: {"length": int, "max": int, "prefix": string}
 	ErrCodeClientBackchannelLogoutURIInvalid              = "handler.client_backchannel_logout.uri_invalid"              // Args: {"uri": string}
+	ErrCodeClientBackchannelLogoutURIInvalidSyntax        = "handler.client_backchannel_logout.uri_invalid_syntax"       // No URI arg (#712 decision 10)
 	ErrCodeClientBackchannelLogoutURISchemeInvalid        = "handler.client_backchannel_logout.uri_scheme_invalid"       // Args: {"uri": string}
 	ErrCodeClientBackchannelLogoutURIUserinfo             = "handler.client_backchannel_logout.uri_userinfo"             // Args: {"uri": string}
 	ErrCodeClientBackchannelLogoutURIHTTPPublicClient     = "handler.client_backchannel_logout.uri_http_public_client"   // Args: {"uri": string}

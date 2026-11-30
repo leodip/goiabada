@@ -18,15 +18,29 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// The two ways the row read under the client's lock refuses a save the earlier read let through.
+// The three ways the row read under the client's lock refuses a save the earlier read let through.
 var (
 	// errBackchannelLogoutHTTPNotAllowed is an http URI on a client that may no longer have one: one
 	// made public since it was loaded.
 	errBackchannelLogoutHTTPNotAllowed = errors.New("an http back-channel logout URI on a client that may not have one")
+	// errBackchannelLogoutURIInvalidSyntax is a rule-breaking URI that matched the client's stored
+	// row when loaded, but no longer matches the row read under the lock because another save
+	// corrected or cleared it (#712 decision 9).
+	errBackchannelLogoutURIInvalidSyntax = errors.New("a back-channel logout URI breaking RFC 3986 syntax after the stored row changed")
 	// errBackchannelLogoutURICeiling is a save below authserver:manage that, compared with the row,
 	// sets the URI or changes it: another save changed the URI since this one's caller loaded it.
 	errBackchannelLogoutURICeiling = errors.New("a back-channel logout URI change reserved to authserver:manage")
 )
+
+// resolveBackchannelLogoutURI decides the URI a save writes and whether it matched the stored row
+// verbatim before trimming (#712 decisions 9 and 20). A value equal to stored is kept byte for
+// byte and skips the RFC 3986 syntax check; any other value is trimmed as usual.
+func resolveBackchannelLogoutURI(rawURI, stored string) (uri string, unchanged bool) {
+	if rawURI == stored {
+		return rawURI, true
+	}
+	return strings.TrimSpace(rawURI), false
+}
 
 // HandleClientBackchannelLogoutPut - PUT /api/v1/admin/clients/{id}/backchannel-logout
 //
@@ -38,9 +52,12 @@ var (
 // it. A URI follows decision 6's rule, urlmatch.CheckBackchannelLogoutURI: https on any client,
 // http only on a confidential one an administrator created (urlmatch.BackchannelLogoutHTTPAllowed),
 // the same rule the sender holds a stored URI to, decided again on the row read under the client's
-// lock, as the other client saves decide what they preserve. A URI is refused for a
-// client with neither the authorization code nor the implicit flow, as the sign-out redirect URIs
-// are: such a client signs nobody in, so no session it is on can end.
+// lock, as the other client saves decide what they preserve. Beside it, a newly set or changed URI
+// must also be valid RFC 3986 absolute-URI syntax (#712 decision 9): a save sending the stored URI
+// back verbatim skips the RFC 3986 check and keeps the value byte for byte, judged again against
+// the row read under the lock and against the value as sent before trimming (#712 decisions 9 and
+// 20). A URI is refused for a client with neither the authorization code nor the implicit flow, as
+// the sign-out redirect URIs are: such a client signs nobody in, so no session it is on can end.
 //
 // Only an authserver:manage token sets a URI or changes the stored one, since an administrator's URI
 // reaches any address the auth server can (#784 decision 15); clearing it, or changing the flag
@@ -87,7 +104,8 @@ func HandleClientBackchannelLogoutPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, nil))
 			return
 		}
-		uri := strings.TrimSpace(*req.BackchannelLogoutURI)
+		rawURI := *req.BackchannelLogoutURI
+		uri, unchanged := resolveBackchannelLogoutURI(rawURI, client.BackchannelLogoutURI)
 		sessionRequired := *req.BackchannelLogoutSessionRequired
 
 		if uri != "" {
@@ -100,7 +118,7 @@ func HandleClientBackchannelLogoutPut(
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutNoSignInFlow, nil))
 				return
 			}
-			if refusal := backchannelLogoutURIRefusal(uri, client); refusal != nil {
+			if refusal := backchannelLogoutURIRefusal(uri, client, unchanged); refusal != nil {
 				writeValidationError(w, r, refusal)
 				return
 			}
@@ -121,12 +139,13 @@ func HandleClientBackchannelLogoutPut(
 		// fixed values, and nothing reaches the response from inside it (#301).
 		var saved *record.Client
 		// httpRefusal is the refusal of an http URI the row under the lock no longer allows, and
-		// refusedRow the row the ceiling refused under the lock, each assigned by the attempt that
-		// returned its error.
+		// refusedRow/refusedURI the row and resolved URI the ceiling refused under the lock, each
+		// assigned by the attempt that returned its error.
 		var httpRefusal *i18n.LocalizedError
 		var refusedRow *record.Client
+		var refusedURI string
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			httpRefusal, refusedRow = nil, nil
+			httpRefusal, refusedRow, refusedURI = nil, nil, ""
 			if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
 				return acquireErr
 			}
@@ -137,18 +156,23 @@ func HandleClientBackchannelLogoutPut(
 			if current == nil {
 				return errs.New("client no longer exists")
 			}
-			if uri != "" && urlmatch.CheckBackchannelLogoutURI(uri, urlmatch.BackchannelLogoutHTTPAllowed(current.IsPublic, current.CreatedViaDCR)) == urlmatch.BackchannelLogoutURIPlainHTTP {
-				httpRefusal = backchannelLogoutHTTPRefusal(uri, current)
+			uriUnderLock, unchangedUnderLock := resolveBackchannelLogoutURI(rawURI, current.BackchannelLogoutURI)
+			if uriUnderLock != "" && urlmatch.CheckBackchannelLogoutURI(uriUnderLock, urlmatch.BackchannelLogoutHTTPAllowed(current.IsPublic, current.CreatedViaDCR)) == urlmatch.BackchannelLogoutURIPlainHTTP {
+				httpRefusal = backchannelLogoutHTTPRefusal(uriUnderLock, current)
 				return errBackchannelLogoutHTTPNotAllowed
 			}
-			if !holdsManage && backchannelLogoutURIChangeReserved(current.BackchannelLogoutURI, uri) {
+			if uriUnderLock != "" && !unchangedUnderLock && !urlmatch.IsRFC3986AbsoluteURI(uriUnderLock) {
+				return errBackchannelLogoutURIInvalidSyntax
+			}
+			if !holdsManage && backchannelLogoutURIChangeReserved(current.BackchannelLogoutURI, uriUnderLock) {
 				refusedRow = current
+				refusedURI = uriUnderLock
 				return errBackchannelLogoutURICeiling
 			}
-			if setErr := database.SetClientBackchannelLogout(r.Context(), tx, client.ID, uri, sessionRequired); setErr != nil {
+			if setErr := database.SetClientBackchannelLogout(r.Context(), tx, client.ID, uriUnderLock, sessionRequired); setErr != nil {
 				return setErr
 			}
-			current.BackchannelLogoutURI = uri
+			current.BackchannelLogoutURI = uriUnderLock
 			current.BackchannelLogoutSessionRequired = sessionRequired
 			saved = current
 			return nil
@@ -157,10 +181,13 @@ func HandleClientBackchannelLogoutPut(
 		case errors.Is(err, errBackchannelLogoutHTTPNotAllowed):
 			writeValidationError(w, r, httpRefusal)
 			return
+		case errors.Is(err, errBackchannelLogoutURIInvalidSyntax):
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIInvalidSyntax, nil))
+			return
 		case errors.Is(err, errBackchannelLogoutURICeiling):
 			// The same ceiling as before the transaction, judging the row read under the lock, so the
 			// same refusal and record, written now that the transaction has rolled back.
-			if !backchannelLogoutURICeilingAllows(w, r, auditLogger, refusedRow, uri) {
+			if !backchannelLogoutURICeilingAllows(w, r, auditLogger, refusedRow, refusedURI) {
 				return
 			}
 			writeInternalServerError(w, r, errs.New("the back-channel logout URI ceiling refused under the client's row and allowed after it"), "client_id", client.ID)
@@ -195,10 +222,14 @@ func HandleClientBackchannelLogoutPut(
 }
 
 // backchannelLogoutURIRefusal is the admin API's refusal of a back-channel logout URI that breaks
-// decision 6's rule for client, in the request's language, or nil for one it admits.
-func backchannelLogoutURIRefusal(uri string, client *record.Client) *i18n.LocalizedError {
+// decision 6's rule for client, or (when not carried back unchanged) RFC 3986 absolute-URI syntax
+// (#712 decisions 9 and 10), in the request's language, or nil for one it admits.
+func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bool) *i18n.LocalizedError {
 	switch urlmatch.CheckBackchannelLogoutURI(uri, urlmatch.BackchannelLogoutHTTPAllowed(client.IsPublic, client.CreatedViaDCR)) {
 	case urlmatch.BackchannelLogoutURIAcceptable:
+		if !unchanged && !urlmatch.IsRFC3986AbsoluteURI(uri) {
+			return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIInvalidSyntax, nil)
+		}
 		return nil
 	case urlmatch.BackchannelLogoutURITooLong:
 		// The message names the value by its beginning rather than echoing the whole body back.

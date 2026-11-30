@@ -2421,6 +2421,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI는 PKCE를 사용하는 authorization code 플로 또는 implicit flow로 사용자를 로그인시키는 client에서 사용하는데, 이 client에서는 둘 다 사용하지 않습니다."
 "handler.client_backchannel_logout.uri_too_long" = "back-channel logout URI가 너무 깁니다({{.length}}바이트, 최대 {{.max}}바이트): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_invalid" = "back-channel logout URI는 호스트를 지정하는 절대 URI여야 하며, 프래그먼트가 없고, 퍼센트 이스케이프가 올바른 형식이어야 하고, 공백이나 URI에 쓸 수 없는 문자가 없어야 합니다: {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "back-channel logout URI는 올바른 RFC 3986 구문이어야 합니다(공백, 비-ASCII 문자 및 IPv6 주소 밖의 대괄호는 퍼센트 인코딩하세요)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "back-channel logout URI는 https 또는 http를 사용해야 합니다: {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "back-channel logout URI에는 사용자 이름이나 비밀번호를 포함할 수 없습니다: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "공개 client의 back-channel logout URI는 https를 사용해야 합니다. 일반 http는 관리자가 만든 기밀 client에서만 사용할 수 있습니다: {{.uri}}"

@@ -277,6 +277,7 @@ cause, each a whole sentence.
 | `handler.client_backchannel_logout.no_sign_in_flow` | (none) | A back-channel logout URI is used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client. |
 | `handler.client_backchannel_logout.uri_too_long` | `length` (int), `max` (int), `prefix` (string) | Back-channel logout URI is too long ({{.length}} bytes, the maximum is {{.max}}): {{.prefix}}... |
 | `handler.client_backchannel_logout.uri_invalid` | `uri` (string) | Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: {{.uri}} |
+| `handler.client_backchannel_logout.uri_invalid_syntax` | (none) | Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 | `handler.client_backchannel_logout.uri_scheme_invalid` | `uri` (string) | Back-channel logout URI must use https or http: {{.uri}} |
 | `handler.client_backchannel_logout.uri_userinfo` | `uri` (string) | Back-channel logout URI must not carry a user name or password: {{.uri}} |
 | `handler.client_backchannel_logout.uri_http_public_client` | `uri` (string) | Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created: {{.uri}} |

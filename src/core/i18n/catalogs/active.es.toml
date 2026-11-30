@@ -2398,6 +2398,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "La URI de cierre de sesión back-channel la usan los clientes que inician sesión con el flujo de código de autorización con PKCE o con el flujo implícito, y ninguno está activado para este cliente."
 "handler.client_backchannel_logout.uri_too_long" = "La URI de cierre de sesión back-channel es demasiado larga ({{.length}} bytes, el máximo es {{.max}}): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_invalid" = "La URI de cierre de sesión back-channel debe ser una URI absoluta que nombre un host, sin fragmento, con escapes de porcentaje bien formados y sin espacios ni caracteres que una URI excluye: {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "La URI de cierre de sesión back-channel debe tener una sintaxis RFC 3986 válida (codifica con porcentaje los espacios, los caracteres no ASCII y los corchetes fuera de una dirección IPv6)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "La URI de cierre de sesión back-channel debe usar https o http: {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "La URI de cierre de sesión back-channel no puede llevar un nombre de usuario ni una contraseña: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "La URI de cierre de sesión back-channel debe usar https en un cliente público. http sin cifrar solo se admite en un cliente confidencial creado por un administrador: {{.uri}}"

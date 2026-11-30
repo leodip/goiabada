@@ -53,7 +53,9 @@ const uriExcludedChars = "<>\"{}|\\^` "
 // loopback exception: the rule is about the client, not the host.
 //
 // The rule is checked when a URI is stored and again before each delivery, so a URI stored before a
-// client changed type is not sent to.
+// client changed type is not sent to. The intakes (the admin API and dynamic client registration)
+// also check IsRFC3986AbsoluteURI beside this rule after it accepts a URI, while deliveries keep
+// this rule alone so stored rows keep receiving logout tokens (#712 decision 9).
 func CheckBackchannelLogoutURI(uri string, allowHTTP bool) BackchannelLogoutURIProblem {
 	// Before the parse, so an overlong value is never parsed.
 	if len(uri) > BackchannelLogoutURIMaxBytes {

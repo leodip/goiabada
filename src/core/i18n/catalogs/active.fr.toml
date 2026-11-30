@@ -2394,6 +2394,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "Une URI de déconnexion back-channel sert aux clients qui connectent les utilisateurs par le flux de code d’autorisation avec PKCE ou par le flux implicite. Aucun de ces flux n’est activé pour ce client."
 "handler.client_backchannel_logout.uri_too_long" = "L’URI de déconnexion back-channel est trop longue ({{.length}} octets, le maximum est {{.max}}) : {{.prefix}}..."
 "handler.client_backchannel_logout.uri_invalid" = "L’URI de déconnexion back-channel doit être une URI absolue qui nomme un hôte, sans fragment, avec des échappements en pourcentage bien formés et sans espaces ni caractères qu’une URI exclut : {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "L’URI de déconnexion back-channel doit respecter la syntaxe RFC 3986 (encodez en pourcentage les espaces, les caractères non ASCII et les crochets en dehors d’une adresse IPv6)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "L’URI de déconnexion back-channel doit utiliser https ou http : {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "L’URI de déconnexion back-channel ne doit contenir ni nom d’utilisateur ni mot de passe : {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "L’URI de déconnexion back-channel doit utiliser https sur un client public. Le http simple n’est permis que sur un client confidentiel créé par un administrateur : {{.uri}}"

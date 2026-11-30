@@ -182,6 +182,10 @@ func TestAPIClientBackchannelLogoutPut_TheURIRules(t *testing.T) {
 			"Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: https://app.example.com/bcl?x=%zz"},
 		{"an excluded character", confidential, "https://app.example.com/<b>", "uri_invalid",
 			"Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: https://app.example.com/<b>"},
+		{"brackets in path (RFC 3986 syntax)", confidential, "https://app.example.com/bcl[bad]", "uri_invalid_syntax",
+			"Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."},
+		{"non-ASCII in path (RFC 3986 syntax)", confidential, "https://app.example.com/bcl/你好", "uri_invalid_syntax",
+			"Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."},
 		{"2049 bytes", confidential, overlong, "uri_too_long",
 			"Back-channel logout URI is too long (2049 bytes, the maximum is 2048): https://app.example.com/" + strings.Repeat("x", 56) + "..."},
 	}
@@ -458,4 +462,56 @@ func TestAPIClientBackchannelLogoutPut_NotFound_InvalidID_InvalidBody_Unauthoriz
 	assert.Equal(t, "INSUFFICIENT_SCOPE", body["error_code"])
 	storedURI, _ := storedBackchannelLogout(t, client.ID)
 	assert.Equal(t, "https://app.example.com/bcl", storedURI, "nothing changed")
+}
+
+// Decisions 9, 10 and 20: a stored back-channel logout URI breaking RFC 3986 (including one ending
+// in a Unicode space U+00A0) is reported in backchannelLogoutUriProblems, can be saved back
+// verbatim to toggle backchannelLogoutSessionRequired while keeping the URI byte for byte, and is
+// replaced in one save when sent corrected or trimmed.
+func TestAPIClientBackchannelLogoutPut_StoredRuleBreakingURISaveBackAndExactText(t *testing.T) {
+	const wantMsg = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
+	accessToken, _ := createAdminClientWithToken(t)
+
+	for _, tc := range []struct {
+		name      string
+		stored    string
+		corrected string
+	}{
+		{"brackets in path", "https://app.example.com/bcl[bad]", "https://app.example.com/bcl%5Bbad%5D"},
+		{"trailing U+00A0", "https://app.example.com/bcl\u00a0", "https://app.example.com/bcl"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newBackchannelLogoutClient(t, "bcl-legacy-", false, tc.stored, false)
+
+			// GET reports backchannelLogoutUriProblems with rule invalid_syntax and no URI.
+			detail := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/admin/clients/"+strconv.FormatInt(client.ID, 10), accessToken, nil)
+			defer func() { _ = detail.Body.Close() }()
+			require.Equal(t, http.StatusOK, detail.StatusCode)
+			var got api.GetClientResponse
+			require.NoError(t, json.NewDecoder(detail.Body).Decode(&got))
+			assert.Equal(t, tc.stored, got.Client.BackchannelLogoutURI)
+			assert.Equal(t, []api.URIProblemResponse{{Rule: "invalid_syntax", Message: wantMsg}}, got.Client.BackchannelLogoutURIProblems)
+
+			// Saving the stored URI verbatim toggles the flag and keeps the URI byte for byte.
+			status, body, _ := saveBackchannelLogout(t, accessToken, client.ID, backchannelLogoutBody(tc.stored, true))
+			require.Equal(t, http.StatusOK, status, body)
+			storedURI, storedRequired := storedBackchannelLogout(t, client.ID)
+			assert.Equal(t, tc.stored, storedURI, "the stored URI is kept byte for byte")
+			assert.True(t, storedRequired)
+
+			// Sending a different rule-breaking URI is refused.
+			status, body, _ = saveBackchannelLogout(t, accessToken, client.ID, backchannelLogoutBody("https://other.example.com/bcl[bad]", true))
+			assert.Equal(t, http.StatusBadRequest, status)
+			assert.Equal(t, "handler.client_backchannel_logout.uri_invalid_syntax", body["error_code"])
+
+			// Sending the corrected (or trimmed) URI replaces the row and clears the problem marker.
+			status, body, _ = saveBackchannelLogout(t, accessToken, client.ID, backchannelLogoutBody(tc.corrected, true))
+			require.Equal(t, http.StatusOK, status, body)
+			storedURI, storedRequired = storedBackchannelLogout(t, client.ID)
+			assert.Equal(t, tc.corrected, storedURI)
+			assert.True(t, storedRequired)
+			answered := body["client"].(map[string]any)
+			assert.Empty(t, answered["backchannelLogoutUriProblems"])
+		})
+	}
 }

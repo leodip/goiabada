@@ -3523,11 +3523,13 @@ paths:
         client requires the session identifier (`sid`) in every logout token. Send both fields; an
         empty `backchannelLogoutUri` clears the URI.
 
-        The URI is an absolute `https` URI that names a host, at most 2048 bytes, with no user name
-        or password and no fragment. A query is kept as sent. A confidential client an
-        administrator created may use plain `http` on any host; a public client can't, and neither
-        can a client that registered itself, whatever its type. The client needs the authorization
-        code flow or the implicit flow.
+        The URI is an absolute `https` URI in valid RFC 3986 syntax that names a host, at most 2048
+        bytes, with no user name or password and no fragment. A query is kept as sent. A
+        confidential client an administrator created may use plain `http` on any host; a public
+        client can't, and neither can a client that registered itself, whatever its type. A stored
+        URI that breaks the RFC 3986 syntax rule may be saved back unchanged when sent verbatim;
+        any other value is trimmed, so sending a stored URI without a trailing space character
+        replaces it. The client needs the authorization code flow or the implicit flow.
 
         Setting the URI, or changing the stored one, needs `authserver:manage`: another token is
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and
@@ -8696,12 +8698,13 @@ components:
           enum: [userinfo, invalid_syntax, reserved_query_parameter]
           description: >-
             The rule broken: `userinfo`, `invalid_syntax` or `reserved_query_parameter`. A sign-out
-            redirect URI entry does not emit `reserved_query_parameter`.
+            redirect URI entry does not emit `reserved_query_parameter`, and
+            `backchannelLogoutUriProblems` emits only `invalid_syntax`.
         message:
           type: string
           description: >-
             The sentence a save would refuse that URI with, in the request's language. Omits the
-            URI when the row carries a user name or password.
+            URI when the row carries a user name or password, and on `backchannelLogoutUriProblems`.
       required:
         - rule
         - message
@@ -8850,6 +8853,14 @@ components:
           description: >-
             Whether the client requires the session identifier (sid) in every logout token. Set
             through PUT /api/v1/admin/clients/{id}/backchannel-logout
+        backchannelLogoutUriProblems:
+          type: array
+          description: >-
+            Rules this client's stored back-channel logout URI breaks (`invalid_syntax`); empty when
+            the client has no back-channel logout URI, when it is valid, or when an older check
+            refuses it.
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
         dpopBoundAccessTokens:
           type: boolean
           description: >-
@@ -8964,6 +8975,7 @@ components:
         - rememberConsent
         - backchannelLogoutUri
         - backchannelLogoutSessionRequired
+        - backchannelLogoutUriProblems
         - dpopBoundAccessTokens
         - createdViaDcr
         - administrativeScopesAllowed

@@ -83,7 +83,7 @@ A self-registered client's redirect URIs follow the [rules for every client](/co
 
 ## Back-channel logout
 
-A `backchannel_logout_uri` follows the [rules for every client](/concepts/clients/#back-channel-logout), and must use `https`, whether the client is public or confidential: `http` is refused, on `127.0.0.1` and `localhost` too. The registration must also ask for the `authorization_code` grant type, since a client that signs no users in has no session to end. The auth server sends logout tokens only to a [public address](/concepts/clients/#self-registered-clients) for a self-registered client.
+A `backchannel_logout_uri` follows the [rules for every client](/concepts/clients/#back-channel-logout) — including valid RFC 3986 syntax — and must use `https`, whether the client is public or confidential: `http` is refused, on `127.0.0.1` and `localhost` too. The registration must also ask for the `authorization_code` grant type, since a client that signs no users in has no session to end. The auth server sends logout tokens only to a [public address](/concepts/clients/#self-registered-clients) for a self-registered client.
 
 ## Privacy policy and terms of service
 
@@ -157,7 +157,7 @@ Cache-Control: no-store
 | `invalid_redirect_uri` | 400 | A redirect URI is missing, malformed, carries a user name or password, uses a reserved query parameter name, is refused for this kind of client, too long, listed twice, or one too many |
 | `server_error` | 500 | The auth server couldn't save the client. Nothing was registered. |
 
-The `error_description` says what was refused, so it's worth showing to whoever is setting the app up. For a URI carrying a user name or password, it leaves the URI out.
+The `error_description` says what was refused, so it's worth showing to whoever is setting the app up. For a URI carrying a user name or password, or a `backchannel_logout_uri` that breaks RFC 3986 syntax, it leaves the URI out.
 
 With the rate limiter on, an IP address past its budget is answered `429 Too Many Requests` with `invalid_request`, "Too many requests. Please wait and try again later."
 

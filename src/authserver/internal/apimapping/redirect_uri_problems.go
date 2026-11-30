@@ -5,6 +5,7 @@ import (
 	"net/url"
 
 	"github.com/leodip/goiabada/authserver/internal/errcode"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
@@ -74,5 +75,31 @@ func redirectURIProblemMessage(ctx context.Context, uri string, list urlmatch.Re
 		return i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIReservedQueryParameter, map[string]any{"uri": uri, "parameter": problem.Parameter}).Localize(ctx)
 	default:
 		return ""
+	}
+}
+
+// backchannelLogoutURIProblems reports whether a client's stored back-channel logout URI breaks
+// RFC 3986 section 4.3 absolute-URI syntax (#712 decisions 9 and 10).
+//
+// As with redirectURIProblems, a stored URI is first held to the older check
+// (urlmatch.CheckBackchannelLogoutURI): one that fails it already receives no logout tokens and
+// already blocks the save by its older code, so it gets []. Always returns a non-nil slice so the
+// JSON wire representation is [] when empty, never null.
+func backchannelLogoutURIProblems(ctx context.Context, client *record.Client) []api.URIProblemResponse {
+	if client.BackchannelLogoutURI == "" {
+		return []api.URIProblemResponse{}
+	}
+	allowHTTP := urlmatch.BackchannelLogoutHTTPAllowed(client.IsPublic, client.CreatedViaDCR)
+	if urlmatch.CheckBackchannelLogoutURI(client.BackchannelLogoutURI, allowHTTP) != urlmatch.BackchannelLogoutURIAcceptable {
+		return []api.URIProblemResponse{}
+	}
+	if urlmatch.IsRFC3986AbsoluteURI(client.BackchannelLogoutURI) {
+		return []api.URIProblemResponse{}
+	}
+	return []api.URIProblemResponse{
+		{
+			Rule:    string(urlmatch.RedirectURIRuleInvalidSyntax),
+			Message: i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIInvalidSyntax, nil).Localize(ctx),
+		},
 	}
 }

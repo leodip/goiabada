@@ -136,10 +136,12 @@ func TestHandleBackchannelLogoutGet_ResolvesTheSignInFlows(t *testing.T) {
 	}
 }
 
-// A save sends both settings to the auth server's own route: the URI as typed, trimmed, an emptied
-// field as empty, which clears it, and the checkbox on only for its own value in the body. A browser
-// submits an unticked checkbox as nothing, and a value in the query is no submission of this form.
-// The tab is then drawn again from the redirect, saying it was saved.
+// A save sends both settings to the auth server's own route: the URI as typed, untrimmed (so a
+// stored URI ending in a space character such as U+00A0 can be carried back unchanged; the auth
+// server trims any changed value, #712 decision 20), an emptied field as empty, which clears it,
+// and the checkbox on only for its own value in the body. A browser submits an unticked checkbox
+// as nothing, and a value in the query is no submission of this form. The tab is then drawn again
+// from the redirect, saying it was saved.
 func TestHandleBackchannelLogoutPost_SendsBothSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
@@ -148,9 +150,12 @@ func TestHandleBackchannelLogoutPost_SendsBothSettings(t *testing.T) {
 		wantURI             string
 		wantSessionRequired bool
 	}{
-		{name: "a URI requiring the session identifier",
+		{name: "a URI with surrounding spaces is sent untrimmed",
 			form:    url.Values{"backchannelLogoutUri": {"  https://app.example.com/backchannel-logout?tenant=a  "}, "backchannelLogoutSessionRequired": {"on"}},
-			wantURI: "https://app.example.com/backchannel-logout?tenant=a", wantSessionRequired: true},
+			wantURI: "  https://app.example.com/backchannel-logout?tenant=a  ", wantSessionRequired: true},
+		{name: "a URI with a trailing U+00A0 is sent untrimmed",
+			form:    url.Values{"backchannelLogoutUri": {"https://app.example.com/backchannel-logout\u00a0"}, "backchannelLogoutSessionRequired": {"on"}},
+			wantURI: "https://app.example.com/backchannel-logout\u00a0", wantSessionRequired: true},
 		{name: "a URI, the checkbox unticked",
 			form:    url.Values{"backchannelLogoutUri": {"http://app:3000/backchannel-logout"}},
 			wantURI: "http://app:3000/backchannel-logout"},
@@ -203,6 +208,7 @@ func TestHandleBackchannelLogoutPost_ARefusalMarksItsField(t *testing.T) {
 		status int
 	}{
 		{"an invalid URI", "handler.client_backchannel_logout.uri_invalid", http.StatusBadRequest},
+		{"a URI breaking RFC 3986 syntax", "handler.client_backchannel_logout.uri_invalid_syntax", http.StatusBadRequest},
 		{"a scheme other than http or https", "handler.client_backchannel_logout.uri_scheme_invalid", http.StatusBadRequest},
 		{"a user name in the URI", "handler.client_backchannel_logout.uri_userinfo", http.StatusBadRequest},
 		{"http on a public client", "handler.client_backchannel_logout.uri_http_public_client", http.StatusBadRequest},

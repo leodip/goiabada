@@ -388,12 +388,13 @@ func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationReques
 // Connect Back-Channel Logout 1.0 section 2.2 as #784 decision 6 settles it for a self-registered
 // client, urlmatch.CheckBackchannelLogoutURI with no http: https only, whatever the client type,
 // since nobody has vetted the client and an anonymous registrant may not ask for the token in the
-// clear. It is refused too on a registration with no authorization_code grant, the only flow a
-// registration can ask for that signs users in, as the admin API refuses it on a client with no
-// such flow: such a client has no session to end. An empty URI is no URI.
+// clear. Beside it and after it, the URI must also be valid RFC 3986 absolute-URI syntax (#712
+// decisions 9 and 10). It is refused too on a registration with no authorization_code grant, the
+// only flow a registration can ask for that signs users in, as the admin API refuses it on a client
+// with no such flow: such a client has no session to end. An empty URI is no URI.
 //
-// Each description names the field. A URI carrying a user name or password is not repeated, since
-// the refusal is also logged.
+// Each description names the field. A URI carrying a user name or password, or breaking RFC 3986
+// syntax, is not repeated.
 func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) error {
 	uri := req.BackchannelLogoutURI
 	if uri == "" {
@@ -409,6 +410,11 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 		return errs.Errorf("backchannel_logout_uri cannot carry a user name or password")
 	default:
 		return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes: %s", uri)
+	}
+	// RFC 3986 section 4.3 absolute-URI syntax, checked beside CheckBackchannelLogoutURI and after
+	// it so older rules keep their refusals, and without repeating the URI (#712 decisions 9 and 10).
+	if !urlmatch.IsRFC3986AbsoluteURI(uri) {
+		return errs.Errorf("backchannel_logout_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)")
 	}
 	if !containsGrantType(req.GrantTypes, oidc.GrantTypeAuthorizationCode) {
 		return errs.Errorf("backchannel_logout_uri needs the authorization_code grant type: a client that signs no users in has no session to end")

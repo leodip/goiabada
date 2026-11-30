@@ -843,5 +843,13 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
 			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
 		},
+		{
+			name:       "a URI breaking RFC 3986 syntax",
+			serve:      saveURI(codeFlow(), "https://example.com/bcl[bad]"),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_backchannel_logout.uri_invalid_syntax",
+			english:    "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
+			portuguese: "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+		},
 	})
 }

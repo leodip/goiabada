@@ -33,9 +33,11 @@ type wireURIEntry struct {
 }
 
 type wireClientWithURIs struct {
-	ID                     int64          `json:"id"`
-	RedirectURIs           []wireURIEntry `json:"redirectURIs"`
-	PostLogoutRedirectURIs []wireURIEntry `json:"postLogoutRedirectURIs"`
+	ID                           int64           `json:"id"`
+	BackchannelLogoutURI         string          `json:"backchannelLogoutUri"`
+	BackchannelLogoutURIProblems json.RawMessage `json:"backchannelLogoutUriProblems"`
+	RedirectURIs                 []wireURIEntry  `json:"redirectURIs"`
+	PostLogoutRedirectURIs       []wireURIEntry  `json:"postLogoutRedirectURIs"`
 }
 
 func decodeWireProblems(t *testing.T, raw json.RawMessage) []wireURIProblem {
@@ -367,4 +369,149 @@ func TestHandleClientUpdates_ReturnURIProblemsInCallerLanguage(t *testing.T) {
 	}, decodeWireProblems(t, body.Client.RedirectURIs[0].Problems))
 	require.Len(t, body.Client.PostLogoutRedirectURIs, 1)
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[0].Problems))
+	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.BackchannelLogoutURIProblems))
+}
+
+// TestHandleClientGet_BackchannelLogoutURIProblems pins backchannelLogoutUriProblems on
+// GET /api/v1/admin/clients/{id}: always present ([] when absent, valid, or refused by an older
+// rule), reports invalid_syntax with no URI in the message, and follows the caller's language
+// (#712 decision 10).
+func TestHandleClientGet_BackchannelLogoutURIProblems(t *testing.T) {
+	const (
+		englishMsg    = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
+		portugueseMsg = "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6)."
+	)
+
+	cases := []struct {
+		name     string
+		client   *record.Client
+		lang     string
+		expected []wireURIProblem
+	}{
+		{
+			name:     "no URI",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:     "valid https URI",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example/bcl"},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:     "valid http URI on confidential non-DCR client",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "http://app.internal/bcl"},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:   "brackets in path reports invalid_syntax without repeating URI",
+			client: &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example/bcl[bad]"},
+			expected: []wireURIProblem{
+				{Rule: "invalid_syntax", Message: englishMsg},
+			},
+		},
+		{
+			name:   "trailing U+00A0 reports invalid_syntax",
+			client: &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example/bcl\u00a0"},
+			expected: []wireURIProblem{
+				{Rule: "invalid_syntax", Message: englishMsg},
+			},
+		},
+		{
+			name:   "http URI with brackets on confidential non-DCR client reports invalid_syntax",
+			client: &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "http://app.internal/bcl[bad]"},
+			expected: []wireURIProblem{
+				{Rule: "invalid_syntax", Message: englishMsg},
+			},
+		},
+		{
+			name:   "localized in caller language",
+			client: &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example/bcl[bad]"},
+			lang:   "pt-BR",
+			expected: []wireURIProblem{
+				{Rule: "invalid_syntax", Message: portugueseMsg},
+			},
+		},
+		{
+			name:     "plain http on public client is refused by older rule and gets []",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", IsPublic: true, AuthorizationCodeEnabled: true, BackchannelLogoutURI: "http://app.internal/bcl[bad]"},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:     "plain http on self-registered client is refused by older rule and gets []",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", CreatedViaDCR: true, AuthorizationCodeEnabled: true, BackchannelLogoutURI: "http://app.internal/bcl[bad]"},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:     "userinfo is refused by older rule and gets []",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://user:pw@app.example/bcl[bad]"},
+			expected: []wireURIProblem{},
+		},
+		{
+			name:     "fragment is refused by older rule and gets []",
+			client:   &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example/bcl#frag"},
+			expected: []wireURIProblem{},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(tc.client, nil).Once()
+			stubClientLists(database, []record.RedirectURI{}, []record.PostLogoutRedirectURI{})
+
+			rr := httptest.NewRecorder()
+			req := clientRefusalRequest(http.MethodGet, "/api/v1/admin/clients/7", "", tc.lang)
+			HandleClientGet(database).ServeHTTP(rr, req)
+			require.Equal(t, http.StatusOK, rr.Code)
+
+			var body struct {
+				Client wireClientWithURIs `json:"client"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			problems := decodeWireProblems(t, body.Client.BackchannelLogoutURIProblems)
+			assert.Equal(t, tc.expected, problems)
+			for _, p := range problems {
+				assert.NotContains(t, p.Message, tc.client.BackchannelLogoutURI)
+				assert.NotContains(t, p.Message, "app.example")
+				assert.NotContains(t, p.Message, "app.internal")
+			}
+		})
+	}
+}
+
+// TestHandleClientsGet_IncludesBackchannelLogoutURIProblems pins that the list of clients carries
+// backchannelLogoutUriProblems on every client in the caller's language (#712 decision 10).
+func TestHandleClientsGet_IncludesBackchannelLogoutURIProblems(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	clients := []record.Client{
+		{ID: 1, ClientIdentifier: "clean-app", BackchannelLogoutURI: "https://clean.example/bcl"},
+		{ID: 2, ClientIdentifier: "legacy-app", BackchannelLogoutURI: "https://legacy.example/bcl[bad]"},
+	}
+	database.On("GetAllClients", mock.Anything, (*sql.Tx)(nil)).Return(clients, nil).Once()
+	for _, id := range []int64{1, 2} {
+		clientID := id
+		database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
+		database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
+		database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
+	}
+
+	rr := httptest.NewRecorder()
+	req := inRequestLanguage(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients", nil), "pt-BR")
+	HandleClientsGet(database).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code)
+
+	var body struct {
+		Clients []wireClientWithURIs `json:"clients"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Len(t, body.Clients, 2)
+
+	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Clients[0].BackchannelLogoutURIProblems))
+	assert.Equal(t, []wireURIProblem{
+		{
+			Rule:    "invalid_syntax",
+			Message: "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+		},
+	}, decodeWireProblems(t, body.Clients[1].BackchannelLogoutURIProblems))
 }

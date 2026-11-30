@@ -513,6 +513,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURIHTTPPublicClient` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered` | both-apps | — |
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURIInvalid` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
+| `core/i18n` | `ErrCodeClientBackchannelLogoutURIInvalidSyntax` | both-apps | — |
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURIRequired` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURISchemeInvalid` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientBackchannelLogoutURITooLong` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |

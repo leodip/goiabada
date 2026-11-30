@@ -2489,6 +2489,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "لا يستخدم الـ back-channel logout URI إلا client يسجل دخول المستخدمين عبر تدفق authorization code مع PKCE أو عبر الـ implicit flow، وكلاهما غير مفعل لهذا الـ client."
 "handler.client_backchannel_logout.uri_too_long" = "الـ back-channel logout URI طويل جدًا ({{.length}} بايت، والحد الأقصى {{.max}}): {{.prefix}}…"
 "handler.client_backchannel_logout.uri_invalid" = "يجب أن يكون الـ back-channel logout URI عنوان URI مطلقًا يتضمن اسم مضيف، دون fragment، وبترميزات نسبة مئوية سليمة، ودون مسافات أو أحرف لا يسمح بها الـ URI: {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "يجب أن يتبع الـ back-channel logout URI صياغة RFC 3986 الصالحة (يجب ترميز المسافات والأحرف غير الـ ASCII والأقواس المربعة خارج عنوان IPv6 بنسبة مئوية)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "يجب أن يستخدم الـ back-channel logout URI بروتوكول https أو http: {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "يجب ألا يحتوي الـ back-channel logout URI على اسم مستخدم أو كلمة مرور: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "يجب أن يستخدم الـ back-channel logout URI بروتوكول https في الـ client العام. لا يسمح باستخدام http العادي إلا في client سري أنشأه مسؤول: {{.uri}}"

@@ -2440,6 +2440,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI का उपयोग वे client करते हैं जो PKCE वाले authorization code फ़्लो या implicit flow से उपयोगकर्ताओं को लॉग इन कराते हैं, और इस client के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_backchannel_logout.uri_too_long" = "Back-channel logout URI बहुत लंबा है ({{.length}} बाइट, अधिकतम {{.max}}): {{.prefix}}…"
 "handler.client_backchannel_logout.uri_invalid" = "Back-channel logout URI ऐसा पूर्ण (absolute) URI होना चाहिए जिसमें होस्ट का नाम हो, कोई फ़्रैगमेंट न हो, percent-escape सही लिखे हों, और कोई स्पेस या ऐसा वर्ण न हो जिसकी URI में अनुमति नहीं है: {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "Back-channel logout URI का RFC 3986 सिंटैक्स मान्य होना चाहिए (स्पेस, गैर-ASCII अक्षरों और IPv6 पते के बाहर के वर्ग कोष्ठक को percent-encode करें)।"
 "handler.client_backchannel_logout.uri_scheme_invalid" = "Back-channel logout URI में https या http होना चाहिए: {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "Back-channel logout URI में उपयोगकर्ता नाम या पासवर्ड नहीं हो सकता: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "सार्वजनिक client पर back-channel logout URI में https होना चाहिए। सादे http की अनुमति केवल एडमिन के बनाए गोपनीय client पर है: {{.uri}}"

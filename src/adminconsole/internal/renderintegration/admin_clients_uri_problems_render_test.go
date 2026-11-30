@@ -215,15 +215,18 @@ func (s *clientsListStub) GetAllClients(_ context.Context, _ string) ([]api.Clie
 // admin API includes problems on every client's entries (#712 decision 16).
 func TestRender_AdminClientsList_ShowsNoURIProblems(t *testing.T) {
 	const (
-		redirectProb = "Redirect URI must be valid RFC 3986 syntax: https://app.example.com/cb[bad]"
-		signOutProb  = "An http or https sign-out redirect URI must not carry a user name or password."
+		redirectProb    = "Redirect URI must be valid RFC 3986 syntax: https://app.example.com/cb[bad]"
+		signOutProb     = "An http or https sign-out redirect URI must not carry a user name or password."
+		backchannelProb = "Back-channel logout URI must be valid RFC 3986 syntax."
 	)
 	h := render.New(web.TemplateFS(), web.StaticFS())
 	stub := &clientsListStub{clients: []api.ClientResponse{{
-		ID:                       7,
-		ClientIdentifier:         "a-web-app",
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
+		ID:                           7,
+		ClientIdentifier:             "a-web-app",
+		Enabled:                      true,
+		AuthorizationCodeEnabled:     true,
+		BackchannelLogoutURI:         "https://app.example.com/bcl[bad]",
+		BackchannelLogoutURIProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: backchannelProb}},
 		RedirectURIs: []api.RedirectURIResponse{
 			{ID: 1, URI: "https://app.example.com/cb[bad]", Problems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: redirectProb}}},
 		},
@@ -244,6 +247,7 @@ func TestRender_AdminClientsList_ShowsNoURIProblems(t *testing.T) {
 	assert.Contains(t, body, "a-web-app")
 	assert.NotContains(t, body, redirectProb)
 	assert.NotContains(t, body, signOutProb)
+	assert.NotContains(t, body, backchannelProb)
 	assert.NotContains(t, body, `data-list-problems`)
 	assert.NotContains(t, body, `notice-caution`)
 	assert.NotContains(t, body, `tag-caution`)

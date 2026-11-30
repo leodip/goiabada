@@ -74,6 +74,9 @@ type ClientResponse struct {
 	// section 2.2). Both change only through UpdateClientBackchannelLogoutRequest (#784 decision 9).
 	BackchannelLogoutURI             string `json:"backchannelLogoutUri"`
 	BackchannelLogoutSessionRequired bool   `json:"backchannelLogoutSessionRequired"`
+	// BackchannelLogoutURIProblems reports the new rules a stored back-channel logout URI breaks
+	// (invalid_syntax), always present and [] when the client has no URI or it is fine (#712 decision 10).
+	BackchannelLogoutURIProblems []URIProblemResponse `json:"backchannelLogoutUriProblems"`
 	// DPoPBoundAccessTokens is "Require DPoP for token requests" (RFC 9449 section 5.2's
 	// dpop_bound_access_tokens): while it is on, the client's token requests need a DPoP proof, and
 	// it is refused the implicit response types that return an access token. It changes only through

@@ -2438,6 +2438,7 @@
 "handler.client_backchannel_logout.no_sign_in_flow" = "URI для back-channel logout используется client, которые выполняют вход пользователей через authorization code flow с PKCE или implicit flow, а для этого client не включен ни один из них."
 "handler.client_backchannel_logout.uri_too_long" = "URI для back-channel logout слишком длинный (размер в байтах: {{.length}}, максимум: {{.max}}): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_invalid" = "URI для back-channel logout должен быть абсолютным URI с указанием хоста, без фрагмента, с корректным percent-кодированием и без пробелов и символов, которые URI не допускает: {{.uri}}"
+"handler.client_backchannel_logout.uri_invalid_syntax" = "URI для back-channel logout должен соответствовать синтаксису RFC 3986 (выполните percent-кодирование пробелов, не-ASCII символов и квадратных скобок вне IPv6-адреса)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "URI для back-channel logout должен использовать https или http: {{.uri}}"
 "handler.client_backchannel_logout.uri_userinfo" = "URI для back-channel logout не может содержать имя пользователя или пароль: {{.uri}}"
 "handler.client_backchannel_logout.uri_http_public_client" = "URI для back-channel logout публичного client должен использовать https. Обычный http допускается только для конфиденциального client, созданного администратором: {{.uri}}"
