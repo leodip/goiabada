@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/authorizerequest"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
@@ -73,7 +73,7 @@ func AuthorizeSafeMode(params url.Values) bool {
 // responder's to read, and what a prompt=none request reads is SilentAuthentication's.
 // data.Database satisfies it.
 type authorizationDatabase interface {
-	authorizerequest.Consuming
+	parkedrequest.Consuming
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
@@ -240,7 +240,7 @@ type AuthorizationResult struct {
 // like that. A handle that is unknown, expired, already consumed or malformed gets one answer, so
 // the page says nothing about which it was.
 func (o *Authorization) ResolveParked(ctx context.Context, params url.Values) (url.Values, *AuthorizePageRefusal, error) {
-	if !params.Has(authorizerequest.HandleParameter) {
+	if !params.Has(parkedrequest.HandleParameter) {
 		return params, nil, nil
 	}
 
@@ -248,7 +248,7 @@ func (o *Authorization) ResolveParked(ctx context.Context, params url.Values) (u
 
 	// A handle sent twice is refused like any other repeated parameter, whether or not the copies
 	// agree (#228).
-	if protocolvalidation.RepeatedParameter(params, []string{authorizerequest.HandleParameter}) != "" {
+	if protocolvalidation.RepeatedParameter(params, []string{parkedrequest.HandleParameter}) != "" {
 		return nil, refusal, nil
 	}
 	for _, name := range authorizeParkedParameters {
@@ -257,7 +257,7 @@ func (o *Authorization) ResolveParked(ctx context.Context, params url.Values) (u
 		}
 	}
 
-	form, found, err := authorizerequest.Consume(ctx, o.database, params.Get(authorizerequest.HandleParameter))
+	form, found, err := parkedrequest.Consume(ctx, o.database, parkedrequest.EndpointAuthorize, params.Get(parkedrequest.HandleParameter))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/authflow"
-	"github.com/leodip/goiabada/authserver/internal/authorizerequest"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -31,7 +31,7 @@ import (
 
 // These cases are the handlers' half of #437 decision 21 (#246): a POST to the authorization
 // endpoint is parked and answered with a 303 to a GET, and the GET consumes the handle and runs the
-// ceremony from what was parked. authorizerequest's own tests own the handle and the claim; the
+// ceremony from what was parked. parkedrequest's own tests own the handle and the claim; the
 // data tier owns the row. What is here is what only a handler does: which requests are refused
 // before a row is written, what is parked, what the redirect carries, and that the GET reads the
 // parked values as it reads a query.
@@ -83,10 +83,10 @@ func (e *authorizePostEndpoint) passesTheGate() {
 }
 
 // parks registers the insert and returns what it was handed.
-func (e *authorizePostEndpoint) parks() **record.AuthorizeRequest {
-	var stored *record.AuthorizeRequest
-	e.database.On("CreateAuthorizeRequest", mock.Anything, (*sql.Tx)(nil), mock.Anything).
-		Run(func(args mock.Arguments) { stored = args.Get(2).(*record.AuthorizeRequest) }).Return(nil).Once()
+func (e *authorizePostEndpoint) parks() **record.ParkedRequest {
+	var stored *record.ParkedRequest
+	e.database.On("CreateParkedRequest", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+		Run(func(args mock.Arguments) { stored = args.Get(2).(*record.ParkedRequest) }).Return(nil).Once()
 	return &stored
 }
 
@@ -105,12 +105,13 @@ func TestHandleAuthorizePost_ParksTheRequestAndAnswersWithA303ToAGet(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, testBaseURL+"/auth/authorize", location.Scheme+"://"+location.Host+location.Path)
 	require.Len(t, location.Query(), 1, "the redirect carries the handle and nothing else")
-	handle := location.Query().Get(authorizerequest.HandleParameter)
-	assert.True(t, authorizerequest.IsWellFormedHandle(handle))
+	handle := location.Query().Get(parkedrequest.HandleParameter)
+	assert.True(t, parkedrequest.IsWellFormedHandle(handle))
 
 	require.NotNil(t, *stored)
+	assert.Equal(t, string(parkedrequest.EndpointAuthorize), (*stored).Endpoint, "the row is scoped to the authorize endpoint")
 	assert.Equal(t, hashutil.HashString(handle), (*stored).HandleHash, "the row is found by the digest of what the redirect carries")
-	assert.False(t, (*stored).ExpiresAt.Before(before.Add(authorizerequest.Lifetime)))
+	assert.False(t, (*stored).ExpiresAt.Before(before.Add(parkedrequest.Lifetime)))
 
 	parked, err := url.ParseQuery((*stored).RequestForm)
 	require.NoError(t, err)
@@ -144,8 +145,8 @@ func TestHandleAuthorizePost_ParksOnlyWhatTheEndpointReads(t *testing.T) {
 		"request":                        {"a-request-object"},
 		"request_uri":                    {"https://example.com/ro"},
 		"login_hint":                     {"someone@example.com"},
-		"junk":                           {strings.Repeat("j", 1000)},
-		authorizerequest.HandleParameter: {"another-parked-request"},
+		"junk":                        {strings.Repeat("j", 1000)},
+		parkedrequest.HandleParameter: {"another-parked-request"},
 	}
 	rr := e.post("", body.Encode())
 	require.Equal(t, http.StatusSeeOther, rr.Code)
@@ -157,7 +158,7 @@ func TestHandleAuthorizePost_ParksOnlyWhatTheEndpointReads(t *testing.T) {
 	assert.Equal(t, "https://example.com/ro", parked.Get("request_uri"))
 	assert.False(t, parked.Has("login_hint"))
 	assert.False(t, parked.Has("junk"))
-	assert.False(t, parked.Has(authorizerequest.HandleParameter))
+	assert.False(t, parked.Has(parkedrequest.HandleParameter))
 	assert.NotContains(t, (*stored).RequestForm, "someone")
 }
 
@@ -238,7 +239,7 @@ func TestHandleAuthorizePost_ARequestTheGetWouldRefuseOnThePageWritesNoRow(t *te
 func TestHandleAuthorizePost_AFailedInsertIsA500AndNoRedirect(t *testing.T) {
 	e := newAuthorizePostEndpoint(t)
 	e.passesTheGate()
-	e.database.On("CreateAuthorizeRequest", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("disk full")).Once()
+	e.database.On("CreateParkedRequest", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("disk full")).Once()
 	e.pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
 
 	rr := e.post("", validAuthorizeQuery)
@@ -297,17 +298,17 @@ func TestHandleAuthorizePost_TheRefusalPageIsDrawnInSafeModeFromTheBody(t *testi
 func (e *authorizeEndpoint) consumes(handle string, form url.Values, claimed bool) {
 	tx := &sql.Tx{}
 	datamocks.ExpectRunInTransaction(e.database, tx)
-	e.database.On("GetAuthorizeRequestByHandleHash", mock.Anything, tx, hashutil.HashString(handle), mock.Anything).
-		Return(&record.AuthorizeRequest{ID: 41, HandleHash: hashutil.HashString(handle), RequestForm: form.Encode(),
+	e.database.On("GetParkedRequestByEndpointAndHandleHash", mock.Anything, tx, string(parkedrequest.EndpointAuthorize), hashutil.HashString(handle), mock.Anything).
+		Return(&record.ParkedRequest{ID: 41, Endpoint: string(parkedrequest.EndpointAuthorize), HandleHash: hashutil.HashString(handle), RequestForm: form.Encode(),
 			ExpiresAt: time.Now().UTC().Add(time.Minute)}, nil).Once()
-	e.database.On("ClaimAuthorizeRequest", mock.Anything, tx, int64(41)).Return(claimed, nil).Once()
+	e.database.On("ClaimParkedRequest", mock.Anything, tx, int64(41)).Return(claimed, nil).Once()
 }
 
 // parkedHandle is a well-formed handle: 32 bytes of zeros in the URL-safe alphabet.
 var parkedHandle = strings.Repeat("A", 43)
 
 func handleQuery(handle string) string {
-	return url.Values{authorizerequest.HandleParameter: {handle}}.Encode()
+	return url.Values{parkedrequest.HandleParameter: {handle}}.Encode()
 }
 
 // unusableHandlePage is the refusal page's text for a handle that cannot be used, computed as the
@@ -414,7 +415,7 @@ func TestHandleAuthorizeGet_AnUnusableRequestHandleIsOneAnswer(t *testing.T) {
 	t.Run("a read that finds nothing", func(t *testing.T) {
 		e := newAuthorizeEndpoint(t)
 		datamocks.ExpectRunInTransaction(e.database, &sql.Tx{})
-		e.database.On("GetAuthorizeRequestByHandleHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		e.database.On("GetParkedRequestByEndpointAndHandleHash", mock.Anything, mock.Anything, string(parkedrequest.EndpointAuthorize), mock.Anything, mock.Anything).
 			Return(nil, nil).Once()
 		e.expectsPage(unusableHandlePage())
 
@@ -476,7 +477,7 @@ func TestHandleAuthorizeGet_AFaultConsumingTheRequestHandleIsA500NotARefusal(t *
 	e := newAuthorizeEndpoint(t)
 	datamocks.ExpectRunInTransaction(e.database, &sql.Tx{})
 	fault := errors.New("connection reset")
-	e.database.On("GetAuthorizeRequestByHandleHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	e.database.On("GetParkedRequestByEndpointAndHandleHash", mock.Anything, mock.Anything, string(parkedrequest.EndpointAuthorize), mock.Anything, mock.Anything).
 		Return(nil, fault).Once()
 	e.pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
 

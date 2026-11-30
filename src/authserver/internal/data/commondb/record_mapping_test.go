@@ -725,21 +725,21 @@ func refreshTokenMapping() mappingCase {
 	}
 }
 
-// authorizeRequestMapping has no update: a parked request is created and claimed, never rewritten.
-func authorizeRequestMapping() mappingCase {
+// parkedRequestMapping has no update: a parked request is created and claimed, never rewritten.
+func parkedRequestMapping() mappingCase {
 	return mappingCase{
-		name:   "authorize request",
-		table:  "authorize_requests",
-		record: reflect.TypeOf(record.AuthorizeRequest{}),
+		name:   "parked request",
+		table:  "parked_requests",
+		record: reflect.TypeOf(record.ParkedRequest{}),
 		reads: map[string]func(ctx context.Context, d *Database) (any, error){
-			"GetAuthorizeRequestByHandleHash": func(ctx context.Context, d *Database) (any, error) {
-				// The distinct value the row carries, so the exact-match check keeps it.
-				return d.GetAuthorizeRequestByHandleHash(ctx, nil, distinctString("handle_hash"),
-					time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))
+			"GetParkedRequestByEndpointAndHandleHash": func(ctx context.Context, d *Database) (any, error) {
+				// The distinct values the row carries, so the exact-match check keeps it.
+				return d.GetParkedRequestByEndpointAndHandleHash(ctx, nil, distinctString("endpoint"),
+					distinctString("handle_hash"), time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))
 			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
-			return d.CreateAuthorizeRequest(ctx, nil, rec.(*record.AuthorizeRequest))
+			return d.CreateParkedRequest(ctx, nil, rec.(*record.ParkedRequest))
 		},
 	}
 }
@@ -1061,7 +1061,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
-		codeMapping(), refreshTokenMapping(), authorizeRequestMapping(),
+		codeMapping(), refreshTokenMapping(), parkedRequestMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),
 		settingsMapping(), keyPairMapping(), auditLogMapping(), preRegistrationMapping(),
 		brandMapping(), brandAssetMapping(), emailTemplateMapping(),

@@ -62,7 +62,7 @@ const (
 // backgroundWorkerDatabase is what the cleanup worker needs: the claim that makes one instance
 // the sweeper, and the thirteen deletes it sweeps with.
 type backgroundWorkerDatabase interface {
-	DeleteExpiredAuthorizeRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
+	DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredRateLimitCounters(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredRefreshTokens(ctx context.Context, tx *sql.Tx) error
@@ -179,14 +179,14 @@ func (w *Worker) run(ctx context.Context) {
 
 // poll is what one tick of the worker does, and the two halves are deliberately unequal.
 //
-// The browser session reap, the parked authorization request reap, the rate-limit counter reap and
+// The browser session reap, the parked request reap, the rate-limit counter reap and
 // the DPoP proof reap run on every instance every time, outside the claim. The rest of the cleanup
 // runs on at most one instance every cleanupInterval, behind the claim. The calls live here rather
 // than inline in run so the pairing is one thing a test can exercise without waiting out the
-// startup delay (#266 decision 19, #437, #394, #42).
+// startup delay (#266 decision 19, #437, #394, #42, #948).
 func (w *Worker) poll(ctx context.Context) {
 	w.reapBrowserSessions(ctx)
-	w.reapAuthorizeRequests(ctx)
+	w.reapParkedRequests(ctx)
 	w.reapRateLimitCounters(ctx)
 	w.reapDPoPProofs(ctx)
 	w.runIfClaimed(ctx)
@@ -227,22 +227,22 @@ func (w *Worker) reapRateLimitCounters(ctx context.Context) {
 	}
 }
 
-// reapAuthorizeRequests deletes parked authorization requests whose expires_at has passed.
+// reapParkedRequests deletes parked requests whose expires_at has passed.
 //
 // It is the second sweep that runs outside the claim, for the reason the first one does. A POST to
-// /auth/authorize writes a row after checking the client and redirect URI and before anything else,
-// and the authorize admission tier bounds how fast one address may spend those rows only while the
+// /auth/authorize (and, with #948, /auth/logout) writes a row before anything else,
+// and the admission rate limiters bound how fast one address may spend those rows only while the
 // rate limiter switch is on, so with it off an unauthenticated caller can still produce them as
-// fast as it can send requests, each as large as the request it sent (#504). A request stops being
-// consumable after five minutes (authorizerequest.Lifetime), and on the twelve hour claim the row
-// would go on EXISTING for up to twelve. Every five minutes keeps the physical bound within one poll
-// of the logical one, the relationship #266 decision 19 argued for browser sessions.
+// fast as it can send requests, each as large as the request it sent (#504, #948). A request stops
+// being consumable after five minutes (parkedrequest.Lifetime), and on the twelve hour claim the
+// row would go on EXISTING for up to twelve. Every five minutes keeps the physical bound within one
+// poll of the logical one, the relationship #266 decision 19 argued for browser sessions.
 //
 // Single-flight is given up on the same terms: the delete is idempotent and keyed on an indexed
-// column. Do not move this call into performTask (#437).
-func (w *Worker) reapAuthorizeRequests(ctx context.Context) {
-	if err := w.database.DeleteExpiredAuthorizeRequests(ctx, nil, time.Now().UTC()); err != nil {
-		slog.ErrorContext(ctx, "unable to delete expired authorize requests", "error", err)
+// column. Do not move this call into performTask (#437, #948).
+func (w *Worker) reapParkedRequests(ctx context.Context) {
+	if err := w.database.DeleteExpiredParkedRequests(ctx, nil, time.Now().UTC()); err != nil {
+		slog.ErrorContext(ctx, "unable to delete expired parked requests", "error", err)
 	}
 }
 

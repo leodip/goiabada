@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/stretchr/testify/assert"
@@ -229,15 +230,26 @@ func TestAuthorizeGet_AnUnusableRequestHandleIsRefusedOnThePage(t *testing.T) {
 
 	// An expired request: a row whose deadline has passed and which the sweep has not reached.
 	expiredHandle := fake.LetterN(42) + "A"
-	require.NoError(t, database.CreateAuthorizeRequest(context.Background(), nil, &record.AuthorizeRequest{
+	require.NoError(t, database.CreateParkedRequest(context.Background(), nil, &record.ParkedRequest{
+		Endpoint:    string(parkedrequest.EndpointAuthorize),
 		HandleHash:  hashutil.HashString(expiredHandle),
 		RequestForm: "client_id=whatever",
 		ExpiresAt:   time.Now().UTC().Add(-time.Second),
 	}))
 
+	// A live handle parked for /auth/logout: /auth/authorize must refuse it and leave it intact.
+	logoutHandle := fake.LetterN(42) + "A"
+	require.NoError(t, database.CreateParkedRequest(context.Background(), nil, &record.ParkedRequest{
+		Endpoint:    string(parkedrequest.EndpointLogout),
+		HandleHash:  hashutil.HashString(logoutHandle),
+		RequestForm: "client_id=whatever",
+		ExpiresAt:   time.Now().UTC().Add(time.Minute),
+	}))
+
 	for name, handle := range map[string]string{
 		"never issued":      fake.LetterN(42) + "A",
 		"expired":           expiredHandle,
+		"other endpoint":    logoutHandle,
 		"too short":         "abc",
 		"empty":             "",
 		"not the alphabet":  strings.Repeat("!", 43),
@@ -249,6 +261,11 @@ func TestAuthorizeGet_AnUnusableRequestHandleIsRefusedOnThePage(t *testing.T) {
 			assert.Equal(t, unusableHandleMessage, refusalPageMessage(t, resp))
 		})
 	}
+
+	stillThere, err := database.GetParkedRequestByEndpointAndHandleHash(
+		context.Background(), nil, string(parkedrequest.EndpointLogout), hashutil.HashString(logoutHandle), time.Now().UTC())
+	require.NoError(t, err)
+	assert.NotNil(t, stillThere, "refusing a logout handle at /auth/authorize must leave the logout row intact")
 }
 
 // A request the GET would refuse on the page is refused at the POST, on the page, and no handle is

@@ -118,7 +118,7 @@ func (d *Database) RecordRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.
 // IsRefreshTokenFamilyRevoked reports whether the family has a revocation record.
 //
 // The row that comes back is compared with the jti it was asked for in Go, for the reason
-// GetAuthorizeRequestByHandleHash states: SQL Server pads for `=` under every collation, so a jti
+// GetParkedRequestByEndpointAndHandleHash states: SQL Server pads for `=` under every collation, so a jti
 // with trailing spaces would find the record of the one without (#283).
 //
 // An error and false are different answers: false means the family is not recorded, which lets the

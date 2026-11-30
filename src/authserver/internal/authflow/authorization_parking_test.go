@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/leodip/goiabada/authserver/internal/authorizerequest"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 )
 
 func TestParkedAuthorizeForm(t *testing.T) {
@@ -23,7 +23,7 @@ func TestParkedAuthorizeForm(t *testing.T) {
 
 	t.Run("drops what nothing reads, and request_handle", func(t *testing.T) {
 		form := parkedAuthorizeForm(url.Values{
-			"client_id": {"c"}, "login_hint": {"x"}, "junk": {"y"}, authorizerequest.HandleParameter: {"z"},
+			"client_id": {"c"}, "login_hint": {"x"}, "junk": {"y"}, parkedrequest.HandleParameter: {"z"},
 		})
 		assert.Equal(t, url.Values{"client_id": {"c"}}, form)
 	})
@@ -78,5 +78,5 @@ func TestAuthorizeParkedParameters_CoverEveryRead(t *testing.T) {
 		assert.Contains(t, authorizeParkedParameters, name, "authorization.go reads %q", name)
 	}
 	assert.ElementsMatch(t, append(slices.Clone(authorizeRequestParameters), "request", "request_uri"), authorizeParkedParameters)
-	assert.NotContains(t, authorizeParkedParameters, authorizerequest.HandleParameter)
+	assert.NotContains(t, authorizeParkedParameters, parkedrequest.HandleParameter)
 }

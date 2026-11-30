@@ -91,7 +91,7 @@ func parityAllowlist() []parityRule {
 				"other three keep in datetime(6). Declaring a precision there would be a lie " +
 				"about a type SQLite does not enforce.",
 			Count:  91,
-			Digest: "85d787b0e80f59e7",
+			Digest: "37c72c0fbc0ffef7",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "datetime(no declared precision)" &&
@@ -104,8 +104,8 @@ func parityAllowlist() []parityRule {
 				"so a width there would be documentation the engine ignores. The other three " +
 				"enforce theirs, which is why this is recorded as a difference rather than " +
 				"folded onto unbounded: SQLite really does store a value SQL Server would refuse.",
-			Count:  137,
-			Digest: "9ba3ffb5fa71795f",
+			Count:  138,
+			Digest: "53ddaf832e0d5554",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "string(no declared length)" &&
@@ -120,7 +120,7 @@ func parityAllowlist() []parityRule {
 				"hold fits here. Changing it would rebuild all 25 tables and their foreign keys " +
 				"to buy nothing an installation can observe.",
 			Count:  80,
-			Digest: "cc40896e4ddf43df",
+			Digest: "4c6a3af382a5fa09",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.MySQL) &&
 					d.Says[data.MySQL] == "uint64" && d.Says[data.SQLite] == "int64"
@@ -171,7 +171,7 @@ func parityAllowlist() []parityRule {
 				"uniqueness is enforced identically; only the object is absent. A composite " +
 				"primary key would produce an index here, and the schema has none.",
 			Count:  36,
-			Digest: "b41a76e30aac2df6",
+			Digest: "72911a003b2603b0",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisIndex && oddOneOut(d, data.SQLite) &&
 					d.Object == "unique index(id)" && d.Says[data.SQLite] == "absent"
@@ -201,7 +201,7 @@ func parityAllowlist() []parityRule {
 				"ever stored, so the column behaves exactly like the NOT NULL the other three " +
 				"declare; the catalog is describing how the value arrives, not what it accepts.",
 			Count:  36,
-			Digest: "2cace2fe1abe6215",
+			Digest: "9375e0ecf61f69cd",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisNullable && oddOneOut(d, data.SQLite) &&
 					d.Object == "id" && d.Says[data.SQLite] == "nullable"
@@ -215,7 +215,7 @@ func parityAllowlist() []parityRule {
 				"matters, that the engine numbers the column, is compared on its own axis and " +
 				"agrees on all four; what is left here is where each engine keeps it.",
 			Count:  36,
-			Digest: "daf9e63466f3f9e5",
+			Digest: "1992e3597157c0e5",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisDefault && oddOneOut(d, data.Postgres) &&
 					strings.HasPrefix(d.Says[data.Postgres], `default "nextval(`) &&

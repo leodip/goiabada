@@ -80,7 +80,7 @@ func (d *Database) RecordAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti
 // IsAccessTokenRevoked reports whether an access token's jti is stored as revoked.
 //
 // The row that comes back is compared with the jti it was asked for in Go, for the reason
-// GetAuthorizeRequestByHandleHash states: SQL Server pads for `=` under every collation, so a jti
+// GetParkedRequestByEndpointAndHandleHash states: SQL Server pads for `=` under every collation, so a jti
 // with trailing spaces would find the row of the one without (#283).
 //
 // An error and false are different answers: false lets the token proceed, and an error says the

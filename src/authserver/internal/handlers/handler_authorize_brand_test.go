@@ -72,7 +72,7 @@ func TestAuthorize_AFaultOnceTheClientIsKnownKeepsItsBrand(t *testing.T) {
 				req = renderableRequest("/auth/authorize?" + validAuthorizeQuery)
 			} else {
 				if tc.clientKnown {
-					database.On("CreateAuthorizeRequest", mock.Anything, mock.Anything, mock.Anything).
+					database.On("CreateParkedRequest", mock.Anything, mock.Anything, mock.Anything).
 						Return(errors.New("injected park fault")).Once()
 				}
 				handler = buildAuthorizePost(authorizePostDeps{pageRenderer: renderer, database: database,

@@ -175,7 +175,7 @@ somewhere in that module, production or test, through `core/guard.AssertNoDeadIn
 and setup tiers never execute it, because those two handler packages are the only call sites. The
 walk is recursive, so the auth server's has always covered `apihandlers` and `accounthandlers` and
 the ports #387 gave them, and its call names
-`internal/{revocation,emaillinks,otpcredential,userclaims,userconsent,authorizerequest,bootstrap,authflow,recovery}`
+`internal/{revocation,emaillinks,otpcredential,userclaims,userconsent,parkedrequest,bootstrap,authflow,recovery}`
 beside it, because a package that declares a port nobody reaches is the same defect wherever it sits
 (#387, #437, #580, #498). Liveness is `go/types` object identity and not a matching spelling — a
 shadowed name and a same-named type in another package each count as nothing, which is how the

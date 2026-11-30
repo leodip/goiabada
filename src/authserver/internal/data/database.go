@@ -845,18 +845,19 @@ type Database interface {
 	// stops the table growing.
 	DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error
 
-	// A parked authorization request is what a POST to /auth/authorize leaves for the GET it
-	// answers with (#246, #437). Keyed on the handle's digest, like a browser session on its
-	// identifier's.
-	CreateAuthorizeRequest(ctx context.Context, tx *sql.Tx, authorizeRequest *record.AuthorizeRequest) error
-	// GetAuthorizeRequestByHandleHash returns the live request, or nil: `now` is an active-expiry
-	// predicate, so an expired row reads as absent whether or not the sweep has reached it.
-	GetAuthorizeRequestByHandleHash(ctx context.Context, tx *sql.Tx, handleHash string, now time.Time) (*record.AuthorizeRequest, error)
-	// ClaimAuthorizeRequest deletes one request and reports whether THIS call did, the one-winner
+	// A parked request is what a POST to /auth/authorize or /auth/logout leaves for the GET it
+	// answers with (#246, #437, #948). Keyed on the handle's digest and scoped to its endpoint,
+	// like a browser session on its owner and identifier's digest.
+	CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest) error
+	// GetParkedRequestByEndpointAndHandleHash returns the live request parked for endpoint, or nil:
+	// `now` is an active-expiry predicate, so an expired row reads as absent whether or not the
+	// sweep has reached it. A row parked for another endpoint reads as nil too.
+	GetParkedRequestByEndpointAndHandleHash(ctx context.Context, tx *sql.Tx, endpoint, handleHash string, now time.Time) (*record.ParkedRequest, error)
+	// ClaimParkedRequest deletes one request and reports whether THIS call did, the one-winner
 	// claim in MarkCodeAsUsed's shape: only the caller told true may act on what it read.
-	ClaimAuthorizeRequest(ctx context.Context, tx *sql.Tx, authorizeRequestID int64) (bool, error)
-	// DeleteExpiredAuthorizeRequests reaps on expires_at alone.
-	DeleteExpiredAuthorizeRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
+	ClaimParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequestID int64) (bool, error)
+	// DeleteExpiredParkedRequests reaps on expires_at alone, across every endpoint.
+	DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
 
 	// A rate-limit counter is one shared tier's count for one key digest in one window, which is
 	// what lets every replica spend the same credential-guessing budget (#394).

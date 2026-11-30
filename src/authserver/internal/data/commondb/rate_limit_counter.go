@@ -265,7 +265,7 @@ type rateLimitRows struct {
 // by comparing the instant read back with the one asked for.
 //
 // The digest each row carries is compared with the one asked for in Go, for the reason
-// GetAuthorizeRequestByHandleHash states: SQL Server pads for `=` under every collation.
+// GetParkedRequestByEndpointAndHandleHash states: SQL Server pads for `=` under every collation.
 func (d *Database) readRateLimitRows(ctx context.Context, tx *sql.Tx, keyHash string,
 	current, previous time.Time) (rateLimitRows, error) {
 
