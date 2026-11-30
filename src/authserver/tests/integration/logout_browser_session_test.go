@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var (
+	cleanupHoldMu         sync.Mutex
+	cleanupClaimedByTests bool
+)
+
+// holdOffCleanupSweep isolates a test that relies on a timed-out user_sessions row still existing
+// from the running server's background cleanup worker (#948 decision 6).
+//
+// The worker only runs DeleteIdleSessions and DeleteExpiredSessions after winning
+// Database.TryClaimCleanupRun for its 12-hour cleanup interval (internal/cleanup/background_worker.go).
+// If the interval is not yet claimed, this claims it so the worker skips its sweep for the next 12
+// hours. If the worker already won the claim before this test ran, this waits until that single
+// sweep completes and increments goiabada_cleanup_runs_total, after which no further session sweep
+// can run for 12 hours.
+func holdOffCleanupSweep(t *testing.T) {
+	t.Helper()
+
+	cleanupHoldMu.Lock()
+	defer cleanupHoldMu.Unlock()
+
+	if cleanupClaimedByTests {
+		return
+	}
+
+	now := time.Now().UTC()
+	claimed, err := database.TryClaimCleanupRun(context.Background(), nil, now, now.Add(-12*time.Hour))
+	require.NoError(t, err)
+	if claimed {
+		cleanupClaimedByTests = true
+		return
+	}
+
+	// The running server's cleanup worker already claimed this 12-hour interval. Wait until its
+	// sweep finishes so DeleteIdleSessions / DeleteExpiredSessions cannot run mid-test.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		exposition := scrapeMetrics(t)
+		runs := sampleValue(t, exposition, `goiabada_cleanup_runs_total{outcome="completed"}`) +
+			sampleValue(t, exposition, `goiabada_cleanup_runs_total{outcome="failed"}`) +
+			sampleValue(t, exposition, `goiabada_cleanup_runs_total{outcome="interrupted"}`)
+		if runs >= 1 {
+			cleanupClaimedByTests = true
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("background cleanup run was claimed but did not finish within 30s")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
 
 // beginAuthorizeWithPromptLogin starts a new sign-in ceremony on httpClient even when the browser
 // already holds a session pointer, leaving an AuthContext in the browser session waiting for the
@@ -208,6 +260,8 @@ func TestLogout_ConfirmedHint_AgedBrowserSessionAndDeadPointer_UpkeepKeepsConten
 // another session, no question is asked, the hinted app's part ends on the server, and the
 // browser's session (with its sign-in in progress) is kept.
 func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
+	holdOffCleanupSweep(t)
+
 	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
 	require.NoError(t, err)
 	require.NotNil(t, settings)
@@ -282,14 +336,14 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 			authResp := beginAuthorizeWithPromptLogin(t, visitor.httpClient, client, redirectURI)
 			defer func() { _ = authResp.Body.Close() }()
 
+			other := createOfflineGrant(t)
+			otherIDToken, _ := sessionBoundGrantOnSameSession(t, other)
+
 			visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
 			require.NoError(t, err)
 			require.NotNil(t, visitorSession)
 			tc.backdate(visitorSession)
 			require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
-
-			other := createOfflineGrant(t)
-			otherIDToken, _ := sessionBoundGrantOnSameSession(t, other)
 
 			cookieBefore := requireSessionCookie(t, visitor.httpClient)
 			browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)

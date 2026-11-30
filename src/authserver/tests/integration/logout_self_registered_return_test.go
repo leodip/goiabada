@@ -204,6 +204,8 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 	})
 
 	t.Run("self-registered client with a timed-out browser session stays on Signed out and keeps the browser session", func(t *testing.T) {
+		holdOffCleanupSweep(t)
+
 		settings, err := database.GetSettingsByID(context.Background(), nil, 1)
 		require.NoError(t, err)
 		require.NotNil(t, settings)
