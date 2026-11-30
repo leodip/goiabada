@@ -10,12 +10,15 @@
   user, never an assumption.
 - **Seams that fit this codebase:** HTTP handler tests for endpoints, the data tier
   for storage, the integration tier for whole OAuth2 and OpenID Connect flows.
-- **Gates:** give a slice that changes storage the `data-sqlite` gate, and one that
-  changes a flow end to end the `integration-sqlite` gate.
+- **Gates:** leave every slice's `gates` empty. Placido commits a slice on the build
+  and the lint, and runs `unit`, `data-sqlite` and `integration-sqlite` once for all
+  slices, after the last one. A tier named on a slice runs whole in that slice: in
+  #903 `integration-sqlite` on each of four slices cost five minutes a slice.
 - **Regeneration, per slice:** name in each slice's deliverables the committed files
-  it regenerates before its gates. The unit and lint gates check the ownership table,
-  the mocks and the CSS in every slice, so a slice that leaves its regeneration to a
-  later one fails its own gates. `ownership`: when the slice adds, moves or removes a
+  it regenerates before its gates. The lint gate runs in every slice and the unit gate
+  once after the last one, and between them they check the ownership table, the mocks
+  and the CSS, so a slice regenerates what it changes and never leaves it to a later
+  one. `ownership`: when the slice adds, moves or removes a
   core exported symbol, and also when it only adds or removes a reference to one, a
   test's included. A row holds the strongest justification its references give, with
   no declaration changed: a first production reference from another core package
