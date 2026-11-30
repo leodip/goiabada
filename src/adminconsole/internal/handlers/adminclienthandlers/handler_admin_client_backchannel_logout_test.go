@@ -277,3 +277,74 @@ func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T
 	require.Error(t, httpHelper.err)
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 }
+
+// A refused edit keeps the stored URI's problem warning only when the displayed value still equals
+// the stored URI; changing a marked URI to a different value that is refused for another reason
+// does not attach the old URI's warning to the newly typed value.
+func TestHandleBackchannelLogoutPost_RefusedEditClearsStaleProblemsWhenURIChanged(t *testing.T) {
+	const stored = "https://stored.example.com/bcl[bad]"
+	storedProblems := []api.URIProblemResponse{
+		{Rule: "invalid_syntax", Message: "Back-channel logout URI must be valid RFC 3986 syntax."},
+	}
+
+	t.Run("changed URI refused for another reason drops stored problems", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                           7,
+				ClientIdentifier:             "a-web-app",
+				AuthorizationCodeEnabled:     true,
+				BackchannelLogoutURI:         stored,
+				BackchannelLogoutURIProblems: storedProblems,
+			},
+			updateErr: &apiclient.APIError{
+				Code:       "handler.client_backchannel_logout.uri_scheme_invalid",
+				Message:    "Back-channel logout URI must use https or http: myapp://example.org/valid",
+				StatusCode: http.StatusBadRequest,
+			},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{
+			"backchannelLogoutUri": {"myapp://example.org/valid"},
+		}, "", manageGrant)
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "backchannelLogoutUri", httpHelper.bind["errorField"])
+		drawn, ok := httpHelper.bind["client"].(ClientBackchannelLogout)
+		require.True(t, ok)
+		assert.Equal(t, "myapp://example.org/valid", drawn.BackchannelLogoutURI)
+		assert.Empty(t, drawn.BackchannelLogoutURIProblems, "the old stored URI's warning must not attach to a different typed value")
+	})
+
+	t.Run("unchanged marked URI refused keeps stored problems", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                           7,
+				ClientIdentifier:             "a-web-app",
+				AuthorizationCodeEnabled:     true,
+				BackchannelLogoutURI:         stored,
+				BackchannelLogoutURIProblems: storedProblems,
+			},
+			updateErr: &apiclient.APIError{
+				Code:       "handler.client_backchannel_logout.no_sign_in_flow",
+				Message:    "A back-channel logout URI is used by clients that sign users in.",
+				StatusCode: http.StatusBadRequest,
+			},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{
+			"backchannelLogoutUri": {stored},
+		}, "", manageGrant)
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		drawn, ok := httpHelper.bind["client"].(ClientBackchannelLogout)
+		require.True(t, ok)
+		assert.Equal(t, stored, drawn.BackchannelLogoutURI)
+		assert.Equal(t, storedProblems, drawn.BackchannelLogoutURIProblems)
+	})
+}

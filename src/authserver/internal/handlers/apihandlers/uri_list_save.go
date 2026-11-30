@@ -23,6 +23,7 @@ type uriListRefusals struct {
 	tooMany                string // Args: {"max": int, "count": int}
 	empty                  string
 	tooLong                string // Args: {"length": int, "max": int, "prefix": string}
+	tooLongNoURI           string // Args: {"length": int, "max": int}; omits prefix when HTTP credentials may be present
 	invalid                string // Args: {"uri": string}
 	notAbsolute            string // Args: {"uri": string}
 	userinfo               string
@@ -38,6 +39,7 @@ var redirectURIRefusals = uriListRefusals{
 	tooMany:                i18n.ErrCodeClientRedirectURIsTooMany,
 	empty:                  i18n.ErrCodeClientRedirectURIEmpty,
 	tooLong:                i18n.ErrCodeClientRedirectURITooLong,
+	tooLongNoURI:           errcode.ClientRedirectURITooLongNoURI,
 	invalid:                i18n.ErrCodeClientRedirectURIInvalid,
 	notAbsolute:            i18n.ErrCodeClientRedirectURINotAbsolute,
 	userinfo:               i18n.ErrCodeClientRedirectURIUserinfo,
@@ -53,6 +55,7 @@ var postLogoutRedirectURIRefusals = uriListRefusals{
 	tooMany:           i18n.ErrCodeClientPostLogoutRedirectURIsTooMany,
 	empty:             i18n.ErrCodeClientPostLogoutRedirectURIEmpty,
 	tooLong:           i18n.ErrCodeClientPostLogoutRedirectURITooLong,
+	tooLongNoURI:      errcode.ClientPostLogoutRedirectURITooLongNoURI,
 	invalid:           i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
 	notAbsolute:       i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
 	userinfo:          i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
@@ -121,12 +124,11 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 	normalized := make([]string, 0, len(wanted))
 	var carriedBackPass []string
 	for _, raw := range wanted {
-		_, exactExpected := expectedExact[raw]
+		_, carriedBack := expectedExact[raw]
 		uri := raw
-		if !exactExpected {
+		if !carriedBack {
 			uri = strings.TrimSpace(raw)
 		}
-		_, carriedBack := expectedExact[uri]
 
 		// Check order (#712 decision 8): empty, too long, cannot be parsed, not an absolute URI,
 		// userinfo, plain http off loopback, invalid_syntax, reserved_query_parameter, duplicate.
@@ -134,8 +136,16 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 			return nil, nil, i18n.NewLocalizedError(refusals.empty, nil)
 		}
 		// Before the parse, so an overlong value is never parsed. The message names the value by
-		// its beginning rather than echoing up to the whole body back.
+		// its beginning rather than echoing up to the whole body back, and omits the prefix when
+		// the bounded authority scan sees http(s) userinfo or an unclosed authority so credentials
+		// are never echoed.
 		if len(uri) > record.RedirectURIMaxBytes {
+			if urlmatch.HasHTTPUserinfoWithin(uri, record.RedirectURIMaxBytes) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.tooLong,
+					message: i18n.NewLocalizedError(refusals.tooLongNoURI, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes}),
+				}
+			}
 			return nil, nil, i18n.NewLocalizedError(refusals.tooLong, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
 		}
 		if _, parseErr := url.ParseRequestURI(uri); parseErr != nil {

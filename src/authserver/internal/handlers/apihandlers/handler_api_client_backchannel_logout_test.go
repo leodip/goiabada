@@ -277,38 +277,50 @@ func TestHandleClientBackchannelLogoutPut_AURIChangedUnderTheRowMeetsTheCeilingB
 	const loaded = "https://app.example.com/bcl"
 	const changedMeanwhile = "https://other.example.com/bcl"
 
-	t.Run("manage-clients", func(t *testing.T) {
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-		var order []string
-		note := func(edge string) { order = append(order, edge) }
-		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(loaded), nil).Once()
-		expectOrdinaryClient(database)
-		datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
-		expectTheRowUnderTheLock(database, confidentialCodeFlowClient(changedMeanwhile), note)
-		var records []loggedEvent
-		auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			note("audit")
-			records = append(records, loggedEvent{event: args.String(1), details: args.Get(2).(map[string]interface{})})
-		}).Return()
+	for _, tc := range []struct {
+		name             string
+		loaded           string
+		changedMeanwhile string
+	}{
+		{"manage-clients", loaded, changedMeanwhile},
+		{"manage-clients with marked brackets URI corrected meanwhile", "https://app.example.com/bcl[bad]", loaded},
+		{"manage-clients with marked brackets URI cleared meanwhile", "https://app.example.com/bcl[bad]", ""},
+		{"manage-clients with marked trailing U+00A0 URI corrected meanwhile", "https://app.example.com/bcl\u00a0", loaded},
+		{"manage-clients with marked trailing U+00A0 URI cleared meanwhile", "https://app.example.com/bcl\u00a0", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			var order []string
+			note := func(edge string) { order = append(order, edge) }
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(tc.loaded), nil).Once()
+			expectOrdinaryClient(database)
+			datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
+			expectTheRowUnderTheLock(database, confidentialCodeFlowClient(tc.changedMeanwhile), note)
+			var records []loggedEvent
+			auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				note("audit")
+				records = append(records, loggedEvent{event: args.String(1), details: args.Get(2).(map[string]interface{})})
+			}).Return()
 
-		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, backchannelLogoutBody(t, loaded, true))
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, backchannelLogoutBody(t, tc.loaded, true))
 
-		code, description := decodeErrorEnvelope(t, rr)
-		assertManageScopeRequired(t, rr, rr.Code, code, description)
-		require.Len(t, records, 1, "one record, and not the save's own")
-		assert.Equal(t, "administrator_change_refused", records[0].event)
-		assert.Equal(t, map[string]interface{}{
-			"logged_in_user": grantCaller,
-			"method":         http.MethodPut,
-			"route":          "",
-			"ceiling":        "backchannel_logout_uri",
-			"target_kind":    "client",
-			"target_id":      int64(7),
-		}, records[0].details)
-		assert.Equal(t, []string{"begin", "acquire", "read", "rollback", "audit"}, order, "recorded after the rollback")
-		database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	})
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, records, 1, "one record, and not the save's own")
+			assert.Equal(t, "administrator_change_refused", records[0].event)
+			assert.Equal(t, map[string]interface{}{
+				"logged_in_user": grantCaller,
+				"method":         http.MethodPut,
+				"route":          "",
+				"ceiling":        "backchannel_logout_uri",
+				"target_kind":    "client",
+				"target_id":      int64(7),
+			}, records[0].details)
+			assert.Equal(t, []string{"begin", "acquire", "read", "rollback", "audit"}, order, "recorded after the rollback")
+			database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 
 	t.Run("manage-clients clearing it", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
@@ -459,6 +471,80 @@ func TestHandleClientBackchannelLogoutPut_UserinfoRefusalDoesNotRepeatURI(t *tes
 	}
 }
 
+// Overlong and malformed back-channel logout URIs that also carry HTTP(S) credentials keep their
+// refusal order and wire codes while omitting the URI and its prefix so passwords are not echoed.
+func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCredentials(t *testing.T) {
+	const (
+		tooLongNoURI = "Back-channel logout URI is too long (2049 bytes, the maximum is 2048)."
+		invalidNoURI = "Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes."
+	)
+	overlongWithCreds := "https://alice:s3cr3t@app.example.com/bcl/" + strings.Repeat("a", 2008)
+	require.Len(t, overlongWithCreds, 2049)
+	overlongAtPastBound := "https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+
+	for _, tc := range []struct {
+		name      string
+		uri       string
+		wantCode  string
+		wantDesc  string
+		forbidden []string
+	}{
+		{
+			name:      "overlong HTTPS URI with credentials",
+			uri:       overlongWithCreds,
+			wantCode:  "handler.client_backchannel_logout.uri_too_long",
+			wantDesc:  tooLongNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "overlong HTTPS URI with at-sign past scan bound",
+			uri:       overlongAtPastBound,
+			wantCode:  "handler.client_backchannel_logout.uri_too_long",
+			wantDesc:  "Back-channel logout URI is too long (2140 bytes, the maximum is 2048).",
+			forbidden: []string{"alice", "s3cr3t", "pppp", "app.example.com"},
+		},
+		{
+			name:      "HTTPS URI with credentials and literal space",
+			uri:       "https://alice:s3cr3t@app.example.com/bcl with space",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "HTTPS URI with credentials and fragment",
+			uri:       "https://alice:s3cr3t@app.example.com/bcl#frag",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "HTTPS URI with credentials and malformed percent escape",
+			uri:       "https://alice:s3cr3t@app.example.com/bcl%zz",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
+
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim, backchannelLogoutBody(t, tc.uri, false))
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			code, description := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, tc.wantCode, code)
+			assert.Equal(t, tc.wantDesc, description)
+			for _, f := range tc.forbidden {
+				assert.NotContains(t, description, f)
+			}
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
 // Decisions 9 and 20: a stored back-channel logout URI that breaks RFC 3986 (including one ending
 // in a Unicode space such as U+00A0) can be saved back unchanged when sent verbatim, kept byte for
 // byte so the flag can still be toggled. Sending it trimmed replaces the stored row with the
@@ -559,15 +645,22 @@ func TestHandleClientBackchannelLogoutPut_SaveBackPassAndExactText(t *testing.T)
 // page was drawn, while the locked row holds a corrected or cleared URI: the save is refused,
 // rolls back, writes nothing, and the corrected URI survives.
 func TestHandleClientBackchannelLogoutPut_RuleBreakingURICorrectedUnderTheLockIsRefused(t *testing.T) {
-	const loaded = "https://app.example.com/bcl[bad]"
-	const wantDesc = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
+	const (
+		loadedBrackets      = "https://app.example.com/bcl[bad]"
+		loadedTrailingSpace = "https://app.example.com/bcl\u00a0"
+		wantDesc            = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
+	)
 
 	for _, tc := range []struct {
 		name      string
+		loaded    string
 		underLock string
 	}{
-		{"corrected to a valid URI", "https://app.example.com/bcl"},
-		{"cleared meanwhile", ""},
+		{"brackets corrected to a valid URI", loadedBrackets, "https://app.example.com/bcl"},
+		{"brackets cleared meanwhile", loadedBrackets, ""},
+		{"trailing U+00A0 cleared meanwhile", loadedTrailingSpace, ""},
+		{"trailing U+00A0 replaced by another destination", loadedTrailingSpace, "https://other.example.com/bcl"},
+		{"trailing U+00A0 corrected to trimmed URI", loadedTrailingSpace, "https://app.example.com/bcl"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -575,11 +668,11 @@ func TestHandleClientBackchannelLogoutPut_RuleBreakingURICorrectedUnderTheLockIs
 			var order []string
 			note := func(edge string) { order = append(order, edge) }
 
-			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(loaded), nil).Once()
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(tc.loaded), nil).Once()
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
 			expectTheRowUnderTheLock(database, confidentialCodeFlowClient(tc.underLock), note)
 
-			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim, backchannelLogoutBody(t, loaded, true))
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim, backchannelLogoutBody(t, tc.loaded, true))
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			code, description := decodeErrorEnvelope(t, rr)

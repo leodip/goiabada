@@ -10,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
@@ -107,6 +108,11 @@ func HandleClientBackchannelLogoutPut(
 		rawURI := *req.BackchannelLogoutURI
 		uri, unchanged := resolveBackchannelLogoutURI(rawURI, client.BackchannelLogoutURI)
 		sessionRequired := *req.BackchannelLogoutSessionRequired
+		// Track whether this save passed the initial read only by carrying back a marked stored
+		// URI verbatim (one that breaks RFC 3986 syntax, including a trailing Unicode space such
+		// as U+00A0). On each transaction attempt, that exact value must still be on the locked
+		// row before it can be carried back (#712 decisions 9 and 20).
+		reliedOnSyntaxException := uri != "" && unchanged && !urlmatch.IsRFC3986AbsoluteURI(uri)
 
 		if uri != "" {
 			settings, ok := reqctx.SettingsFrom(r.Context())
@@ -157,17 +163,25 @@ func HandleClientBackchannelLogoutPut(
 				return errs.New("client no longer exists")
 			}
 			uriUnderLock, unchangedUnderLock := resolveBackchannelLogoutURI(rawURI, current.BackchannelLogoutURI)
+			if reliedOnSyntaxException && !unchangedUnderLock {
+				// Keep rawURI untrimmed so a concurrent clear or replacement cannot turn a
+				// trailing-space carry-back into a newly trimmed destination (#712 decision 9).
+				uriUnderLock = rawURI
+			}
 			if uriUnderLock != "" && urlmatch.CheckBackchannelLogoutURI(uriUnderLock, urlmatch.BackchannelLogoutHTTPAllowed(current.IsPublic, current.CreatedViaDCR)) == urlmatch.BackchannelLogoutURIPlainHTTP {
 				httpRefusal = backchannelLogoutHTTPRefusal(uriUnderLock, current)
 				return errBackchannelLogoutHTTPNotAllowed
 			}
-			if uriUnderLock != "" && !unchangedUnderLock && !urlmatch.IsRFC3986AbsoluteURI(uriUnderLock) {
-				return errBackchannelLogoutURIInvalidSyntax
-			}
+			// Preserve the restricted caller's 403 MANAGE_SCOPE_REQUIRED and after-rollback audit
+			// before the new RFC 3986 syntax refusal when the locked row makes this a reserved
+			// URI change (#712 decision 9).
 			if !holdsManage && backchannelLogoutURIChangeReserved(current.BackchannelLogoutURI, uriUnderLock) {
 				refusedRow = current
 				refusedURI = uriUnderLock
 				return errBackchannelLogoutURICeiling
+			}
+			if uriUnderLock != "" && !unchangedUnderLock && !urlmatch.IsRFC3986AbsoluteURI(uriUnderLock) {
+				return errBackchannelLogoutURIInvalidSyntax
 			}
 			if setErr := database.SetClientBackchannelLogout(r.Context(), tx, client.ID, uriUnderLock, sessionRequired); setErr != nil {
 				return setErr
@@ -224,7 +238,7 @@ func HandleClientBackchannelLogoutPut(
 // backchannelLogoutURIRefusal is the admin API's refusal of a back-channel logout URI that breaks
 // decision 6's rule for client, or (when not carried back unchanged) RFC 3986 absolute-URI syntax
 // (#712 decisions 9 and 10), in the request's language, or nil for one it admits.
-func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bool) *i18n.LocalizedError {
+func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bool) error {
 	switch urlmatch.CheckBackchannelLogoutURI(uri, urlmatch.BackchannelLogoutHTTPAllowed(client.IsPublic, client.CreatedViaDCR)) {
 	case urlmatch.BackchannelLogoutURIAcceptable:
 		if !unchanged && !urlmatch.IsRFC3986AbsoluteURI(uri) {
@@ -232,6 +246,12 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 		}
 		return nil
 	case urlmatch.BackchannelLogoutURITooLong:
+		if urlmatch.HasHTTPUserinfoWithin(uri, urlmatch.BackchannelLogoutURIMaxBytes) {
+			return &codedRefusal{
+				code:    i18n.ErrCodeClientBackchannelLogoutURITooLong,
+				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURITooLongNoURI, map[string]any{"length": len(uri), "max": urlmatch.BackchannelLogoutURIMaxBytes}),
+			}
+		}
 		// The message names the value by its beginning rather than echoing the whole body back.
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURITooLong, map[string]any{
 			"length": len(uri), "max": urlmatch.BackchannelLogoutURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
@@ -242,6 +262,12 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 	case urlmatch.BackchannelLogoutURIPlainHTTP:
 		return backchannelLogoutHTTPRefusal(uri, client)
 	default:
+		if urlmatch.HasHTTPUserinfo(uri) {
+			return &codedRefusal{
+				code:    i18n.ErrCodeClientBackchannelLogoutURIInvalid,
+				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURIInvalidNoURI, nil),
+			}
+		}
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIInvalid, map[string]any{"uri": uri})
 	}
 }

@@ -1,9 +1,14 @@
 // Package urlmatch holds dependency-free helpers for comparing and checking redirect URIs,
 // back-channel logout URIs, RFC 3986 absolute URIs, and canonical browser origins.
 //
-// It deliberately knows nothing about OAuth2 concepts: callers decide which flows a given
-// rule applies to. Loopback port flexibility is scoped to the authorization code flow, and
-// that gate lives with the caller rather than here (#41). Which hosts are loopback is
+// It owns the general RFC 3986 absolute-URI grammar check (IsRFC3986AbsoluteURI), the
+// redirect-URI intake rules distinguishing redirect URIs from sign-out redirect URIs
+// (CheckRedirectURIRules), the five authorization-response query parameter names shared with
+// the response builder (AuthorizationResponseParamNames, #712), and the back-channel logout
+// URI rule every intake and delivery checks (CheckBackchannelLogoutURI, #784).
+//
+// Matching stays flow-agnostic: callers decide which flow receives loopback port flexibility,
+// which is scoped to the authorization code flow (#41). Which hosts are loopback is
 // core/loopback's answer, shared with the redirect-URI intakes (#590).
 package urlmatch
 

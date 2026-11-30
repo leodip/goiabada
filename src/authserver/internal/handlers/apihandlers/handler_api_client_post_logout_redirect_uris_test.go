@@ -395,6 +395,13 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "Sign-out redirect URI is too long",
 		},
 		{
+			name:            "an overlong HTTPS URI carrying credentials omits the prefix",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/bye/" + strings.Repeat("a", 2008)}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.too_long",
+			wantDescription: "Sign-out redirect URI is too long (2049 bytes, the maximum is 2048).",
+			forbidInDesc:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
 			name:            "a value that does not parse",
 			body:            postLogoutRedirectURIsBody(t, []string{"not-a-url"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.invalid",
@@ -776,6 +783,23 @@ func TestHandleClientPostLogoutRedirectURIsPut_SaveBackAndExactText(t *testing.T
 		assert.Equal(t, "CONCURRENT_UPDATE", code)
 		require.ErrorIs(t, stub.BodyErr, errListChanged)
 		assertNotAttemptedOnClientDatabase(t, database, "CreatePostLogoutRedirectURI", "DeletePostLogoutRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a padded copy of a stored marked row does not receive the save-back exception", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectPostLogoutRedirectURIsClient(database, codeFlowClient())
+
+		rr := servePostLogoutRedirectURIsSave(t, database, auditLogger, postLogoutRedirectURIsBody(t,
+			[]string{"  https://app.example.com/bye[bad]  "},
+			[]string{"https://app.example.com/bye[bad]"}))
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		code, description := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client_post_logout_redirect_uris.invalid_syntax", code)
+		assert.Equal(t, "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/bye[bad]", description)
+		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

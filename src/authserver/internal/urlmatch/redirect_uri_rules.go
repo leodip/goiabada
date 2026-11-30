@@ -67,7 +67,7 @@ type RedirectURIProblem struct {
 // the older checks first and reports nothing when any of them fails (#712).
 func CheckRedirectURIRules(uri string, list RedirectURIList) []RedirectURIProblem {
 	var problems []RedirectURIProblem
-	if hasHTTPUserinfo(uri) {
+	if HasHTTPUserinfo(uri) {
 		problems = append(problems, RedirectURIProblem{Rule: RedirectURIRuleUserinfo})
 	}
 	if !IsRFC3986AbsoluteURI(uri) {
@@ -84,10 +84,10 @@ func CheckRedirectURIRules(uri string, list RedirectURIList) []RedirectURIProble
 	return problems
 }
 
-// hasHTTPUserinfo reports whether raw is an http or https URI whose authority carries a userinfo
+// HasHTTPUserinfo reports whether raw is an http or https URI whose authority carries a userinfo
 // subcomponent (including an empty user name before "@"). RFC 9110 section 4.2.4 forbids
 // generating userinfo and its "@" delimiter in http and https URIs.
-func hasHTTPUserinfo(raw string) bool {
+func HasHTTPUserinfo(raw string) bool {
 	scheme, rest, hasColon := strings.Cut(raw, ":")
 	if !hasColon || !isHTTPScheme(scheme) {
 		return false
@@ -100,6 +100,30 @@ func hasHTTPUserinfo(raw string) bool {
 		authority = authority[:end]
 	}
 	return strings.ContainsRune(authority, '@')
+}
+
+// HasHTTPUserinfoWithin reports whether raw begins with an http or https authority that either
+// contains "@" within its first maxBytes bytes or has not closed its authority ("/", "?" or "#")
+// before that bound. It inspects at most maxBytes bytes so length-refusal paths stay bounded even
+// on very large inputs while still omitting URI previews when a long password pushes "@" past the
+// preview or scan window.
+func HasHTTPUserinfoWithin(raw string, maxBytes int) bool {
+	truncated := len(raw) > maxBytes
+	if truncated {
+		raw = raw[:maxBytes]
+	}
+	scheme, rest, hasColon := strings.Cut(raw, ":")
+	if !hasColon || !isHTTPScheme(scheme) {
+		return false
+	}
+	if !strings.HasPrefix(rest, "//") {
+		return false
+	}
+	authority := rest[2:]
+	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
+		return strings.ContainsRune(authority[:end], '@')
+	}
+	return truncated || strings.ContainsRune(authority, '@')
 }
 
 func isHTTPScheme(s string) bool {

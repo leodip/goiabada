@@ -153,11 +153,11 @@ Cache-Control: no-store
 | `error` | Status | Why |
 |---|---|---|
 | `access_denied` | 403 | DCR is off: "Dynamic client registration is not enabled" |
-| `invalid_client_metadata` | 400 | The body isn't JSON or is too large, or a field holds a value the auth server doesn't take: an unknown `token_endpoint_auth_method`, a grant type it doesn't take, `implicit` and `password` included, `client_credentials` on a public client, `grant_types` with neither `authorization_code` nor `client_credentials`, a `client_name` too long or holding `<` or `>`, a sign-out redirect URI that's malformed, carries a user name or password, is refused for this kind of client, too long, listed twice, or one too many, a [back-channel logout URI](#back-channel-logout) the auth server can't use, or a `backchannel_logout_session_required` or `dpop_bound_access_tokens` that isn't `true` or `false` |
-| `invalid_redirect_uri` | 400 | A redirect URI is missing, malformed, carries a user name or password, uses a reserved query parameter name, is refused for this kind of client, too long, listed twice, or one too many |
+| `invalid_client_metadata` | 400 | The body isn't JSON or is too large, or a field holds a value the auth server doesn't take: an unknown `token_endpoint_auth_method`, a grant type it doesn't take, `implicit` and `password` included, `client_credentials` on a public client, `grant_types` with neither `authorization_code` nor `client_credentials`, a `client_name` too long or holding `<` or `>`, a sign-out redirect URI that's malformed, carries a user name or password on `http` or `https`, is refused for this kind of client, too long, listed twice, or one too many, a [back-channel logout URI](#back-channel-logout) the auth server can't use, or a `backchannel_logout_session_required` or `dpop_bound_access_tokens` that isn't `true` or `false` |
+| `invalid_redirect_uri` | 400 | A redirect URI is missing, malformed, carries a user name or password on `http` or `https`, uses a reserved query parameter name, is refused for this kind of client, too long, listed twice, or one too many |
 | `server_error` | 500 | The auth server couldn't save the client. Nothing was registered. |
 
-The `error_description` says what was refused, so it's worth showing to whoever is setting the app up. For a URI carrying a user name or password, or a `backchannel_logout_uri` that breaks RFC 3986 syntax, it leaves the URI out.
+The `error_description` says what was refused, so it's worth showing to whoever is setting the app up.
 
 With the rate limiter on, an IP address past its budget is answered `429 Too Many Requests` with `invalid_request`, "Too many requests. Please wait and try again later."
 

@@ -393,8 +393,9 @@ func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationReques
 // only flow a registration can ask for that signs users in, as the admin API refuses it on a client
 // with no such flow: such a client has no session to end. An empty URI is no URI.
 //
-// Each description names the field. A URI carrying a user name or password, or breaking RFC 3986
-// syntax, is not repeated.
+// Each description names the field. The length, userinfo, RFC 3986 syntax and grant-type
+// refusals leave the URI out, and the malformed-URI refusal leaves it out when the URI carries
+// http or https userinfo.
 func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) error {
 	uri := req.BackchannelLogoutURI
 	if uri == "" {
@@ -409,6 +410,9 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 	case urlmatch.BackchannelLogoutURIUserinfo:
 		return errs.Errorf("backchannel_logout_uri cannot carry a user name or password")
 	default:
+		if urlmatch.HasHTTPUserinfo(uri) {
+			return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes")
+		}
 		return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes: %s", uri)
 	}
 	// RFC 3986 section 4.3 absolute-URI syntax, checked beside CheckBackchannelLogoutURI and after

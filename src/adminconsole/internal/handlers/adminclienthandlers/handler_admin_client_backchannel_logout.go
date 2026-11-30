@@ -194,7 +194,10 @@ func HandleBackchannelLogoutPost(
 		// drawn to be submitted, and a client that lost its sign-in flow since is refused on the URI.
 		renderError := func(message, errorField string) {
 			typed := clientBackchannelLogoutFrom(clientResp, true)
-			typed.BackchannelLogoutURI = r.PostFormValue("backchannelLogoutUri")
+			typed.BackchannelLogoutURI = uri
+			if typed.BackchannelLogoutURI != clientResp.BackchannelLogoutURI {
+				typed.BackchannelLogoutURIProblems = nil
+			}
 			typed.BackchannelLogoutSessionRequired = sessionRequired
 			bind := map[string]interface{}{
 				"client":     typed,

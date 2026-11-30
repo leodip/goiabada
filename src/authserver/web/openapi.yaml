@@ -8704,7 +8704,8 @@ components:
           type: string
           description: >-
             The sentence a save would refuse that URI with, in the request's language. Omits the
-            URI when the row carries a user name or password, and on `backchannelLogoutUriProblems`.
+            URI when an `http` or `https` row carries a user name or password, and on
+            `backchannelLogoutUriProblems`.
       required:
         - rule
         - message

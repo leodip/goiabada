@@ -1519,6 +1519,27 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "too long (3000 bytes, the maximum is 2048)",
 		},
 		{
+			name:            "an overlong HTTPS URI carrying credentials omits the prefix",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb/" + strings.Repeat("a", 2009)}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
+			wantDescription: "Redirect URI is too long (2049 bytes, the maximum is 2048).",
+			forbidInDesc:    []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:            "an overlong HTTPS URI with a password longer than the preview omits the prefix",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t" + strings.Repeat("p", 100) + "@app.example.com/cb/" + strings.Repeat("a", 2000)}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
+			wantDescription: "Redirect URI is too long (2140 bytes, the maximum is 2048).",
+			forbidInDesc:    []string{"alice", "s3cr3t", "pppp", "app.example.com"},
+		},
+		{
+			name:            "an overlong HTTPS URI whose at-sign sits past the scan bound omits the prefix",
+			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.too_long",
+			wantDescription: "Redirect URI is too long (2139 bytes, the maximum is 2048).",
+			forbidInDesc:    []string{"alice", "s3cr3t", "pppp", "app.example.com"},
+		},
+		{
 			// IPvFuture is valid RFC 3986 grammar, but the earlier parse step refuses it.
 			name:            "an IPvFuture literal is still refused by the parse step",
 			body:            redirectURIsBody(t, []string{"https://[v1.x]/cb"}, []string{}),
@@ -1913,6 +1934,25 @@ func TestHandleClientRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
 		assert.Equal(t, "CONCURRENT_UPDATE", code)
 		require.ErrorIs(t, stub.BodyErr, errListChanged)
 		assertNotAttemptedOnClientDatabase(t, database, "CreateRedirectURI", "DeleteRedirectURI")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a padded copy of a stored marked row does not receive the save-back exception", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectRedirectURIsClient(database)
+
+		rr := httptest.NewRecorder()
+		HandleClientRedirectURIsPut(database, auditLogger).ServeHTTP(rr, redirectURIsPutRequest(t, "7",
+			redirectURIsBody(t,
+				[]string{"  https://app.example.com/cb[bad]  "},
+				[]string{"https://app.example.com/cb[bad]"})))
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		code, description := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client_redirect_uris.invalid_syntax", code)
+		assert.Equal(t, "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]", description)
+		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

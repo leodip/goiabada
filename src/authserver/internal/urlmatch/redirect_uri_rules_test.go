@@ -1,6 +1,7 @@
 package urlmatch
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -235,6 +236,34 @@ func TestCheckRedirectURIRules(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, CheckRedirectURIRules(tc.uri, tc.list))
+		})
+	}
+}
+
+func TestHasHTTPUserinfoWithin(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		maxBytes int
+		want     bool
+	}{
+		{"plain https without userinfo", "https://app.example/cb", 2048, false},
+		{"https with userinfo", "https://alice:pw@app.example/cb", 2048, true},
+		{"uppercase scheme with userinfo", "HTTPS://alice:pw@app.example/cb", 2048, true},
+		{"custom scheme with at-sign", "myapp://alice:pw@host/cb", 2048, false},
+		{"at-sign in query only", "https://app.example/cb?email=a@b.example", 2048, false},
+		{"overlong ordinary URI closes authority within bound", "https://app.example/" + strings.Repeat("a", 3000), 2048, false},
+		{"overlong URI with userinfo inside bound", "https://alice:pw@app.example/" + strings.Repeat("a", 3000), 2048, true},
+		{"overlong URI whose password pushes at-sign past 80 bytes", "https://alice:" + strings.Repeat("p", 120) + "@app.example/" + strings.Repeat("a", 3000), 2048, true},
+		{"overlong URI whose password pushes at-sign past scan bound", "https://alice:" + strings.Repeat("p", 2100) + "@app.example/cb", 2048, true},
+		{"short authority without slash and without at-sign", "https://app.example", 2048, false},
+		{"short authority without slash with at-sign", "https://alice:pw@app.example", 2048, true},
+		{"non-url overlong string", "not a url " + strings.Repeat("x", 3000), 2048, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, HasHTTPUserinfoWithin(tc.raw, tc.maxBytes))
 		})
 	}
 }
