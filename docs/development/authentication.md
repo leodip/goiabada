@@ -270,15 +270,16 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`, unrevoked and unaudited) and a request
   narrowed to `offline_access` alone (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`,
   unrevoked and audited as `token_scope_denied`, #903) (#676, #903)
-- Replay first: once the client is authenticated, the token is its own and any key binding is
-  verified, a token whose own row is revoked (`liveness.RefreshTokenRevoked`), of a grant nothing
-  else has ended, is handed to the redemption's containment before any check that reads the
-  requested scope, the consent or the user's permissions, reading nothing more, or its live
-  successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910). A refusal added to
-  the refresh grant for such a reason applies to a live token only, and its tests include the replay
-  case. A refusal that ends the whole grant is the liveness check's, and leaves no live token of the
-  family behind. The endpoint's last check of a DPoP proof still comes between the hand-over and the
-  containment
+- Replay first: after the shared request-syntax checks (including `scope` syntax in
+  `ValidateTokenRequest`), client authentication, token expiry and ownership, and verification of
+  any required key binding, a token whose own row is revoked (`liveness.RefreshTokenRevoked`), of a
+  grant nothing else has ended, is handed to the redemption's containment before any evaluation of
+  what scope the refresh would issue, the consent or the user's permissions, reading nothing more,
+  or its live successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910). A
+  refusal added to the refresh grant for such a reason applies to a live token only, and its tests
+  include the replay case. A refusal that ends the whole grant is the liveness check's, and leaves
+  no live token of the family behind. The endpoint's last check of a DPoP proof still comes between
+  the hand-over and the containment
 - Implementation: `handler_token_refresh_token.go`,
   `protocolvalidation/token_grant_refresh_token.go`, `liveness/refresh.go`,
   `issuance/grant_refresh_token.go`

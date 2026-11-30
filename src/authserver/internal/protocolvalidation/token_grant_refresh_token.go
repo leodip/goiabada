@@ -311,9 +311,10 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 		// A live refresh narrowing its scope to offline_access alone is refused with invalid_scope
 		// and the authorization endpoint's sentence (RFC 6749 section 6, #903 decision 5). Checked
 		// after the subset loop so asking for offline_access on a grant that does not hold it keeps
-		// the beyond-the-grant refusal. The token is not spent, so retrying with a scope the grant
-		// holds succeeds; HandleTokenPost audits the refusal as token_scope_denied (decision 7). A
-		// retired token has already been handed to replay containment above (#910).
+		// the beyond-the-grant refusal. The token is not spent, so the client can retry with a
+		// scope the grant holds, subject to the subsequent checks below; HandleTokenPost audits the
+		// refusal as token_scope_denied (decision 7). A retired token has already been handed to
+		// replay containment above (#910).
 		if oidc.ScopeGrantsNothing(input.Scope) {
 			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 				offlineAccessOnlyScopeMessage, http.StatusBadRequest)
@@ -375,7 +376,8 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// consentEveryScope is the client's own rule: every scope is re-checked when the client requires
 	// consent or the token is offline. owed is what is re-checked whatever the client says,
 	// authserver:manage-account to any client but the admin console's, judged on the scope this
-	// refresh would issue, so a refresh narrowed to leave it out reads no consent (#509 decision 3).
+	// refresh would issue, so a refresh narrowed to leave it out drops that scope's special consent
+	// requirement (#509 decision 3).
 	// A token issued before the upgrade gets no exception: nothing in it tells one obtained with no
 	// consent from one obtained with it. The refusals are a client requiring consent's, and come
 	// before the token is spent. A retired token has already been handed to replay containment

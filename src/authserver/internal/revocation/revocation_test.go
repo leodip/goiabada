@@ -214,9 +214,9 @@ func TestRevokeUserAuthState_PreservingASessionCarriesRetiredTokensOver(t *testi
 	assert.True(t, otherLive.Revoked, "the other session's live token must be revoked")
 }
 
-// TestRevokeUserAuthState_RevokingEverything is the same fixture with exceptSid empty.
-// Exactly one input differs from the test above, so any difference in outcome is attributable
-// to it.
+// TestRevokeUserAuthState_RevokingEverything is the same revocationFixture with exceptSid empty.
+// Exactly one input differs from TestRevokeUserAuthState_PreservingASession, so any difference in
+// outcome is attributable to it.
 func TestRevokeUserAuthState_RevokingEverything(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	tokens := revocationFixture()

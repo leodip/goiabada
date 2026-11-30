@@ -2880,8 +2880,10 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 			requestedScope: "openid offline_access",
 		},
 		{
-			// Decision 12: retired (revoked) refresh tokens skip both new refusals and continue to
-			// replay containment whenever they would have reached it.
+			// #910: a retired (revoked) refresh token is handed straight to replay containment
+			// before any evaluation of what scope the refresh would issue, so every retired row
+			// below — including an out-of-grant request — reaches containment without reading the
+			// user or consent.
 			name:           "retired auth code grant narrowed to offline_access alone reaches replay containment",
 			grant:          storedGrant{offline: true, revoked: true, scope: "openid offline_access", consentScope: "openid offline_access"},
 			requestedScope: "offline_access",

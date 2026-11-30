@@ -79,6 +79,10 @@ test("a rotated refresh token replayed after a permission is removed still revok
 
   const rotated = await token({ grant_type: "refresh_token", refresh_token: first });
   expectTokenResponse(rotated);
+  expect(typeof rotated.body.scope, rotated.text).toBe("string");
+  const rotatedScopes = (rotated.body.scope as string).split(" ");
+  expect(rotatedScopes).toContain("openid");
+  expect(rotatedScopes).toContain(`${resource.identifier}:read`);
   const second = rotated.body.refresh_token as string;
   expect(second, "a new refresh token with every refresh").toBeTruthy();
   expect(second).not.toBe(first);
