@@ -932,7 +932,8 @@ per client block, #504). Credential checks count failures only, so a successful 
 nothing. At the sign-in form and the password grant alike a failure is a wrong password, an
 address with no account or an account with no password yet; a password grant refused after a right
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
-`pwd_account`, `pwd_account_net` or `ropc_ip`, though every grant spends `ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
+`pwd_account`, `pwd_account_net` or `ropc_ip`, though, while `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` is on, every grant spends
+`ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
 the password it says whether another account holds the address (#683), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
 two-factor change and new set of recovery codes, mounted ahead of `account_password` so it counts
