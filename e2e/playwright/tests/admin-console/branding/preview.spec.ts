@@ -736,14 +736,11 @@ for (const viewport of desktops) {
     }
   });
 
-  // A footer of three links, each with a label in every built-in language, and the whole contact
-  // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
-  // fall off the screen.
   // The Colors section makes the form far longer, the preview staying beside it (#815).
-  test(`at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in every language`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const locale of locales) {
+  for (const locale of locales) {
+    test(`at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in ${locale}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
       await page.locator("#theme-custom").check();
       for (const mode of ["basic", "advanced"] as const) {
@@ -751,13 +748,16 @@ for (const viewport of desktops) {
         await expect(page.locator("#brand-palette")).toBeVisible();
         await expectWholePreviewOnScreen(page, viewport, `${locale}`);
       }
-    }
-  });
+    });
+  }
 
-  test(`at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in every language`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const locale of locales) {
+  // A footer of three links, each with a label in every built-in language, and the whole contact
+  // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
+  // fall off the screen.
+  for (const locale of locales) {
+    test(`at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in ${locale}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
       await fillBrandFooter(page, fullFooter);
       await expect
@@ -765,8 +765,8 @@ for (const viewport of desktops) {
         .toEqual(fullFooter.footerLinks!.map((link) => link.labels![locale]));
       expect((await sampleFooter(previewSample(page, "light"))).contact, `the sample's contact (${locale})`).toHaveLength(4);
       await expectWholePreviewOnScreen(page, viewport, locale);
-    }
-  });
+    });
+  }
 
   test(`at ${viewport.width}×${viewport.height} the whole preview of a brand with a logo, a background and an uploaded font stays on screen beside the form, in every language`, async ({ page }) => {
     await page.setViewportSize(viewport);
