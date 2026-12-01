@@ -92,10 +92,11 @@ heading or a link is not something the guard can recognize; the UI guide says ho
 
 The guard reads two `{{if}}` conditions on the same pure expression (a field of dot or `$`, `eq`,
 `ne`, `not`, two-argument `and`, `index`, or `printf` of fields, literals and variables not
-reassigned between them) in the same call and dot scope as one branch, and reads conflicting tests
-on one field (such as `not .errorField`, `eq .errorField ""` and `eq .errorField "email"`) as
-mutually exclusive, so a field can name a message drawn under the same test and a notice and a
-field's message sharing an id in exclusive branches do not collide. When a caller passes a non-nil
+reassigned between them) on the same data — including inside a named template called with `.` or
+`$`, while refusing a reference in one called with other data (#932) — as one branch, and reads
+conflicting tests on one field (such as `not .errorField`, `eq .errorField ""` and
+`eq .errorField "email"`) as mutually exclusive, so a field can name a message drawn under the
+same test and a notice and a field's message sharing an id in exclusive branches do not collide. When a caller passes a non-nil
 `FieldErrorRules` (the admin console does; the auth server's cards pass `nil` and stay outside
 them), three rules hold console templates, leaving inert `aria-hidden="true"` illustrations such
 as the brand preview outside them (#845 decisions 8, 11, 12 and 15): no interactive control or

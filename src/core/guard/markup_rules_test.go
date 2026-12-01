@@ -334,9 +334,35 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 		{"the same condition inside a range", `{{if .error}}<p id="e">E</p>{{end}}` +
 			`{{range .rows}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}`,
 			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders`}},
+		{"the same condition in a template called with the page's data",
+			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
+				`{{if .error}}<p id="e">E</p>{{end}}{{template "field" .}}`, nil},
+		{"the same condition in a template called with $ from another dot",
+			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
+				`{{if .error}}<p id="e">E</p>{{end}}{{with .other}}{{template "field" $}}{{end}}`, nil},
+		{"a field in a named template called with the page's data naming its field-error in the page",
+			`{{define "field"}}<input aria-label="X"{{if .error}}{{if eq .errorField "x"}} aria-invalid="true" aria-describedby="x-error"{{end}}{{end}}>{{end}}` +
+				`{{template "field" .}}{{if .error}}{{if eq .errorField "x"}}<p class="field-error" id="x-error">{{.error}}</p>{{end}}{{end}}`, nil},
+		{"a notice in the page and a field-error with one id in a named template called with the page's data",
+			`{{define "field"}}<input aria-label="X"{{if .error}}{{if eq .errorField "x"}} aria-invalid="true" aria-describedby="x-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "x"}}<p class="field-error" id="x-error">{{.error}}</p>{{end}}{{end}}{{end}}` +
+				`{{if .error}}{{if not .errorField}}<div class="notice notice-danger" role="alert" id="x-error"><p>{{.error}}</p></div>{{end}}{{end}}` +
+				`{{template "field" .}}`, nil},
 		{"the same condition in a template called with other data",
 			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
 				`{{if .error}}<p id="e">E</p>{{end}}{{template "field" .form}}`,
+			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders (where template/t.html line 1 calls it)`}},
+		{"the same condition in a template called with no data",
+			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
+				`{{if .error}}<p id="e">E</p>{{end}}{{template "field"}}`,
+			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders (where template/t.html line 1 calls it)`}},
+		{"the same condition in a template called with dot inside with",
+			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
+				`{{if .error}}<p id="e">E</p>{{end}}{{with .form}}{{template "field" .}}{{end}}`,
+			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders (where template/t.html line 1 calls it)`}},
+		{"the caller's dot after calling a template with $ inside with stays the with's dot",
+			`{{define "noop"}}<span>ok</span>{{end}}` +
+				`{{if .error}}<p id="e">E</p>{{end}}{{with .form}}{{template "noop" $}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}`,
 			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders`}},
 		{"a condition calling an unknown function is its own",
 			`{{if customFn .a "x"}}<p id="e">E</p>{{end}}<input aria-label="X"{{if customFn .a "x"}} aria-describedby="e"{{end}}>`,
@@ -599,6 +625,50 @@ func TestWellFormedTemplates_APageIsReadAsServed(t *testing.T) {
 	assert.Equal(t, []string{
 		`template/whole.html: line 1: calls template "missing", which neither the page, its layout nor a partial defines`,
 	}, pageDetails(t, fsys, bindings, "template/whole.html"))
+}
+
+// A condition on the page's own data holds inside a named template — in the page itself or in a
+// partial — when the page calls it with that data (. or $), and does not hold when called with
+// other data (#932).
+func TestWellFormedTemplates_ConditionsFollowIntoNamedTemplatesCalledWithThePagesData(t *testing.T) {
+	shared := fstest.MapFS{
+		"template/layouts/base.html": {Data: []byte(servedLayout)},
+		"template/partials/fields.html": {Data: []byte(
+			`{{define "partialField"}}<label for="p">P</label><input id="p"{{if .error}}{{if eq .errorField "p"}} aria-invalid="true" aria-describedby="p-error"{{end}}{{end}}>{{end}}`)},
+	}
+	goodFS := fstest.MapFS{
+		"template/layouts/base.html":    shared["template/layouts/base.html"],
+		"template/partials/fields.html": shared["template/partials/fields.html"],
+		"template/reordered.html": {Data: []byte(
+			`{{define "title"}}Profile{{end}}` +
+				`{{define "body"}}<main><h1>Profile</h1><form>` +
+				`{{if .error}}{{if not .errorField}}<div class="notice notice-danger" role="alert" id="form-error"><p>{{.error}}</p></div>{{end}}{{end}}` +
+				`{{if .familyFirst}}{{template "family" .}}{{template "given" .}}{{else}}{{template "given" .}}{{template "family" .}}{{end}}` +
+				`{{template "partialField" .}}{{if .error}}{{if eq .errorField "p"}}<p class="field-error" id="p-error">{{.error}}</p>{{end}}{{end}}` +
+				`</form></main>{{end}}` +
+				`{{define "family"}}<label for="familyName">Family</label><input id="familyName"{{if .error}}{{if eq .errorField "familyName"}} aria-invalid="true" aria-describedby="familyName-error"{{end}}{{end}}>{{if .error}}{{if eq .errorField "familyName"}}<p class="field-error" id="familyName-error">{{.error}}</p>{{end}}{{end}}{{end}}` +
+				`{{define "given"}}<label for="givenName">Given</label><input id="givenName"{{if .error}}{{if eq .errorField "givenName"}} aria-invalid="true" aria-describedby="givenName-error"{{end}}{{end}}>{{if .error}}{{if eq .errorField "givenName"}}<p class="field-error" id="givenName-error">{{.error}}</p>{{end}}{{end}}{{end}}`)},
+	}
+	badFS := fstest.MapFS{
+		"template/layouts/base.html":    shared["template/layouts/base.html"],
+		"template/partials/fields.html": shared["template/partials/fields.html"],
+		"template/other_data.html": {Data: []byte(
+			`{{define "title"}}Other{{end}}` +
+				`{{define "body"}}<main><h1>Other</h1><form>` +
+				`{{template "partialField" .form}}{{if .error}}{{if eq .errorField "p"}}<p class="field-error" id="p-error">{{.error}}</p>{{end}}{{end}}` +
+				`</form></main>{{end}}`)},
+	}
+
+	report := Run(func(r Reporter) {
+		assertWellFormedTemplates(r, goodFS, "template", handlerSource("reordered.html"), []byte(monospaceSheet), &FieldErrorRules{})
+	})
+	assert.False(t, report.Failed(), "named templates called with the page's data should pass: %s", report.Text())
+
+	report = Run(func(r Reporter) {
+		assertWellFormedTemplates(r, badFS, "template", handlerSource("other_data.html"), []byte(monospaceSheet), &FieldErrorRules{})
+	})
+	require.True(t, report.Failed(), "a named template called with other data must be refused")
+	assert.Contains(t, report.Text(), `aria-describedby names id "p-error", which is not declared wherever the reference renders`)
 }
 
 // The pages a handler renders, and the layout it renders each in, are read from the calls it makes:

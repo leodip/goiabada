@@ -173,8 +173,8 @@ func TestRender_NameForms_DrawTheNamesInThePagesOrder(t *testing.T) {
 	}
 }
 
-// Each form writes out both orders, so each name's input is drawn the same in both: only the order
-// and the labels' language differ.
+// Each form draws each name field from one named template in both orders, so each name's input is
+// identical in both: only the order and the labels' language differ.
 func TestRender_NameForms_DrawEachNameTheSameInBothOrders(t *testing.T) {
 	for _, form := range nameForms() {
 		t.Run(form.name, func(t *testing.T) {

@@ -31,10 +31,10 @@ import (
 // branch alone is not taken as written in the other, a label shown in one branch labels no control
 // outside it, and two <h1> or two ids in branches that never render together do not collide. Two
 // {{if}} on the same pure condition, such as .error, eq .errorField "name", or
-// and .error (eq .errorField "name"), read from the same dot in the same call with no variable
-// between them reassigned, take the same branch, so a field's aria-describedby under one names a
-// message declared under the other, and mutually exclusive tests on one field, such as
-// not .errorField and eq .errorField "email", never collide.
+// and .error (eq .errorField "name"), read from the same data (including inside a named template
+// called with . or $, #932) with no variable between them reassigned, take the same branch, so a
+// field's aria-describedby under one names a message declared under the other, and mutually
+// exclusive tests on one field, such as not .errorField and eq .errorField "email", never collide.
 //
 // Markup:
 //   - every element is closed explicitly and in order, a void element never is, and none is closed
@@ -348,8 +348,9 @@ func stringLiteral(lit *ast.BasicLit) (string, bool) {
 }
 
 // findMarkupProblems checks one template file on its own, as a rule test reads it: each tree's
-// structure and the rules about a page, but no <h1> owed, with mono as what is monospace and
-// fieldErrors enabling the console's three field-error rules.
+// structure, and the top-level tree (when non-empty) against the rules about a page with no <h1>
+// owed, with mono as what is monospace and fieldErrors enabling the console's three field-error
+// rules.
 func findMarkupProblems(path, content string, mono monospace, fieldErrors bool) []templateFinding {
 	set := newTemplateSet("", map[string]string{path: content}, nil)
 	set.monospace = mono
@@ -358,7 +359,13 @@ func findMarkupProblems(path, content string, mono monospace, fieldErrors bool) 
 	if f.err != nil {
 		return []templateFinding{{path: path, detail: "does not parse: " + f.err.Error()}}
 	}
-	return renderMarkupFindings(set.treeProblems(f, singleReading))
+	found := set.treeProblems(f, fileReading)
+	if top := f.trees[path]; top != nil && !parse.IsEmptyTree(top.Root) {
+		w := newMarkupWalk(set, f.trees, singleReading)
+		w.walkTree(top)
+		found = append(found, w.found...)
+	}
+	return renderMarkupFindings(found)
 }
 
 type templateKind int
@@ -605,16 +612,15 @@ const (
 	stepEq                     // equality of subject with literal (branch 0 = equal, branch 1 = not equal)
 )
 
-// markupStep is one branch taken: the branching node, by its tree and position, and which of its
-// lists, the body (0) or the else (1). An {{if}} on the same pure condition as one before it, read
-// from the same dot in the same call with no variable between them reassigned, is keyed by that
-// first one's position: the two take the same list. When the condition tests a field's truthiness
-// or compares a field to a string literal, kind, subject and literal record that fact so mutually
-// exclusive branches on the same field (such as {{if not .errorField}} and
+// markupStep is one branch taken: the branching decision's id, and which of its lists, the body
+// (0) or the else (1). An {{if}} on the same pure condition as one before it, read from the same
+// data (including inside a named template called with . or $, #932) with no variable between them
+// reassigned, gets the same id: the two take the same list. When the condition tests a field's
+// truthiness or compares a field to a string literal, kind, subject and literal record that fact
+// so mutually exclusive branches on the same field (such as {{if not .errorField}} and
 // {{if eq .errorField "email"}}) are read as never rendering together.
 type markupStep struct {
-	tree    string
-	pos     int
+	id      int
 	branch  int
 	kind    stepKind
 	subject string
@@ -644,7 +650,7 @@ func stepImplies(have, need markupStep) bool {
 
 // stepsContradict reports whether a and b can never hold together.
 func stepsContradict(a, b markupStep) bool {
-	if a.tree == b.tree && a.pos == b.pos && a.branch != b.branch {
+	if a.id == b.id && a.branch != b.branch {
 		return true
 	}
 	if a.subject == "" || a.subject != b.subject {
@@ -692,7 +698,7 @@ func (p markupPath) takes(step markupStep) bool {
 // decides reports whether p takes or rules out the condition step names.
 func (p markupPath) decides(step markupStep) bool {
 	for _, s := range p {
-		if (s.tree == step.tree && s.pos == step.pos) || stepImplies(s, step) || stepsContradict(s, step) {
+		if s.id == step.id || stepImplies(s, step) || stepsContradict(s, step) {
 			return true
 		}
 	}
@@ -991,8 +997,12 @@ type markupWalk struct {
 	controls []markupFact
 	refs     []markupRef
 	h1       []markupFact
-	// conditions keys each {{if}} condition sameBranch reads to the first {{if}} on it.
+	// conditions keys each normalized pure condition to its branching id.
 	conditions map[string]int
+	// condSeq hands out distinct branching ids for conditions and opaque branches.
+	condSeq int
+	// scopeSeq hands out distinct data identities for rebinding blocks and other-data calls.
+	scopeSeq int
 	// varSeq hands out distinct versions as template variables are declared or reassigned.
 	varSeq int
 	// seq numbers opened elements in walk order for field-error ordering checks.
@@ -1003,13 +1013,13 @@ type markupWalk struct {
 	onElement func(t *markupTag)
 }
 
-// markupFrame is one template of the calls the reading is inside, and scope the dot it was called
-// with, which is its $.
+// markupFrame is one template of the calls the reading is inside, and root the data identity it
+// was called with, which is its $.
 type markupFrame struct {
-	tree  *parse.Tree
-	file  *templateFile
-	via   string
-	scope string
+	tree *parse.Tree
+	file *templateFile
+	via  string
+	root string
 }
 
 func newMarkupWalk(set *templateSet, trees map[string]*parse.Tree, kind readingKind) *markupWalk {
@@ -1084,13 +1094,31 @@ func (w *markupWalk) walkNode(s *markupState, node parse.Node) {
 		w.branches(s, b, n.List, n.ElseList)
 	case *parse.WithNode:
 		w.rootBinding(n.Pipe)
-		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true, decl: n.Pipe}, n.List, n.ElseList)
+		w.branches(s, branching{pos: int(n.Pos), key: w.nextCond(), rebinds: true, decl: n.Pipe}, n.List, n.ElseList)
 	case *parse.RangeNode:
 		w.rootBinding(n.Pipe)
-		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true, isRange: true, decl: n.Pipe}, n.List, n.ElseList)
+		w.branches(s, branching{pos: int(n.Pos), key: w.nextCond(), rebinds: true, isRange: true, decl: n.Pipe}, n.List, n.ElseList)
 	case *parse.ListNode:
 		w.walkList(s, n)
 	}
+}
+
+// callData returns the data identity passed to a {{template}} call: the caller's current dot for
+// {{template "x" .}}, the caller's root ($) for {{template "x" $}}, and a fresh identity for any
+// other argument (or none), so conditions follow into named templates called with the same data
+// and never across templates called with other data (#932).
+func (w *markupWalk) callData(s *markupState, pipe *parse.PipeNode) string {
+	if pipe != nil && len(pipe.Decl) == 0 && !pipe.IsAssign && len(pipe.Cmds) == 1 && len(pipe.Cmds[0].Args) == 1 {
+		switch arg := pipe.Cmds[0].Args[0].(type) {
+		case *parse.DotNode:
+			return s.scope
+		case *parse.VariableNode:
+			if len(arg.Ident) == 1 && arg.Ident[0] == "$" {
+				return w.frames[len(w.frames)-1].root
+			}
+		}
+	}
+	return fmt.Sprintf("call:%d", w.nextScope())
 }
 
 // call reads the template a {{template}} names where the call is made, when it is one of the
@@ -1119,11 +1147,15 @@ func (w *markupWalk) call(s *markupState, n *parse.TemplateNode) {
 	}
 	site := w.at(int(n.Pos))
 	via := fmt.Sprintf("%s line %d", site.file, site.line)
+	childRoot := w.callData(s, n.Pipe)
+	savedScope := s.scope
 	savedVars := s.vars
+	s.scope = childRoot
 	s.vars = nil
-	w.frames = append(w.frames, markupFrame{tree: called, file: w.set.files[called.ParseName], via: via, scope: s.scope})
+	w.frames = append(w.frames, markupFrame{tree: called, file: w.set.files[called.ParseName], via: via, root: childRoot})
 	w.walkList(s, called.Root)
 	w.frames = w.frames[:len(w.frames)-1]
+	s.scope = savedScope
 	s.vars = savedVars
 }
 
@@ -1132,15 +1164,15 @@ func (w *markupWalk) call(s *markupState, n *parse.TemplateNode) {
 // leaves no level the first could not.
 func (w *markupWalk) levelsLeft(s *markupState, body *parse.ListNode) uint8 {
 	probe := &markupWalk{set: w.set, trees: w.trees, kind: w.kind, frames: append([]markupFrame(nil), w.frames...),
-		conditions: w.conditions, varSeq: w.varSeq}
+		conditions: map[string]int{}, varSeq: w.varSeq}
 	end := s.clone()
 	probe.walkList(end, body)
 	return end.headings
 }
 
-// branching is one {{if}}, {{with}} or {{range}}: where it is, which node its lists are taken as
-// (its own position, or an earlier {{if}}'s on the same condition), whether its body rebinds dot,
-// whether it is a {{range}}, and any condition metadata or variable declaration it carries.
+// branching is one {{if}}, {{with}} or {{range}}: where it is, its branching id (shared with an
+// earlier {{if}} on the same pure condition), whether its body rebinds dot, whether it is a
+// {{range}}, and any condition metadata or variable declaration it carries.
 type branching struct {
 	pos      int
 	key      int
@@ -1152,6 +1184,16 @@ type branching struct {
 	isRange  bool
 	decl     *parse.PipeNode
 	declBoth bool
+}
+
+func (w *markupWalk) nextCond() int {
+	w.condSeq++
+	return w.condSeq
+}
+
+func (w *markupWalk) nextScope() int {
+	w.scopeSeq++
+	return w.scopeSeq
 }
 
 func (w *markupWalk) nextVar() int {
@@ -1231,12 +1273,11 @@ func rebindingOf(pipe *parse.PipeNode) (int, bool) {
 	return 0, false
 }
 
-// condAtom is one normalized pure condition an {{if}} tests: its lookup key in w.conditions, its
-// position in the template, whether its branch sense is inverted (not / ne), and optional stepKind,
-// subject and literal for mutual-exclusion and implication reasoning on one field.
+// condAtom is one normalized pure condition an {{if}} tests: its lookup key in w.conditions,
+// whether its branch sense is inverted (not / ne), and optional stepKind, subject and literal for
+// mutual-exclusion and implication reasoning on one field.
 type condAtom struct {
 	key     string
-	pos     int
 	kind    stepKind
 	subject string
 	literal string
@@ -1258,30 +1299,23 @@ func (w *markupWalk) framePrefix() string {
 	return b.String()
 }
 
-// pureExpr normalizes an AST argument whose value cannot change between two evaluations in the
-// same call and dot scope: a field of dot or of $, a string/number/bool literal, a template
-// variable at its current assignment version, or a parenthesized call to printf or index of pure
-// arguments.
+// pureExpr normalizes an AST argument whose value cannot change between two evaluations on the
+// same data: a field of dot or of $ (following into named templates called with . or $), a
+// string/number/bool literal, a template variable at its current assignment version, or a
+// parenthesized call to printf or index of pure arguments.
 func (w *markupWalk) pureExpr(s *markupState, node parse.Node) (exprInfo, bool) {
-	prefix := w.framePrefix()
 	switch a := node.(type) {
 	case *parse.FieldNode, *parse.DotNode:
-		var b strings.Builder
-		b.WriteString(prefix)
-		if s.scope != w.frames[len(w.frames)-1].scope {
-			b.WriteString(s.scope)
-		}
-		b.WriteString("\x00" + a.String())
-		return exprInfo{key: b.String(), isField: true}, true
+		return exprInfo{key: "data:" + s.scope + "\x00" + a.String(), isField: true}, true
 	case *parse.VariableNode:
 		if a.Ident[0] == "$" {
 			rest := strings.TrimPrefix(a.String(), "$")
 			cond := "." + strings.TrimPrefix(rest, ".")
-			return exprInfo{key: prefix + "\x00" + cond, isField: true}, true
+			return exprInfo{key: "data:" + w.frames[len(w.frames)-1].root + "\x00" + cond, isField: true}, true
 		}
 		name := a.Ident[0]
 		rest := strings.TrimPrefix(a.String(), name)
-		key := fmt.Sprintf("%s\x00var:%s@%d%s", prefix, name, s.vars[name], rest)
+		key := fmt.Sprintf("var:%s\x00%s@%d%s", w.framePrefix(), name, s.vars[name], rest)
 		return exprInfo{key: key}, true
 	case *parse.StringNode:
 		return exprInfo{key: "str:" + strconv.Quote(a.Text), isLit: true, litVal: a.Text}, true
@@ -1321,7 +1355,7 @@ func (w *markupWalk) parseCondition(s *markupState, pipe *parse.PipeNode) (condA
 	if pipe == nil || len(pipe.Decl) > 0 || pipe.IsAssign || len(pipe.Cmds) != 1 {
 		return condAtom{}, false
 	}
-	return w.parseCondCmd(s, pipe.Cmds[0], int(pipe.Pos))
+	return w.parseCondCmd(s, pipe.Cmds[0])
 }
 
 func (w *markupWalk) parseCondArg(s *markupState, arg parse.Node) (condAtom, bool) {
@@ -1332,10 +1366,10 @@ func (w *markupWalk) parseCondArg(s *markupState, arg parse.Node) (condAtom, boo
 	if !ok || !e.isField {
 		return condAtom{}, false
 	}
-	return condAtom{key: e.key, pos: int(arg.Position()), kind: stepTruthy, subject: e.key}, true
+	return condAtom{key: e.key, kind: stepTruthy, subject: e.key}, true
 }
 
-func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos int) (condAtom, bool) {
+func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode) (condAtom, bool) {
 	if len(cmd.Args) == 0 {
 		return condAtom{}, false
 	}
@@ -1356,7 +1390,6 @@ func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos in
 			return condAtom{}, false
 		}
 		inner.invert = !inner.invert
-		inner.pos = pos
 		return inner, true
 	case "eq", "ne":
 		if len(cmd.Args) < 3 {
@@ -1381,7 +1414,6 @@ func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos in
 			if lhs.isField && rhs.isLit {
 				return condAtom{
 					key:     lhs.key + "\x00==" + rhs.key,
-					pos:     pos,
 					kind:    stepEq,
 					subject: lhs.key,
 					literal: rhs.litVal,
@@ -1390,7 +1422,6 @@ func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos in
 			}
 			return condAtom{
 				key:    "eq(" + lhs.key + "," + rhs.key + ")",
-				pos:    pos,
 				invert: id.Ident == "ne",
 			}, true
 		}
@@ -1398,13 +1429,13 @@ func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos in
 		for i, a := range args {
 			keys[i] = a.key
 		}
-		return condAtom{key: "eq(" + strings.Join(keys, ",") + ")", pos: pos}, true
+		return condAtom{key: "eq(" + strings.Join(keys, ",") + ")"}, true
 	case "index":
 		e, ok := w.pureCmd(s, cmd)
 		if !ok {
 			return condAtom{}, false
 		}
-		return condAtom{key: e.key, pos: pos}, true
+		return condAtom{key: e.key}, true
 	}
 	return condAtom{}, false
 }
@@ -1434,7 +1465,7 @@ func (w *markupWalk) parseAndCondition(s *markupState, pipe *parse.PipeNode) (co
 func (w *markupWalk) branchingForAtom(pos int, c condAtom) branching {
 	key, seen := w.conditions[c.key]
 	if !seen {
-		key = c.pos
+		key = w.nextCond()
 		w.conditions[c.key] = key
 	}
 	return branching{
@@ -1450,9 +1481,8 @@ func (w *markupWalk) branchingForAtom(pos int, c condAtom) branching {
 func (w *markupWalk) branchingForIf(s *markupState, n *parse.IfNode) branching {
 	c, ok := w.parseCondition(s, n.Pipe)
 	if !ok {
-		return branching{pos: int(n.Pos), key: int(n.Pos), decl: n.Pipe, declBoth: true}
+		return branching{pos: int(n.Pos), key: w.nextCond(), decl: n.Pipe, declBoth: true}
 	}
-	c.pos = int(n.Pos)
 	return w.branchingForAtom(int(n.Pos), c)
 }
 
@@ -1486,7 +1516,6 @@ func (w *markupWalk) branchesCustom(s *markupState, node branching, walkBody, wa
 	pos := node.pos
 	w.settle(s)
 	before := s.clone()
-	tree := w.frames[len(w.frames)-1].tree.ParseName
 	var ends []*markupState
 	for i, walk := range []func(*markupState){walkBody, walkElse} {
 		b := before.clone()
@@ -1495,15 +1524,14 @@ func (w *markupWalk) branchesCustom(s *markupState, node branching, walkBody, wa
 			branch = 1 - i
 		}
 		b.path = append(b.path, markupStep{
-			tree:    tree,
-			pos:     node.key,
+			id:      node.key,
 			branch:  branch,
 			kind:    node.kind,
 			subject: node.subject,
 			literal: node.literal,
 		})
 		if node.rebinds && i == 0 {
-			b.scope += "\x00" + tree + "@" + strconv.Itoa(pos)
+			b.scope = fmt.Sprintf("scope:%d", w.nextScope())
 		}
 		if node.decl != nil && (i == 0 || node.declBoth) {
 			w.recordVars(b, node.decl)
