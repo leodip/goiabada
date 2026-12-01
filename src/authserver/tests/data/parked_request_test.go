@@ -2,9 +2,12 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,8 +26,9 @@ import (
 // The claim is the one-winner arbiter that makes a handle single use, and its bool means "THIS
 // statement deleted the row", which four engines that disagree about what RowsAffected counts can
 // only answer for themselves. The request form is an unbounded text column, which a mock cannot
-// show holds what a request can carry. And whether two consumers that both read the row can both
-// act on it is a claim about the engine's row locks.
+// show holds what a request can carry. And where competing consumers wait — at the DELETE on MySQL
+// and PostgreSQL, and at the locking read on SQL Server without deadlocking (#890) — is a claim
+// about the engine's row locks.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 
@@ -388,14 +392,15 @@ func TestParkedRequest_MethodsEnlistInTheCallersTransaction(t *testing.T) {
 	})
 }
 
-// Two consumers that BOTH read the row before either claims it: the interleaving the claim exists
-// for. The first claim holds the row's lock; the second waits on it, and when the first commits
-// the second's DELETE finds no row to remove and is told so. Exactly one winner, one refusal.
+// Two overlapping consumers of one handle: exactly one winner, one refusal.
 //
-// Without the claim's own count, a consumer that had read the row would act on it whatever became
-// of the row afterwards, and the two GETs of one link would both run the endpoint. Skipped on
-// SQLite, whose single connection cannot hold two consumers open at once, so the interleaving can
-// never occur there; the sequential case above is the arbiter it exercises.
+// On MySQL and PostgreSQL, both consumers read the row; the first claim holds the DELETE's row
+// lock, the second waits on it, and when the first commits the second's DELETE finds no row to
+// remove and is told so. On SQL Server, GetParkedRequestByEndpointAndHandleHash takes the row with
+// WITH (UPDLOCK, ROWLOCK), so the second consumer's read waits BEFORE the first has deleted
+// anything; once the first deletes and commits, the second reads nothing and so claims nothing
+// (#890). Skipped on SQLite, whose single connection cannot hold two consumers open at once, so the
+// interleaving can never occur there; the sequential case above is the arbiter it exercises.
 func TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner(t *testing.T) {
 	if dbType() == data.SQLite {
 		t.Skip("SQLite has one connection, so two consumers cannot both hold a read open; the sequential case covers it")
@@ -407,15 +412,55 @@ func TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner(t *testing.T)
 
 	first, err := database.BeginTransaction(context.Background())
 	require.NoError(t, err, "opening the first consumer's transaction")
-	defer func() { _ = database.RollbackTransaction(context.Background(), first) }()
-	second, err := other.BeginTransaction(context.Background())
+	var second *sql.Tx
+	defer func() {
+		// Release first before rolling back second: when a fatal assertion fires while second's
+		// query is blocked behind first, RollbackTransaction on second waits for that in-flight
+		// query, so rolling back second first would hang before first ever released its lock.
+		_ = database.RollbackTransaction(context.Background(), first)
+		if second != nil {
+			_ = other.RollbackTransaction(context.Background(), second)
+		}
+	}()
+	second, err = other.BeginTransaction(context.Background())
 	require.NoError(t, err, "opening the second consumer's transaction")
-	defer func() { _ = other.RollbackTransaction(context.Background(), second) }()
 
-	// Both read the row while it is there.
 	readByFirst, err := database.GetParkedRequestByEndpointAndHandleHash(context.Background(), first, pr.Endpoint, pr.HandleHash, now)
 	require.NoError(t, err)
 	require.NotNil(t, readByFirst, "the first consumer reads the request")
+
+	if dbType() == data.MSSQL {
+		// On SQL Server the read itself takes the row with WITH (UPDLOCK, ROWLOCK). The second
+		// consumer's read must wait behind the first BEFORE the first has deleted anything: a read
+		// started after the delete would wait behind the delete's own lock on a plain read too.
+		type readOutcome struct {
+			found *record.ParkedRequest
+			err   error
+		}
+		waiting := goBlocked(t, "the second consumer's read", first, func(reached func()) readOutcome {
+			reached()
+			found, readErr := other.GetParkedRequestByEndpointAndHandleHash(context.Background(), second, pr.Endpoint, pr.HandleHash, now)
+			return readOutcome{found: found, err: readErr}
+		})
+		waiting.requireBlocked(t)
+		waiting.requireStillWaiting(t)
+
+		won, claimErr := database.ClaimParkedRequest(context.Background(), first, readByFirst.ID)
+		require.NoError(t, claimErr)
+		require.True(t, won, "the first claim deletes the row")
+		require.NoError(t, database.CommitTransaction(context.Background(), first), "committing the winner")
+
+		outcome := waiting.await(t)
+		require.NoError(t, outcome.err, "the loser waits at its read for the winner and finds nothing; it is not a deadlock or a fault")
+		assert.Nil(t, outcome.found, "after the winner commits, the second consumer reads nothing and so claims nothing")
+
+		require.NoError(t, other.CommitTransaction(context.Background(), second), "committing the loser")
+		assert.False(t, parkedRequestExists(t, pr.ID))
+		return
+	}
+
+	// MySQL and PostgreSQL: both read the row while it is there, and the DELETE's row lock
+	// serialises the claim.
 	readBySecond, err := other.GetParkedRequestByEndpointAndHandleHash(context.Background(), second, pr.Endpoint, pr.HandleHash, now)
 	require.NoError(t, err)
 	require.NotNil(t, readBySecond, "the second consumer read it too, before the first claimed it")
@@ -443,10 +488,127 @@ func TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner(t *testing.T)
 	assert.False(t, outcome.won, "the second claim must find the row gone: one link, one execution")
 
 	// The loser ends its transaction as Consume does, by committing: it found nothing to act on and
-	// returns nil. The check below reads through the pool, and SQL Server keeps the ghost of the
-	// deleted row locked for the transaction that waited on it until that transaction ends.
+	// returns nil.
 	require.NoError(t, other.CommitTransaction(context.Background(), second), "committing the loser")
 	assert.False(t, parkedRequestExists(t, pr.ID))
+}
+
+// countingParkedRequestConsuming wraps a data.Database at the parkedrequest.Consuming seam and
+// counts how many times RunInTransaction invokes its body for one Consume call. Each call gets its
+// own wrapper, so a deadlock rerun that resolved (err == nil, attempts > 1) stays separate from a
+// failed call (err != nil).
+type countingParkedRequestConsuming struct {
+	data.Database
+	attempts atomic.Int64
+}
+
+func (c *countingParkedRequestConsuming) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return c.Database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		c.attempts.Add(1)
+		return fn(tx)
+	})
+}
+
+const (
+	// concurrentParkedConsumers is a connection pool's worth of consumers released at once on one
+	// parked handle (#890).
+	concurrentParkedConsumers = 20
+	// concurrentParkedRounds runs enough rounds per endpoint that a plain read on SQL Server fails
+	// reliably while the fixed locking read stays short across every engine.
+	concurrentParkedRounds = 50
+)
+
+// Many concurrent consumers of one parked handle, for each endpoint, over many rounds (#890):
+// exactly one consumer gets the parked form back, every other is refused, no call errors, and no
+// consumer's transaction body runs more than once. That last requirement holds the claim to the
+// stronger guarantee of SQL Server's locking read: a deadlock that RunInTransaction resolved by
+// rerunning still fails the test.
+func TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner(t *testing.T) {
+	runConcurrentParkedRequestConsumers(t, database)
+}
+
+// TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner_RCSI is the same concurrent claim on a
+// SQL Server database with READ_COMMITTED_SNAPSHOT on. It skips on the other three engines.
+func TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner_RCSI(t *testing.T) {
+	runConcurrentParkedRequestConsumers(t, rcsiDatabase(t).primary)
+}
+
+func runConcurrentParkedRequestConsumers(t *testing.T, db data.Database) {
+	t.Helper()
+	ctx := context.Background()
+
+	for _, endpoint := range []parkedrequest.Endpoint{parkedrequest.EndpointAuthorize, parkedrequest.EndpointLogout} {
+		t.Run(string(endpoint), func(t *testing.T) {
+			var resolvedReruns int64
+			var failedCalls int
+			var firstErr error
+
+			for round := 0; round < concurrentParkedRounds; round++ {
+				form := url.Values{
+					"client_id": {"client-" + fake.UUID()},
+					"state":     {fmt.Sprintf("%s-%d", endpoint, round)},
+				}
+				handle, err := parkedrequest.Park(ctx, db, endpoint, form)
+				require.NoError(t, err, "round %d: parking request", round)
+
+				type outcome struct {
+					form     url.Values
+					found    bool
+					err      error
+					attempts int64
+				}
+				outcomes := make([]outcome, concurrentParkedConsumers)
+				gate := make(chan struct{})
+				var wg sync.WaitGroup
+				for i := 0; i < concurrentParkedConsumers; i++ {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						consuming := &countingParkedRequestConsuming{Database: db}
+						<-gate
+						got, found, consumeErr := parkedrequest.Consume(ctx, consuming, endpoint, handle)
+						outcomes[i] = outcome{
+							form:     got,
+							found:    found,
+							err:      consumeErr,
+							attempts: consuming.attempts.Load(),
+						}
+					}()
+				}
+				close(gate)
+				wg.Wait()
+
+				winners := 0
+				for _, o := range outcomes {
+					assert.GreaterOrEqual(t, o.attempts, int64(1), "round %d: Consume must enter RunInTransaction", round)
+					if o.err != nil {
+						failedCalls++
+						if firstErr == nil {
+							firstErr = o.err
+						}
+						continue
+					}
+					if o.attempts > 1 {
+						resolvedReruns += o.attempts - 1
+					}
+					if o.found {
+						winners++
+						assert.Equal(t, form, o.form, "round %d: the winner must receive the parked form", round)
+					} else {
+						assert.Nil(t, o.form, "round %d: a refused consumer must receive no form", round)
+					}
+				}
+				assert.Equal(t, 1, winners, "round %d: exactly one consumer must win", round)
+			}
+
+			assert.Zero(t, failedCalls,
+				"no consumer may fail (failed calls=%d, reruns that resolved=%d, first error=%v)",
+				failedCalls, resolvedReruns, firstErr)
+			assert.Zero(t, resolvedReruns,
+				"no consumer's transaction body may rerun (reruns that resolved=%d, failed calls=%d)",
+				resolvedReruns, failedCalls)
+		})
+	}
 }
 
 // The two operations the handlers call, on the real engines: what Park writes Consume reads back

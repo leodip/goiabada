@@ -97,7 +97,21 @@ Preserve the row locks that make security decisions atomic:
 There is no additional global lock order. Concurrent transactions on the same account can still
 deadlock on MySQL, PostgreSQL or SQL Server; the loser rolls back and is retried. Add a test that
 forces a suspected deadlock and proves the retry resolves it, rather than changing the locking
-policy to hide it (#301). SQLite's pool has one connection and cannot deadlock this way.
+policy to hide it (#301). A lock order is the answer only when that test shows the retry does not
+resolve it — exhaustion, callers losing all three attempts, as on a row many requests claim at once
+where each rerun victim rejoins the same cycle. A deadlock the retry resolves is not that evidence.
+The one such case today is the parked request's read on SQL Server
+(`GetParkedRequestByEndpointAndHandleHash`, `WITH (UPDLOCK, ROWLOCK)`): competing consumers of one
+handle otherwise hold shared locks on the handle index against the winner's `DELETE` by id and
+rejoin the cycle on retry (210 of 6000 calls at 20 consumers lost all three attempts, and CI's
+concurrent authorize test saw a 500, whereas 6 consumers' 12 deadlocks had all resolved on retry;
+#890). The other three engines keep the plain read. `parked_request_test.go`'s
+`TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner` (and its `_RCSI` counterpart on SQL
+Server) holds the claim to the stronger guarantee that lock gives: one winner, no error and no
+rerun of any consumer's transaction body, while
+`TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner` shows on SQL Server that the second
+read waits before the first consumer deletes. SQLite's pool has one connection and cannot deadlock
+this way.
 
 A commit failure other than a classified deadlock is never retried: the server may have committed
 before the failure reached the caller. It carries `data.ErrCommitOutcomeUnknown`; the refresh
