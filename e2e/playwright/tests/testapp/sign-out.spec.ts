@@ -6,7 +6,7 @@
 // revokes when no revocation comes before it.
 import { createHash, randomBytes } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
-import { signInThroughClient, testRedirectUri } from "../../lib/browser-sign-in";
+import { signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { codeToken, jwtClaims, refreshToken, userinfo } from "../../lib/oauth";
@@ -229,4 +229,145 @@ test("signing out with the ID token revokes the app's refresh token from the ses
   const refreshed = await refreshToken(request, staying.client.identifier, staying.secret,
     stayingTokens.body.refresh_token as string);
   expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+});
+
+// Cross-site POST with another session's ID token (#948): the browser withholds the SameSite=Lax
+// session cookie on the cross-site form POST, so the server parks the request and answers 303 to
+// GET /auth/logout?request_handle=…. The browser sends its session cookie on that GET, where the
+// server sees the hint names another session, asks the visitor instead of clearing their cookie,
+// and leaves them signed in.
+test("a page on another site posting another session's ID token asks the visitor and leaves them signed in (#948)", async ({
+  page,
+  browser,
+  request,
+  clients,
+  users,
+}) => {
+  const visitor = await users.create();
+  const attacker = await users.create();
+  const client = await browserSignInClient(page, clients);
+
+  const attackerSignIn = await signInThroughClient(browser, {
+    clientId: client.client.identifier,
+    email: attacker.email,
+    password: attacker.password,
+    scope: "openid",
+  });
+  const attackerTokens = await codeToken(
+    request,
+    client.client.identifier,
+    client.secret,
+    attackerSignIn.code,
+    attackerSignIn.codeVerifier,
+    testRedirectUri,
+  );
+  expect(attackerTokens.status, JSON.stringify(attackerTokens.body)).toBe(200);
+  const attackerIdToken = attackerTokens.body.id_token as string;
+  await attackerSignIn.context.close();
+
+  const { context, page: app } = await userBrowser(browser);
+  await signInToWebApp(app, testapp.web, visitor);
+  await expectResult(app, "Signed in");
+
+  const elsewhere = "https://elsewhere.example/";
+  await context.route(`${elsewhere}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: `<form method="post" action="${env.authUrl}/auth/logout">
+        <input type="hidden" name="id_token_hint" value="${attackerIdToken}">
+        <button type="submit">Post</button>
+      </form>`,
+    }),
+  );
+
+  await app.goto(elsewhere);
+  const [posted] = await Promise.all([
+    app.waitForResponse((response) => response.url() === `${env.authUrl}/auth/logout` && response.request().method() === "POST"),
+    app.getByRole("button", { name: "Post" }).click(),
+  ]);
+  expect(posted.status()).toBe(303);
+
+  await expect(app.getByRole("heading", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(app.getByText("Do you want to sign out?")).toBeVisible();
+  const landed = new URL(app.url());
+  expect(landed.origin).toBe(env.authUrl);
+  expect(landed.pathname).toBe("/auth/logout");
+  expect(landed.searchParams.has("request_handle")).toBe(true);
+
+  // The visitor's auth server session survived: forgetting the test app's own session and signing
+  // in again completes by single sign-on without asking for the password.
+  await app.goto(testapp.web.url);
+  await app.getByRole("button", { name: "Forget this app's session only" }).click();
+  await expectResult(app, "Forgot this app's session");
+  expect((await signInToWebApp(app, testapp.web, visitor)).askedForPassword).toBe(false);
+  await expectResult(app, "Signed in");
+  await context.close();
+});
+
+// Cross-site link with someone else's ID token while a sign-in is in progress (#948 decision 3):
+// the visitor is not signed in yet, so the confirmed hint ends the attacker's part on the server
+// without asking, leaves the visitor's browser session alone, and the sign-in in progress still
+// completes.
+test("a sign-in in progress survives a link from another site carrying someone else's ID token (#948)", async ({
+  page,
+  browser,
+  request,
+  clients,
+  users,
+}) => {
+  const visitor = await users.create();
+  const attacker = await users.create();
+  const client = await browserSignInClient(page, clients);
+
+  const attackerSignIn = await signInThroughClient(browser, {
+    clientId: client.client.identifier,
+    email: attacker.email,
+    password: attacker.password,
+    scope: "openid",
+  });
+  const attackerTokens = await codeToken(
+    request,
+    client.client.identifier,
+    client.secret,
+    attackerSignIn.code,
+    attackerSignIn.codeVerifier,
+    testRedirectUri,
+  );
+  expect(attackerTokens.status, JSON.stringify(attackerTokens.body)).toBe(200);
+  const attackerIdToken = attackerTokens.body.id_token as string;
+  await attackerSignIn.context.close();
+
+  // Visitor starts signing in to the web app and stops on the auth server's password form.
+  const { context, page: signInTab } = await userBrowser(browser);
+  await signInTab.goto(`${testapp.web.url}/login`);
+  await signInTab.waitForURL((url) => url.pathname === "/auth/pwd");
+
+  // In another tab of the same browser, a page on another site leads to /auth/logout with the
+  // attacker's ID token.
+  const elsewhere = "https://elsewhere.example/";
+  const logoutHref = `${env.authUrl}/auth/logout?${new URLSearchParams({ id_token_hint: attackerIdToken })}`;
+  await context.route(`${elsewhere}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: `<a href="${logoutHref}">Continue</a>`,
+    }),
+  );
+
+  const otherTab = await context.newPage();
+  await otherTab.goto(elsewhere);
+  await otherTab.getByRole("link", { name: "Continue" }).click();
+  await expect(otherTab.getByRole("heading", { name: "Signed out" })).toBeVisible();
+  expect(new URL(otherTab.url()).origin).toBe(env.authUrl);
+  await otherTab.close();
+
+  // The confirmed hint still ended the attacker's part on the server.
+  expect((await userinfo(request, attackerTokens.body.access_token as string)).status).toBe(401);
+
+  // Back in the first tab, the visitor's sign-in in progress survived and completes.
+  await submitPassword(signInTab, visitor.email, visitor.password);
+  await signInTab.waitForURL(testapp.web.url);
+  await expectResult(signInTab, "Signed in");
+  await context.close();
 });

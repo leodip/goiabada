@@ -63,7 +63,7 @@ func (d *Database) recordClientDeleted(ctx context.Context, tx *sql.Tx, clientId
 // this identifier, or nil when none was deleted.
 //
 // The row that comes back is compared with the identifier it was asked for in Go, for the reason
-// GetAuthorizeRequestByHandleHash states: SQL Server pads for `=` under every collation, so an
+// GetParkedRequestByEndpointAndHandleHash states: SQL Server pads for `=` under every collation, so an
 // identifier with trailing spaces would find the record of the one without (#283).
 func (d *Database) GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx,
 	clientIdentifier string) (*record.DeletedClient, error) {

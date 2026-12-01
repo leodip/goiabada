@@ -52,7 +52,7 @@ Ending your app's own session isn't enough. The auth server keeps a [session](/c
 
 ## What a sign-out ends
 
-With the ID token as its hint, a sign-out ends your app's part of the user's session on the auth server. If other apps signed in with the same session, the user stays signed in to them, and the session ends when the last one signs out. Either way the browser's session cookie is cleared, so the next sign-in in that browser starts with the password.
+With the ID token as its hint, a sign-out ends your app's part of the user's session on the auth server. If other apps signed in with the same session, the user stays signed in to them, and the session ends when the last one signs out. When the browser is signed in to that valid session, its session cookie is cleared too, so the next sign-in in that browser starts with the password; otherwise the browser's session and any sign-in in progress are left alone.
 
 A sign-out with no hint, or with one the auth server can't confirm, asks the user "Do you want to sign out?" first, and when they click **Sign out**, it ends the whole session, every client's part of it. RP-Initiated Logout, the OpenID Connect standard the endpoint follows, asks for that, since anyone can send a browser to `/auth/logout`. [Ending sessions](/concepts/ending-sessions/#signing-out) has the precise rules.
 
@@ -75,7 +75,7 @@ To revoke every grant a session handed out, to every app, end the session instea
 
 ## Where the user lands
 
-The browser goes to your `post_logout_redirect_uri` only when it's one of the [sign-out redirect URIs](/concepts/clients/#sign-out-redirect-uris) registered on the client the hint was issued to, matched exactly. Otherwise the user stays on the auth server's "Signed out" page. The sign-out has happened either way. [Logout](/reference/endpoints/logout/#where-the-user-lands) gives every case.
+The browser goes to your `post_logout_redirect_uri` only when it's one of the [sign-out redirect URIs](/concepts/clients/#sign-out-redirect-uris) registered on the client the hint was issued to, matched exactly. For a [self-registered client](/concepts/clients/#self-registered-clients), the browser must also be signed in to the valid session the hint names. Otherwise the user stays on the auth server's "Signed out" page. The sign-out has happened either way. [Logout](/reference/endpoints/logout/#where-the-user-lands) gives every case.
 
 The auth server adds `state` exactly as you sent it, and nothing else.
 
@@ -83,7 +83,7 @@ The auth server adds `state` exactly as you sent it, and nothing else.
 
 The hint is the user's ID token, and anyone who decodes it can read the claims about the user in it. In the query string of a GET, it's kept in the browser's history, and in the access log of any proxy in front of the auth server. The auth server's own request log leaves it out.
 
-To keep it out of both, post the parameters from a form your page submits on its own:
+To keep it out of both, post the parameters from a top-level form your page submits on its own:
 
 ```http
 POST /auth/logout HTTP/1.1
@@ -92,6 +92,8 @@ Content-Type: application/x-www-form-urlencoded
 
 id_token_hint=eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9...&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fsigned-out&state=af0ifjsldkj
 ```
+
+The auth server answers the POST with `303 See Other` to `GET /auth/logout?request_handle=…`, carrying only a one-time handle rather than the hint. For a top-level form submission, the browser follows it on its own with its session cookie, and the sign-out finishes from that GET.
 
 A confidential client can go further and encrypt the hint with a key made from its client secret, so it's unreadable wherever it's seen or logged on the way. Send `client_id` beside an encrypted hint, so the auth server knows whose secret decrypts it. [Encrypting the hint](/reference/endpoints/logout/#encrypting-the-hint) gives the scheme.
 

@@ -22,17 +22,6 @@ index	"audit_logs"	"idx_audit_logs_logged_in_user_id"	columns="logged_in_user_id
 index	"audit_logs"	"idx_audit_logs_request_id"	columns="request_id"	unique=false	origin="c"
 index	"audit_logs"	"idx_audit_logs_user_id"	columns="user_id"	unique=false	origin="c"
 
-table	"authorize_requests"
-column	"authorize_requests"	"created_at"	type="datetime(6)"	nullable=true	default=""	has_default=false	collation=""	default_name=""	generated=false
-column	"authorize_requests"	"expires_at"	type="datetime(6)"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
-column	"authorize_requests"	"handle_hash"	type="varchar(64)"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
-column	"authorize_requests"	"id"	type="bigint unsigned"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=true
-column	"authorize_requests"	"request_form"	type="longtext"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
-column	"authorize_requests"	"updated_at"	type="datetime(6)"	nullable=true	default=""	has_default=false	collation=""	default_name=""	generated=false
-index	"authorize_requests"	"idx_authorize_requests_expires_at"	columns="expires_at"	unique=false	origin="c"
-index	"authorize_requests"	"idx_authorize_requests_handle_hash"	columns="handle_hash"	unique=true	origin="c"
-index	"authorize_requests"	"(engine-named)"	columns="id"	unique=true	origin="pk"
-
 table	"brand_assets"
 column	"brand_assets"	"content"	type="longblob"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
 column	"brand_assets"	"content_type"	type="varchar(64)"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
@@ -324,6 +313,18 @@ index	"legal_documents_clients"	"(engine-named)"	columns="id"	unique=true	origin
 index	"legal_documents_clients"	"idx_legal_documents_clients_document_client"	columns="legal_document_id,client_id"	unique=true	origin="c"
 foreign_key	"legal_documents_clients"	"client_id"	ref_table="clients"	ref_column="id"	on_delete="CASCADE"
 foreign_key	"legal_documents_clients"	"legal_document_id"	ref_table="legal_documents"	ref_column="id"	on_delete="CASCADE"
+
+table	"parked_requests"
+column	"parked_requests"	"created_at"	type="datetime(6)"	nullable=true	default=""	has_default=false	collation=""	default_name=""	generated=false
+column	"parked_requests"	"endpoint"	type="varchar(32)"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
+column	"parked_requests"	"expires_at"	type="datetime(6)"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
+column	"parked_requests"	"handle_hash"	type="varchar(64)"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
+column	"parked_requests"	"id"	type="bigint unsigned"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=true
+column	"parked_requests"	"request_form"	type="longtext"	nullable=false	default=""	has_default=false	collation="utf8mb4_0900_as_cs"	default_name=""	generated=false
+column	"parked_requests"	"updated_at"	type="datetime(6)"	nullable=true	default=""	has_default=false	collation=""	default_name=""	generated=false
+index	"parked_requests"	"idx_parked_requests_expires_at"	columns="expires_at"	unique=false	origin="c"
+index	"parked_requests"	"idx_parked_requests_handle_hash"	columns="handle_hash"	unique=true	origin="c"
+index	"parked_requests"	"(engine-named)"	columns="id"	unique=true	origin="pk"
 
 table	"permissions"
 column	"permissions"	"created_at"	type="datetime(6)"	nullable=true	default=""	has_default=false	collation=""	default_name=""	generated=false

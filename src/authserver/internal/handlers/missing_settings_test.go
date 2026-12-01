@@ -84,7 +84,7 @@ func TestMissingSettings_TheAuthorizationEndpointPostAnswersBeforeReadingItsRequ
 			e.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything,
 				mock.Anything, mock.Anything)
 			e.validator.AssertNotCalled(t, "ValidateClientAndRedirectURI", mock.Anything, mock.Anything)
-			e.database.AssertNotCalled(t, "CreateAuthorizeRequest", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "CreateParkedRequest", mock.Anything, mock.Anything, mock.Anything)
 			assert.Empty(t, rr.Header().Get("Location"))
 		})
 	}

@@ -623,7 +623,7 @@ func TestWorker_Poll_ReapsBrowserSessionsEvenWhenTheClaimIsLost(t *testing.T) {
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	worker.poll(context.Background())
 
@@ -632,18 +632,18 @@ func TestWorker_Poll_ReapsBrowserSessionsEvenWhenTheClaimIsLost(t *testing.T) {
 	mockDB.AssertNumberOfCalls(t, "DeleteExpiredRefreshTokens", 0)
 }
 
-// TestWorker_Poll_ReapsAuthorizeRequestsEvenWhenTheClaimIsLost is the same pin for the parked
-// authorization requests (#437). A POST to /auth/authorize writes a row per request, and the
-// authorize admission tier bounds how many per address only while the rate limiter switch is on
-// (#504), so the physical bound has to sit within one poll of the five minute lifetime. Behind
+// TestWorker_Poll_ReapsParkedRequestsEvenWhenTheClaimIsLost is the same pin for parked
+// requests (#437, #948). A POST to /auth/authorize or /auth/logout writes a row per request, and
+// the admission tiers bound how many per address only while the rate limiter switch is on
+// (#504, #948), so the physical bound has to sit within one poll of the five minute lifetime. Behind
 // the twelve hour claim the sweep would delete them 144 times later and no behaviour test would
 // notice, since an expired request already reads as absent.
-func TestWorker_Poll_ReapsAuthorizeRequestsEvenWhenTheClaimIsLost(t *testing.T) {
+func TestWorker_Poll_ReapsParkedRequestsEvenWhenTheClaimIsLost(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -652,17 +652,17 @@ func TestWorker_Poll_ReapsAuthorizeRequestsEvenWhenTheClaimIsLost(t *testing.T) 
 	worker.poll(context.Background())
 
 	mockDB.AssertExpectations(t)
-	mockDB.AssertNumberOfCalls(t, "DeleteExpiredAuthorizeRequests", 1)
+	mockDB.AssertNumberOfCalls(t, "DeleteExpiredParkedRequests", 1)
 }
 
-// TestWorker_Poll_AuthorizeRequestReapFailureStopsNothingElse: the two reaps and the claim are
+// TestWorker_Poll_ParkedRequestReapFailureStopsNothingElse: the two reaps and the claim are
 // independent housekeeping, so a failing one is logged and the others still run.
-func TestWorker_Poll_AuthorizeRequestReapFailureStopsNothingElse(t *testing.T) {
+func TestWorker_Poll_ParkedRequestReapFailureStopsNothingElse(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("database is down")).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
@@ -674,14 +674,14 @@ func TestWorker_Poll_AuthorizeRequestReapFailureStopsNothingElse(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
-// TestWorker_Poll_BrowserSessionReapFailureStillReapsAuthorizeRequests is the other direction.
-func TestWorker_Poll_BrowserSessionReapFailureStillReapsAuthorizeRequests(t *testing.T) {
+// TestWorker_Poll_BrowserSessionReapFailureStillReapsParkedRequests is the other direction.
+func TestWorker_Poll_BrowserSessionReapFailureStillReapsParkedRequests(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("database is down")).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -692,15 +692,15 @@ func TestWorker_Poll_BrowserSessionReapFailureStillReapsAuthorizeRequests(t *tes
 	mockDB.AssertExpectations(t)
 }
 
-// TestWorker_Poll_ReapsAuthorizeRequestsWithACurrentTimestamp: the cutoff is the instant of the
+// TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp: the cutoff is the instant of the
 // poll, so a request expires against wall-clock time.
-func TestWorker_Poll_ReapsAuthorizeRequestsWithACurrentTimestamp(t *testing.T) {
+func TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
 
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { gotNow = args.Get(2).(time.Time) }).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
@@ -724,7 +724,7 @@ func TestWorker_Poll_ReapFailureDoesNotStopTheClaim(t *testing.T) {
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("database is down")).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -744,7 +744,7 @@ func TestWorker_Poll_ReapsWithACurrentTimestamp(t *testing.T) {
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { gotNow = args.Get(2).(time.Time) }).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -768,7 +768,7 @@ func TestWorker_Poll_ReapsRateLimitCountersEvenWhenTheClaimIsLost(t *testing.T) 
 	worker := New(mockDB, metrics.NewRegistry())
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
@@ -788,7 +788,7 @@ func TestWorker_Poll_RateLimitCounterReapFailureStopsNothingElse(t *testing.T) {
 	worker := New(mockDB, metrics.NewRegistry())
 
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("database is down")).Once()
@@ -816,7 +816,7 @@ func TestWorker_Poll_ReapsRateLimitCountersWithACurrentTimestamp(t *testing.T) {
 
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredAuthorizeRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { gotNow = args.Get(2).(time.Time) }).Return(nil).Once()

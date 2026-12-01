@@ -5,7 +5,7 @@ import (
 	"net/url"
 
 	"github.com/leodip/goiabada/authserver/internal/authflow"
-	"github.com/leodip/goiabada/authserver/internal/authorizerequest"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/requestid"
@@ -61,7 +61,7 @@ func HandleAuthorizePost(
 		// The handle rides in the Location, so the answer is kept out of every cache, and the
 		// redirect sets no cookie: the browser's own row is the GET's to read.
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, baseURL+"/auth/authorize?"+url.Values{authorizerequest.HandleParameter: {result.Handle}}.Encode(),
+		http.Redirect(w, r, baseURL+"/auth/authorize?"+url.Values{parkedrequest.HandleParameter: {result.Handle}}.Encode(),
 			http.StatusSeeOther)
 	}
 }

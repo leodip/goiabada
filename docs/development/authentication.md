@@ -374,6 +374,34 @@ A user, or an administrator acting for them, ends everything the user holds with
 ### Hinted sign-out
 A sign-out at `/auth/logout` with a confirmed `id_token_hint` ends the hint's client's part of the
 session and revokes that client's session-bound grants from it (#135 decision 9).
+- Hinted POST parking (#948 decisions 1, 2 and 7): a cross-site `POST /auth/logout` carrying an
+  `id_token_hint` arrives without the `SameSite=Lax` session cookie, so `HandleLogoutPost` ends
+  nothing and writes nothing to the browser's session (while staying behind `pageChain`'s shared
+  session upkeep). It classifies the hint with `classifyIDTokenHintParams` leaving out only the
+  comparison with the browser's session (`browserSessionIdentifier = ""`). A passing hint
+  (including an unexpired hint whose session is already gone) is parked in `parked_requests` via
+  `parkedrequest.Park` under `parkedrequest.EndpointLogout` for five minutes, holding only the five
+  parameters `/auth/logout` reads (`id_token_hint`, `client_id`, `post_logout_redirect_uri`,
+  `state`, `ui_locales`) with its query-then-body reading (a non-empty query value wins, and an
+  empty query value falls back to a non-empty form value), an empty `state=` kept apart from an
+  absent one, and an encrypted hint still encrypted, and answered `303 See Other` to
+  `<baseURL>/auth/logout?request_handle=…` with `Cache-Control: no-store`. A failing hint keeps the `303` to
+  `/auth/logout` without `id_token_hint` and `client_id`; a session/user lookup or park failure
+  answers 500. `HandleLogoutGet` consumes the handle via `parkedrequest.Consume` for
+  `EndpointLogout`, restores the five parameters before refining `ui_locales` and checking the hint
+  again in full against the browser's session, and answers any unusable handle (malformed, unknown,
+  expired, already used, issued by another endpoint, repeated, or sent beside any of the five
+  sign-out parameters, with the latter two refused before consuming) with the consent page and no
+  return to the app. A hintless POST remains the consent form's same-origin confirmation and runs
+  directly.
+- Browser-session rules (#948 decisions 3, 6 and 7): `classifyIDTokenHintParams` counts the
+  browser as signed in to a session only when its `UserSession` row exists and passes
+  `sessionLive(settings, …)` (within idle timeout and maximum lifetime). A timed-out browser
+  session therefore does not conflict with a hint naming another session, and `finishLogout`
+  clears the browser session (`MaxAge = -1`) on a confirmed hint only when
+  `browserSignedInToHintSession` is true; otherwise the sign-out writes nothing to `httpSession`,
+  leaving any sign-ins in progress intact while `pageChain`'s shared upkeep (cookie refresh and
+  dangling-pointer removal) continues as on every page.
 - Operation: `revocation.EndClientPartTx`, in one transaction under the session's row: the client's
   row deleted, the session too when the client was its last, then
   `RevokeUnusedCodesBySessionIdentifierAndClientID` and the client's session-bound tokens from the
@@ -696,9 +724,13 @@ lands between. A step so refused writes nothing and answers the "no longer activ
 one, and its rotation carries the same condition and every held ceremony. `/auth/authorize`'s add is
 made the same way, on a fresh read and on condition, so a step's write landing meanwhile is kept,
 and when the session it loaded is gone it starts a new one holding its ceremony alone. A request
-`/auth/authorize` answers at once with an error stores nothing and removes nothing. Logout still
-deletes the session whole, every ceremony with it; two requests of one ceremony stay
-last-writer-wins between themselves, so a double-submitted consent form works. The
+`/auth/authorize` answers at once with an error stores nothing and removes nothing. A hintless
+confirming logout, or a confirmed-hint logout while the browser holds a live `UserSession`
+matching the hint's `sid`, deletes the browser session whole, every ceremony with it; a
+confirmed-hint logout when the browser is not signed in to that live session (no cookie, only
+ceremonies in progress, a dead pointer, or a session past its idle timeout or maximum lifetime)
+leaves the browser session and its ceremonies alone (#948 decisions 3, 6 and 7). Two requests of
+one ceremony stay last-writer-wins between themselves, so a double-submitted consent form works. The
 session-identifier middleware and the emailed-link marker write only their own key the same way, and
 the marker's clear removes only the marker of the continuation that consumed it, so a flow finishing
 after its marker expired leaves a newer link's in place.
@@ -982,8 +1014,9 @@ columns are `dont-update` (#242).
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
 and email changes, account deletion, email verification and its resend, forgot/reset password, self-registration,
-activation, DCR, and the authorization endpoint, both methods of which share one admission budget
-per client block, #504). Credential checks count failures only, so a successful attempt spends
+activation, DCR, the authorization endpoint, both methods of which share one admission budget
+per client block (#504), and `POST /auth/logout`, which has its own `logout` budget of 120 a minute
+per client block while the switch is on, #948 decision 5). Credential checks count failures only, so a successful attempt spends
 nothing. At the sign-in form and the password grant alike a failure is a wrong password, an
 address with no account or an account with no password yet; a password grant refused after a right
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
@@ -1027,10 +1060,14 @@ secret key takes no slot and has its own transport, so a flood cannot block savi
 
 `src/authserver/internal/handlers/handler_logout.go` resolves a hintless sign-out's client through
 `clientForPostLogoutRedirect`. An absent, unknown, unreadable or self-registered (`CreatedViaDCR`)
-client earns no redirect. A self-registered client's chosen URIs do not establish a trusted target;
-a confirmed `id_token_hint` can still earn its redirect (#682). An unauthenticated `client_id`
-never scopes session teardown. See the [logout endpoint reference](../../site/src/content/docs/reference/endpoints/logout.mdx)
-for the full confirmation and redirect rules.
+client earns no redirect. A self-registered client's chosen URIs do not establish a trusted target
+(#682); on a confirmed `id_token_hint`, `doLogout` still refuses the return (writing a Warn record
+naming `client_identifier`, without the URI or state) unless `browserSignedInToHintSession` is true,
+meaning the browser is currently signed in to the live session the hint names (#948 decision 4). An
+administrator's client is not subject to that browser-session condition. An unauthenticated
+`client_id` never scopes session teardown. See the
+[logout endpoint reference](../../site/src/content/docs/reference/endpoints/logout.mdx) for the full
+confirmation and redirect rules.
 
 ## Standards
 

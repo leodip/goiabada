@@ -1265,6 +1265,94 @@ func TestLimitAuthorize_PerIP(t *testing.T) {
 	})
 }
 
+// TestLimitLogout_PerIP is the per-address admission tier on POST /auth/logout (#948 decision 5):
+// 120 requests a minute per IPv4 address or IPv6 /64, counting every POST that reaches the route
+// regardless of hint or client_id, separate from authorize, and off when the switch is off.
+func TestLimitLogout_PerIP(t *testing.T) {
+	const budget = 120
+
+	run := func(m *RateLimiter, target, ip string) (int, bool) {
+		req := limiterRequest(http.MethodPost, target, nil)
+		req.RemoteAddr = ip
+		rr := httptest.NewRecorder()
+		reached := false
+		m.LimitLogout(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusTeapot)
+		})).ServeHTTP(rr, req)
+		return rr.Code, reached
+	}
+
+	t.Run("the budget is exactly 120 per IPv4 address", func(t *testing.T) {
+		m := newTestMiddleware(nil, true)
+		for i := 0; i < budget; i++ {
+			if code, reached := run(m, "/auth/logout", "203.0.113.7:5000"); code != http.StatusTeapot || !reached {
+				t.Fatalf("request %d: got code %d, handler reached %v; want %d and true",
+					i+1, code, reached, http.StatusTeapot)
+			}
+		}
+		if code, reached := run(m, "/auth/logout", "203.0.113.7:5000"); code != http.StatusTooManyRequests || reached {
+			t.Errorf("request %d: got code %d, handler reached %v; want %d and false",
+				budget+1, code, reached, http.StatusTooManyRequests)
+		}
+	})
+
+	t.Run("IPv6 hosts in one /64 share one budget, another /64 has its own", func(t *testing.T) {
+		m := newTestMiddleware(nil, true)
+		for i := 0; i < budget; i++ {
+			ip := fmt.Sprintf("[2001:db8:abcd:1::%x]:5000", i+1)
+			if code, reached := run(m, "/auth/logout", ip); code != http.StatusTeapot || !reached {
+				t.Fatalf("request %d from %s: got code %d, handler reached %v; want %d and true",
+					i+1, ip, code, reached, http.StatusTeapot)
+			}
+		}
+		if code, reached := run(m, "/auth/logout", "[2001:db8:abcd:1::ffff]:5000"); code != http.StatusTooManyRequests || reached {
+			t.Errorf("request %d in same /64: got code %d, handler reached %v; want %d and false",
+				budget+1, code, reached, http.StatusTooManyRequests)
+		}
+		if code, reached := run(m, "/auth/logout", "[2001:db8:abcd:2::1]:5000"); code != http.StatusTeapot || !reached {
+			t.Errorf("different /64: got code %d, handler reached %v; want %d and true",
+				code, reached, http.StatusTeapot)
+		}
+	})
+
+	t.Run("a second IPv4 address has an independent bucket", func(t *testing.T) {
+		m := newTestMiddleware(nil, true)
+		for i := 0; i < budget+1; i++ {
+			run(m, "/auth/logout", "203.0.113.7:5000")
+		}
+		if code, reached := run(m, "/auth/logout", "198.51.100.9:5000"); code != http.StatusTeapot || !reached {
+			t.Errorf("second IP: got code %d, handler reached %v; want %d and true",
+				code, reached, http.StatusTeapot)
+		}
+	})
+
+	t.Run("distinct client_id or id_token_hint values buy no fresh bucket", func(t *testing.T) {
+		m := newTestMiddleware(nil, true)
+		blocked := false
+		for i := 0; i < budget+1; i++ {
+			target := fmt.Sprintf("/auth/logout?client_id=client%d&id_token_hint=token%d", i, i)
+			if code, _ := run(m, target, "203.0.113.7:5000"); code == http.StatusTooManyRequests {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			t.Errorf("expected one host to be limited within %d requests regardless of parameters", budget+1)
+		}
+	})
+
+	t.Run("disabled limiter never blocks", func(t *testing.T) {
+		m := newTestMiddleware(nil, false)
+		for i := 0; i < budget*2; i++ {
+			if code, reached := run(m, "/auth/logout", "203.0.113.1:5000"); code != http.StatusTeapot || !reached {
+				t.Fatalf("request %d: disabled limiter should never block, got code %d, handler reached %v",
+					i+1, code, reached)
+			}
+		}
+	})
+}
+
 // TestLimitRegister_PerIP verifies self-registration is bounded per client block, and that a
 // distinct address per request buys nothing (#219).
 //
@@ -2715,11 +2803,12 @@ func TestRejection_WarnsWithoutNamingTheUser(t *testing.T) {
 	})
 }
 
-// builtLimiter is one of the six route-facing limiters whose body is written by a builder rather
-// than by hand (#439 decision 1): the three per-IP ones and the three failures-per-subject ones. It
-// holds what the route sends and everything its refusal is, as literals from the published budgets
-// and the refusal shapes #219 settled rather than read back off a tier, so a builder handed the
-// wrong tier, the wrong shape or the wrong audit identifier for one route fails here by name.
+// builtLimiter is one of the seven route-facing limiters whose body is written by a builder rather
+// than by hand (#439 decision 1, #948 decision 5): the four per-IP ones and the three
+// failures-per-subject ones. It holds what the route sends and everything its refusal is, as
+// literals from the published budgets and the refusal shapes #219 settled rather than read back off
+// a tier, so a builder handed the wrong tier, the wrong shape or the wrong audit identifier for one
+// route fails here by name.
 type builtLimiter struct {
 	name    string
 	limit   func(m *RateLimiter) func(http.Handler) http.Handler
@@ -2785,6 +2874,12 @@ func builtLimiters() []builtLimiter {
 			audited: map[string]interface{}{"limiter": "dcr", "ip": ip}, warned: ipWarned("dcr"),
 		},
 		{
+			name: "LimitLogout", limit: func(m *RateLimiter) func(http.Handler) http.Handler { return m.LimitLogout },
+			request: ipRequest(http.MethodPost, "/auth/logout"), budget: 120,
+			contentType: "text/html; charset=UTF-8", retryAfter: "60",
+			audited: map[string]interface{}{"limiter": "logout", "ip": ip}, warned: ipWarned("logout"),
+		},
+		{
 			// The bucket is user_7, and the event records the user id itself, as an int64: the
 			// identifier the audit records is not the bucket key, which is why the subject
 			// function returns both.
@@ -2836,13 +2931,13 @@ func runBuilt(m *RateLimiter, c builtLimiter, req *http.Request, failed bool) (*
 	return rr, reached
 }
 
-// TestBuiltLimiters_EachKeepsItsOwnRefusal holds the six limiters a builder writes to what each
-// of them answered when it was written by hand (#439 decisions 1 and 2): the budget on both sides,
-// the refusal shape its caller parses, Retry-After at its own window, the one audit event with
-// exactly the identifier that route records, and a warning on every refusal that names a client
-// block for a per-IP tier and nobody for a per-subject one. The per-route tests above cover the
-// keys; this is the whole refusal, for all six at once, because a builder writes all six and
-// one wrong argument at one call site is the defect it makes possible.
+// TestBuiltLimiters_EachKeepsItsOwnRefusal holds the seven limiters a builder writes to what each
+// of them answered when it was written by hand (#439 decisions 1 and 2, #948 decision 5): the
+// budget on both sides, the refusal shape its caller parses, Retry-After at its own window, the one
+// audit event with exactly the identifier that route records, and a warning on every refusal that
+// names a client block for a per-IP tier and nobody for a per-subject one. The per-route tests
+// above cover the keys; this is the whole refusal, for all seven at once, because a builder writes
+// all seven and one wrong argument at one call site is the defect it makes possible.
 func TestBuiltLimiters_EachKeepsItsOwnRefusal(t *testing.T) {
 	for _, c := range builtLimiters() {
 		t.Run(c.name, func(t *testing.T) {
@@ -2976,10 +3071,10 @@ func TestBuiltLimiters_EachKeepsItsOwnRefusal(t *testing.T) {
 //
 // Over every tier the production constructor builds, found by walking the struct rather than by
 // listing them, because a listed set is green on the tier nobody added it to: the two keys a trip
-// test can reach today are two of twenty-one tiers, and the next tier is what this exists for (#320
-// decision 3). The twenty-one are fourteen request tiers, two of them the per-address ceilings on
+// test can reach today are two of twenty-two tiers, and the next tier is what this exists for (#320
+// decision 3). The twenty-two are fifteen request tiers, two of them the per-address ceilings on
 // password checks, and five failures-only ones, plus the two failures-only tiers of the password
-// gate, which ratelimit.AccountLimiter counts and accountTiers names (#439, #564).
+// gate, which ratelimit.AccountLimiter counts and accountTiers names (#439, #564, #948).
 func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// Decision 3's vocabulary. Spelled out rather than imported: the lint's copy is unexported,
 	// and this is deliberately the same rule applied to the one value the lint cannot see.
@@ -2992,9 +3087,9 @@ func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// The count is asserted because a walk that silently stopped matching would pass over an
 	// empty set exactly as it passes over a conformant one. It counts instances rather than
 	// distinct names, so a second tier carrying a name an earlier one already used is a
-	// twenty-second tier here rather than a replacement for the twenty-first.
-	if len(tiers) != 21 {
-		t.Fatalf("walked %d tiers, expected the 21 the constructor builds: %v", len(tiers), tiers)
+	// twenty-third tier here rather than a replacement for the twenty-second.
+	if len(tiers) != 22 {
+		t.Fatalf("walked %d tiers, expected the 22 the constructor builds: %v", len(tiers), tiers)
 	}
 	for _, found := range tiers {
 		if found.keyField == "" {

@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/leodip/goiabada/authserver/internal/authorizerequest"
+	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 )
 
 // authorizeParkedParameters are the parameters a POST parks for its GET: every one Authorization.Run
@@ -48,12 +48,12 @@ func parkedAuthorizeForm(params url.Values) url.Values {
 // The route table builds one.
 type AuthorizationParking struct {
 	validator authorizeAddressValidator
-	database  authorizerequest.Parking
+	database  parkedrequest.Parking
 }
 
 // NewAuthorizationParking builds the operation over the request's address check and the database it
 // parks requests in.
-func NewAuthorizationParking(validator authorizeAddressValidator, database authorizerequest.Parking) *AuthorizationParking {
+func NewAuthorizationParking(validator authorizeAddressValidator, database parkedrequest.Parking) *AuthorizationParking {
 	return &AuthorizationParking{validator: validator, database: database}
 }
 
@@ -90,7 +90,7 @@ func (o *AuthorizationParking) Run(ctx context.Context, params url.Values, reque
 	}
 
 	clientID := params.Get("client_id")
-	handle, err := authorizerequest.Park(ctx, o.database, parkedAuthorizeForm(params))
+	handle, err := parkedrequest.Park(ctx, o.database, parkedrequest.EndpointAuthorize, parkedAuthorizeForm(params))
 	if err != nil {
 		return AuthorizationParkingResult{ClientID: clientID}, err
 	}

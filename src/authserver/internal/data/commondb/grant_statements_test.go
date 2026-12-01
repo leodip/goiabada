@@ -429,40 +429,40 @@ func grantStatements() []narrowWrite {
 			statements: []string{"DELETE FROM revoked_access_tokens WHERE expires_at < 2003-03-03T00:00:00Z"},
 		},
 
-		// Parked authorize requests.
+		// Parked requests.
 		{
-			name: "GetAuthorizeRequestByHandleHash",
+			name: "GetParkedRequestByEndpointAndHandleHash",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				_, err := d.GetAuthorizeRequestByHandleHash(ctx, nil, "handle-hash", issuedAt)
+				_, err := d.GetParkedRequestByEndpointAndHandleHash(ctx, nil, "authorize", "handle-hash", issuedAt)
 				return nil, err
 			},
 			statements: []string{
-				"SELECT <columns> FROM authorize_requests WHERE handle_hash = 'handle-hash' AND expires_at > 2001-01-01T00:00:00Z",
+				"SELECT <columns> FROM parked_requests WHERE endpoint = 'authorize' AND handle_hash = 'handle-hash' AND expires_at > 2001-01-01T00:00:00Z",
 			},
 		},
 		{
-			name: "ClaimAuthorizeRequest",
+			name: "ClaimParkedRequest",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.ClaimAuthorizeRequest(ctx, nil, grantCodeID)
+				return d.ClaimParkedRequest(ctx, nil, grantCodeID)
 			},
 			answer:     true,
-			statements: []string{"DELETE FROM authorize_requests WHERE id = 9"},
+			statements: []string{"DELETE FROM parked_requests WHERE id = 9"},
 		},
 		{
-			name:  "ClaimAuthorizeRequest when another call claimed it",
+			name:  "ClaimParkedRequest when another call claimed it",
 			execs: []*scriptedExec{{rowsAffected: 0}},
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.ClaimAuthorizeRequest(ctx, nil, grantCodeID)
+				return d.ClaimParkedRequest(ctx, nil, grantCodeID)
 			},
 			answer:     false,
-			statements: []string{"DELETE FROM authorize_requests WHERE id = 9"},
+			statements: []string{"DELETE FROM parked_requests WHERE id = 9"},
 		},
 		{
-			name: "DeleteExpiredAuthorizeRequests",
+			name: "DeleteExpiredParkedRequests",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return nil, d.DeleteExpiredAuthorizeRequests(ctx, nil, staleBefore)
+				return nil, d.DeleteExpiredParkedRequests(ctx, nil, staleBefore)
 			},
-			statements: []string{"DELETE FROM authorize_requests WHERE expires_at < 2003-03-03T00:00:00Z"},
+			statements: []string{"DELETE FROM parked_requests WHERE expires_at < 2003-03-03T00:00:00Z"},
 		},
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/golang-jwt/jwt/v5"
@@ -1430,25 +1431,18 @@ func followSeeOther(t *testing.T, httpClient *http.Client, resp *http.Response) 
 }
 
 // TestLogout_CrossOriginPost_WithHintInTheBody_LogsTheUserOut is decision 9's reason for existing,
-// end to end. Before the exemption this returned 403 with the user still signed in, so the POST
-// binding the spec makes mandatory was reachable only from Goiabada's own pages.
+// end to end, updated for #948 decision 1: a cross-site POST carrying an id_token_hint is parked
+// under a one-time handle and answered with a 303 See Other to GET /auth/logout?request_handle=…,
+// and the GET runs the sign-out with the browser's SameSite=Lax cookie.
 //
-// The hint travels in the BODY deliberately, which is both the shape that keeps an ID token out of
-// browser history and access logs and the shape that pins the exemption's one hazard: finding the
-// hint means parsing the form in middleware, and a form parse consumes the request body. If the
-// handler could not read that body afterwards it would see a request with no parameters at all.
+// The hint travels in the BODY deliberately, which keeps an ID token out of browser history and
+// access logs and pins that the CSRF middleware's form parse does not consume the body before the
+// handler reads it.
 //
-// The redirect is what makes this case able to see that, and it is not decoration. A teardown alone
-// proves nothing here: a POST whose hint went missing is a HINTLESS POST, which the handler treats as
-// the consent page's confirmation and tears the session down anyway, so "the row is gone" is true
-// down both paths and an assertion that stops there passes on the broken one. That was not
-// hypothetical, it was this case's first version, and a mutation that consumed the body walked
-// straight through it.
-//
-// A redirect can only come from the hint. It carries no client_id, so with the hint the target is
-// authorized by the aud the hint is signed over and the answer is a 302; without it there is nothing
-// left to authorize any target and the answer is the signed-out page. 302 against 200 is therefore
-// the difference between the two teardowns, which is what this case is really about.
+// The redirect to the RP on the follow-up GET is what makes this case able to see that the hint
+// survived the POST and the parking: it carries no client_id, so with the hint the target is
+// authorized by the aud the hint is signed over and the GET answers 302; without it there is
+// nothing left to authorize any target.
 func TestLogout_CrossOriginPost_WithHintInTheBody_LogsTheUserOut(t *testing.T) {
 	grant := createOfflineGrant(t)
 	idToken, _ := sessionBoundGrantOnSameSession(t, grant)
@@ -1458,44 +1452,81 @@ func TestLogout_CrossOriginPost_WithHintInTheBody_LogsTheUserOut(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, before, "the ceremony should have left a session row to tear down")
 
-	resp := crossOriginLogoutPost(t, grant.httpClient, url.Values{
+	cookieBefore := requireSessionCookie(t, grant.httpClient)
+
+	// Model a real browser: the cross-site POST arrives without the SameSite=Lax session cookie,
+	// and the browser follows the 303 GET carrying its own cookie.
+	cookieless := createHTTPClient(t)
+	resp := crossOriginLogoutPost(t, cookieless, url.Values{
 		"id_token_hint":            {idToken},
 		"post_logout_redirect_uri": {grant.signOutRedirectURI},
 		"state":                    {state},
 	})
-	defer func() { _ = resp.Body.Close() }()
 
 	require.NotEqual(t, http.StatusForbidden, resp.StatusCode,
-		"a POST carrying an id_token_hint must not be refused by CSRF, which is the whole of decision 9")
-	require.Equal(t, http.StatusFound, resp.StatusCode,
-		"the hint reached the handler out of the body, so it authorized the target and the RP gets its redirect")
+		"a POST carrying an id_token_hint must not be refused by CSRF")
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode,
+		"a hinted POST parks the request and answers 303 See Other to the GET binding")
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	assert.Empty(t, resp.Header.Values("Set-Cookie"),
+		"a cross-site POST without a cookie must not set or delete any session cookie")
 
-	location, err := url.Parse(resp.Header.Get("Location"))
+	parkedLoc, err := url.Parse(resp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "/auth/logout", parkedLoc.Path)
+	require.Len(t, parkedLoc.Query(), 1, "the 303 carries only the handle, never the hint")
+	assert.NotEmpty(t, parkedLoc.Query().Get("request_handle"))
+
+	stillAlive, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
+	require.NoError(t, err)
+	assert.NotNil(t, stillAlive, "the POST itself must not end the session before the GET runs")
+
+	followed := followSeeOther(t, grant.httpClient, resp)
+	defer func() { _ = followed.Body.Close() }()
+
+	require.Equal(t, http.StatusFound, followed.StatusCode,
+		"the hint reached the GET out of the parked row, so it authorized the target and the RP gets its redirect")
+
+	var sessionCookies []*http.Cookie
+	for _, c := range followed.Cookies() {
+		if c.Name == cookieBefore.Name {
+			sessionCookies = append(sessionCookies, c)
+		}
+	}
+	require.NotEmpty(t, sessionCookies,
+		"the follow-up GET must send a Set-Cookie clearing the OP session cookie")
+	finalCookie := sessionCookies[len(sessionCookies)-1]
+	// In net/http, MaxAge < 0 means Max-Age<=0 was parsed (immediate deletion), MaxAge == 0 means
+	// no Max-Age attribute was present (so a past nonzero Expires deletes it), and MaxAge > 0
+	// overrides Expires per RFC 6265 section 4.1.2.2.
+	expired := finalCookie.MaxAge < 0 ||
+		(finalCookie.MaxAge == 0 && !finalCookie.Expires.IsZero() && finalCookie.Expires.Before(time.Now()))
+	assert.True(t, expired,
+		"the follow-up GET's final Set-Cookie for %q must expire it, got MaxAge=%d Expires=%v",
+		cookieBefore.Name, finalCookie.MaxAge, finalCookie.Expires)
+	for _, c := range browserCookies(t, grant.httpClient) {
+		assert.NotEqual(t, cookieBefore.Name, c.Name,
+			"the client's cookie jar must no longer send the OP session cookie to the auth server")
+	}
+
+	location, err := url.Parse(followed.Header.Get("Location"))
 	require.NoError(t, err)
 	assert.Equal(t, grant.signOutRedirectURI, location.Scheme+"://"+location.Host+location.Path)
 	assert.Equal(t, state, location.Query().Get("state"),
-		"state travelled in the body too, so it is the second reading of the same property")
+		"state travelled in the body and through the parked row too")
 
 	after, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
 	require.NoError(t, err)
 	assert.Nil(t, after,
-		"a confirmed hint tears the session down on the POST binding exactly as it does on the GET one")
+		"a confirmed hint tears the session down on the follow-up GET")
 }
 
-// TestLogout_CrossOriginPost_ConfirmedHint_WithoutTheSessionCookie is the case above in the shape a
-// real browser produces, which is not the shape crossOriginLogoutPost's own client produces.
+// TestLogout_CrossOriginPost_ConfirmedHint_WithoutTheSessionCookie exercises a hinted cross-origin
+// POST followed by a GET that still carries no session cookie (for instance, a user whose auth
+// server cookie ended with the browser, or a script caller following the 303).
 //
-// The auth server's session cookie is SameSite=Lax, so a browser withholds it on a cross-site form
-// POST; Go's cookiejar ignores SameSite and sends it. Every other case here therefore runs with a
-// cookie the RP's self-submitting form would not actually carry, and the difference is not cosmetic:
-// it is the whole question of what authorizes this teardown. This case answers it by removing the
-// cookie entirely, so the signed hint is the only authority the request has left.
-//
-// It must still log the user out, because the teardown is scoped to the session the hint's sid names
-// and the client its signed aud names, neither of which is read from the cookie. If this ever starts
-// failing while the cookie-bearing case passes, the endpoint has grown a dependency on the browser's
-// cookie and the POST binding is broken for every relying party using it from their own page, which
-// is the one shape the binding exists for.
+// The POST parks the request and ends nothing; the GET consumes the handle and ends the app's part
+// of the session named by the hint's signed sid without needing a browser cookie.
 func TestLogout_CrossOriginPost_ConfirmedHint_WithoutTheSessionCookie(t *testing.T) {
 	grant := createOfflineGrant(t)
 	idToken, _ := sessionBoundGrantOnSameSession(t, grant)
@@ -1516,13 +1547,24 @@ func TestLogout_CrossOriginPost_ConfirmedHint_WithoutTheSessionCookie(t *testing
 		"the point of this case is the absence of the session cookie, so its absence is checked")
 
 	resp := crossOriginLogoutPost(t, cookieless, url.Values{"id_token_hint": {idToken}})
-	defer func() { _ = resp.Body.Close() }()
 
 	require.NotEqual(t, http.StatusForbidden, resp.StatusCode,
 		"the exemption keys on the hint, and no cookie is involved in that decision either")
-	require.Equal(t, http.StatusOK, resp.StatusCode,
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode,
+		"a hinted POST parks the request and answers 303 to the GET binding")
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	assert.Empty(t, resp.Header.Values("Set-Cookie"))
+
+	stillAlive, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
+	require.NoError(t, err)
+	assert.NotNil(t, stillAlive, "the POST ends nothing; the GET runs the sign-out")
+
+	followed := followSeeOther(t, cookieless, resp)
+	defer func() { _ = followed.Body.Close() }()
+
+	require.Equal(t, http.StatusOK, followed.StatusCode,
 		"no post_logout_redirect_uri was sent, so a confirmed hint ends at the signed-out page")
-	assertSignedOutPage(t, resp, signedOutEnglish, false)
+	assertSignedOutPage(t, followed, signedOutEnglish, false)
 
 	after, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
 	require.NoError(t, err)

@@ -506,46 +506,46 @@ func (_c *Database_BeginTransaction_Call) RunAndReturn(run func(ctx context.Cont
 	return _c
 }
 
-// ClaimAuthorizeRequest provides a mock function for the type Database
-func (_mock *Database) ClaimAuthorizeRequest(ctx context.Context, tx *sql.Tx, authorizeRequestID int64) (bool, error) {
-	ret := _mock.Called(ctx, tx, authorizeRequestID)
+// ClaimParkedRequest provides a mock function for the type Database
+func (_mock *Database) ClaimParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequestID int64) (bool, error) {
+	ret := _mock.Called(ctx, tx, parkedRequestID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ClaimAuthorizeRequest")
+		panic("no return value specified for ClaimParkedRequest")
 	}
 
 	var r0 bool
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (bool, error)); ok {
-		return returnFunc(ctx, tx, authorizeRequestID)
+		return returnFunc(ctx, tx, parkedRequestID)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) bool); ok {
-		r0 = returnFunc(ctx, tx, authorizeRequestID)
+		r0 = returnFunc(ctx, tx, parkedRequestID)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
-		r1 = returnFunc(ctx, tx, authorizeRequestID)
+		r1 = returnFunc(ctx, tx, parkedRequestID)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// Database_ClaimAuthorizeRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimAuthorizeRequest'
-type Database_ClaimAuthorizeRequest_Call struct {
+// Database_ClaimParkedRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimParkedRequest'
+type Database_ClaimParkedRequest_Call struct {
 	*mock.Call
 }
 
-// ClaimAuthorizeRequest is a helper method to define mock.On call
+// ClaimParkedRequest is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
-//   - authorizeRequestID int64
-func (_e *Database_Expecter) ClaimAuthorizeRequest(ctx any, tx any, authorizeRequestID any) *Database_ClaimAuthorizeRequest_Call {
-	return &Database_ClaimAuthorizeRequest_Call{Call: _e.mock.On("ClaimAuthorizeRequest", ctx, tx, authorizeRequestID)}
+//   - parkedRequestID int64
+func (_e *Database_Expecter) ClaimParkedRequest(ctx any, tx any, parkedRequestID any) *Database_ClaimParkedRequest_Call {
+	return &Database_ClaimParkedRequest_Call{Call: _e.mock.On("ClaimParkedRequest", ctx, tx, parkedRequestID)}
 }
 
-func (_c *Database_ClaimAuthorizeRequest_Call) Run(run func(ctx context.Context, tx *sql.Tx, authorizeRequestID int64)) *Database_ClaimAuthorizeRequest_Call {
+func (_c *Database_ClaimParkedRequest_Call) Run(run func(ctx context.Context, tx *sql.Tx, parkedRequestID int64)) *Database_ClaimParkedRequest_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -568,12 +568,12 @@ func (_c *Database_ClaimAuthorizeRequest_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *Database_ClaimAuthorizeRequest_Call) Return(b bool, err error) *Database_ClaimAuthorizeRequest_Call {
+func (_c *Database_ClaimParkedRequest_Call) Return(b bool, err error) *Database_ClaimParkedRequest_Call {
 	_c.Call.Return(b, err)
 	return _c
 }
 
-func (_c *Database_ClaimAuthorizeRequest_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, authorizeRequestID int64) (bool, error)) *Database_ClaimAuthorizeRequest_Call {
+func (_c *Database_ClaimParkedRequest_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, parkedRequestID int64) (bool, error)) *Database_ClaimParkedRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1598,69 +1598,6 @@ func (_c *Database_CreateAuditLog_Call) Return(err error) *Database_CreateAuditL
 }
 
 func (_c *Database_CreateAuditLog_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, auditLog *record.AuditLog) error) *Database_CreateAuditLog_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// CreateAuthorizeRequest provides a mock function for the type Database
-func (_mock *Database) CreateAuthorizeRequest(ctx context.Context, tx *sql.Tx, authorizeRequest *record.AuthorizeRequest) error {
-	ret := _mock.Called(ctx, tx, authorizeRequest)
-
-	if len(ret) == 0 {
-		panic("no return value specified for CreateAuthorizeRequest")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.AuthorizeRequest) error); ok {
-		r0 = returnFunc(ctx, tx, authorizeRequest)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// Database_CreateAuthorizeRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateAuthorizeRequest'
-type Database_CreateAuthorizeRequest_Call struct {
-	*mock.Call
-}
-
-// CreateAuthorizeRequest is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - authorizeRequest *record.AuthorizeRequest
-func (_e *Database_Expecter) CreateAuthorizeRequest(ctx any, tx any, authorizeRequest any) *Database_CreateAuthorizeRequest_Call {
-	return &Database_CreateAuthorizeRequest_Call{Call: _e.mock.On("CreateAuthorizeRequest", ctx, tx, authorizeRequest)}
-}
-
-func (_c *Database_CreateAuthorizeRequest_Call) Run(run func(ctx context.Context, tx *sql.Tx, authorizeRequest *record.AuthorizeRequest)) *Database_CreateAuthorizeRequest_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 *record.AuthorizeRequest
-		if args[2] != nil {
-			arg2 = args[2].(*record.AuthorizeRequest)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_CreateAuthorizeRequest_Call) Return(err error) *Database_CreateAuthorizeRequest_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *Database_CreateAuthorizeRequest_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, authorizeRequest *record.AuthorizeRequest) error) *Database_CreateAuthorizeRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2732,6 +2669,69 @@ func (_c *Database_CreateLegalDocumentVersion_Call) Return(err error) *Database_
 }
 
 func (_c *Database_CreateLegalDocumentVersion_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error) *Database_CreateLegalDocumentVersion_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateParkedRequest provides a mock function for the type Database
+func (_mock *Database) CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest) error {
+	ret := _mock.Called(ctx, tx, parkedRequest)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateParkedRequest")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.ParkedRequest) error); ok {
+		r0 = returnFunc(ctx, tx, parkedRequest)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateParkedRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateParkedRequest'
+type Database_CreateParkedRequest_Call struct {
+	*mock.Call
+}
+
+// CreateParkedRequest is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - parkedRequest *record.ParkedRequest
+func (_e *Database_Expecter) CreateParkedRequest(ctx any, tx any, parkedRequest any) *Database_CreateParkedRequest_Call {
+	return &Database_CreateParkedRequest_Call{Call: _e.mock.On("CreateParkedRequest", ctx, tx, parkedRequest)}
+}
+
+func (_c *Database_CreateParkedRequest_Call) Run(run func(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest)) *Database_CreateParkedRequest_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.ParkedRequest
+		if args[2] != nil {
+			arg2 = args[2].(*record.ParkedRequest)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateParkedRequest_Call) Return(err error) *Database_CreateParkedRequest_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateParkedRequest_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest) error) *Database_CreateParkedRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4614,69 +4614,6 @@ func (_c *Database_DeleteEmailTemplate_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
-// DeleteExpiredAuthorizeRequests provides a mock function for the type Database
-func (_mock *Database) DeleteExpiredAuthorizeRequests(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	ret := _mock.Called(ctx, tx, now)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteExpiredAuthorizeRequests")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) error); ok {
-		r0 = returnFunc(ctx, tx, now)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// Database_DeleteExpiredAuthorizeRequests_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteExpiredAuthorizeRequests'
-type Database_DeleteExpiredAuthorizeRequests_Call struct {
-	*mock.Call
-}
-
-// DeleteExpiredAuthorizeRequests is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - now time.Time
-func (_e *Database_Expecter) DeleteExpiredAuthorizeRequests(ctx any, tx any, now any) *Database_DeleteExpiredAuthorizeRequests_Call {
-	return &Database_DeleteExpiredAuthorizeRequests_Call{Call: _e.mock.On("DeleteExpiredAuthorizeRequests", ctx, tx, now)}
-}
-
-func (_c *Database_DeleteExpiredAuthorizeRequests_Call) Run(run func(ctx context.Context, tx *sql.Tx, now time.Time)) *Database_DeleteExpiredAuthorizeRequests_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 time.Time
-		if args[2] != nil {
-			arg2 = args[2].(time.Time)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_DeleteExpiredAuthorizeRequests_Call) Return(err error) *Database_DeleteExpiredAuthorizeRequests_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *Database_DeleteExpiredAuthorizeRequests_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, now time.Time) error) *Database_DeleteExpiredAuthorizeRequests_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // DeleteExpiredBrowserSessions provides a mock function for the type Database
 func (_mock *Database) DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	ret := _mock.Called(ctx, tx, now)
@@ -4799,6 +4736,69 @@ func (_c *Database_DeleteExpiredDPoPProofs_Call) Return(err error) *Database_Del
 }
 
 func (_c *Database_DeleteExpiredDPoPProofs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, now time.Time) error) *Database_DeleteExpiredDPoPProofs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteExpiredParkedRequests provides a mock function for the type Database
+func (_mock *Database) DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	ret := _mock.Called(ctx, tx, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteExpiredParkedRequests")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) error); ok {
+		r0 = returnFunc(ctx, tx, now)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteExpiredParkedRequests_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteExpiredParkedRequests'
+type Database_DeleteExpiredParkedRequests_Call struct {
+	*mock.Call
+}
+
+// DeleteExpiredParkedRequests is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - now time.Time
+func (_e *Database_Expecter) DeleteExpiredParkedRequests(ctx any, tx any, now any) *Database_DeleteExpiredParkedRequests_Call {
+	return &Database_DeleteExpiredParkedRequests_Call{Call: _e.mock.On("DeleteExpiredParkedRequests", ctx, tx, now)}
+}
+
+func (_c *Database_DeleteExpiredParkedRequests_Call) Run(run func(ctx context.Context, tx *sql.Tx, now time.Time)) *Database_DeleteExpiredParkedRequests_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteExpiredParkedRequests_Call) Return(err error) *Database_DeleteExpiredParkedRequests_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteExpiredParkedRequests_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, now time.Time) error) *Database_DeleteExpiredParkedRequests_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -7584,86 +7584,6 @@ func (_c *Database_GetAuditLogsPaginated_Call) Return(auditLogs []record.AuditLo
 }
 
 func (_c *Database_GetAuditLogsPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, page int, pageSize int, filter record.AuditLogFilter) ([]record.AuditLog, int, error)) *Database_GetAuditLogsPaginated_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetAuthorizeRequestByHandleHash provides a mock function for the type Database
-func (_mock *Database) GetAuthorizeRequestByHandleHash(ctx context.Context, tx *sql.Tx, handleHash string, now time.Time) (*record.AuthorizeRequest, error) {
-	ret := _mock.Called(ctx, tx, handleHash, now)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetAuthorizeRequestByHandleHash")
-	}
-
-	var r0 *record.AuthorizeRequest
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string, time.Time) (*record.AuthorizeRequest, error)); ok {
-		return returnFunc(ctx, tx, handleHash, now)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string, time.Time) *record.AuthorizeRequest); ok {
-		r0 = returnFunc(ctx, tx, handleHash, now)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*record.AuthorizeRequest)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string, time.Time) error); ok {
-		r1 = returnFunc(ctx, tx, handleHash, now)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// Database_GetAuthorizeRequestByHandleHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAuthorizeRequestByHandleHash'
-type Database_GetAuthorizeRequestByHandleHash_Call struct {
-	*mock.Call
-}
-
-// GetAuthorizeRequestByHandleHash is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - handleHash string
-//   - now time.Time
-func (_e *Database_Expecter) GetAuthorizeRequestByHandleHash(ctx any, tx any, handleHash any, now any) *Database_GetAuthorizeRequestByHandleHash_Call {
-	return &Database_GetAuthorizeRequestByHandleHash_Call{Call: _e.mock.On("GetAuthorizeRequestByHandleHash", ctx, tx, handleHash, now)}
-}
-
-func (_c *Database_GetAuthorizeRequestByHandleHash_Call) Run(run func(ctx context.Context, tx *sql.Tx, handleHash string, now time.Time)) *Database_GetAuthorizeRequestByHandleHash_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		var arg3 time.Time
-		if args[3] != nil {
-			arg3 = args[3].(time.Time)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-			arg3,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_GetAuthorizeRequestByHandleHash_Call) Return(authorizeRequest *record.AuthorizeRequest, err error) *Database_GetAuthorizeRequestByHandleHash_Call {
-	_c.Call.Return(authorizeRequest, err)
-	return _c
-}
-
-func (_c *Database_GetAuthorizeRequestByHandleHash_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, handleHash string, now time.Time) (*record.AuthorizeRequest, error)) *Database_GetAuthorizeRequestByHandleHash_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -11282,6 +11202,92 @@ func (_c *Database_GetLiveGrantsByUserID_Call) Return(liveGrants []record.LiveGr
 }
 
 func (_c *Database_GetLiveGrantsByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) ([]record.LiveGrant, error)) *Database_GetLiveGrantsByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetParkedRequestByEndpointAndHandleHash provides a mock function for the type Database
+func (_mock *Database) GetParkedRequestByEndpointAndHandleHash(ctx context.Context, tx *sql.Tx, endpoint string, handleHash string, now time.Time) (*record.ParkedRequest, error) {
+	ret := _mock.Called(ctx, tx, endpoint, handleHash, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetParkedRequestByEndpointAndHandleHash")
+	}
+
+	var r0 *record.ParkedRequest
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string, string, time.Time) (*record.ParkedRequest, error)); ok {
+		return returnFunc(ctx, tx, endpoint, handleHash, now)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string, string, time.Time) *record.ParkedRequest); ok {
+		r0 = returnFunc(ctx, tx, endpoint, handleHash, now)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.ParkedRequest)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string, string, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, endpoint, handleHash, now)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetParkedRequestByEndpointAndHandleHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetParkedRequestByEndpointAndHandleHash'
+type Database_GetParkedRequestByEndpointAndHandleHash_Call struct {
+	*mock.Call
+}
+
+// GetParkedRequestByEndpointAndHandleHash is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - endpoint string
+//   - handleHash string
+//   - now time.Time
+func (_e *Database_Expecter) GetParkedRequestByEndpointAndHandleHash(ctx any, tx any, endpoint any, handleHash any, now any) *Database_GetParkedRequestByEndpointAndHandleHash_Call {
+	return &Database_GetParkedRequestByEndpointAndHandleHash_Call{Call: _e.mock.On("GetParkedRequestByEndpointAndHandleHash", ctx, tx, endpoint, handleHash, now)}
+}
+
+func (_c *Database_GetParkedRequestByEndpointAndHandleHash_Call) Run(run func(ctx context.Context, tx *sql.Tx, endpoint string, handleHash string, now time.Time)) *Database_GetParkedRequestByEndpointAndHandleHash_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 time.Time
+		if args[4] != nil {
+			arg4 = args[4].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetParkedRequestByEndpointAndHandleHash_Call) Return(parkedRequest *record.ParkedRequest, err error) *Database_GetParkedRequestByEndpointAndHandleHash_Call {
+	_c.Call.Return(parkedRequest, err)
+	return _c
+}
+
+func (_c *Database_GetParkedRequestByEndpointAndHandleHash_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, endpoint string, handleHash string, now time.Time) (*record.ParkedRequest, error)) *Database_GetParkedRequestByEndpointAndHandleHash_Call {
 	_c.Call.Return(run)
 	return _c
 }

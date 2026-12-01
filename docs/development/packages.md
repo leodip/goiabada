@@ -423,10 +423,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/userconsent/` - The stored consent a user gives a client: `Record` reads the row and
   creates or rewrites it with the scope the consent screen granted, replacing it whole. The handler
   parses, decides and answers (#437)
-- `internal/authorizerequest/` - The authorization request a POST to `/auth/authorize` parks for the
-  GET it is answered with: `Park` stores it under a one-time handle (only its digest is kept),
-  `Consume` takes it once. The POST touches nothing of the browser's own session, because a
-  cross-site POST arrives without the Lax cookie (#246, #437)
+- `internal/parkedrequest/` - A request a POST parks in `parked_requests` for the GET it is
+  answered with, scoped to the endpoint that issued the handle (`authorize` or `logout`): `Park`
+  stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
+  endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
+  arrives without the Lax cookie (#246, #437, #948)
 - `internal/afterresponse/` - The work a handler hands off so its response does not wait for it:
   `Go` runs a job under the request's context detached from its cancellation, so its records keep
   the request id, and `Wait`, called by the server once the listeners have drained, waits for the

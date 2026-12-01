@@ -229,7 +229,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		steps.Post("/consent", handlers.HandleConsentPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewConsentSubmission(s.database, permissionChecker, auditLogger)))
 		r.Get("/logout", handlers.HandleLogoutGet(httpHelper, s.sessionStore, s.database, tokenParser, auditLogger, s.dataCipher, logoutTokens))
 		r.Get("/logout/declined", handlers.HandleLogoutDeclinedGet(httpHelper))
-		r.Post("/logout", handlers.HandleLogoutPost(httpHelper, s.sessionStore, s.database, tokenParser, auditLogger, s.dataCipher, logoutTokens))
+		// POST /auth/logout parks a request row for every valid id_token_hint, so it carries its
+		// own per-IP admission tier while the rate limiter switch is on (#948 decision 5). The
+		// CSRF origin check on the root chain runs ahead of the route, so a cross-site POST
+		// without a hint is still refused 403 without spending this budget; GET is not limited.
+		r.With(rateLimiter.LimitLogout).Post("/logout", handlers.HandleLogoutPost(httpHelper, s.sessionStore, s.database, tokenParser, auditLogger, s.dataCipher, logoutTokens, baseURL))
 	})
 	// Token endpoint with ROPC rate limiting (RFC 6749 §4.3.2 MUST protect against brute force).
 	// Outside the /auth group, which is mounted on the page branch whole, because it answers on the

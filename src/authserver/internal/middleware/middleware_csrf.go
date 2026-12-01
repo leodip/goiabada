@@ -25,10 +25,15 @@ import (
 // now: the predicate left core/middleware with the policy that named it, and the handler it has to
 // agree with is handlers.HandleLogoutPost two packages away (#385).
 //
-// Presence alone is safe because middleware cannot judge whether a hint is genuine and the handler
-// does not trust it to: a POST whose hint fails to validate tears nothing down, it is answered with
-// a redirect to the GET binding and ends at the consent page. So the exemption buys an attacker a
-// consent page they cannot confirm, which is where a plain link to /auth/logout already lands.
+// Presence alone is safe because a hinted POST ends nothing and writes nothing to the browser's
+// session (#948 decisions 1 and 7): a hint that fails validation is answered with a 303 to the GET
+// binding without the hint, and one that passes is parked under a one-time handle and answered with
+// a 303 to GET /auth/logout?request_handle=…. When the POST was a top-level form submission, the
+// browser sends its SameSite=Lax session cookie on that GET, where the handler checks the hint in
+// full against the browser's session: if the browser holds a different live session, the handler
+// asks the End-User at the consent page; if the browser is not signed in (or the GET arrived
+// without the cookie from a cross-site script or embedded frame), the sign-out still leaves the
+// browser's session and any sign-ins in progress alone (#948 decisions 3 and 6).
 //
 // POST only. Everything the origin check refuses is a POST here in practice, and confining it means
 // the form parse below happens on one path and one method rather than on requests that have no

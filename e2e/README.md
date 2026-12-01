@@ -117,7 +117,7 @@ password or a code do it on throwaway accounts of their own. `test.sh` switches 
 it runs, in case a run of the rate-limits suite was killed before switching it back.
 
 The rate-limits suite tests what the limiter counts by an address: 120 requests a minute to the
-authorization endpoint, and 30 wrong passwords and 120 password checks a minute at the sign-in form and
+authorization endpoint, 120 `POST /auth/logout` requests a minute at the logout endpoint, and 30 wrong passwords and 120 password checks a minute at the sign-in form and
 the password grant. `test-rate-limits.sh` switches the limiter on for the run, and off again when the
 run ends, pass or fail. Before each test, `lib/rate-limits.ts` restarts the auth server
 (`rate-limiter.sh reset`). The limiter keeps the counts of an address in memory, so every test starts

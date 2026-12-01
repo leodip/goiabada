@@ -192,9 +192,9 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
 - **The admin console reaches the auth server inside the Compose network,** not through Nginx: see [The hop to the auth server](/deploy/docker-compose/#the-hop-to-the-auth-server).
 - **Goiabada sets its own security headers,** `Strict-Transport-Security` included once its URLs are `https://`, so Nginx adds none. A header Nginx added as well would reach the browser twice.
 
-## The authorization endpoint's budget
+## Endpoints that write a row per request
 
-Every request to `/auth/authorize` that names a real client and redirect URI writes a row to the database, and anyone can send them. With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the built-in `authorize` limit bounds how fast one IP address can do that. If you turned it off, rate-limit `/auth/authorize` in Nginx instead. See [Rate limits](/reference/environment-variables/#rate-limits).
+`/auth/authorize` can write a row to the database for each accepted request, and anyone who knows a client and redirect URI can send them. `POST /auth/logout` can write a row for each accepted request carrying a valid `id_token_hint`, and any account holder has an ID token. With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the built-in `authorize` and `logout` limits bound how fast one IP address can do that. If you turned it off, rate-limit `/auth/authorize` and `POST /auth/logout` in Nginx instead. See [Rate limits](/reference/environment-variables/#rate-limits).
 
 ## Next steps
 

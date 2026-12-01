@@ -24,7 +24,7 @@ import (
 // with requests the handler refuses at its first validation, which cost no row, so it shows the
 // tier is mounted but not what it bounds. These requests are valid, so each one the tier admits
 // costs a row: a cookie-less GET saves a new browser session and a POST parks the form. The rows
-// are counted where they are written, the session store's backend and CreateAuthorizeRequest.
+// are counted where they are written, the session store's backend and CreateParkedRequest.
 func TestInitRoutes_AuthorizeAdmissionBoundsWrites(t *testing.T) {
 	const secondBlock = "198.51.100.7:1234" // a /64 other than httptest's 192.0.2.1
 
@@ -135,7 +135,7 @@ func newAuthorizeWriteCounter(t *testing.T) authorizeWriteCounter {
 	database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Maybe()
 
 	parked := &atomic.Int64{}
-	database.On("CreateAuthorizeRequest", mock.Anything, mock.Anything, mock.Anything).
+	database.On("CreateParkedRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { parked.Add(1) }).Return(nil).Maybe()
 
 	return authorizeWriteCounter{server: s, sessions: &backend.creates, parked: parked}
