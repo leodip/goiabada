@@ -42,7 +42,10 @@ var insertParkedRequest = statement{
 }
 
 // selectLiveParkedRequest binds the endpoint, the handle hash, then the instant the request must
-// expire after.
+// expire after. On SQL Server it takes the row with WITH (UPDLOCK, ROWLOCK) for the transaction so
+// competing consumers of one handle queue at the read before holding the shared handle-index lock
+// the winner's DELETE needs (#890). The other three engines stay plain reads: on MySQL a FOR UPDATE
+// miss takes a gap lock on the handle index, and MySQL and PostgreSQL do not form the cycle.
 var selectLiveParkedRequest = statement{
 	sqlite: "SELECT " + parkedRequestColumns.sqlite + " FROM parked_requests " +
 		"WHERE endpoint = ? AND handle_hash = ? AND expires_at > ?",
@@ -50,7 +53,7 @@ var selectLiveParkedRequest = statement{
 		"WHERE endpoint = ? AND handle_hash = ? AND expires_at > ?",
 	postgres: "SELECT " + parkedRequestColumns.postgres + " FROM parked_requests " +
 		"WHERE endpoint = $1 AND handle_hash = $2 AND expires_at > $3",
-	mssql: "SELECT " + parkedRequestColumns.mssql + " FROM parked_requests " +
+	mssql: "SELECT " + parkedRequestColumns.mssql + " FROM parked_requests WITH (UPDLOCK, ROWLOCK) " +
 		"WHERE endpoint = @p1 AND handle_hash = @p2 AND expires_at > @p3",
 }
 
@@ -117,6 +120,11 @@ func (d *Database) CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRe
 // Deciding liveness in the engine, in the same statement that reads the row, is what stops a
 // Go-side comparison racing a concurrent sweep.
 //
+// On SQL Server, the read takes the row with WITH (UPDLOCK, ROWLOCK) and holds it until the
+// caller's transaction ends, so competing consumers of one handle queue at the read and find
+// nothing once the winner commits rather than holding shared locks on the handle index against the
+// winner's DELETE (#890). The other engines stay plain reads.
+//
 // The row that comes back is compared with both the endpoint and the hash it was asked for in Go.
 // SQL Server pads for `=` under every collation, so a value with trailing spaces would find the
 // row of the one without, and the column's collation cannot close that (reference/migrations.md,
@@ -159,8 +167,13 @@ func (d *Database) GetParkedRequestByEndpointAndHandleHash(ctx context.Context, 
 // refuse as it would for an unknown handle.
 //
 // The count is exact on all four engines: a DELETE reports the rows it removed, not the rows it
-// matched, so MySQL's changed-rows quirk does not reach it. Two overlapping claims of one row are
-// serialised by the engine's row lock on the DELETE, and the second finds no row to remove.
+// matched, so MySQL's changed-rows quirk does not reach it. On MySQL and PostgreSQL, two
+// overlapping consumers both read the row and are serialised by the engine's row lock on the
+// DELETE, where the second finds no row to remove. On SQL Server,
+// GetParkedRequestByEndpointAndHandleHash already holds the row with WITH (UPDLOCK, ROWLOCK) so a
+// second consumer waits at its read and finds nothing after the winner commits (#890); direct
+// overlapping DELETEs still serialise on the DELETE's row lock. SQLite's single connection runs
+// one transaction at a time.
 func (d *Database) ClaimParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequestID int64) (bool, error) {
 
 	if parkedRequestID == 0 {

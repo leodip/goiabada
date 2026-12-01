@@ -859,7 +859,9 @@ type Database interface {
 	CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest) error
 	// GetParkedRequestByEndpointAndHandleHash returns the live request parked for endpoint, or nil:
 	// `now` is an active-expiry predicate, so an expired row reads as absent whether or not the
-	// sweep has reached it. A row parked for another endpoint reads as nil too.
+	// sweep has reached it. A row parked for another endpoint reads as nil too. On SQL Server the
+	// read takes the row with WITH (UPDLOCK, ROWLOCK) for the transaction so competing consumers
+	// queue at the read rather than deadlocking against the winner's delete (#890).
 	GetParkedRequestByEndpointAndHandleHash(ctx context.Context, tx *sql.Tx, endpoint, handleHash string, now time.Time) (*record.ParkedRequest, error)
 	// ClaimParkedRequest deletes one request and reports whether THIS call did, the one-winner
 	// claim in MarkCodeAsUsed's shape: only the caller told true may act on what it read.
