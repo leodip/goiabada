@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cancelDialog, clientIdFromList, clientRow, clientUrl, confirmDialog, saveAndExpectSaved } from "../../../lib/admin-console";
+import { cancelDialog, clientIdFromList, clientRow, clientUrl, confirmDialog, expectFieldRefusal, saveAndExpectSaved } from "../../../lib/admin-console";
 import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
@@ -32,8 +32,7 @@ test("a website URL that is not http or https is refused at its field, and nothi
   await page.goto(clientUrl(client.id, "settings"));
   await page.locator('input[name="websiteUrl"]').fill("ftp://files.example.com");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#client-error")).toContainText("Website URL must use http or https scheme.");
-  await expect(page.locator("#websiteUrl")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "websiteUrl", "Website URL must use http or https scheme.");
 
   await page.goto(clientUrl(client.id, "settings"));
   await expect(page.locator('input[name="websiteUrl"]')).toHaveValue("");
@@ -86,8 +85,7 @@ test("a terms of service URL that is not http or https is refused at its field, 
   await page.goto(clientUrl(client.id, "settings"));
   await page.locator('input[name="termsOfServiceUrl"]').fill("ftp://files.example.com/terms");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#client-error")).toContainText("Terms of service URL must use http or https scheme.");
-  await expect(page.locator("#termsOfServiceUrl")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "termsOfServiceUrl", "Terms of service URL must use http or https scheme.");
 
   await page.goto(clientUrl(client.id, "settings"));
   await expect(page.locator('input[name="termsOfServiceUrl"]')).toHaveValue("");
@@ -207,8 +205,7 @@ test("an invalid identifier is refused on save, and nothing changes", async ({ p
   await page.locator('input[name="clientIdentifier"]').fill("not valid!");
   await page.locator("#btnSave").click();
   await confirmDialog(page, "You're changing the client identifier");
-  await expect(page.locator("#client-error")).toContainText(/Invalid identifier format\./);
-  await expect(page.locator("#clientIdentifier")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "clientIdentifier", /Invalid identifier format\./);
   // The heading still names the client as stored.
   await expect(page.getByRole("heading", { level: 1, name: client.identifier })).toBeVisible();
 

@@ -7,18 +7,20 @@
 {{- $id := .settings.IncludeOpenIDConnectClaimsInIDToken }}
 {{ template "client_header" (args "tokens" .client.ID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
 
-{{/* errorField names the duration a refusal is about, which is marked invalid, described by the
-     notice and focused. */}}
+{{/* errorField names the duration a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #tokens-error at the
+     top. */}}
 <form class="panel" method="post" novalidate data-duration-too-long="{{ T $.ctx "adminconsole.admin_clients.tokens.duration_too_long" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_clients.tokens.duration_invalid" }}" data-duration-zero="{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero" }}"
   {{- if .client.IsSystemLevelClient }} data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
   <div class="panel-body stacked">
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.tokens.lead" }} <a class="text-link" href="/admin/settings/tokens">{{ T $.ctx "adminconsole.admin_clients.tokens.global_link" }}</a></p>
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="tokens-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -29,22 +31,25 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="tokenExpirationInSeconds">{{ T $.ctx "adminconsole.admin_clients.tokens.field.token_expiration" }}</label>
-        <input class="control" id="tokenExpirationInSeconds" type="text" inputmode="numeric" name="tokenExpirationInSeconds" value="{{ .settings.TokenExpirationInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}tokens-error {{ end }}{{ end }}tokenExpirationDescription tokenExpirationHint"
+        <input class="control" id="tokenExpirationInSeconds" type="text" inputmode="numeric" name="tokenExpirationInSeconds" value="{{ .settings.TokenExpirationInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}tokenExpirationInSeconds-error {{ end }}{{ end }}tokenExpirationDescription tokenExpirationHint"
           {{- if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}<p class="field-error" id="tokenExpirationInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint font-semibold" id="tokenExpirationDescription" data-duration-for="tokenExpirationInSeconds" data-duration-global="{{ .global.TokenExpirationInSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="tokenExpirationHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.token_expiration_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="refreshTokenOfflineIdleTimeoutInSeconds">{{ T $.ctx "adminconsole.admin_clients.tokens.field.idle_timeout" }}</label>
-        <input class="control" id="refreshTokenOfflineIdleTimeoutInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineIdleTimeoutInSeconds" value="{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}tokens-error {{ end }}{{ end }}refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint"
+        <input class="control" id="refreshTokenOfflineIdleTimeoutInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineIdleTimeoutInSeconds" value="{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}refreshTokenOfflineIdleTimeoutInSeconds-error {{ end }}{{ end }}refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint"
           {{- if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}<p class="field-error" id="refreshTokenOfflineIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint font-semibold" id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineIdleTimeoutInSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="refreshTokenOfflineIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.idle_timeout_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="refreshTokenOfflineMaxLifetimeInSeconds">{{ T $.ctx "adminconsole.admin_clients.tokens.field.max_lifetime" }}</label>
-        <input class="control" id="refreshTokenOfflineMaxLifetimeInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineMaxLifetimeInSeconds" value="{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}tokens-error {{ end }}{{ end }}refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint"
+        <input class="control" id="refreshTokenOfflineMaxLifetimeInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineMaxLifetimeInSeconds" value="{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}refreshTokenOfflineMaxLifetimeInSeconds-error {{ end }}{{ end }}refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint"
           {{- if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}<p class="field-error" id="refreshTokenOfflineMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint font-semibold" id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineMaxLifetimeInSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="refreshTokenOfflineMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" }}</p>
       </div>
@@ -79,18 +84,13 @@
        Bearer tokens, is not offered it. */}}
   {{ if not .client.IsSystemLevelClient }}
   <div class="panel-body stacked">
-    {{ if .dpopError }}
-    <div class="notice notice-danger" role="alert" id="dpop-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .dpopError }}</p>
-    </div>
-    {{ end }}
     <div class="check-list">
       <label class="check-row" for="dpopBoundAccessTokens">
-        <input type="checkbox" id="dpopBoundAccessTokens" name="dpopBoundAccessTokens" aria-describedby="{{ if .dpopError }}dpop-error {{ end }}dpopBoundAccessTokensHint dpopBoundAccessTokensImplicit"
+        <input type="checkbox" id="dpopBoundAccessTokens" name="dpopBoundAccessTokens" aria-labelledby="dpopBoundAccessTokensLabel" aria-describedby="{{ if .dpopError }}dpopBoundAccessTokens-error {{ end }}dpopBoundAccessTokensHint dpopBoundAccessTokensImplicit"
           {{- if .dpopError }} aria-invalid="true" autofocus{{ end }}{{ if .settings.DPoPBoundAccessTokens }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.tokens.dpop_required" }}</span>
+          <span class="choice-label" id="dpopBoundAccessTokensLabel">{{ T $.ctx "adminconsole.admin_clients.tokens.dpop_required" }}</span>
+          {{ if .dpopError }}<span class="field-error" id="dpopBoundAccessTokens-error">{{ .dpopError }}</span>{{ end }}
           <span class="field-hint" id="dpopBoundAccessTokensHint">{{ T $.ctx "adminconsole.admin_clients.tokens.dpop_required_tooltip" }}</span>
           <span class="field-hint" id="dpopBoundAccessTokensImplicit">{{ T $.ctx "adminconsole.admin_clients.tokens.dpop_required_implicit" }}</span>
         </span>

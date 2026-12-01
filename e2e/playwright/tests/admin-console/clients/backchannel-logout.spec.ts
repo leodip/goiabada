@@ -1,7 +1,7 @@
 // A client's Back-channel logout tab: the URI the auth server POSTs a logout token to when a
 // session the client was on ends, and whether the client requires the session identifier in every
 // one (OpenID Connect Back-Channel Logout 1.0 section 2.2, #784 decisions 6 and 9).
-import { clientUrl, confirmDialog } from "../../../lib/admin-console";
+import { clientUrl, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 
 test("the tab follows Sign-out redirect URIs, and saves, shows and clears both settings", async ({ page, clients }) => {
@@ -58,18 +58,11 @@ test("a URI the auth server refuses is shown at its field, as typed, and nothing
   ] as const) {
     await uri.fill(typed);
     await page.locator("#btnSave").click();
-    const alert = page.getByRole("alert");
-    if (exact) {
-      await expect(alert).toHaveText(refusal);
-    } else {
-      await expect(alert).toContainText(refusal);
-    }
+    const expected = exact ? refusal : new RegExp(refusal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    await expectFieldRefusal(page, "backchannelLogoutUri", expected);
     if (hidden) {
-      await expect(alert).not.toContainText(hidden);
+      await expect(page.locator("#backchannelLogoutUri-error")).not.toContainText(hidden);
     }
-    await expect(uri).toHaveAttribute("aria-invalid", "true");
-    await expect(uri).toHaveAttribute("aria-describedby", /\bbackchannel-logout-error\b/);
-    await expect(uri).toBeFocused();
     await expect(uri).toHaveValue(typed);
   }
 
@@ -89,8 +82,7 @@ test("a public client is refused plain http, which a confidential one may use", 
   await page.goto(clientUrl(client.id, "backchannel-logout"));
   await uri.fill("http://app:3000/backchannel-logout");
   await page.locator("#btnSave").click();
-  await expect(page.getByRole("alert")).toContainText("Back-channel logout URI must use https on a public client.");
-  await expect(uri).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "backchannelLogoutUri", /^Back-channel logout URI must use https on a public client\./);
 
   await uri.fill("https://app.example.com/backchannel-logout");
   await page.locator("#btnSave").click();

@@ -1,4 +1,4 @@
-import { clientIdFromList, clientRow, clientUrl, deleteClient, expectRefusal, submitNewClient } from "../../../lib/admin-console";
+import { clientIdFromList, clientRow, clientUrl, deleteClient, expectFieldRefusal, submitNewClient } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -70,7 +70,7 @@ for (const { identifier, message } of [
   test(`creating a client is refused for the identifier ${JSON.stringify(identifier)}`, async ({ page }) => {
     await submitNewClient(page, { identifier });
     await expect(page).toHaveURL(`${env.adminUrl}/admin/clients/new`);
-    await expectRefusal(page, "client-error", "clientIdentifier", message);
+    await expectFieldRefusal(page, "clientIdentifier", message);
     // The form keeps what was typed, so it can be corrected.
     await expect(page.locator('input[name="clientIdentifier"]')).toHaveValue(identifier);
   });
@@ -80,7 +80,7 @@ test("creating a client is refused when the identifier is taken", async ({ page,
   const existing = await clients.create();
   await submitNewClient(page, { identifier: existing.identifier });
   await expect(page).toHaveURL(`${env.adminUrl}/admin/clients/new`);
-  await expectRefusal(page, "client-error", "clientIdentifier", "The client identifier is already in use.");
+  await expectFieldRefusal(page, "clientIdentifier", "The client identifier is already in use.");
   // Still exactly one client by that name.
   await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(clientRow(page, existing.identifier)).toHaveCount(1);

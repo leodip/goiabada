@@ -36,7 +36,7 @@
     <div class="field max-w-2xl">
       <label class="field-label" for="introspectionResourcesSelect">{{ T $.ctx "adminconsole.admin_clients.introspection.field.resource" }}</label>
       <div class="input-row">
-        <select class="control" id="introspectionResourcesSelect" data-resource-select aria-describedby="introspectionResourcesSelect-description introspectionResourcesSelect-error">
+        <select class="control" id="introspectionResourcesSelect" data-resource-select aria-describedby="introspectionResourcesSelect-error introspectionResourcesSelect-description">
           <option value="">{{ T $.ctx "adminconsole.admin_clients.introspection.select_resource" }}</option>
           {{ range .resources }}
           <option value="{{ .ID }}" data-resource-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
@@ -44,8 +44,8 @@
         </select>
         <button class="button" type="button" id="addIntrospectionResourceBtn" data-resource-add>{{ T $.ctx "adminconsole.admin_clients.introspection.add_button" }}</button>
       </div>
-      <p class="field-hint" id="introspectionResourcesSelect-description" data-resource-description aria-live="polite"></p>
       <p class="field-error" id="introspectionResourcesSelect-error" data-resource-error hidden></p>
+      <p class="field-hint" id="introspectionResourcesSelect-description" data-resource-description aria-live="polite"></p>
     </div>
 
     <div>

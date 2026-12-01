@@ -124,9 +124,9 @@ func TestRender_AdminClientSettings_TheSwitchShowsTheAllowance(t *testing.T) {
 	}
 }
 
-// A refused allowance is said in a notice at the top of the form, which the checkbox it is about
-// names and is marked invalid by, the checkbox focused, and the settings, written before it, as
-// saved.
+// A refused allowance is drawn directly under the checkbox's label as a field-error, before its
+// hint, with no top refusal notice; the checkbox names it first in aria-describedby, is marked
+// invalid and focused, and the settings written before it still say they were saved (#845).
 func TestRender_AdminClientSettings_ARefusedAllowanceIsShownBesideTheSwitch(t *testing.T) {
 	client := adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "ops-tool"}
 
@@ -135,14 +135,14 @@ func TestRender_AdminClientSettings_ARefusedAllowanceIsShownBesideTheSwitch(t *t
 		"administrativeScopesError": "Only authserver:manage may switch this.",
 	})
 
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="administrative-scopes-error">`)
-	refusalAt := strings.Index(out, "Only authserver:manage may switch this.")
-	require.NotEqual(t, -1, refusalAt)
-	assert.Less(t, refusalAt, strings.Index(out, `id="clientIdentifier"`), "at the top of the form")
+	assert.NotContains(t, out, `id="administrative-scopes-error"`)
+	assert.NotContains(t, out, `notice-danger`)
 	toggle := allowanceSwitchRe.FindString(out)
-	assert.Contains(t, toggle, `aria-describedby="administrative-scopes-error administrativeScopesAllowedHint"`)
+	assert.Contains(t, toggle, `aria-labelledby="administrativeScopesAllowedLabel"`)
+	assert.Contains(t, toggle, `aria-describedby="administrativeScopesAllowed-error administrativeScopesAllowedHint"`)
 	assert.True(t, hasAttr(toggle, `aria-invalid="true"`) || strings.Contains(toggle, ` aria-invalid="true"`))
 	assert.True(t, hasAttr(toggle, "autofocus"), "the refused checkbox takes the focus: %s", toggle)
+	assert.Regexp(t, `<span class="choice-label" id="administrativeScopesAllowedLabel">[^<]*</span>\s*<span class="field-error" id="administrativeScopesAllowed-error">Only authserver:manage may switch this\.</span>\s*<span class="field-hint" id="administrativeScopesAllowedHint">`, out)
 	assert.Contains(t, out, "Configurações salvas.")
 }
 
@@ -371,21 +371,26 @@ func TestConsentRequiredTooltip_English(t *testing.T) {
 		i18n.T(ctx, "adminconsole.admin_clients.settings.field.consent_required_tooltip"))
 }
 
-// A refusal the auth server answers by its key marks the field it is about, described by the
-// notice and focused: the identifier for one in use, the website URL for one that is no URL (#617).
+// A refusal the auth server answers by its key draws a field-error directly under the field it is
+// about and before its help, names the error first in aria-describedby, marks the field invalid
+// and focuses it, with no top notice; a refusal naming no field keeps #client-error at the top
+// and marks nothing invalid (#845).
 func TestRender_AdminClientSettings_ARefusalByKeyMarksItsField(t *testing.T) {
 	for _, tc := range []struct {
 		code, refusal, field string
+		isSelect             bool
 	}{
-		{"handler.client.identifier_in_use", "The client identifier is already in use.", "clientIdentifier"},
-		{"handler.client.website_url_invalid", "Invalid website URL.", "websiteUrl"},
-		{"handler.client.display_name_too_long", "The display name cannot exceed a maximum length of 100 characters.", "displayName"},
-		{"handler.client.privacy_policy_url_too_long", "The privacy policy URL cannot exceed a maximum length of 256 characters.", "privacyPolicyUrl"},
-		{"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL.", "privacyPolicyUrl"},
-		{"handler.client.privacy_policy_url_scheme_invalid", "Privacy policy URL must use http or https scheme.", "privacyPolicyUrl"},
-		{"handler.client.terms_of_service_url_too_long", "The terms of service URL cannot exceed a maximum length of 256 characters.", "termsOfServiceUrl"},
-		{"handler.client.terms_of_service_url_invalid", "Invalid terms of service URL.", "termsOfServiceUrl"},
-		{"handler.client.terms_of_service_url_scheme_invalid", "Terms of service URL must use http or https scheme.", "termsOfServiceUrl"},
+		{"handler.client.identifier_in_use", "The client identifier is already in use.", "clientIdentifier", false},
+		{"handler.client.display_name_too_long", "The display name cannot exceed a maximum length of 100 characters.", "displayName", false},
+		{"handler.client.description_too_long", "The description cannot exceed a maximum length of 100 characters.", "description", false},
+		{"handler.client.website_url_invalid", "Invalid website URL.", "websiteUrl", false},
+		{"handler.client.privacy_policy_url_too_long", "The privacy policy URL cannot exceed a maximum length of 256 characters.", "privacyPolicyUrl", false},
+		{"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL.", "privacyPolicyUrl", false},
+		{"handler.client.privacy_policy_url_scheme_invalid", "Privacy policy URL must use http or https scheme.", "privacyPolicyUrl", false},
+		{"handler.client.terms_of_service_url_too_long", "The terms of service URL cannot exceed a maximum length of 256 characters.", "termsOfServiceUrl", false},
+		{"handler.client.terms_of_service_url_invalid", "Invalid terms of service URL.", "termsOfServiceUrl", false},
+		{"handler.client.terms_of_service_url_scheme_invalid", "Terms of service URL must use http or https scheme.", "termsOfServiceUrl", false},
+		{"handler.client.default_acr_invalid", "Invalid default ACR level.", "defaultAcrLevel", true},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			apiClient := &settingsTabAPI{
@@ -395,13 +400,37 @@ func TestRender_AdminClientSettings_ARefusalByKeyMarksItsField(t *testing.T) {
 			}
 			out := postClientSettings(t, apiClient, url.Values{"clientIdentifier": {"portal"}, "websiteUrl": {"not a url"}})
 
+			assert.NotContains(t, out, `id="client-error"`)
+			assert.NotContains(t, out, `notice-danger`)
 			invalid := regexp.MustCompile(`<(?:input|select) [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true"[^>]*>`).FindAllStringSubmatch(out, -1)
 			require.Len(t, invalid, 1, "one field is marked invalid")
 			assert.Equal(t, tc.field, invalid[0][1])
-			assert.Contains(t, invalid[0][0], `aria-describedby="client-error `)
+			assert.Contains(t, invalid[0][0], `aria-describedby="`+tc.field+`-error `+tc.field+`Hint"`)
 			assert.Contains(t, invalid[0][0], ` autofocus`)
+			if tc.isSelect {
+				assert.Regexp(t, `(?s)<select [^>]*id="`+tc.field+`"[^>]*>.*?</select>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
+			} else {
+				assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]*>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
+			}
+			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
+
+	t.Run("no field", func(t *testing.T) {
+		apiClient := &settingsTabAPI{
+			stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AuthorizationCodeEnabled: true},
+			refusal: "General settings refusal.",
+			code:    "VALIDATION_ERROR",
+		}
+		out := postClientSettings(t, apiClient, url.Values{"clientIdentifier": {"portal"}})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="client-error">`)
+		assert.Contains(t, out, `<p>General settings refusal.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.NotContains(t, out, `autofocus`)
+	})
 }
 
 // The Settings tab has a field for each of the client's own documents, labelled, described and
@@ -489,17 +518,20 @@ func TestRender_AdminClientSettings_TheBrandSelect(t *testing.T) {
 	}, brandOptions(t, out), "a client given a brand has it selected")
 }
 
-// A brand refused by the auth server is said in a notice the select is described by, and the
-// select is marked invalid and focused.
+// A brand refused by the auth server draws its field-error directly under the Brand select before
+// its help, with no top refusal notice; the select names it first in aria-describedby, is marked
+// invalid and focused, and the settings written before it still say they were saved (#845).
 func TestRender_AdminClientSettings_ARefusedBrandIsShownOnTheSelect(t *testing.T) {
 	out := renderClientSettings(t, adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal"},
 		map[string]interface{}{"brands": renderBrands, "defaultBrandName": "Default",
 			"savedSuccessfully": true, "brandError": "A marca não existe."})
 
-	assert.Regexp(t, `<div class="notice notice-danger" role="alert" id="brand-error">\s*<svg[^>]*>.*</svg>\s*<p>A marca não existe\.</p>`, out)
+	assert.NotContains(t, out, `id="brand-error"`)
+	assert.NotContains(t, out, `notice-danger`)
 	tag := brandSelectRe.FindString(out)
-	assert.Contains(t, tag, `aria-describedby="brand-error brandIdHint"`)
+	assert.Contains(t, tag, `aria-describedby="brandId-error brandIdHint"`)
 	assert.Contains(t, tag, `aria-invalid="true"`)
 	assert.True(t, hasAttr(tag, "autofocus"))
+	assert.Regexp(t, `(?s)<select [^>]*id="brandId"[^>]*>.*?</select>\s*<p class="field-error" id="brandId-error">A marca não existe\.</p>\s*<p class="field-hint" id="brandIdHint">`, out)
 	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`, "the settings were saved")
 }

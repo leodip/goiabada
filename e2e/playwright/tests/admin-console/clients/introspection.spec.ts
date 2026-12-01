@@ -56,13 +56,16 @@ test("Add with no resource chosen, or one listed already, is refused at the fiel
   await page.goto(clientUrl(client.id, "introspection"));
   await page.locator("#addIntrospectionResourceBtn").click();
   await expectFieldError(page, "introspectionResourcesSelect", "Choose a resource to add.");
-
   const select = page.locator("#introspectionResourcesSelect");
+  await expect(select).toHaveAttribute("aria-describedby", "introspectionResourcesSelect-error introspectionResourcesSelect-description");
+  await expect(select).toBeFocused();
+
   await select.selectOption((await select.locator(`option[data-resource-identifier="${resource.identifier}"]`).getAttribute("value"))!);
   await expect(page.locator("#introspectionResourcesSelect-description")).toHaveText("The orders API");
   await page.locator("#addIntrospectionResourceBtn").click();
   await addIntrospectionResource(page, resource.identifier);
   await expectFieldError(page, "introspectionResourcesSelect", "The client already lists that resource.");
+  await expect(select).toBeFocused();
   await expect(page.locator("#introspectionResourcesTable").getByRole("row").filter({ hasText: resource.identifier })).toHaveCount(1);
 });
 

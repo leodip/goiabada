@@ -1,4 +1,4 @@
-import { clientIdFromList, clientUrl, grantClientPermission, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
+import { clientIdFromList, clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { clientCredentialsToken } from "../../../lib/oauth";
@@ -161,8 +161,16 @@ for (const { value, message } of [
     await page.goto(clientUrl(client.id, "tokens"));
     await page.locator("#tokenExpirationInSeconds").fill(value);
     await page.locator("#btnSave").click();
-    await expect(page.locator("#tokens-error")).toContainText(message);
-    await expect(page.locator("#tokenExpirationInSeconds")).toHaveAttribute("aria-invalid", "true");
+    await expectFieldRefusal(page, "tokenExpirationInSeconds", message);
+    if (value === "abc") {
+      // The readout stays silent about an invalid number on the refused field until edited (#845 decision 14).
+      const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
+      await expect(readout).toHaveText("");
+      await page.locator("#tokenExpirationInSeconds").fill("ab");
+      await expect(readout).toHaveText("Enter a whole number of seconds.");
+      await page.locator("#tokenExpirationInSeconds").fill("600");
+      await expect(readout).toHaveText("10 minutes");
+    }
     await page.goto(clientUrl(client.id, "tokens"));
     await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("0");
   });
@@ -174,8 +182,7 @@ test("an offline idle timeout longer than the offline maximum lifetime is refuse
   await page.locator("#refreshTokenOfflineIdleTimeoutInSeconds").fill("7200");
   await page.locator("#refreshTokenOfflineMaxLifetimeInSeconds").fill("3600");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#tokens-error")).toContainText("The offline idle timeout can't be longer than the offline maximum lifetime.");
-  await expect(page.locator("#refreshTokenOfflineIdleTimeoutInSeconds")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "refreshTokenOfflineIdleTimeoutInSeconds", "The offline idle timeout can't be longer than the offline maximum lifetime.");
 });
 
 test("a refused save keeps what was typed, both claim choices included", async ({ page, clients }) => {
@@ -187,7 +194,8 @@ test("a refused save keeps what was typed, both claim choices included", async (
   await idOn.check();
   await page.locator("#tokenExpirationInSeconds").fill("abc");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#tokens-error")).toContainText("Enter the token lifetime as a whole number of seconds.");
+  await expectFieldRefusal(page, "tokenExpirationInSeconds", "Enter the token lifetime as a whole number of seconds.");
+  await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("");
   await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("abc");
   await expect(accessOff).toBeChecked();
   await expect(idOn).toBeChecked();

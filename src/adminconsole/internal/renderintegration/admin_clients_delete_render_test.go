@@ -84,27 +84,48 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 			require.Equal(t, http.StatusOK, status, "the refusal is drawn on the delete page: %s", out)
 			assert.False(t, apiClient.deleted, "a refused delete deletes nothing")
 
-			assert.Contains(t, out, `<p>`+tc.message+`</p>`)
+			assert.NotContains(t, out, `id="delete-error"`)
+			assert.NotContains(t, out, `notice-danger`)
 			assert.Contains(t, out, `<title>Excluir cliente – portal – Test</title>`, "the page title names the client")
 			assert.Contains(t, out, `<dd class="font-mono text-sm"><bdi dir="ltr">portal</bdi></dd>`)
 			assert.Contains(t, out, `The customer portal`)
 			assert.Contains(t, out, `<li class="font-mono text-sm"><bdi dir="ltr">orders:read</bdi></li>`, "the permissions the page warns about")
 			assert.Contains(t, out, `id="btnDelete"`, "and the button to try again")
-			assert.Contains(t, out, `autofocus aria-invalid="true" aria-describedby="delete-error">`,
-				"the field is marked invalid, described by the notice, and focused")
+			assert.Contains(t, out, `autofocus aria-invalid="true" aria-describedby="clientIdentifier-error">`,
+				"the field is marked invalid, described by its field-error, and focused")
+			assert.Contains(t, out, `autofocus aria-invalid="true" aria-describedby="clientIdentifier-error">`+"\n"+`      <p class="field-error" id="clientIdentifier-error">`+tc.message+`</p>`)
 
 			// Beyond the message and the field's marking, the refusal is the first draw itself.
 			firstStatus, firstDraw := serveClientDelete(t, adminclienthandlers.HandleDeleteGet(renderer, apiClient),
 				http.MethodGet, nil)
 			require.Equal(t, http.StatusOK, firstStatus)
-			start := strings.Index(out, "\n    <div class=\"notice notice-danger\" role=\"alert\" id=\"delete-error\">")
-			require.NotEqual(t, -1, start, "the refusal draws no notice")
-			end := strings.Index(out[start:], "</div>\n    ") + len("</div>\n    ")
-			messageBlock := out[start : start+end]
-			require.Contains(t, messageBlock, tc.message)
-			withoutRefusal := strings.Replace(strings.Replace(out, messageBlock, "", 1),
-				` aria-invalid="true" aria-describedby="delete-error"`, "", 1)
+			messageLine := "\n      <p class=\"field-error\" id=\"clientIdentifier-error\">" + tc.message + "</p>"
+			require.Contains(t, out, messageLine)
+			withoutRefusal := strings.Replace(strings.Replace(out, messageLine, "", 1),
+				` aria-invalid="true" aria-describedby="clientIdentifier-error"`, "", 1)
 			assert.Equal(t, firstDraw, withoutRefusal)
 		})
 	}
+}
+
+// A hand-made POST trying to delete the admin console's own client has no confirmation input on
+// the page, so its refusal stays in #delete-error at the top beside the caution (#845).
+func TestRender_AdminClientDelete_SystemClientRefusalStaysInTopNotice(t *testing.T) {
+	apiClient := &deletePageAPI{
+		stored: &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client",
+			Enabled: true, AuthorizationCodeEnabled: true, IsSystemLevelClient: true},
+	}
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+
+	status, out := serveClientDelete(t,
+		adminclienthandlers.HandleDeletePost(renderer, apiClient, "https://console.example"),
+		http.MethodPost, url.Values{"clientIdentifier": {"admin-console-client"}})
+
+	require.Equal(t, http.StatusOK, status)
+	assert.False(t, apiClient.deleted)
+	assert.Contains(t, out, `<div class="notice notice-caution">`)
+	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="delete-error">`)
+	assert.Contains(t, out, `Este é o cliente do próprio console de administração`)
+	assert.NotContains(t, out, `id="clientIdentifier"`)
+	assert.NotContains(t, out, `class="field-error"`)
 }

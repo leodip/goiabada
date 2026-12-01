@@ -67,6 +67,11 @@ test("Grant with no permission chosen is refused at the permission field", async
   await page.goto(clientUrl(client.id, "permissions"));
   await page.locator("#grantPermissionBtn").click();
   await expectFieldError(page, "permissionsSelect", "Choose a permission to grant.");
+  await expect(page.locator("#permissionsSelect")).toHaveAttribute(
+    "aria-describedby",
+    "permissionsSelect-error permissionsSelect-description",
+  );
+  await expect(page.locator("#resourcesSelect")).toBeFocused();
   await expect(page.getByText("No permissions granted yet.")).toBeVisible();
 });
 
@@ -76,6 +81,7 @@ test("the same permission cannot be granted twice", async ({ page, clients }) =>
   await addPermissionRow(page, "authserver", "manage-account");
   await addPermissionRow(page, "authserver", "manage-account");
   await expectFieldError(page, "permissionsSelect", "The client already has that permission.");
+  await expect(page.locator("#permissionsSelect")).toBeFocused();
   await expect(page.locator("#permissionsTable").getByRole("row").filter({ hasText: permission })).toHaveCount(1);
 });
 

@@ -290,3 +290,14 @@ func TestRender_AdminClientIntrospection_TheSystemClientAsksBeforeSaving(t *test
 	assert.Contains(t, out, `data-confirm-dialog="confirmSave"`)
 	assert.Contains(t, out, `data-confirm-always=`)
 }
+
+// The Introspection picker draws its script's field-error directly under the control row and
+// before the description help, and names the error first in aria-describedby (#845 decision 4).
+func TestRender_AdminClientIntrospection_ErrorDirectlyUnderControlBeforeHint(t *testing.T) {
+	pages := &clientPagesAPI{client: &api.ClientResponse{ID: 7, ClientIdentifier: "orders-backend"}, listed: []api.ResourceResponse{}}
+
+	out := serveClientTab(t, clientTabs(t, pages)["introspection"], "introspection", "en")
+
+	assert.Contains(t, out, `<select class="control" id="introspectionResourcesSelect" data-resource-select aria-describedby="introspectionResourcesSelect-error introspectionResourcesSelect-description">`)
+	assert.Regexp(t, `<button class="button" type="button" id="addIntrospectionResourceBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="introspectionResourcesSelect-error" data-resource-error hidden></p>\s*<p class="field-hint" id="introspectionResourcesSelect-description" data-resource-description aria-live="polite"></p>`, out)
+}
