@@ -1,5 +1,5 @@
 import type { Browser } from "@playwright/test";
-import { cancelDialog, confirmDialog, expectPasswordRules, expectRefusal, nistPasswordRules, userUrl } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal, expectPasswordRules, nistPasswordRules, userUrl } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { enterRecoveryCode, recoveryCodeRefused, signInToConsole, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -73,7 +73,7 @@ test("a password under the policy is refused, and the old one still works", asyn
   await page.goto(userUrl(user.id, "authentication"));
   await page.locator("#newPassword").fill("abc");
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "authentication-error", "newPassword", "Use at least 15 characters for the password.");
+  await expectFieldRefusal(page, "newPassword", "Use at least 15 characters for the password.");
   await expectPasswordRules(page, "newPassword");
 
   const { client, secret } = await passwordGrantClient(page, clients);

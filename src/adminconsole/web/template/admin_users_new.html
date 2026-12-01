@@ -13,23 +13,26 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the
-     notice and focused; a refusal naming no field leaves the focus on the email. The email is off
-     to autofill, so a password manager never puts the administrator's own address in it. */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #user-error at the top
+     and leaves the focus on the email. The email is off to autofill, so a password manager never
+     puts the administrator's own address in it. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="user-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
 
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="email">{{ T $.ctx "adminconsole.admin_users.new.field.email" }}</label>
         <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="off" autocapitalize="none" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="user-error"{{ end }}{{ if or (eq .errorField "email") (eq .errorField "") }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+          {{- if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="email-error"{{ end }}{{ if or (eq .errorField "email") (eq .errorField "") }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+        {{ if .error }}{{ if eq .errorField "email" }}<p class="field-error" id="email-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       {{/* The name fields in the order the page's catalog names: the family name first where
            common.name_order is family_first, as a Japanese form asks, and given, middle, family
@@ -84,10 +87,11 @@
         <div class="input-row">
           <input class="control" id="password" type="password" name="password" value="" autocomplete="new-password" spellcheck="false" autocapitalize="none" autocorrect="off"
             {{- if .error }}{{ if eq .errorField "password" }} aria-invalid="true" autofocus{{ end }}{{ end }}
-            {{- if .passwordRules }} aria-describedby="{{ if .error }}{{ if eq .errorField "password" }}user-error {{ end }}{{ end }}password-rules"
-            {{- else if .error }}{{ if eq .errorField "password" }} aria-describedby="user-error"{{ end }}{{ end }}>
+            {{- if .passwordRules }} aria-describedby="{{ if .error }}{{ if eq .errorField "password" }}password-error {{ end }}{{ end }}password-rules"
+            {{- else if .error }}{{ if eq .errorField "password" }} aria-describedby="password-error"{{ end }}{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .error }}{{ if eq .errorField "password" }}<p class="field-error" id="password-error">{{ .error }}</p>{{ end }}{{ end }}
         {{ if .passwordRules }}<p class="field-hint" id="password-rules">{{ .passwordRules }}</p>{{ end }}
       </div>
     </div>
@@ -102,20 +106,23 @@
 {{define "family_name_field"}}
 <div class="field">
   <label class="field-label" for="familyName">{{ T $.ctx "adminconsole.admin_users.new.field.family_name" }}</label>
-  <input class="control" id="familyName" type="text" name="familyName" value="{{ .familyName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "familyName" }} aria-invalid="true" aria-describedby="user-error" autofocus{{ end }}{{ end }}>
+  <input class="control" id="familyName" type="text" name="familyName" value="{{ .familyName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "familyName" }} aria-invalid="true" aria-describedby="familyName-error" autofocus{{ end }}{{ end }}>
+  {{ if .error }}{{ if eq .errorField "familyName" }}<p class="field-error" id="familyName-error">{{ .error }}</p>{{ end }}{{ end }}
 </div>
 {{end}}
 
 {{define "given_name_field"}}
 <div class="field">
   <label class="field-label" for="givenName">{{ T $.ctx "adminconsole.admin_users.new.field.given_name" }}</label>
-  <input class="control" id="givenName" type="text" name="givenName" value="{{ .givenName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "givenName" }} aria-invalid="true" aria-describedby="user-error" autofocus{{ end }}{{ end }}>
+  <input class="control" id="givenName" type="text" name="givenName" value="{{ .givenName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "givenName" }} aria-invalid="true" aria-describedby="givenName-error" autofocus{{ end }}{{ end }}>
+  {{ if .error }}{{ if eq .errorField "givenName" }}<p class="field-error" id="givenName-error">{{ .error }}</p>{{ end }}{{ end }}
 </div>
 {{end}}
 
 {{define "middle_name_field"}}
 <div class="field">
   <label class="field-label" for="middleName">{{ T $.ctx "adminconsole.admin_users.new.field.middle_name" }}</label>
-  <input class="control" id="middleName" type="text" name="middleName" value="{{ .middleName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "middleName" }} aria-invalid="true" aria-describedby="user-error" autofocus{{ end }}{{ end }}>
+  <input class="control" id="middleName" type="text" name="middleName" value="{{ .middleName }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "middleName" }} aria-invalid="true" aria-describedby="middleName-error" autofocus{{ end }}{{ end }}>
+  {{ if .error }}{{ if eq .errorField "middleName" }}<p class="field-error" id="middleName-error">{{ .error }}</p>{{ end }}{{ end }}
 </div>
 {{end}}

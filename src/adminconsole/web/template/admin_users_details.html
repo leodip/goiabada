@@ -6,15 +6,10 @@
 {{ template "user_header" (args "details" .user.ID .user.Email .page .query $.ctx) }}
 
 {{/* Disabling the user asks first, in one dialog, against the user as stored. A refusal is the
-     enabled switch's, the only field, drawn as stored (#562 decision 10). */}}
+     enabled switch's, the only field, drawn as stored with its field-error directly under its
+     label, before the help (#562 decision 10, #845). */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.modal.save_title" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
-    <div class="notice notice-danger" role="alert" id="details-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .error }}</p>
-    </div>
-    {{ end }}
     {{ if .userCreated }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -56,10 +51,11 @@
 
     <div class="check-list">
       <label class="check-row" for="enabledDisabled">
-        <input type="checkbox" id="enabledDisabled" name="enabled" aria-describedby="{{ if .error }}details-error {{ end }}enabledHint"{{ if .error }} aria-invalid="true" autofocus{{ end }}{{ if .user.Enabled }} checked{{ end }}
+        <input type="checkbox" id="enabledDisabled" name="enabled" aria-labelledby="enabledDisabledLabel" aria-describedby="{{ if .error }}enabledDisabled-error {{ end }}enabledHint"{{ if .error }} aria-invalid="true" autofocus{{ end }}{{ if .user.Enabled }} checked{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_users.details.disable_warning" }}" data-confirm-when="unchecked" data-stored-checked="{{ .user.Enabled }}">
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_users.details.field.enabled" }}</span>
+          <span class="choice-label" id="enabledDisabledLabel">{{ T $.ctx "adminconsole.admin_users.details.field.enabled" }}</span>
+          {{ if .error }}<span class="field-error" id="enabledDisabled-error">{{ .error }}</span>{{ end }}
           <span class="field-hint" id="enabledHint">{{ T $.ctx "adminconsole.admin_users.details.field.enabled_hint" }}</span>
         </span>
       </label>

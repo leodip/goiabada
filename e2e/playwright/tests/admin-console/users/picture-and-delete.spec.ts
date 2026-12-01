@@ -1,4 +1,4 @@
-import { addGroupMember, cancelDialog, confirmDialog, detail, groupUrl, rowWithCell, userUrl } from "../../../lib/admin-console";
+import { addGroupMember, cancelDialog, confirmDialog, detail, expectFieldRefusal, groupUrl, rowWithCell, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { solidPng } from "../../../lib/images";
@@ -121,8 +121,7 @@ for (const { name, typed, message } of [
     await page.goto(userUrl(user.id, "delete"));
     await page.locator("#email").fill(typed);
     await page.locator("#btnDelete").click();
-    await expect(page.locator("#delete-error")).toContainText(message);
-    await expect(page.locator("#email")).toHaveAttribute("aria-invalid", "true");
+    await expectFieldRefusal(page, "email", message);
     const response = await page.goto(userUrl(user.id, "details"));
     expect(response?.status()).toBe(200);
   });

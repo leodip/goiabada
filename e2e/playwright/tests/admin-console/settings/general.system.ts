@@ -9,7 +9,6 @@ import {
   deleteClient,
   deleteUser,
   expectFieldRefusal,
-  expectRefusal,
   idFromListLink,
   readClientSecret,
   saveAndExpectSaved,
@@ -138,7 +137,7 @@ test("the password policy applies to passwords set from then on", async ({ page 
 
     const email = `${uniqueIdentifier("u")}@example.com`;
     await submitNewUser(page, { email, password: "alllowercase" });
-    await expectRefusal(page, "user-error", "password", "Add an uppercase letter to the password.");
+    await expectFieldRefusal(page, "password", "Add an uppercase letter to the password.");
     await submitNewUser(page, { email, password: "Medium1Pass" });
     await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
     await deleteUser(page, Number(page.url().match(/\/admin\/users\/(\d+)\//)![1]));

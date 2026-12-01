@@ -1,4 +1,4 @@
-import { addGroupAttribute, addGroupMember, cancelDialog, confirmDialog, expectRefusal, rowWithCell, userUrl } from "../../../lib/admin-console";
+import { addGroupAttribute, addGroupMember, cancelDialog, confirmDialog, expectFieldRefusal, rowWithCell, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { userTokens } from "../../../lib/oauth";
@@ -58,7 +58,7 @@ test("an attribute is added, edited and removed", async ({ page, users }) => {
 
 for (const { key, value, field, message } of [
   { key: "", value: "x", field: "attributeKey", message: "Attribute key is required" },
-  { key: "not valid", value: "x", field: "attributeKey", message: "Invalid identifier format." },
+  { key: "not valid", value: "x", field: "attributeKey", message: /^Invalid identifier format\./ },
   { key: "employee_id", value: "x".repeat(251), field: "attributeValue", message: "The attribute value cannot exceed a maximum length of 250 characters" },
   { key: "employee_id", value: "<i>x</i>", field: "attributeValue", message: "The attribute value cannot contain the characters < or >." },
 ]) {
@@ -69,7 +69,7 @@ for (const { key, value, field, message } of [
     const user = await users.create();
     await page.goto(`${env.adminUrl}/admin/users/${user.id}/attributes/add`);
     await submitAttribute(page, { key, value, idToken: false });
-    await expectRefusal(page, "attribute-error", field, message);
+    await expectFieldRefusal(page, field, message);
     await expect(page.locator("#attributeKey")).toHaveValue(key);
     await expect(page.locator('input[name="attributeValue"]')).toHaveValue(value);
     await expect(page.locator('input[name="includeInIdToken"]')).not.toBeChecked();
@@ -81,7 +81,7 @@ test("a refused edit keeps the typed key, and the title names the stored one", a
   await addAttribute(page, user.id, { key: "employee_id", value: "E-1001" });
   await rowWithCell(page, "employee_id").getByRole("link", { name: "employee_id", exact: true }).click();
   await submitAttribute(page, { key: "not valid", value: "E-1001" });
-  await expectRefusal(page, "attribute-error", "attributeKey", "Invalid identifier format.");
+  await expectFieldRefusal(page, "attributeKey", /^Invalid identifier format\./);
   await expect(page.getByRole("heading", { name: "Edit attribute employee_id", exact: true })).toBeVisible();
   await expect(page.locator("#attributeKey")).toHaveValue("not valid");
   await page.goto(userUrl(user.id, "attributes"));

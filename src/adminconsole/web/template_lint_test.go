@@ -50,18 +50,6 @@ var pendingFieldErrorTemplates = []string{
 	"account_otp.html",
 	"account_phone.html",
 	"account_profile.html",
-	"admin_users_address.html",
-	"admin_users_attributes_add.html",
-	"admin_users_attributes_edit.html",
-	"admin_users_authentication.html",
-	"admin_users_delete.html",
-	"admin_users_details.html",
-	"admin_users_email.html",
-	"admin_users_groups.html",
-	"admin_users_new.html",
-	"admin_users_permissions.html",
-	"admin_users_phone.html",
-	"admin_users_profile.html",
 }
 
 // TestTemplates_AreWellFormed holds this server's pages to well-formed HTML and to the

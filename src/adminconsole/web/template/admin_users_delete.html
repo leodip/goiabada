@@ -13,13 +13,6 @@
 
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
-    <div class="notice notice-danger" role="alert" id="delete-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .error }}</p>
-    </div>
-    {{ end }}
-
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_users.delete.field.email" }}</dt>
       <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
@@ -49,7 +42,8 @@
 
     <div class="field max-w-md">
       <label class="field-label" for="email">{{ T $.ctx "adminconsole.admin_users.delete.field.confirm_email" }}</label>
-      <input class="control" id="email" type="text" dir="ltr" name="email" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="delete-error"{{ end }}>
+      <input class="control" id="email" type="text" dir="ltr" name="email" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="email-error"{{ end }}>
+      {{ if .error }}<p class="field-error" id="email-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
   <div class="panel-footer">
