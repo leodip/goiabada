@@ -457,7 +457,8 @@ func TestRender_AdminClientBackchannelLogout_Cleared(t *testing.T) {
 	})
 }
 
-// backchannelLogoutPostAPI stubs the Back-channel logout tab's port for a refused POST render test.
+// backchannelLogoutPostAPI stubs the Back-channel logout tab's port for refused and successful POST
+// render tests, applying successful updates to the stored client for subsequent reads.
 type backchannelLogoutPostAPI struct {
 	client    *api.ClientResponse
 	updateErr error
