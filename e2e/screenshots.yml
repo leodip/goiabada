@@ -55,7 +55,7 @@ services:
   # Saving the email settings dials the SMTP server, localhost:1025 here, so one has to listen.
   # tools.mailpit in src/authserver/versions.yaml, written here by ./version-manager.sh update.
   mailpit:
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.34.0
     network_mode: service:authserver
 
   # The check of the captured images before they are written (src/core/cmd/screenshotcheck): the

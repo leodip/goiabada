@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.4.10",
-    "@astrojs/starlight": "^0.43.1",
+    "@astrojs/starlight": "^0.43.2",
     "astro": "^7.4.13",
     "hast-util-from-html": "^2.1.0",
     "hast-util-select": "^6.0.5",
@@ -21,11 +21,11 @@
     "mdast-util-gfm-strikethrough": "^2.0.1",
     "mdast-util-gfm-table": "^2.0.1",
     "mdast-util-gfm-task-list-item": "^2.0.1",
-    "mdast-util-to-markdown": "^2.2.4",
+    "mdast-util-to-markdown": "^2.2.5",
     "mdast-util-to-string": "^4.0.0",
     "satteri": "^0.11.7",
     "sharp": "^0.35.5",
-    "starlight-links-validator": "^0.27.0",
+    "starlight-links-validator": "^0.27.1",
     "starlight-openapi": "^0.27.1",
     "vanilla-cookieconsent": "^3.3.0",
     "yaml": "^2.9.1"

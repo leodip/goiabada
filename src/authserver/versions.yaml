@@ -81,16 +81,16 @@ tools:
   tailwind: "4.3.5"
   node: "26.13.1"
   golangci-lint: "2.15.0"
-  mockery: "3.9.1"
-  oapi-codegen: "2.8.2"
-  oapi-codegen-runtime: "1.9.0"
+  mockery: "3.9.2"
+  oapi-codegen: "2.9.0"
+  oapi-codegen-runtime: "1.9.1"
   staticcheck: "0.8.2"
   unparam: "0.0.0-20261102141913-394cd0a56cd5"
-  govulncheck: "1.9.0"
+  govulncheck: "1.10.0"
   trivy: "0.76.2"
-  grype: "0.121.3"
+  grype: "0.122.1"
   npm-check-updates: "23.1.1"
-  mailpit: "1.33.1"
+  mailpit: "1.34.0"
 
 # -----------------------------------------------------------------------------
 # Vendored dependencies
