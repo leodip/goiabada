@@ -68,20 +68,38 @@ func yamlContentLine(n *yaml.Node) int {
 	return n.Line
 }
 
-// readWorkflowJobs reads a workflow's jobs, in the order they are written.
-func readWorkflowJobs(text string) ([]workflowJob, error) {
+// workflowDoc is a workflow read as YAML: its root mapping and its jobs in the order they are
+// written.
+type workflowDoc struct {
+	root *yaml.Node
+	jobs []workflowJob
+}
+
+// field returns the line of the workflow's top-level key and its value, or 0 and nil when the
+// workflow holds none.
+func (d workflowDoc) field(key string) (int, *yaml.Node) {
+	k, v := yamlField(d.root, key)
+	if k == nil {
+		return 0, nil
+	}
+	return k.Line, v
+}
+
+// readWorkflow reads a workflow's root mapping and its jobs, in the order they are written.
+func readWorkflow(text string) (workflowDoc, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		return nil, err
+		return workflowDoc{}, err
 	}
 	if len(doc.Content) == 0 {
-		return nil, nil
+		return workflowDoc{}, nil
 	}
-	_, jobsNode := yamlField(doc.Content[0], "jobs")
+	root := yamlResolved(doc.Content[0])
+	out := workflowDoc{root: root}
+	_, jobsNode := yamlField(root, "jobs")
 	if jobsNode == nil || jobsNode.Kind != yaml.MappingNode {
-		return nil, nil
+		return out, nil
 	}
-	var jobs []workflowJob
 	for i := 0; i+1 < len(jobsNode.Content); i += 2 {
 		job := workflowJob{name: jobsNode.Content[i].Value, line: jobsNode.Content[i].Line, node: yamlResolved(jobsNode.Content[i+1])}
 		if _, steps := yamlField(job.node, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
@@ -90,9 +108,18 @@ func readWorkflowJobs(text string) ([]workflowJob, error) {
 				job.steps = append(job.steps, workflowStep{index: index, line: step.Line, node: step})
 			}
 		}
-		jobs = append(jobs, job)
+		out.jobs = append(out.jobs, job)
 	}
-	return jobs, nil
+	return out, nil
+}
+
+// readWorkflowJobs reads a workflow's jobs, in the order they are written.
+func readWorkflowJobs(text string) ([]workflowJob, error) {
+	wf, err := readWorkflow(text)
+	if err != nil {
+		return nil, err
+	}
+	return wf.jobs, nil
 }
 
 // needs is whether the job's needs names job: needs: job, or job in a sequence of either style.

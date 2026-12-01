@@ -5,9 +5,14 @@
 # and reads it; CI's Check workflow builds the site on every pull request, so a
 # change elsewhere in src/ that breaks the build is caught there.
 #
-# This workflow owns EVERY docs build. An earlier draft had publish.yml dispatch
-# it as well, which meant a stable release built and pushed the docs image
-# twice, concurrently, racing on the same tag.
+# This workflow owns EVERY docs build (#914). Publishing a release starts two
+# independent jobs: `versioned` builds docs-<version> from the checked-out tag
+# (for prereleases too), and `latest` refreshes docs-latest from main's current
+# head without taking any value from the release. `latest` also runs on docs
+# pushes to main and manual dispatches, one at a time in a shared concurrency
+# group where up to 100 pending refreshes wait and a new arrival does not
+# replace an existing waiter. The build, tag check, OCI revision label, push,
+# and step summary live in .github/docs/docs.sh.
 
 name: Docs
 
@@ -23,8 +28,9 @@ permissions:
   contents: read
 
 jobs:
-  build-and-push:
-    name: Docs
+  versioned:
+    name: Docs (versioned)
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     # The push credentials, DOCKER_USERNAME and DOCKER_PASSWORD, exist only in this environment,
     # which admits main and v* tags alone, and GitHub exposes environment secrets only to jobs
@@ -38,42 +44,32 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # The prerelease guard belongs on the TAG LIST, not on the job. A
-      # job-level `if` would skip the whole job for an rc, pushing nothing at
-      # all -- while the intent is that an rc still produces a versioned docs
-      # image (which is what makes an rc reviewable), just without moving what
-      # users read.
-      - name: Compute tags
-        id: tags
+      - name: Build and push versioned docs
         env:
-          EVENT: ${{ github.event_name }}
           TAG_NAME: ${{ github.event.release.tag_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
-        run: |
-          set -euo pipefail
-          TAGS=()
-          case "$EVENT" in
-            push|workflow_dispatch)
-              TAGS+=("docs-latest")
-              ;;
-            release)
-              VERSION="${TAG_NAME#v}"
-              TAGS+=("docs-${VERSION}")
-              [ "$PRERELEASE" = "true" ] || TAGS+=("docs-latest")
-              ;;
-          esac
-          [ ${#TAGS[@]} -gt 0 ] || { echo "::error::no tags computed for event '$EVENT'"; exit 1; }
+        run: .github/docs/docs.sh versioned
 
-          args=""
-          for t in "${TAGS[@]}"; do args="$args -t leodip/goiabada:$t"; done
-          echo "args=$args" >> "$GITHUB_OUTPUT"
-          echo "Pushing: ${TAGS[*]}"
+  latest:
+    name: Docs (latest)
+    runs-on: ubuntu-latest
+    # The push credentials, DOCKER_USERNAME and DOCKER_PASSWORD, exist only in this environment,
+    # which admits main and v* tags alone, and GitHub exposes environment secrets only to jobs
+    # that declare it. The Check workflow pulls with a separate read-only token.
+    environment: prod
+    # One docs-latest build at a time across every trigger, each waiting its turn so the run that
+    # pushes last also read main last. queue: max keeps up to 100 pending refreshes waiting so a
+    # new arrival does not replace an existing waiter, such as a release's refresh.
+    concurrency:
+      group: docs-latest
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # From the repository root: the site's build reads src/ (site/Dockerfile).
-      - name: Build and push
-        run: |
-          set -euo pipefail
-          docker build ${{ steps.tags.outputs.args }} -f site/Dockerfile .
-          for t in $(echo "${{ steps.tags.outputs.args }}" | tr ' ' '\n' | grep -v '^-t$' | grep -v '^$'); do
-            docker push "$t"
-          done
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push latest docs
+        run: .github/docs/docs.sh latest
