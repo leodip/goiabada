@@ -29,6 +29,10 @@ FROM sources AS builder
 
 RUN npm run build
 
+# Astro copies public/ with the checkout's permissions, so an owner-only checkout
+# leaves those files unreadable to nginx's worker.
+RUN chmod -R a+rX /repo/site/dist
+
 # Production stage
 FROM ${baseRegistry}/nginx:alpine
 
