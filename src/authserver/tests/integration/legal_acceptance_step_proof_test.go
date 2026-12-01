@@ -3,9 +3,11 @@ package integration
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -132,4 +134,78 @@ func TestSessionEndedOnLegalAcceptance_DeclineStartsOverWithoutAnsweringClient(t
 	assertRedirect(t, resp, "/auth/pwd")
 
 	assert.Empty(t, acceptedVersionIDs(t, f.user.ID))
+}
+
+// TestSessionEndedOrExpiredOnLegalAcceptance_LeavesEarlierAcceptanceUntouched pairs with the
+// empty-state tests above: when the user already accepted version 1 and owes version 2, ending or
+// expiring the session before POST /auth/legal-acceptance restarts with 303 and leaves the earlier
+// acceptance record intact without recording version 2 (#945 decision 1).
+func TestSessionEndedOrExpiredOnLegalAcceptance_LeavesEarlierAcceptanceUntouched(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		breakSession func(t *testing.T, session *record.UserSession)
+	}{
+		{
+			name: "session ended",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				require.NoError(t, database.DeleteUserSession(context.Background(), nil, session.ID))
+			},
+		},
+		{
+			name: "session expired",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				longAgo := time.Now().UTC().AddDate(-1, 0, 0)
+				session.Started = longAgo
+				session.LastAccessed = longAgo
+				require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLegalAcceptanceFixture(t)
+			termsID, _ := f.mustAcceptFor(t, "terms-preserved", "Terms of Service")
+
+			browser := createHTTPClient(t)
+			f.acceptAll(t, browser)
+
+			beforeAcceptances, err := database.GetLegalDocumentAcceptancesByUserID(context.Background(), nil, f.user.ID)
+			require.NoError(t, err)
+			require.Len(t, beforeAcceptances, 1, "version 1 acceptance must be stored before version 2 is published")
+			require.Equal(t, versionID(t, termsID, 1), beforeAcceptances[0].LegalDocumentVersionID)
+
+			// Publish version 2 so a new acceptance is owed while version 1 remains in history.
+			publishOverAPI(t, f.adminToken, termsID, "Terms of Service", "Version 2.")
+
+			page, stepURL := toStep(t, browser, f.ssoToCompleted(t, browser))
+			defer func() { _ = page.Body.Close() }()
+			_, documents := readStep(t, page)
+			require.Equal(t, []string{strconv.FormatInt(versionID(t, termsID, 2), 10)}, versionsOf(documents))
+
+			userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, f.user.ID)
+			require.NoError(t, err)
+			require.Len(t, userSessions, 1)
+			tc.breakSession(t, &userSessions[0])
+
+			resp := postStep(t, browser, stepURL, page, versionsOf(documents), false)
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+			location := assertRedirect(t, resp, "/auth/level1")
+			assert.NotContains(t, location, "code=",
+				"no authorization code may reach the client when the session no longer stands")
+
+			resp = loadPage(t, browser, location)
+			defer func() { _ = resp.Body.Close() }()
+			assertRedirect(t, resp, "/auth/pwd")
+
+			afterAcceptances, err := database.GetLegalDocumentAcceptancesByUserID(context.Background(), nil, f.user.ID)
+			require.NoError(t, err)
+			require.Len(t, afterAcceptances, 1, "only the prior version 1 acceptance must remain stored")
+			assert.Equal(t, beforeAcceptances[0].ID, afterAcceptances[0].ID, "the earlier acceptance row must not be replaced")
+			assert.Equal(t, beforeAcceptances[0].UserID, afterAcceptances[0].UserID)
+			assert.Equal(t, beforeAcceptances[0].LegalDocumentVersionID, afterAcceptances[0].LegalDocumentVersionID)
+			assert.Truef(t, beforeAcceptances[0].AcceptedAt.Equal(afterAcceptances[0].AcceptedAt),
+				"the earlier acceptance time must stay %v, got %v", beforeAcceptances[0].AcceptedAt, afterAcceptances[0].AcceptedAt)
+		})
+	}
 }

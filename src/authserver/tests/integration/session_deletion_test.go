@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"testing"
@@ -315,6 +316,80 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, consentAfter,
 		"no consent may be recorded once the session backing the ceremony is gone")
+}
+
+// TestSessionEndedOrExpiredOnConsentScreen_LeavesEarlierConsentUntouched pairs with the empty-state
+// tests above: when the user already has a stored consent with a different scope and earlier grant
+// time, ending or expiring the session before POST /auth/consent restarts with 303 and leaves the
+// earlier consent row untouched rather than replacing or deleting it (#945 decision 1).
+func TestSessionEndedOrExpiredOnConsentScreen_LeavesEarlierConsentUntouched(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		breakSession func(t *testing.T, session *record.UserSession)
+	}{
+		{
+			name: "session ended",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				require.NoError(t, database.DeleteUserSession(context.Background(), nil, session.ID))
+			},
+		},
+		{
+			name: "session expired",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				longAgo := time.Now().UTC().AddDate(-1, 0, 0)
+				session.Started = longAgo
+				session.LastAccessed = longAgo
+				require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parked := parkOnConsentScreen(t, "openid profile email", fake.LetterN(32), testCodeVerifier, nil)
+			defer func() { _ = parked.consentPage.Body.Close() }()
+
+			// Seed an earlier consent with a distinguishable narrower scope and earlier grant time,
+			// so a rewrite with the submitted selection or a deletion would be caught.
+			earlierGrantTime := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+			require.NoError(t, database.CreateUserConsent(context.Background(), nil, &record.UserConsent{
+				ClientID:  parked.client.ID,
+				UserID:    parked.user.ID,
+				Scope:     "email",
+				GrantedAt: sql.NullTime{Time: earlierGrantTime, Valid: true},
+			}))
+
+			beforeConsent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+			require.NoError(t, err)
+			require.NotNil(t, beforeConsent)
+			require.Equal(t, "email", beforeConsent.Scope)
+			require.True(t, beforeConsent.GrantedAt.Valid)
+
+			userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, parked.user.ID)
+			require.NoError(t, err)
+			require.Len(t, userSessions, 1, "the ceremony should have created one session before consent")
+			tc.breakSession(t, &userSessions[0])
+
+			resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1, 2, 3, 4})
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+			redirectLocation := assertRedirect(t, resp, "/auth/level1")
+			assert.NotContains(t, redirectLocation, "code=",
+				"no authorization code may reach the client when the session no longer stands")
+
+			resp = loadPage(t, parked.httpClient, redirectLocation)
+			defer func() { _ = resp.Body.Close() }()
+			assertRedirect(t, resp, "/auth/pwd")
+
+			afterConsent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+			require.NoError(t, err)
+			require.NotNil(t, afterConsent, "the earlier consent row must stay stored")
+			assert.Equal(t, beforeConsent.ID, afterConsent.ID, "the earlier consent row must not be replaced")
+			assert.Equal(t, beforeConsent.Scope, afterConsent.Scope, "the earlier scope must not be overwritten")
+			require.True(t, afterConsent.GrantedAt.Valid)
+			assert.Truef(t, beforeConsent.GrantedAt.Time.Equal(afterConsent.GrantedAt.Time),
+				"the earlier grant time must stay %v, got %v", beforeConsent.GrantedAt.Time, afterConsent.GrantedAt.Time)
+		})
+	}
 }
 
 // TestSessionEndedBeforeIssue_AfterConsentNoCodeIsIssued keeps /auth/issue's own session check

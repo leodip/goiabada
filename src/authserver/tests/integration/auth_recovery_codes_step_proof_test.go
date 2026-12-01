@@ -2,18 +2,76 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/url"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/data/commondb"
+	"github.com/leodip/goiabada/authserver/internal/data/mssqldb"
+	"github.com/leodip/goiabada/authserver/internal/data/mysqldb"
+	"github.com/leodip/goiabada/authserver/internal/data/postgresdb"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
+	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type storedRecoveryCode struct {
+	codeHash string
+	used     bool
+}
+
+var listUserRecoveryCodesSQL = map[data.Dialect]string{
+	data.SQLite:   "SELECT code_hash, used_at FROM user_recovery_codes WHERE user_id = ? ORDER BY code_hash",
+	data.MySQL:    "SELECT code_hash, used_at FROM user_recovery_codes WHERE user_id = ? ORDER BY code_hash",
+	data.Postgres: "SELECT code_hash, used_at FROM user_recovery_codes WHERE user_id = $1 ORDER BY code_hash",
+	data.MSSQL:    "SELECT code_hash, used_at FROM user_recovery_codes WHERE user_id = @p1 ORDER BY code_hash",
+}
+
+// storedRecoveryCodesForTest snapshots the user's stored recovery code hashes and their unused
+// state directly from user_recovery_codes, ordered by code_hash so two snapshots can be compared
+// directly without displaying the plaintext codes.
+func storedRecoveryCodesForTest(t *testing.T, userID int64) []storedRecoveryCode {
+	t.Helper()
+
+	var engine *commondb.Database
+	switch d := database.(type) {
+	case *sqlitedb.Database:
+		engine = d.Database
+	case *mysqldb.Database:
+		engine = d.Database
+	case *postgresdb.Database:
+		engine = d.Database
+	case *mssqldb.Database:
+		engine = d.Database
+	default:
+		t.Fatalf("no engine for database type %T", database)
+	}
+
+	rows, err := engine.QuerySQL(context.Background(), nil, listUserRecoveryCodesSQL[engine.Dialect], userID)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+
+	var codes []storedRecoveryCode
+	for rows.Next() {
+		var hash string
+		var usedAt sql.NullTime
+		require.NoError(t, rows.Scan(&hash, &usedAt))
+		codes = append(codes, storedRecoveryCode{
+			codeHash: hash,
+			used:     usedAt.Valid,
+		})
+	}
+	require.NoError(t, rows.Err())
+	return codes
+}
 
 // A session ended after an authenticator is set up and before the recovery codes page is loaded
 // restarts the sign-in from the password: the codes are never shown (neither on that request nor
@@ -65,8 +123,12 @@ func TestAuthRecoveryCodes_SessionEndedBeforePageRestartsAndNeverShowsCodes(t *t
 	require.NoError(t, err)
 	require.True(t, beforeUser.OTPEnabled, "the setup stored the authenticator")
 	require.NotEmpty(t, beforeUser.OTPSecretEncrypted)
-	beforeRecoveryCodes := unusedRecoveryCodesForTest(t, user.ID)
-	require.Equal(t, 10, beforeRecoveryCodes, "the setup stored ten recovery codes")
+	beforeRecoveryCodes := storedRecoveryCodesForTest(t, user.ID)
+	require.Len(t, beforeRecoveryCodes, 10, "the setup stored ten recovery codes")
+	for _, c := range beforeRecoveryCodes {
+		require.NotEmpty(t, c.codeHash)
+		require.False(t, c.used, "every recovery code starts unused")
+	}
 
 	// End the level 1 session before the browser loads /auth/recovery-codes.
 	endSessionAsAdmin(t, adminToken, userSessions[0].ID)
@@ -97,7 +159,8 @@ func TestAuthRecoveryCodes_SessionEndedBeforePageRestartsAndNeverShowsCodes(t *t
 	assert.Equal(t, beforeUser.OTPEnabled, afterRestartUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, afterRestartUser.OTPSecretEncrypted)
 	assert.Equal(t, beforeUser.OTPConfigGeneration, afterRestartUser.OTPConfigGeneration)
-	assert.Equal(t, beforeRecoveryCodes, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
+		"the original recovery code hashes and unused state must remain untouched after GET restart")
 
 	// Completing the restarted sign-in from the password verifies the enrolled authenticator and
 	// finishes without ever reaching /auth/recovery-codes.
@@ -136,7 +199,8 @@ func TestAuthRecoveryCodes_SessionEndedBeforePageRestartsAndNeverShowsCodes(t *t
 	assert.Equal(t, beforeUser.OTPEnabled, finalUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, finalUser.OTPSecretEncrypted)
 	assert.Equal(t, beforeUser.OTPConfigGeneration, finalUser.OTPConfigGeneration)
-	assert.Equal(t, beforeRecoveryCodes, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
+		"completing the restarted sign-in must leave the original recovery code set intact")
 }
 
 // Ending the session while waiting on the recovery codes page causes Continue (POST
@@ -184,11 +248,17 @@ func TestAuthRecoveryCodes_SessionEndedBeforeContinueRestartsWith303(t *testing.
 	codesPage := loadPage(t, httpClient, codesLocation)
 	defer func() { _ = codesPage.Body.Close() }()
 	require.Equal(t, http.StatusOK, codesPage.StatusCode)
-	require.Len(t, recoveryCodesOnPage(t, codesPage), 10)
+	displayedCodes := recoveryCodesOnPage(t, codesPage)
+	require.Len(t, displayedCodes, 10)
 
 	beforeUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
-	beforeRecoveryCodes := unusedRecoveryCodesForTest(t, user.ID)
+	beforeRecoveryCodes := storedRecoveryCodesForTest(t, user.ID)
+	require.Len(t, beforeRecoveryCodes, 10)
+	for _, c := range beforeRecoveryCodes {
+		require.NotEmpty(t, c.codeHash)
+		require.False(t, c.used)
+	}
 
 	// End the session while the user sits on the recovery codes page, before clicking Continue.
 	endSessionAsAdmin(t, adminToken, userSessions[0].ID)
@@ -210,5 +280,12 @@ func TestAuthRecoveryCodes_SessionEndedBeforeContinueRestartsWith303(t *testing.
 	assert.Equal(t, beforeUser.OTPEnabled, afterUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, afterUser.OTPSecretEncrypted)
 	assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
-	assert.Equal(t, beforeRecoveryCodes, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
+		"the original recovery code hashes and unused state must remain untouched after Continue restart")
+	for _, code := range displayedCodes {
+		exists, existsErr := database.UserRecoveryCodeExists(context.Background(), nil, user.ID,
+			otpcredential.HashRecoveryCode(code))
+		require.NoError(t, existsErr)
+		assert.True(t, exists, "every displayed recovery code must still be stored after Continue restart")
+	}
 }

@@ -225,7 +225,7 @@ func TestAuthOTPCode_SessionEndedWhileWaitingRestartsWithoutCountingWrongCode(t 
 	require.NoError(t, err)
 	require.Equal(t, int64(0), beforeUser.OTPConsecutiveFailures)
 
-	postResp := authenticateWithOTP(t, httpClient, otpURL, otpPage, "000000")
+	postResp := authenticateWithOTP(t, httpClient, otpURL, otpPage, wrongOTPCodeFor(t, otpSecret))
 	defer func() { _ = postResp.Body.Close() }()
 
 	assert.Equal(t, http.StatusSeeOther, postResp.StatusCode)

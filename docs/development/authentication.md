@@ -775,12 +775,18 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 ### Key Logic in Level1Completed
 `authflow/level1_completion.go:Level1Completion.Run`, answered by
 `handler_auth_level1.go:HandleAuthLevel1CompletedGet`:
+- First checks that the sign-in's level 1 proof still stands (`checkStepProof`; see the
+  `requires_level_1` row in **Auth States (State Machine)** above for the full rule, #945): when
+  it does not, restarts from the password at `/auth/level1`, and when the account is disabled,
+  audits `user_disabled`, clears the ceremony and answers `access_denied`. Only once the proof
+  stands does the step proceed:
 - If a deferred error is parked → answer the client and stop (see above)
 - If the ceremony verified the password itself (`Level1AuthCompleted`: `prompt=login`, an
   `id_token_hint` naming someone else, a restart) → the session counts for nothing, and the step-up
   is decided as with no session: target above level 1 → redirect to level2. See **Re-authentication
   over a session** below (#537)
-- Otherwise the session is reused (the `level1_existing_session` SSO shortcut), and:
+- Otherwise the proof check confirmed a valid owned session to reuse (the
+  `level1_existing_session` SSO shortcut), and:
 - If session ACR is `level1` and target is `level2_*` → redirect to level2
 - If session ACR is `level2_optional` and target is `level2_mandatory` → redirect to level2
 - If the target is `level2_mandatory` and the user has no authenticator now → redirect to level2,

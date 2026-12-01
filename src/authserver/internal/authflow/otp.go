@@ -222,6 +222,24 @@ func (o *OTPSubmission) WithNow(now func() time.Time) *OTPSubmission {
 	return o
 }
 
+// OTPFormKind distinguishes which form of POST /auth/otp was submitted: the authenticator code
+// form (or setup form) or the recovery-code form (#257 decision 7).
+type OTPFormKind int
+
+const (
+	// OTPFormCode is the authenticator code or enrolment setup form.
+	OTPFormCode OTPFormKind = iota
+	// OTPFormRecoveryCode is the recovery-code form.
+	OTPFormRecoveryCode
+)
+
+// OTPFormSubmission is the submitted credential read from the POST /auth/otp body once the
+// sign-in's level 1 proof has been confirmed to stand (#945 decision 1).
+type OTPFormSubmission struct {
+	Kind OTPFormKind
+	Code string
+}
+
 // OTPAnswer is how OTPSubmission answered a submission.
 type OTPAnswer int
 
@@ -245,10 +263,10 @@ const (
 	// authenticator whose clock runs ahead shows. The form is shown again with a message to check
 	// the device's time, and nothing was charged or counted for it (#142).
 	OTPClockAhead
-	// OTPAccepted is a code accepted, and for an enrolling user the authenticator stored: the ceremony
-	// recorded it, the browser session's identifier was rotated, and the ceremony saved in
-	// authentication_completed, or, for an enrolling user, in level2_recovery_codes holding the new
-	// authenticator's set of recovery codes. RunRecoveryCode answers it for a recovery code accepted.
+	// OTPAccepted is a code or recovery code accepted, and for an enrolling user the authenticator
+	// stored: the ceremony recorded it, the browser session's identifier was rotated, and the
+	// ceremony saved in authentication_completed, or, for an enrolling user, in
+	// level2_recovery_codes holding the new authenticator's set of recovery codes.
 	OTPAccepted
 	// OTPRecoveryCodeMissing is a recovery-code submission with no code. The recovery-code form is
 	// shown again asking for one.
@@ -319,43 +337,73 @@ type OTPSubmissionResult struct {
 	NoticeRecoveryCodesLeft int
 }
 
-// Run checks code, which the handler read from the submitted body, against the ceremony's user. In
-// order:
+// Run checks first that the sign-in's level 1 proof still stands (checkStepProof), before calling
+// readSubmission to read the submitted credential fields or select between the code form and the
+// recovery-code form (#945 decision 1): a session-backed sign-in whose session is gone, foreign or
+// expired, any sign-in whose user's generation moved on, or a password-backed sign-in whose
+// password is missing a timestamp or more than 30 minutes old, restarts at /auth/level1
+// (OTPRestarted); a missing user is an error; a disabled account audits EventUserDisabled, clears
+// the ceremony and answers access_denied (OTPClientError) (#945 decisions 1, 2 and 5).
 //
-//  1. Checks that the sign-in's level 1 proof still stands (checkStepProof), before using the
-//     submitted code or the ceremony's enrolment key: a session-backed sign-in whose session is
-//     gone, foreign or expired, any sign-in whose user's generation moved on, or a password-backed
-//     sign-in whose password is missing a timestamp or more than 30 minutes old, restarts at
-//     /auth/level1 (OTPRestarted); a missing user is an error; a disabled account audits
-//     EventUserDisabled, clears the ceremony and answers access_denied (OTPClientError) (#945
-//     decisions 1, 2 and 5).
-//  2. Parses the ceremony's enrolment key, when it holds one; a key that does not parse is returned
+// Only once the proof stands does Run call readSubmission and dispatch to the recovery-code arm
+// (runRecoveryCode) or the authenticator code/enrolment arm (runCode).
+func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, settings *record.Settings,
+	authContext *ceremony.AuthContext, sessionIdentifier string,
+	readSubmission func() OTPFormSubmission) (OTPSubmissionResult, error) {
+
+	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
+		authContext, sessionIdentifier, nowUTC(o.now))
+	if err != nil {
+		return OTPSubmissionResult{}, err
+	}
+	if proof.Restart {
+		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
+	}
+	if proof.ClientError != nil {
+		return OTPSubmissionResult{
+			Answer:      OTPClientError,
+			ClientError: proof.ClientError,
+			ClearErr:    proof.ClearErr,
+		}, nil
+	}
+
+	submitted := readSubmission()
+	if submitted.Kind == OTPFormRecoveryCode {
+		return o.runRecoveryCode(ctx, browser, authContext, proof.User, submitted.Code)
+	}
+	return o.runCode(ctx, browser, authContext, proof.User, submitted.Code)
+}
+
+// runCode checks an authenticator code against the ceremony's user once Run has confirmed that the
+// sign-in's level 1 proof stands. In order:
+//
+//  1. Parses the ceremony's enrolment key, when it holds one; a key that does not parse is returned
 //     as an error, before the code is looked at.
-//  3. An enrolment key on the ceremony for a user who has an authenticator now, set up in another tab
+//  2. An enrolment key on the ceremony for a user who has an authenticator now, set up in another tab
 //     or on the account page since the form was shown: ends the lost enrolment (below), before the
 //     code is looked at, since the code was minted from a seed that can never be stored.
-//  4. No code: OTPCodeMissing.
-//  5. Verifies the code: an enrolled user's against the stored authenticator
+//  3. No code: OTPCodeMissing.
+//  4. Verifies the code: an enrolled user's against the stored authenticator
 //     (otpcredential.VerifyStored), an enrolling user's against the enrolment key
 //     (otpcredential.VerifySupplied). Either claims the code's time step, so a code is accepted once
 //     (#111). A failed verification is returned as an error.
-//  6. A replayed code: reads the user again, since a claim on a user deleted since step 1 matches no
-//     row either, and returns a user gone as step 1 does, charging and auditing nothing (#796
-//     decision 3). Not when the refusal disabled the authenticator: its count moved the user's row,
-//     so the user was there for the claim. A replay by a user still there: charges it to the rate
-//     limiter, audits EventOTPCodeReplayDetected and EventAuthFailedOTP, and answers OTPRefused. A
-//     wrong code: charges it, audits EventAuthFailedOTP, and answers OTPRefused. Every wrong code is
-//     a guess the OTP budget bounds (#219). The refusal that disabled the authenticator also audits
-//     EventOTPAuthenticatorDisabled, after the others (#489), and reports
-//     OTPNoticeAuthenticatorLockedOut for the handler to send (#724 decision 7). A code from the next
-//     step: audits EventAuthFailedOTP with the reason clock_ahead and answers OTPClockAhead, charging
-//     nothing, since only the authenticator can produce it (#142).
-//  7. An enrolling user: stores the key as the user's authenticator (otpcredential.Establish), which
-//     lands only while the user's OTP configuration generation is still the one read in step 1. A
-//     failed write is returned as an error; a write that did not land ends the lost enrolment
+//  5. A replayed code: reads the user again, since a claim on a user deleted since the proof read
+//     matches no row either, and returns a user gone as proof checking does, charging and auditing
+//     nothing (#796 decision 3). Not when the refusal disabled the authenticator: its count moved
+//     the user's row, so the user was there for the claim. A replay by a user still there: charges
+//     it to the rate limiter, audits EventOTPCodeReplayDetected and EventAuthFailedOTP, and answers
+//     OTPRefused. A wrong code: charges it, audits EventAuthFailedOTP, and answers OTPRefused.
+//     Every wrong code is a guess the OTP budget bounds (#219). The refusal that disabled the
+//     authenticator also audits EventOTPAuthenticatorDisabled, after the others (#489), and reports
+//     OTPNoticeAuthenticatorLockedOut for the handler to send (#724 decision 7). A code from the
+//     next step: audits EventAuthFailedOTP with the reason clock_ahead and answers OTPClockAhead,
+//     charging nothing, since only the authenticator can produce it (#142).
+//  6. An enrolling user: stores the key as the user's authenticator (otpcredential.Establish), which
+//     lands only while the user's OTP configuration generation is still the one read with the proof.
+//     A failed write is returned as an error; a write that did not land ends the lost enrolment
 //     (below). Audits EventEnabledOTP, and reports OTPNoticeAuthenticatorSetUp for the handler to
 //     send (#724).
-//  8. Accepted: audits EventAuthSuccessOTP, records the code on the ceremony (RecordOTPVerified) with
+//  7. Accepted: audits EventAuthSuccessOTP, records the code on the ceremony (RecordOTPVerified) with
 //     the generation of the authenticator it was checked against, rotates the browser session's
 //     identifier, and only then saves the ceremony in authentication_completed, for /auth/completed.
 //     An enrolling user's ceremony is saved instead in level2_recovery_codes, holding the set of
@@ -375,28 +423,12 @@ type OTPSubmissionResult struct {
 // The rotation comes the instant the code is accepted, before the save, for the reason
 // PasswordSubmission.Run gives (#266): a ceremony that reached level 2 by reusing a session has not
 // rotated at all, and its identifier names the session about to be raised.
-func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, settings *record.Settings,
-	authContext *ceremony.AuthContext, sessionIdentifier string, code string) (OTPSubmissionResult, error) {
-
-	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, nowUTC(o.now))
-	if err != nil {
-		return OTPSubmissionResult{}, err
-	}
-	if proof.Restart {
-		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
-	}
-	if proof.ClientError != nil {
-		return OTPSubmissionResult{
-			Answer:      OTPClientError,
-			ClientError: proof.ClientError,
-			ClearErr:    proof.ClearErr,
-		}, nil
-	}
-	user := proof.User
+func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowser,
+	authContext *ceremony.AuthContext, user *record.User, code string) (OTPSubmissionResult, error) {
 
 	keyURL := authContext.OTPKeyURL
 	var secret string
+	var err error
 	if keyURL != "" {
 		secret, err = otp.SecretFromKeyURL(keyURL)
 		if err != nil {
@@ -511,54 +543,31 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	return result, nil
 }
 
-// RunRecoveryCode checks a recovery code, which the handler read from the recovery-code form's
-// field, in place of an authenticator code (#257 decisions 4, 6 and 7). In order:
+// runRecoveryCode checks a recovery code in place of an authenticator code once Run has confirmed
+// that the sign-in's level 1 proof stands (#257 decisions 4, 6 and 7). In order:
 //
-//  1. Checks that the sign-in's level 1 proof still stands (checkStepProof), before using the
-//     submitted code: a session-backed sign-in whose session is gone, foreign or expired, any
-//     sign-in whose user's generation moved on, or a password-backed sign-in whose password is
-//     missing a timestamp or more than 30 minutes old, restarts at /auth/level1 (OTPRestarted); a
-//     missing user is an error; a disabled account audits EventUserDisabled, clears the ceremony
-//     and answers access_denied (OTPClientError) (#945 decisions 1, 2 and 5).
-//  2. An enrolment key on the ceremony for a user who has an authenticator now: ends the lost
-//     enrolment, as Run does.
-//  3. No code, once spaces and hyphens are taken out: OTPRecoveryCodeMissing.
-//  4. Checks and claims the code (otpcredential.UseRecoveryCode), which leaves the authenticator and
+//  1. An enrolment key on the ceremony for a user who has an authenticator now: ends the lost
+//     enrolment, as runCode does.
+//  2. No code, once spaces and hyphens are taken out: OTPRecoveryCodeMissing.
+//  3. Checks and claims the code (otpcredential.UseRecoveryCode), which leaves the authenticator and
 //     its consecutive-failure count alone, so it works while the authenticator is disabled. A failed
 //     read or write is returned as an error.
-//  5. A used code of the current set: charges it to the rate limiter, audits
+//  4. A used code of the current set: charges it to the rate limiter, audits
 //     EventRecoveryCodeReplayDetected and EventAuthFailedRecoveryCode, and answers
 //     OTPRecoveryCodeRefused. A wrong code, one of a replaced set included, and any code of a user
 //     with no authenticator: charges it, audits EventAuthFailedRecoveryCode, and answers the same.
 //     The otp tier is the budget an authenticator code spends, so alternating buys no extra guesses.
-//  6. Accepted: audits EventAuthSuccessRecoveryCode with the unused codes left, and reports
+//  5. Accepted: audits EventAuthSuccessRecoveryCode with the unused codes left, and reports
 //     OTPNoticeRecoveryCodeUsed with that count for the handler to send (#737), whatever the rotation
 //     and the save then do: the code is spent. Records recovery_code on the ceremony
 //     (RecordRecoveryCodeVerified) with the generation of the authenticator the user was read with,
 //     rotates the browser session's identifier, and only then saves the ceremony in
 //     authentication_completed. It goes on to /auth/completed with no extra page (decision 7).
 //
-// An answer that shows a form again loads the client block for it last, as Run's do. Neither the
-// code nor its hash reaches an audit record or a log.
-func (o *OTPSubmission) RunRecoveryCode(ctx context.Context, browser otpSubmissionBrowser, settings *record.Settings,
-	authContext *ceremony.AuthContext, sessionIdentifier string, code string) (OTPSubmissionResult, error) {
-
-	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, nowUTC(o.now))
-	if err != nil {
-		return OTPSubmissionResult{}, err
-	}
-	if proof.Restart {
-		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
-	}
-	if proof.ClientError != nil {
-		return OTPSubmissionResult{
-			Answer:      OTPClientError,
-			ClientError: proof.ClientError,
-			ClearErr:    proof.ClearErr,
-		}, nil
-	}
-	user := proof.User
+// An answer that shows a form again loads the client block for it last, as runCode's do. Neither
+// the code nor its hash reaches an audit record or a log.
+func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissionBrowser,
+	authContext *ceremony.AuthContext, user *record.User, code string) (OTPSubmissionResult, error) {
 
 	result := OTPSubmissionResult{}
 

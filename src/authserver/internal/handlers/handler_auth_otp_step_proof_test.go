@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -455,12 +456,25 @@ func TestHandleAuthOTPGet_ProofStandingRendersForm(t *testing.T) {
 	}
 }
 
+func wrongOTPCodeForSecret(t *testing.T, secret string, at time.Time) string {
+	t.Helper()
+	for _, candidate := range []string{"000000", "111111", "222222"} {
+		if _, match := otp.MatchStep(candidate, secret, at); match == otp.NoMatch {
+			return candidate
+		}
+	}
+	t.Fatal("could not find a six-digit code that the secret refuses")
+	return ""
+}
+
 // POST /auth/otp (both code and recovery-code submissions) checks the sign-in's proof first,
 // before using the submitted code: on a restart (303) a right code is not accepted, a wrong code
 // records no failure anywhere, and nothing is verified.
 func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing.T) {
 	secret := otpTestMintedSecret(t)
-	rightCode := otptest.Code(t, secret, time.Now())
+	now := time.Now().UTC()
+	rightCode := otptest.Code(t, secret, now)
+	wrongCode := wrongOTPCodeForSecret(t, secret, now)
 
 	submissions := []struct {
 		name   string
@@ -475,7 +489,7 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 		{
 			name:   "wrong enrolled code",
 			keyURL: "",
-			reqFn:  func(f *otpProofFixture, sid string) *http.Request { return f.postCodeRequest(sid, "000000") },
+			reqFn:  func(f *otpProofFixture, sid string) *http.Request { return f.postCodeRequest(sid, wrongCode) },
 		},
 		{
 			name:   "right setup code",
@@ -580,6 +594,7 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 
 				assert.Equal(t, http.StatusSeeOther, rr.Code, "a form restart redirects with 303")
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+				assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted before proof stands")
 				assertRestartedAuthContext(t, saved)
 				assertProofRestartWarning(t, logs, fail.wantReason, 1)
 				f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
@@ -650,6 +665,7 @@ func TestHandleAuthOTPPost_DisabledAccountAnsweredThroughResponder(t *testing.T)
 			f.postHandler().ServeHTTP(rr, req)
 
 			assert.Equal(t, []string{"audit", "clear"}, order)
+			assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted for a disabled account")
 			if tc.withheld {
 				assert.Empty(t, rr.Header().Get("Location"))
 				f.pageRenderer.AssertExpectations(t)
@@ -687,6 +703,7 @@ func TestHandleAuthOTPPost_UserMissingAnswers500(t *testing.T) {
 
 			f.postHandler().ServeHTTP(rr, req)
 
+			assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted when user lookup fails")
 			f.assertNothingVerifiedOrWritten(t)
 			f.pageRenderer.AssertExpectations(t)
 		})
