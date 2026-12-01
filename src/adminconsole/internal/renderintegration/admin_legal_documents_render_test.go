@@ -88,7 +88,7 @@ func TestRender_AdminLegalDocumentNew(t *testing.T) {
 		assert.Regexp(t, `id="kindForInformation"[^>]*aria-invalid="true">`, out)
 		assert.NotRegexp(t, `id="kindForInformation"[^>]*autofocus`, out)
 		assert.NotRegexp(t, `id="title"[^>]*autofocus`, out)
-		assert.Equal(t, 2, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -101,7 +101,7 @@ func TestRender_AdminLegalDocumentNew(t *testing.T) {
 		assert.NotContains(t, out, `id="legal-document-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="title"[^>]* aria-describedby="title-error titleHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="title-error">O título é obrigatório\.</p>\s*<p class="field-hint" id="titleHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -118,7 +118,7 @@ func TestRender_AdminLegalDocumentNew(t *testing.T) {
 		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* aria-describedby="shortName-error shortNameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="shortName-error">Outro documento já usa este nome curto\.</p>\s*<p class="field-hint" id="shortNameHint">`, out)
 		assert.NotRegexp(t, `id="title"[^>]*aria-invalid`, out)
 		assert.NotRegexp(t, `id="title"[^>]*autofocus`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -206,7 +206,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		assert.NotContains(t, out, `id="draft-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* aria-describedby="shortName-error shortNameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="shortName-error">Nome curto em uso\.</p>\s*<p class="field-hint" id="shortNameHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -218,7 +218,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		assert.NotContains(t, out, `id="draft-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="title"[^>]* aria-describedby="title-error titleHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="title-error">O título é obrigatório\.</p>\s*<p class="field-hint" id="titleHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -231,7 +231,7 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		assert.NotContains(t, out, `id="draft-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<label class="field-label" for="markdown">[^<]+</label>\s*<textarea [^>]*id="markdown"[^>]* aria-describedby="markdown-error markdownHint" aria-invalid="true" autofocus></textarea>\s*<p class="field-error" id="markdown-error">O rascunho não tem texto para publicar\.</p>\s*<p class="field-hint" id="markdownHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -306,7 +306,7 @@ func TestRender_AdminLegalDocumentDelete(t *testing.T) {
 		assert.NotContains(t, out, `id="delete-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* autofocus aria-invalid="true" aria-describedby="shortName-error">\s*<p class="field-error" id="shortName-error">Digite o nome curto para confirmar\.</p>`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 

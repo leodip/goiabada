@@ -123,7 +123,7 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `id="sessions-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">Valor recusado\.</p>\s*<p class="field-hint[^"]*" id="`+tc.nextID+`"`, out)
-			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

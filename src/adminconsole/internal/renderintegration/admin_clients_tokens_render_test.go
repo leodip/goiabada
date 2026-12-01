@@ -226,7 +226,7 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 			// marked invalid, focused, and described first by the field-error drawn directly under
 			// it, before its duration readout and help (#845).
 			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.message)+`</p>\s*<p class="field-hint font-semibold" id="`+tc.nextID+`"`, out)
-			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

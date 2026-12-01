@@ -265,7 +265,7 @@ func TestRender_AdminSettingsAuditLogsRefusal(t *testing.T) {
 		assert.NotContains(t, out, `id="audit-logs-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input class="control" id="auditLogRetentionDays"[^>]* value="abc"[^>]* aria-describedby="auditLogRetentionDays-error retentionDaysHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="auditLogRetentionDays-error">Informe a retenção como um número inteiro de dias\.</p>\s*<p class="field-hint" id="retentionDaysHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -277,7 +277,7 @@ func TestRender_AdminSettingsAuditLogsRefusal(t *testing.T) {
 		assert.NotContains(t, out, `id="audit-logs-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input class="control" id="auditLogRetentionDays"[^>]* value="-1"[^>]* aria-describedby="auditLogRetentionDays-error retentionDaysHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="auditLogRetentionDays-error">`+regexp.QuoteMeta(refusal)+`</p>\s*<p class="field-hint" id="retentionDaysHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 

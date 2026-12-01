@@ -9,6 +9,7 @@ import {
   addSignOutRedirectUri,
   cancelDialog,
   clientUrl,
+  expectFieldRefusal,
   safeModeNotice,
   safeModeSessionNotice,
   safeModeSwitchNotice,
@@ -361,7 +362,7 @@ test("the Custom CSS field, refused, stays within a phone's screen", async ({ pa
       await page.locator("#name").fill(uniqueIdentifier("brand"));
       await customCssField(page).fill(`${longLine}\n@import "theme.css";\n`);
       await page.locator("#btnCreate").click();
-      await expect(customCssField(page)).toHaveAttribute("aria-invalid", "true");
+      await expectFieldRefusal(page, "customCss", "Line 2 of the custom CSS has an @import. Custom CSS cannot load another stylesheet.");
       expect(await sidewaysScroll(page), `${width}px: no sideways scroll`).toBeLessThanOrEqual(0);
       for (const shown of [page.locator("#customCss-error"), customCssField(page), page.locator("#customCssPreviewNote")]) {
         await expectWithinScreen(page, shown);

@@ -19,7 +19,11 @@ test("the user edits their own profile, and the administrator sees it", async ({
   // Refused like on the admin's page.
   await own.page.locator("#givenName").fill("K4therine");
   await save.click();
-  await expectFieldRefusal(own.page, "givenName", "Please enter a valid given name.");
+  await expectFieldRefusal(
+    own.page,
+    "givenName",
+    "Please enter a valid given name. Use letters, spaces, hyphens and apostrophes, up to 48 characters.",
+  );
   await own.context.close();
 
   await page.goto(userUrl(user.id, "profile"));
@@ -224,7 +228,11 @@ test("the user saves their phone, and the administrator sees it", async ({ page,
   // A refused number draws the page again, country list and all, with the refusal on it.
   await own.page.locator("#phoneNumber").fill("91x 345 678");
   await save.click();
-  await expectFieldRefusal(own.page, "phoneNumber", "Please enter a valid number.");
+  await expectFieldRefusal(
+    own.page,
+    "phoneNumber",
+    "Please enter a valid number. Phone numbers can contain only digits, and may include single spaces or hyphens as separators.",
+  );
   await expect(countrySelect).toHaveValue(portugal);
   await expect(country).toHaveValue(/Portugal \(\+351\)/);
   await own.page.locator("#phoneNumber").fill("912 345 678");

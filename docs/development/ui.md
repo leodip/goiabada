@@ -577,8 +577,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   fields, with a refused field marked `aria-invalid="true"` and naming the notice in its
   `aria-describedby` under the same `{{if .error}}` the notice renders under (#845 decision 2).
   In the admin console, on admin pages and Account pages alike, a refusal about a field is drawn
-  once, directly under that field (or its options or upload row) as `<p class="field-error" id="<field>-error">`,
-  not in a top notice and not as an alert of its own (#845 decisions 1–4, 15). The refused field
+  once, directly under that field (or its options or upload row) with class `field-error` and
+  `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
+  under a control or group, or `<span>` inside a `check-row` `<label>`), not in a top notice and
+  not as an alert of its own (#845 decisions 1–4, 15). The refused field
   takes `autofocus` and `aria-invalid="true"`, and names its message first in `aria-describedby`,
   before any help, so a screen reader announces the sentence once with the field (SC 3.3.1); a
   refusal about no field stays a `notice-danger` (`role="alert"`) at the top of the form, and
@@ -627,10 +629,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   outside them; see the [guards guide](guards.md#template-markup-guard)) to three rules (#845
   decision 8): no interactive control or group is described by a `notice-danger` that can render
   with it (a stored-data `notice-caution` may describe one); nothing is marked `aria-invalid="true"`
-  without a visible `field-error` (or stored-data `notice-caution`) describing it in the same
-  branch (an enclosing group's description counting for its invalid radio or checkbox options), and
-  every unconditionally visible `field-error` is named by some control or group's `aria-describedby`
-  in the same branch (which checks upload slots with nothing marked invalid); and no `field-hint`
+  without a `field-error` visible on that branch (neither carrying `hidden` itself nor inside a
+  container hidden on it; or, on a non-refusal stored-data warning path, a visible `notice-caution`)
+  describing it in the same branch (an enclosing group's description counting for its invalid radio
+  or checkbox options), and every `field-error` is named by its control or enclosing group's
+  `aria-describedby` on the branches where it is not hidden (excluding buttons and radio options as
+  owners, which checks upload slots with nothing marked invalid); and no `field-hint`
   drawn under a control or under a group's controls comes before its `field-error`, while help
   above a control and shared instructions before several fields are allowed. No template rebinds
   `$`, which the guard refuses, since it reads `$` as the data the template was called with.

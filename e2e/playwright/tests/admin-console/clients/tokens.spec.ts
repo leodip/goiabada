@@ -163,13 +163,18 @@ for (const { value, message } of [
     await page.locator("#btnSave").click();
     await expectFieldRefusal(page, "tokenExpirationInSeconds", message);
     if (value === "abc") {
-      // The readout stays silent about an invalid number on the refused field until edited (#845 decision 14).
+      // The readout stays silent about an invalid number on the refused field until edited, when
+      // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).
+      const field = page.locator("#tokenExpirationInSeconds");
       const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
       await expect(readout).toHaveText("");
-      await page.locator("#tokenExpirationInSeconds").fill("ab");
+      await field.fill("ab");
       await expect(readout).toHaveText("Enter a whole number of seconds.");
-      await page.locator("#tokenExpirationInSeconds").fill("600");
+      await expect(page.locator("#tokenExpirationInSeconds-error")).toHaveCount(0);
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      await field.fill("600");
       await expect(readout).toHaveText("10 minutes");
+      await expect(field).not.toHaveAttribute("aria-invalid", "true");
     }
     await page.goto(clientUrl(client.id, "tokens"));
     await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("0");

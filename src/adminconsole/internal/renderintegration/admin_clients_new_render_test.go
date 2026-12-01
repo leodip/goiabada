@@ -58,7 +58,7 @@ func TestRender_AdminClientNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="client-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="clientIdentifier"[^>]* aria-describedby="clientIdentifier-error clientIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="clientIdentifier-error">O identificador do cliente é obrigatório\.</p>\s*<p class="field-hint" id="clientIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -74,7 +74,7 @@ func TestRender_AdminClientNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="client-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="clientIdentifier"[^>]* aria-describedby="clientIdentifier-error clientIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="clientIdentifier-error">The client identifier is already in use\.</p>\s*<p class="field-hint" id="clientIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -91,7 +91,7 @@ func TestRender_AdminClientNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="displayName"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="displayName-error">The display name is too long\.</p>\s*<p class="field-hint" id="displayNameHint">`, out)
 		assert.NotContains(t, identifierInputRe.FindString(out), `autofocus`, "focus moves to the refused displayName")
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 

@@ -426,8 +426,41 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 		{"a field marked invalid described only by a hidden field-error",
 			`<input id="a" aria-label="A" aria-invalid="true" aria-describedby="a-error"><p class="field-error" id="a-error" hidden></p>`,
 			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
+		{"a field marked invalid described by a field-error hidden when .error is true",
+			`<input id="a" aria-label="A"{{if .error}} aria-invalid="true" aria-describedby="a-error"{{end}}>` +
+				`<p class="field-error" id="a-error"{{if .error}} hidden{{end}}>{{.error}}</p>`,
+			[]string{
+				`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`,
+				`line 1: field-error "a-error" is not named by any control or group's aria-describedby in the same branch`,
+			}},
+		{"a field marked invalid described by a field-error inside a hidden container",
+			`<input id="a" aria-label="A"{{if .error}} aria-invalid="true" aria-describedby="a-error"{{end}}>` +
+				`<div hidden>{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}</div>`,
+			[]string{
+				`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`,
+				`line 1: field-error "a-error" is not named by any control or group's aria-describedby in the same branch`,
+			}},
+		{"a field and its field-error inside a container hidden when .error is true",
+			`<div{{if .error}} hidden{{end}}>` +
+				`<input id="a" aria-label="A"{{if .error}} aria-invalid="true" aria-describedby="a-error"{{end}}>` +
+				`{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}</div>`,
+			[]string{
+				`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`,
+				`line 1: field-error "a-error" is not named by any control or group's aria-describedby in the same branch`,
+			}},
+		{"a palette field whose field-error is hidden only when neither refused nor invalid",
+			`<fieldset{{if ne $.theme "custom"}} hidden{{end}}><legend>Colors</legend>` +
+				`<div{{if not .shown}} hidden{{end}}>` +
+				`<input id="c" aria-label="Color"{{if $.error}}{{if .refused}} aria-invalid="true" aria-describedby="c-error"{{else if .invalid}} aria-invalid="true" aria-describedby="c-error"{{end}}{{else if .invalid}} aria-invalid="true" aria-describedby="c-error"{{end}}>` +
+				`<p class="field-error" id="c-error"{{if $.error}}{{if .refused}} data-server-error{{else if not .invalid}} hidden{{end}}{{else if not .invalid}} hidden{{end}}>E</p>` +
+				`</div></fieldset>`, nil},
 		{"an upload slot drawing a field-error that its group does not name",
 			`<fieldset><legend>Logo</legend><button type="button">Upload</button>` +
+				`{{if .error}}{{if eq .errorField "logo"}}<p class="field-error" id="logo-error">{{.error}}</p>{{end}}{{end}}</fieldset>`,
+			[]string{`line 1: field-error "logo-error" is not named by any control or group's aria-describedby in the same branch`}},
+		{"an upload button naming a field-error while its fieldset has no description",
+			`<fieldset><legend>Logo</legend>` +
+				`<button type="button"{{if .error}}{{if eq .errorField "logo"}} aria-describedby="logo-error"{{end}}{{end}}>Upload</button>` +
 				`{{if .error}}{{if eq .errorField "logo"}}<p class="field-error" id="logo-error">{{.error}}</p>{{end}}{{end}}</fieldset>`,
 			[]string{`line 1: field-error "logo-error" is not named by any control or group's aria-describedby in the same branch`}},
 		{"a visible field-error without an id",
@@ -457,6 +490,10 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 		{"a control described by a stored-data caution",
 			`{{if .problems}}<div class="notice notice-caution" id="problems"><p>Problem</p></div>{{end}}` +
 				`<input id="uri" aria-label="URI"{{if .problems}} aria-describedby="problems"{{end}}>`, nil},
+		{"a control marked invalid for .error described only by a stored caution",
+			`<div class="notice notice-caution" id="problems"><p>Problem</p></div>` +
+				`<input id="subject" aria-label="Subject"{{if .error}} aria-invalid="true" aria-describedby="problems"{{end}}>`,
+			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
 		{"a control marked invalid for stored data described by its caution and by a field-error on refusal",
 			`{{if .invalid}}<div class="notice notice-caution" id="problems"><p>Problem</p></div>{{end}}` +
 				`<input id="subject" aria-label="Subject"` +

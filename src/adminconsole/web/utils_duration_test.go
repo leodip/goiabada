@@ -372,9 +372,10 @@ func TestUtilsJS_Durations(t *testing.T) {
 }
 
 // durationSetupRun exercises setUpDurations in utils.js under Node with a minimal DOM stand-in for
-// a form holding two duration fields: one refused by the server (aria-invalid="true") and one
-// sibling. Timers are driven synchronously by flushTimers() so the test observes the page-load
-// readout, pageshow restore, and debounced input edits without real sleeps (#845 decision 14).
+// a form holding duration fields, including a refused field (aria-invalid="true" with its
+// <id>-error element and aria-describedby tokens) and siblings. Timers are driven synchronously by
+// flushTimers() so the test observes page-load, pageshow restore, and debounced input edits
+// without real sleeps (#845 decision 14 and D2).
 const durationSetupRun = `"use strict";
 const vm = require("vm");
 let input = "";
@@ -389,6 +390,7 @@ process.stdin.on("end", function () {
     const windowListeners = {};
     const form = { dataset: Object.assign({}, c.formDataset || {}) };
     const inputs = {};
+    const serverErrors = {};
     const outputs = [];
     (c.fields || []).forEach(function (f) {
       const attrs = Object.assign({}, f.attrs || {});
@@ -399,11 +401,21 @@ process.stdin.on("end", function () {
         value: f.value,
         defaultValue: f.defaultValue !== undefined ? f.defaultValue : f.value,
         getAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null; },
+        setAttribute: function (name, val) { attrs[name] = String(val); },
+        removeAttribute: function (name) { delete attrs[name]; },
         hasAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name); },
         addEventListener: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
         fire: function (type) { (listeners[type] || []).forEach(function (fn) { fn(); }); }
       };
       inputs[f.id] = inputEl;
+      if (f.serverError) {
+        const errId = f.id + "-error";
+        serverErrors[errId] = {
+          id: errId,
+          textContent: f.serverError,
+          remove: function () { delete serverErrors[errId]; }
+        };
+      }
       outputs.push({
         id: f.outputId,
         dataset: Object.assign({ durationFor: f.id }, f.outputDataset || {}),
@@ -418,7 +430,9 @@ process.stdin.on("end", function () {
         documentElement: { lang: "en", dataset: { catalogLang: "en" }, dir: "ltr" },
         getElementById: function (id) {
           if (id === "js-i18n") { return block; }
-          return inputs[id] || null;
+          if (Object.prototype.hasOwnProperty.call(inputs, id)) { return inputs[id]; }
+          if (Object.prototype.hasOwnProperty.call(serverErrors, id)) { return serverErrors[id]; }
+          return null;
         },
         querySelectorAll: function (sel) {
           return sel === "[data-duration-for]" ? outputs : [];
@@ -434,14 +448,24 @@ process.stdin.on("end", function () {
       pending.forEach(function (entry) { entry[1](); });
     };
     const snapshot = function () {
-      const state = {};
-      outputs.forEach(function (o) { state[o.id] = o.textContent; });
-      return state;
+      const readouts = {};
+      const fields = {};
+      outputs.forEach(function (o) { readouts[o.id] = o.textContent; });
+      Object.keys(inputs).forEach(function (id) {
+        const el = inputs[id];
+        const errEl = serverErrors[id + "-error"];
+        fields[id] = {
+          ariaInvalid: el.getAttribute("aria-invalid") || "",
+          ariaDescribedBy: el.getAttribute("aria-describedby") || "",
+          serverError: errEl ? errEl.textContent : ""
+        };
+      });
+      return { readouts: readouts, fields: fields };
     };
     vm.createContext(ctx);
     vm.runInContext(request.utils, ctx, { filename: "utils.js" });
     ctx.setUpDurations();
-    const steps = [{ step: "load", readouts: snapshot() }];
+    const steps = [Object.assign({ step: "load" }, snapshot())];
     (c.actions || []).forEach(function (a) {
       if (a.type === "input") {
         inputs[a.id].value = a.value;
@@ -453,7 +477,7 @@ process.stdin.on("end", function () {
         }
         (windowListeners.pageshow || []).forEach(function (fn) { fn(); });
       }
-      steps.push({ step: a.name, readouts: snapshot() });
+      steps.push(Object.assign({ step: a.name }, snapshot()));
     });
     results.push({ name: c.name, steps: steps });
   });
@@ -462,10 +486,11 @@ process.stdin.on("end", function () {
 `
 
 // TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited holds the shared duration readout to
-// #845 decision 14: on a refused duration field (aria-invalid="true"), the readout stays silent
-// about an invalid or too-long number at page load and on an unedited pageshow so the server's
-// refusal stands alone, then resumes once the person edits the field (or the browser restores a
-// different value); ordinary conversions and sibling fields' readouts are unchanged throughout.
+// #845 decision 14 and D2: on a refused duration field (aria-invalid="true"), the readout stays
+// silent about an invalid or too-long number at page load and on an unedited pageshow so the
+// server's refusal stands alone. On the first edit (or a pageshow restoring a different value),
+// the live check takes over: the stale server message and its aria-describedby token are removed,
+// aria-invalid follows live validity, and the readout and standing help associations stay intact.
 func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
@@ -486,6 +511,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		Value         string            `json:"value"`
 		DefaultValue  string            `json:"defaultValue"`
 		Attrs         map[string]string `json:"attrs,omitempty"`
+		ServerError   string            `json:"serverError,omitempty"`
 		OutputDataset map[string]string `json:"outputDataset,omitempty"`
 	}
 	type actionSpec struct {
@@ -495,96 +521,285 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		Value  string            `json:"value,omitempty"`
 		Values map[string]string `json:"values,omitempty"`
 	}
+	type fieldState struct {
+		AriaInvalid     string `json:"ariaInvalid"`
+		AriaDescribedBy string `json:"ariaDescribedBy"`
+		ServerError     string `json:"serverError"`
+	}
+	type stepWant struct {
+		readouts map[string]string
+		fields   map[string]fieldState
+	}
 	type setupCase struct {
 		Name        string            `json:"name"`
 		FormDataset map[string]string `json:"formDataset"`
 		Strings     map[string]string `json:"strings,omitempty"`
 		Fields      []fieldSpec       `json:"fields"`
 		Actions     []actionSpec      `json:"actions"`
-		want        []map[string]string
+		want        []stepWant
 	}
+
+	const serverRefusal = "Enter the idle timeout as a whole number of seconds."
+	const serverRangeRefusal = "The idle timeout can't be longer than the maximum lifetime."
 
 	cases := []setupCase{
 		{
-			Name:        "refused non-number stays silent on load and pageshow, sibling stays live, edit resumes",
+			Name:        "first edit of refused duration to another invalid value removes server error and keeps invalid marking",
 			FormDataset: formDataset,
 			Fields: []fieldSpec{
-				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
-				{ID: "max", OutputID: "maxOut", Value: "86400", DefaultValue: "86400"},
-				{ID: "otherInvalid", OutputID: "otherOut", Value: "xyz", DefaultValue: "xyz"},
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
+				{
+					ID: "max", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
+					Attrs: map[string]string{"aria-describedby": "maxOut maxHint"},
+				},
+				{
+					ID: "otherInvalid", OutputID: "otherOut", Value: "xyz", DefaultValue: "xyz",
+					Attrs: map[string]string{"aria-describedby": "otherOut otherHint"},
+				},
 			},
 			Actions: []actionSpec{
 				{Name: "pageshow unchanged", Type: "pageshow"},
-				{Name: "edit refused to another non-number", Type: "input", ID: "idle", Value: "ab"},
-				{Name: "edit refused to valid number", Type: "input", ID: "idle", Value: "5400"},
-				{Name: "edit refused back to original non-number", Type: "input", ID: "idle", Value: "abc"},
+				{Name: "first edit to another non-number", Type: "input", ID: "idle", Value: "def"},
+				{Name: "subsequent edit to valid number", Type: "input", ID: "idle", Value: "5400"},
+				{Name: "subsequent edit back to original non-number", Type: "input", ID: "idle", Value: "abc"},
 			},
-			want: []map[string]string{
-				{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
-				{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
-				{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
-				{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
-				{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"otherInvalid": {AriaInvalid: "", AriaDescribedBy: "otherOut otherHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"otherInvalid": {AriaInvalid: "", AriaDescribedBy: "otherOut otherHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"otherInvalid": {AriaInvalid: "", AriaDescribedBy: "otherOut otherHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle":         {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"otherInvalid": {AriaInvalid: "", AriaDescribedBy: "otherOut otherHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"otherInvalid": {AriaInvalid: "", AriaDescribedBy: "otherOut otherHint", ServerError: ""},
+					},
+				},
 			},
 		},
 		{
-			Name:        "refused too-long number stays silent on load and resumes after edit",
+			Name:        "first edit of refused duration to a valid value removes server error and clears invalid marking",
 			FormDataset: formDataset,
 			Fields: []fieldSpec{
-				{ID: "idle", OutputID: "idleOut", Value: "200000000", DefaultValue: "200000000", Attrs: map[string]string{"aria-invalid": "true"}},
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "first edit to valid number", Type: "input", ID: "idle", Value: "3600"},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": ""},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "refused too-long number stays silent on load and hands over on edit",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{
+					ID: "idle", OutputID: "idleOut", Value: "200000000", DefaultValue: "200000000",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
 			},
 			Actions: []actionSpec{
 				{Name: "edit to another too-long number", Type: "input", ID: "idle", Value: "200000001"},
 				{Name: "edit to valid number", Type: "input", ID: "idle", Value: "3600"},
 			},
-			want: []map[string]string{
-				{"idleOut": ""},
-				{"idleOut": "That is too long."},
-				{"idleOut": "1 hour"},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": ""},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "That is too long."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
 			},
 		},
 		{
-			Name:        "refused valid number keeps its ordinary conversion on load",
+			Name:        "refused valid number keeps conversion on load and clears server error on edit",
 			FormDataset: clientFormDataset,
 			Strings:     englishStrings,
 			Fields: []fieldSpec{
-				{ID: "idle", OutputID: "idleOut", Value: "90000", DefaultValue: "90000", Attrs: map[string]string{"aria-invalid": "true"}},
-				{ID: "zero", OutputID: "zeroOut", Value: "0", DefaultValue: "0", Attrs: map[string]string{"aria-invalid": "true"}, OutputDataset: map[string]string{"durationGlobal": "3600"}},
+				{
+					ID: "idle", OutputID: "idleOut", Value: "90000", DefaultValue: "90000",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRangeRefusal,
+				},
+				{
+					ID: "zero", OutputID: "zeroOut", Value: "0", DefaultValue: "0",
+					Attrs:         map[string]string{"aria-invalid": "true", "aria-describedby": "zero-error zeroOut zeroHint"},
+					ServerError:   serverRangeRefusal,
+					OutputDataset: map[string]string{"durationGlobal": "3600"},
+				},
 			},
 			Actions: []actionSpec{
-				{Name: "edit idle to invalid", Type: "input", ID: "idle", Value: "nope"},
+				{Name: "edit idle to valid", Type: "input", ID: "idle", Value: "3600"},
+				{Name: "edit zero to invalid", Type: "input", ID: "zero", Value: "nope"},
 			},
-			want: []map[string]string{
-				{"idleOut": "1 day, 1 hour", "zeroOut": "Uses the global setting (1 hour)"},
-				{"idleOut": "Enter a whole number of seconds.", "zeroOut": "Uses the global setting (1 hour)"},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": "1 day, 1 hour", "zeroOut": "Uses the global setting (1 hour)"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRangeRefusal},
+						"zero": {AriaInvalid: "true", AriaDescribedBy: "zero-error zeroOut zeroHint", ServerError: serverRangeRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour", "zeroOut": "Uses the global setting (1 hour)"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"zero": {AriaInvalid: "true", AriaDescribedBy: "zero-error zeroOut zeroHint", ServerError: serverRangeRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour", "zeroOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"zero": {AriaInvalid: "true", AriaDescribedBy: "zeroOut zeroHint", ServerError: ""},
+					},
+				},
 			},
 		},
 		{
-			Name:        "pageshow restoring a different invalid value resumes the readout",
+			Name:        "pageshow restoring a different invalid value hands over to live check",
 			FormDataset: formDataset,
 			Fields: []fieldSpec{
-				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
 			},
 			Actions: []actionSpec{
-				{Name: "pageshow with restored different value", Type: "pageshow", Values: map[string]string{"idle": "xyz"}},
+				{Name: "pageshow with restored different invalid value", Type: "pageshow", Values: map[string]string{"idle": "xyz"}},
 			},
-			want: []map[string]string{
-				{"idleOut": ""},
-				{"idleOut": "Enter a whole number of seconds."},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": ""},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
 			},
 		},
 		{
-			Name:        "editing and returning to the original refused value before debounce still resumes",
+			Name:        "pageshow restoring a different valid value clears server error and invalid marking",
 			FormDataset: formDataset,
 			Fields: []fieldSpec{
-				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "pageshow with restored valid value", Type: "pageshow", Values: map[string]string{"idle": "3600"}},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": ""},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "editing and returning to the original refused value before debounce still hands over",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
 			},
 			Actions: []actionSpec{
 				{Name: "input event leaving value equal to defaultValue", Type: "input", ID: "idle", Value: "abc"},
 			},
-			want: []map[string]string{
-				{"idleOut": ""},
-				{"idleOut": "Enter a whole number of seconds."},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": ""},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
 			},
 		},
 	}
@@ -601,8 +816,9 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 	var results []struct {
 		Name  string `json:"name"`
 		Steps []struct {
-			Step     string            `json:"step"`
-			Readouts map[string]string `json:"readouts"`
+			Step     string                `json:"step"`
+			Readouts map[string]string     `json:"readouts"`
+			Fields   map[string]fieldState `json:"fields"`
 		} `json:"steps"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &results))
@@ -611,7 +827,8 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		require.Len(t, results[i].Steps, len(tc.want), tc.Name)
 		for j, want := range tc.want {
 			step := results[i].Steps[j]
-			require.Equal(t, want, step.Readouts, "%s / step %q", tc.Name, step.Step)
+			require.Equal(t, want.readouts, step.Readouts, "%s / step %q readouts", tc.Name, step.Step)
+			require.Equal(t, want.fields, step.Fields, "%s / step %q fields", tc.Name, step.Step)
 		}
 	}
 }

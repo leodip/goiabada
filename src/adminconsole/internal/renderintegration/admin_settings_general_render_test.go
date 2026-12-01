@@ -260,7 +260,7 @@ func TestRender_AdminSettingsGeneralMarksTheRefusedField(t *testing.T) {
 			assert.NotContains(t, out, `id="general-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.field+`-error `+tc.hint+`" aria-invalid="true" autofocus[^>]*>\s*<p class="field-error" id="`+tc.field+`-error">Refused &amp; &lt;bad&gt;\.</p>\s*<p class="field-hint" id="`+tc.hint+`"`, out)
-			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

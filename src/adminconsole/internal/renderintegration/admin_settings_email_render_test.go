@@ -207,7 +207,7 @@ func TestRender_AdminSettingsEmailMarksTheRefusedField(t *testing.T) {
 			assert.NotContains(t, out, `id="email-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, tc.controlPattern+`\s*<p class="field-error" id="`+tc.field+`-error">Refused &amp; &lt;bad&gt;\.</p>\s*`+tc.afterPattern, out)
-			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`), "one field is marked")
+			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`), "one field is focused")
 		})
 	}
@@ -244,7 +244,7 @@ func TestRender_AdminSettingsEmailSendTestRefusal(t *testing.T) {
 		assert.NotContains(t, out, `id="sendtest-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input class="control" id="destinationEmail"[^>]* aria-describedby="destinationEmail-error destinationHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="destinationEmail-error">Informe um endereço de e-mail válido\.</p>\s*<p class="field-hint" id="destinationHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 

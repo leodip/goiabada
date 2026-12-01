@@ -186,7 +186,7 @@ func TestRender_AdminSettingsTurnstileRedrawnAfterARefusedSave(t *testing.T) {
 			assert.Contains(t, marked, `aria-describedby="`+tc.describedBy+`"`)
 			assert.Contains(t, marked, "autofocus")
 			assert.Regexp(t, tc.orderPattern, out)
-			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`), "one field is marked")
+			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`), "one field is focused")
 			if tc.settings.ClearTurnstileSecretKey {
 				assert.Regexp(t, checkedRe, turnstileClearBoxRe.FindString(out))

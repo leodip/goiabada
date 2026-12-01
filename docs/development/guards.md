@@ -102,11 +102,13 @@ them), three rules hold every console template, leaving inert `aria-hidden="true
 as the brand preview outside them (#845 decisions 8, 11, 12 and 15): no interactive control or
 group (`<fieldset>`, `role="group"`, `role="radiogroup"`) is described by a `notice-danger` that
 can render with it (a `notice-caution` about stored data may describe one); nothing is marked
-`aria-invalid="true"` without a non-hidden `field-error` (or, for a stored-data warning such as
-the email editor's, a non-hidden `notice-caution`) describing it in the same branch, with an
+`aria-invalid="true"` without a `field-error` visible on that branch (neither carrying `hidden`
+itself nor inside a container hidden on it; or, on a non-refusal stored-data warning path such as
+the email editor's, a visible `notice-caution`) describing it in the same branch, with an
 enclosing group's description counting for its invalid radio or checkbox options, and every
-unconditionally visible `field-error` has an id named by some control or group's `aria-describedby`
-in the same branch, which checks an upload slot's group with nothing marked invalid; and no
+`field-error` has an id named by its control or enclosing group's `aria-describedby` on the
+branches where it is not hidden (excluding buttons and radio options as owners), which checks an
+upload slot's group with nothing marked invalid; and no
 `field-hint` drawn under a control (or under a group's controls before the message) comes before
 its `field-error`, while help above a control and shared instructions before several fields are
 allowed.

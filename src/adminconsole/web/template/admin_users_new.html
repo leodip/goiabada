@@ -64,14 +64,14 @@
       <legend class="field-label mb-3">{{ T $.ctx "adminconsole.admin_users.new.password_legend" }}</legend>
       <div class="grid gap-3 md:grid-cols-2">
         <label class="option-card">
-          <input type="radio" id="setPasswordTypeNow" name="setPasswordType" value="now"{{ if ne .setPasswordType "email" }} checked{{ end }} aria-labelledby="set-now-name" aria-describedby="set-now-hint">
+          <input type="radio" id="setPasswordTypeNow" name="setPasswordType" value="now"{{ if or (ne .setPasswordType "email") (and .error (eq .errorField "password")) }} checked{{ end }} aria-labelledby="set-now-name" aria-describedby="set-now-hint">
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="choice-label" id="set-now-name">{{ T $.ctx "adminconsole.admin_users.new.set_password_now" }}</span>
             <span class="field-hint" id="set-now-hint">{{ T $.ctx "adminconsole.admin_users.new.set_password_now_hint" }}</span>
           </span>
         </label>
         <label class="option-card">
-          <input type="radio" id="setPasswordTypeEmail" name="setPasswordType" value="email"{{ if eq .setPasswordType "email" }} checked{{ end }} aria-labelledby="set-email-name" aria-describedby="set-email-hint">
+          <input type="radio" id="setPasswordTypeEmail" name="setPasswordType" value="email"{{ if and (eq .setPasswordType "email") (not (and .error (eq .errorField "password"))) }} checked{{ end }} aria-labelledby="set-email-name" aria-describedby="set-email-hint">
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="choice-label" id="set-email-name">{{ T $.ctx "adminconsole.admin_users.new.set_password_email" }}</span>
             <span class="field-hint" id="set-email-hint">{{ T $.ctx "adminconsole.admin_users.new.set_password_email_hint" }}</span>
@@ -81,7 +81,7 @@
     </fieldset>
     {{ end }}
 
-    <div class="form-grid" id="passwordField"{{ if .smtpEnabled }}{{ if eq .setPasswordType "email" }} hidden{{ end }}{{ end }}>
+    <div class="form-grid" id="passwordField"{{ if .smtpEnabled }}{{ if eq .setPasswordType "email" }}{{ if .error }}{{ if ne .errorField "password" }} hidden{{ end }}{{ else }} hidden{{ end }}{{ end }}{{ end }}>
       <div class="field">
         <label class="field-label" for="password">{{ T $.ctx "adminconsole.admin_users.new.field.password" }}</label>
         <div class="input-row">

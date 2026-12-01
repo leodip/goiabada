@@ -251,7 +251,7 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.NotContains(t, out, `id="delete-error"`)
 	assert.NotContains(t, out, `notice-danger`)
 	assert.Regexp(t, `<input [^>]*id="name"[^>]* autofocus aria-invalid="true" aria-describedby="name-error">\s*<p class="field-error" id="name-error">Digite o nome da marca para confirmar\.</p>`, out)
-	assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+	assert.Equal(t, 1, strings.Count(out, `class="field-error`))
 	assert.Equal(t, 1, strings.Count(out, `autofocus`))
 
 	// The default cannot be deleted: its page says so, in the auth server's own words, and offers

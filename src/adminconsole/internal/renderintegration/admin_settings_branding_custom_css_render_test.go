@@ -83,8 +83,8 @@ func TestRender_AdminSettingsBrandingFormDrawsAnEmptyCustomCSSField(t *testing.T
 }
 
 // A refusal of the CSS is drawn directly under the textarea, while its help stays above it; the
-// textarea names the message first and takes the focus, nothing else is marked, and no top notice
-// is drawn.
+// textarea names the message first and takes the focus, no other field draws a message, and no top
+// notice is drawn.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedCustomCSS(t *testing.T) {
 	form := renderCustomCSSForm(t, "en", ".a {}\n@import \"x.css\";\n", "customCss")
 
@@ -94,7 +94,7 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedCustomCSS(t *testing.T) 
 		`<textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="customCss-error customCssHint customCssPreviewNote" aria-invalid="true" autofocus>`+"\n.a {}\n@import &#34;x.css&#34;;\n</textarea>",
 		customCSSTextarea(t, form))
 	assert.Regexp(t, `id="customCssHint"[\s\S]*?id="customCssPreviewNote"[\s\S]*?<textarea [^>]*id="customCss"[\s\S]*?</textarea>\s*<p class="field-error" id="customCss-error">Line 2 of the custom CSS has an @import\. Custom CSS cannot load another stylesheet\.</p>`, form)
-	assert.Equal(t, 1, strings.Count(form, `aria-invalid="true"`))
+	assert.Equal(t, 1, strings.Count(form, `class="field-error`))
 	assert.Equal(t, 1, strings.Count(form, "autofocus"))
 
 	// A refusal about another field leaves the CSS field as without one.

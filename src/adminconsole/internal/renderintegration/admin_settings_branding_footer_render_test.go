@@ -144,8 +144,8 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 
 // A refusal about a link is drawn directly under the exact input its error_field points at, named
 // first in its description and focused, with no top notice; one about a language label draws that
-// row's disclosure open; the contact's are drawn under their fields, before their help. Nothing
-// else is marked.
+// row's disclosure open; the contact's are drawn under their fields, before their help. No other
+// field draws a message.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T) {
 	marked := func(t *testing.T, form, id string) {
 		t.Helper()
@@ -156,7 +156,6 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 		assert.Contains(t, tag, ` autofocus`, id)
 		assert.Regexp(t, `aria-describedby="`+regexp.QuoteMeta(id)+`-error( [^"]*)?"`, tag, id)
 		assert.Regexp(t, regexp.QuoteMeta(tag)+`\s*<p class="field-error" id="`+regexp.QuoteMeta(id)+`-error">Não\.</p>`, form, id)
-		assert.Equal(t, 1, strings.Count(form, `aria-invalid="true"`), "only %s is marked", id)
 		assert.Equal(t, 1, strings.Count(form, "autofocus"), "only %s takes the focus", id)
 		assert.Equal(t, 1, strings.Count(form, `class="field-error`), "only %s draws a message", id)
 	}

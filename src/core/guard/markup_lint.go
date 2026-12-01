@@ -818,13 +818,15 @@ type openElement struct {
 	foreign     bool
 	named       bool // it holds text, an action or a named image, or carries a name of its own
 	script      string
-	stated      bool // it writes dir in every branch
-	mono        bool // it is monospace and writes no dir, so its text is owed to elements that do
-	held        bool // a monospace element holds text inside an element stating its direction
-	bare        bool // a monospace element holds text outside one, which is reported
-	inertHidden bool // it or an ancestor carries inert and aria-hidden="true" (such as the brand preview)
-	groupIdx    int  // index into w.fe.groups, or -1
-	fieldIdx    int  // index into w.fe.fields, or -1
+	stated      bool         // it writes dir in every branch
+	mono        bool         // it is monospace and writes no dir, so its text is owed to elements that do
+	held        bool         // a monospace element holds text inside an element stating its direction
+	bare        bool         // a monospace element holds text outside one, which is reported
+	inertHidden bool         // it or an ancestor carries inert and aria-hidden="true" (such as the brand preview)
+	elemSeq     int          // sequence number assigned by recordFieldErrorElement, or 0
+	hidden      []markupPath // paths where this element carries the hidden attribute
+	groupIdx    int          // index into w.fe.groups, or -1
+	fieldIdx    int          // index into w.fe.fields, or -1
 }
 
 type markupState struct {
