@@ -35,6 +35,11 @@ type stepProofResult struct {
 	// user a second time.
 	User *record.User
 
+	// UserSession is the browser's current user session when the ceremony relies on one
+	// (!authContext.Level1AuthCompleted) and the proof stands, returned so /auth/level1completed
+	// does not load the session a second time. Nil when Level1AuthCompleted is true.
+	UserSession *record.UserSession
+
 	// Restart is true when the proof no longer stands (session gone, foreign or expired, or the
 	// user's authentication generation moved on). The ceremony was restarted (AuthContext.Restart)
 	// and saved towards /auth/level1; SaveErr is that save's failure.
@@ -74,8 +79,11 @@ func checkStepProof(
 	authContext *ceremony.AuthContext,
 	sessionIdentifier string,
 ) (stepProofResult, error) {
+	var userSession *record.UserSession
 	if !authContext.Level1AuthCompleted {
-		reason, err := checkStepSession(ctx, database, sessions, settings, authContext, sessionIdentifier)
+		var reason string
+		var err error
+		userSession, reason, err = checkStepSession(ctx, database, sessions, settings, authContext, sessionIdentifier)
 		if err != nil {
 			return stepProofResult{}, err
 		}
@@ -111,12 +119,13 @@ func checkStepProof(
 		return restartStepProof(ctx, browser, authContext, "generation_moved"), nil
 	}
 
-	return stepProofResult{User: user}, nil
+	return stepProofResult{User: user, UserSession: userSession}, nil
 }
 
 // checkStepSession checks that the browser's current session exists, belongs to the ceremony's
-// user, and is valid under settings and the request's max_age. It returns "" when the session
-// stands, or the restart reason ("session_gone", "session_foreign", "session_expired").
+// user, and is valid under settings and the request's max_age. It returns (userSession, "", nil)
+// when the session stands, or (nil, reason, nil) with the restart reason ("session_gone",
+// "session_foreign", "session_expired").
 func checkStepSession(
 	ctx context.Context,
 	database stepProofDatabase,
@@ -124,25 +133,25 @@ func checkStepSession(
 	settings *record.Settings,
 	authContext *ceremony.AuthContext,
 	sessionIdentifier string,
-) (string, error) {
+) (*record.UserSession, string, error) {
 	if sessionIdentifier == "" {
-		return "session_gone", nil
+		return nil, "session_gone", nil
 	}
 	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if userSession == nil {
-		return "session_gone", nil
+		return nil, "session_gone", nil
 	}
 	if !authContext.OwnsSession(userSession) {
-		return "session_foreign", nil
+		return nil, "session_foreign", nil
 	}
 	if !sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
 		settings.UserSessionMaxLifetimeInSeconds, authContext.RequestedMaxAge()) {
-		return "session_expired", nil
+		return nil, "session_expired", nil
 	}
-	return "", nil
+	return userSession, "", nil
 }
 
 // restartStepProof logs the warning naming the reason and the user by id only, discards the

@@ -18,10 +18,12 @@
 //     then.
 //   - PasswordSubmission, POST /auth/pwd: checks the password the handler read from the form, and
 //     records level 1 on the ceremony when it is right and the account enabled.
-//   - Level1Completion, GET /auth/level1completed: delivers an authorization error parked by
-//     /auth/authorize, or decides whether level 2 is owed (ceremony.StepUpOwed).
-//   - Level2Selection, GET /auth/level2: chooses the level 2 method (decideLevel2Arm) and captures
-//     the user's OTP configuration generation.
+//   - Level1Completion, GET /auth/level1completed: checks first that the sign-in's level 1 proof
+//     still stands (checkStepProof), then delivers an authorization error parked by /auth/authorize
+//     or decides whether level 2 is owed (ceremony.StepUpOwed).
+//   - Level2Selection, GET /auth/level2: checks first that the sign-in's level 1 proof still stands
+//     (checkStepProof), then chooses the level 2 method (decideLevel2Arm) and captures the user's
+//     OTP configuration generation.
 //   - OTPPrompt, GET /auth/otp: checks first that the sign-in's level 1 proof still stands
 //     (checkStepProof), then chooses the code form or the enrolment form, and keeps, or mints,
 //     the ceremony's enrolment key; the handler renders the form.
@@ -30,6 +32,10 @@
 //     handler read from the form, stores the enrolment key as the user's authenticator when the
 //     user is enrolling, and records level 2 on the ceremony, or ends a sign-in whose enrolment can
 //     no longer be stored.
+//   - RecoveryCodesPrompt, GET /auth/recovery-codes, and RecoveryCodesContinuation, POST
+//     /auth/recovery-codes: both check first that the sign-in's level 1 proof still stands
+//     (checkStepProof); GET then takes the enrolment's recovery codes off the ceremony to show
+//     once, and POST moves the ceremony on to authentication_completed.
 //   - Completion, GET /auth/completed: decides on the user (decideBeforeBinding), binds the ceremony
 //     to a user session by reusing the browser's or creating one, or restarts it at level 1
 //     (decideCompletion), then sends it to the acceptance step when the user owes a legal document,

@@ -161,10 +161,8 @@ func TestGuideDocs_PromptLoginAsksForTheCodeAgain(t *testing.T) {
 		CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateLevel1PasswordCompleted,
 		Level1AuthCompleted: true, ClientID: "app", UserID: 1,
 	}, nil)
-	session := &record.UserSession{ID: 1, UserID: 1, ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd otp",
-		OTPConfigGeneration: 2, User: record.User{ID: 1, OTPEnabled: true, OTPConfigGeneration: 2}}
-	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "s").Return(session, nil)
-	database.On("UserSessionLoadUser", mock.Anything, mock.Anything, session).Return(nil)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 2}, nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").
 		Return(&record.Client{ID: 1, ClientIdentifier: "app", DefaultACRLevel: record.ACRLevel2Mandatory}, nil)
 	ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil)

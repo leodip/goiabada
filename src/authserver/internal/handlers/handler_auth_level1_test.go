@@ -221,7 +221,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		authContext := &ceremony.AuthContext{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
+			AuthState:  ceremony.AuthStateLevel1ExistingSession,
 			ClientID:   "test-client",
 			UserID:     1,
 		}
@@ -237,7 +237,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			ACRLevel: record.ACRLevel1,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 
 		client := &record.Client{
 			ID:               1,
@@ -288,7 +288,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		authContext := &ceremony.AuthContext{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
+			AuthState:  ceremony.AuthStateLevel1ExistingSession,
 			ClientID:   "test-client",
 			UserID:     1,
 		}
@@ -296,7 +296,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		userSession := &record.UserSession{ID: 1, UserID: 1, ACRLevel: "urn:goiabada:pwd"}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "test-session").Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel1}, nil)
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
@@ -333,7 +333,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		authContext := &ceremony.AuthContext{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
+			AuthState:  ceremony.AuthStateLevel1ExistingSession,
 			ClientID:   "test-client",
 			UserID:     1,
 		}
@@ -349,7 +349,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			ACRLevel: record.ACRLevel1,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 
 		client := &record.Client{
 			ID:               1,
@@ -395,24 +395,15 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
+			Level1AuthCompleted: true,
+			ClientID:            "test-client",
+			UserID:              1,
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		sessionIdentifier := "test-session"
-		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
-		req = req.WithContext(ctx)
-
-		userSession := &record.UserSession{
-			ID:       1,
-			UserID:   1,
-			ACRLevel: record.ACRLevel1,
-		}
-		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 
 		client := &record.Client{
 			ID:               1,
@@ -420,8 +411,6 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			DefaultACRLevel:  record.ACRLevel1,
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-
-		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateAuthenticationCompleted
@@ -463,7 +452,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		authContext := &ceremony.AuthContext{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
+			AuthState:  ceremony.AuthStateLevel1ExistingSession,
 			ClientID:   "test-client",
 			UserID:     1,
 		}
@@ -473,17 +462,19 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
 		req = req.WithContext(ctx)
 
-		// UserSessionLoadUser is stubbed, so User is set here directly: the session answered
-		// against generation 0 and the user has since moved to 1.
+		// The session answered against generation 0 and the user has since moved to 1.
 		userSession := &record.UserSession{
 			ID:                  1,
 			UserID:              1,
 			ACRLevel:            record.ACRLevel2Optional,
 			OTPConfigGeneration: 0,
-			User:                record.User{ID: 1, OTPConfigGeneration: 1},
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
+			ID:                  1,
+			Enabled:             true,
+			OTPConfigGeneration: 1,
+		}, nil)
 
 		client := &record.Client{
 			ID:               1,
@@ -649,9 +640,8 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 				ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
 				req = req.WithContext(ctx)
 
-				// UserSessionLoadUser is stubbed, so User is set here directly. A moved counter
-				// is the session's snapshot sitting behind the user's, which is what the handler
-				// compares (#242).
+				// A moved counter is the session's snapshot sitting behind the user's, which is what
+				// the handler compares (#242).
 				userGeneration := int64(0)
 				if tt.otpConfigChanged {
 					userGeneration = 1
@@ -661,10 +651,14 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					UserID:              1,
 					ACRLevel:            tt.sessionACRLevel,
 					OTPConfigGeneration: 0,
-					User:                record.User{ID: 1, OTPEnabled: !tt.userHasNoAuthenticator, OTPConfigGeneration: userGeneration},
 				}
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-				database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
+					ID:                  1,
+					Enabled:             true,
+					OTPEnabled:          !tt.userHasNoAuthenticator,
+					OTPConfigGeneration: userGeneration,
+				}, nil)
 
 				client := &record.Client{
 					ID:               1,
@@ -747,18 +741,10 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 					req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "test-session"))
 
-					// The user's own session, at a level that would satisfy any target, with its
-					// two-factor settings unchanged: everything that used to let it count.
-					userSession := &record.UserSession{
-						ID:                  1,
-						UserID:              1,
-						ACRLevel:            sessionACRLevel,
-						AuthMethods:         "pwd otp",
-						OTPConfigGeneration: 3,
-						User:                record.User{ID: 1, OTPEnabled: true, OTPConfigGeneration: 3},
-					}
-					database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "test-session").Return(userSession, nil)
-					database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+					// The user's own session is in the browser, but a password-backed ceremony does
+					// not even load or ask about it.
+					database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+						Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}, nil)
 					database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 						Return(&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: targetACRLevel}, nil)
 
@@ -770,6 +756,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 					assert.Equal(t, http.StatusFound, rr.Code)
 					assert.Equal(t, testBaseURL+expectedRedirect+"?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+					database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
 					database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
 				})
 			}
@@ -848,10 +835,11 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 				rr := httptest.NewRecorder()
 
 				authContext := &ceremony.AuthContext{
-					CeremonyID: testCeremonyID,
-					AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
-					ClientID:   "test-client",
-					UserID:     2,
+					CeremonyID:          testCeremonyID,
+					AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
+					Level1AuthCompleted: true,
+					ClientID:            "test-client",
+					UserID:              2,
 				}
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -859,22 +847,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 				ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
 				req = req.WithContext(ctx)
 
-				// UserSessionLoadUser is stubbed, so User is set here directly. A moved counter
-				// is the session's snapshot sitting behind the user's, which is what the handler
-				// compares (#242).
-				userGeneration := int64(0)
-				if tt.otpConfigChanged {
-					userGeneration = 1
-				}
-				userSession := &record.UserSession{
-					ID:                  1,
-					UserID:              1,
-					ACRLevel:            tt.sessionACRLevel,
-					OTPConfigGeneration: 0,
-					User:                record.User{ID: 1, OTPConfigGeneration: userGeneration},
-				}
-				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
-				database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).Return(&record.User{ID: 2, Enabled: true}, nil)
 
 				client := &record.Client{
 					ID:               1,
@@ -882,8 +855,6 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					DefaultACRLevel:  tt.targetACRLevel,
 				}
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-
-				userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 
 				expectedAuthState := ceremony.AuthStateAuthenticationCompleted
 				if tt.expectedRedirect == "/auth/level2" {
@@ -898,8 +869,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 				assert.Equal(t, http.StatusFound, rr.Code)
 				assert.Equal(t, testBaseURL+tt.expectedRedirect+"?ceremony="+testCeremonyID, rr.Header().Get("Location"), tt.description)
-				assert.EqualValues(t, 0, userSession.OTPConfigGeneration,
-					"the other user's session must not be modified in memory either")
+				database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
 
 				pageRenderer.AssertExpectations(t)
@@ -922,6 +892,8 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		return &ceremony.AuthContext{
 			CeremonyID:               testCeremonyID,
 			AuthState:                state,
+			Level1AuthCompleted:      state == ceremony.AuthStateLevel1PasswordCompleted,
+			UserID:                   1,
 			ClientID:                 "test-client",
 			RedirectURI:              "https://legit.example/cb",
 			ResponseType:             "code",
@@ -934,8 +906,8 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 	// Both states the gate above admits. A parked error can only arrive on
 	// AuthStateLevel1PasswordCompleted today, because the existing-session shortcut is reached
 	// only with a valid session and that request was answered at /auth/authorize, but the delivery
-	// does not turn on which one it is and a later change to the shortcut must not silently strand
-	// a parked error.
+	// does not turn on which one it is once the sign-in's proof stands, so a later change to the
+	// shortcut must not silently strand a parked error.
 	for _, state := range []ceremony.AuthState{
 		ceremony.AuthStateLevel1PasswordCompleted,
 		ceremony.AuthStateLevel1ExistingSession,
@@ -960,6 +932,13 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(newParkedContext(state), nil)
+			if state == ceremony.AuthStateLevel1ExistingSession {
+				req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "sess-1"))
+				sess := &record.UserSession{ID: 1, SessionIdentifier: "sess-1", UserID: 1}
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sess-1").Return(sess, nil)
+				userSessionManager.On("HasValidUserSession", sess, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(true)
+			}
+			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 
 			// The clear goes first, and it has to reach the browser: ClearAuthContext persists the
 			// deletion through a Set-Cookie on w, and the answer commits the response, so a clear
@@ -1015,6 +994,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		parked.DeferredErrorCode = "invalid_request"
 		parked.DeferredErrorDescription = "The max_age parameter must be a non-negative integer."
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(parked, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
@@ -1053,6 +1033,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(
 			newParkedContext(ceremony.AuthStateLevel1PasswordCompleted), nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(assert.AnError)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
@@ -1104,6 +1085,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		authContext := newParkedContext(ceremony.AuthStateLevel1PasswordCompleted)
 		authContext.ResponseMode = "form_post"
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
@@ -1139,6 +1121,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(
 			newParkedContext(ceremony.AuthStateLevel1PasswordCompleted), nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client", CreatedViaDCR: true}, nil)
@@ -1177,17 +1160,16 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1PasswordCompleted,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
+			Level1AuthCompleted: true,
+			ClientID:            "test-client",
+			UserID:              1,
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sess-1").Return(nil, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel1}, nil)
-		userSessionManager.On("HasValidUserSession", mock.Anything, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(false)
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateAuthenticationCompleted
 		})).Return(nil)
@@ -1205,59 +1187,75 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 }
 
 // Each read /auth/level1completed makes before its decision answers 500 when it fails, carrying the
-// read's own error, and stops there: no later read, no save, no redirect. The reads come in order,
-// the session, its user, then the client.
+// read's own error, and stops there: no later read, no save, no redirect. The reads come in order:
+// the session, the user, then the client.
 func TestHandleAuthLevel1CompletedGet_AFailedReadAnswers500AndSavesNothing(t *testing.T) {
 	readFailure := errors.New("read failed")
 	session := &record.UserSession{ID: 7, SessionIdentifier: "sess-1", UserID: 1}
 
 	for _, tc := range []struct {
 		name    string
-		arm     func(database *datamocks.Database)
+		arm     func(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager)
 		wantErr func(err error) bool
-		notRead func(t *testing.T, database *datamocks.Database)
+		notRead func(t *testing.T, database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager)
 	}{
 		{
 			name: "the session",
-			arm: func(database *datamocks.Database) {
+			arm: func(database *datamocks.Database, _ *handlersmocks.UserSessionManager) {
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(nil, readFailure).Once()
 			},
 			wantErr: func(err error) bool { return errors.Is(err, readFailure) },
-			notRead: func(t *testing.T, database *datamocks.Database) {
-				database.AssertNotCalled(t, "UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything)
+			notRead: func(t *testing.T, database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
+				userSessionManager.AssertNotCalled(t, "HasValidUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 			},
 		},
 		{
-			name: "the session's user",
-			arm: func(database *datamocks.Database) {
+			name: "the user",
+			arm: func(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(session, nil).Once()
-				database.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), session).Return(readFailure).Once()
+				userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(true).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, readFailure).Once()
 			},
 			wantErr: func(err error) bool { return errors.Is(err, readFailure) },
-			notRead: func(t *testing.T, database *datamocks.Database) {
+			notRead: func(t *testing.T, database *datamocks.Database, _ *handlersmocks.UserSessionManager) {
+				database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
+			},
+		},
+		{
+			name: "a user not found",
+			arm: func(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(session, nil).Once()
+				userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(true).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, nil).Once()
+			},
+			wantErr: func(err error) bool { return err.Error() == "user not found" },
+			notRead: func(t *testing.T, database *datamocks.Database, _ *handlersmocks.UserSessionManager) {
 				database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 			},
 		},
 		{
 			name: "the client",
-			arm: func(database *datamocks.Database) {
+			arm: func(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(session, nil).Once()
-				database.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), session).Return(nil).Once()
+				userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(true).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil).Once()
 				database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(nil, readFailure).Once()
 			},
 			wantErr: func(err error) bool { return errors.Is(err, readFailure) },
-			notRead: func(t *testing.T, database *datamocks.Database) {},
+			notRead: func(t *testing.T, _ *datamocks.Database, _ *handlersmocks.UserSessionManager) {},
 		},
 		{
 			name: "a client not found",
-			arm: func(database *datamocks.Database) {
+			arm: func(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(session, nil).Once()
-				database.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), session).Return(nil).Once()
+				userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.Anything).Return(true).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil).Once()
 				database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(nil, nil).Once()
 			},
 			wantErr: func(err error) bool { return err.Error() == "client test-client not found" },
-			notRead: func(t *testing.T, database *datamocks.Database) {},
+			notRead: func(t *testing.T, _ *datamocks.Database, _ *handlersmocks.UserSessionManager) {},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1282,15 +1280,15 @@ func TestHandleAuthLevel1CompletedGet_AFailedReadAnswers500AndSavesNothing(t *te
 				ClientID:   "test-client",
 				UserID:     1,
 			}, nil)
-			tc.arm(database)
+			tc.arm(database, userSessionManager)
 			pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(tc.wantErr)).Return().Once()
 
 			handler.ServeHTTP(rr, req)
 
 			pageRenderer.AssertExpectations(t)
 			database.AssertExpectations(t)
-			tc.notRead(t, database)
-			userSessionManager.AssertNotCalled(t, "HasValidUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			userSessionManager.AssertExpectations(t)
+			tc.notRead(t, database, userSessionManager)
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			assert.Empty(t, rr.Header().Get("Location"))
 		})

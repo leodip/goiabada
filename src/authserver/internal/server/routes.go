@@ -205,8 +205,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		// write is drawn in it too (#812).
 		steps := r.With(middleware.SignInPageClient(ceremonyStore))
 		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, ceremonyStore))
-		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel1Completion(s.database, userSessionManager)))
-		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, httpHelper, ceremonyStore, authflow.NewLevel2Selection(s.database)))
+		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger)))
+		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger)))
 		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens)))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)
@@ -220,8 +220,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		// The set of recovery codes an authenticator set up during this sign-in came with, shown once
 		// after the accepted setup code, and the Continue that goes on to /auth/completed (#257
 		// decision 14). It checks no credential, so neither method is behind a limiter.
-		steps.Get("/recovery-codes", handlers.HandleAuthRecoveryCodesGet(ceremonyBoundary, httpHelper, ceremonyStore, authflow.NewRecoveryCodesPrompt(s.database)))
-		steps.Post("/recovery-codes", handlers.HandleAuthRecoveryCodesPost(ceremonyBoundary, ceremonyStore))
+		steps.Get("/recovery-codes", handlers.HandleAuthRecoveryCodesGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewRecoveryCodesPrompt(s.database, userSessionManager, auditLogger)))
+		steps.Post("/recovery-codes", handlers.HandleAuthRecoveryCodesPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewRecoveryCodesContinuation(s.database, userSessionManager, auditLogger)))
 		legalAcceptance := authflow.NewLegalAcceptance(s.database, permissionChecker, auditLogger, legalDocuments)
 		steps.Get("/legal-acceptance", handlers.HandleLegalAcceptanceGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, legalAcceptance))
 		steps.Post("/legal-acceptance", handlers.HandleLegalAcceptancePost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, legalAcceptance))

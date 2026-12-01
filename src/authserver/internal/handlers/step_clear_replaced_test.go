@@ -99,6 +99,8 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 	ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
 		CeremonyID:               testCeremonyID,
 		AuthState:                ceremony.AuthStateLevel1PasswordCompleted,
+		Level1AuthCompleted:      true,
+		UserID:                   1,
 		ClientID:                 "test-client",
 		RedirectURI:              "https://legit.example/cb",
 		ResponseType:             "code",
@@ -106,6 +108,8 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 		DeferredErrorCode:        "invalid_scope",
 		DeferredErrorDescription: "Invalid scope format: 'bogus'.",
 	}, nil)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
+		&record.User{ID: 1, Enabled: true}, nil).Once()
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 		&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil).Once()
 	expectStepClearReplaced(t, ceremonyStore, pageRenderer, rr, req)

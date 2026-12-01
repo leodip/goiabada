@@ -92,7 +92,7 @@ type authLevel1CompletedGetDeps struct {
 func buildAuthLevel1CompletedGet(d authLevel1CompletedGetDeps) http.HandlerFunc {
 	return HandleAuthLevel1CompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Completion(d.database, d.userSessionManager))
+		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger))
 }
 
 type authPwdGetDeps struct {
@@ -123,15 +123,18 @@ func buildAuthPwdPost(d authPwdPostDeps) http.HandlerFunc {
 }
 
 type authLevel2GetDeps struct {
-	pageRenderer  PageRenderer
-	ceremonyStore CeremonyStore
-	database      *datamocks.Database
-	auditLogger   AuditLogger
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
 }
 
 func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
 	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.pageRenderer, d.ceremonyStore, authflow.NewLevel2Selection(d.database))
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore, authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger))
 }
 
 type authOTPGetDeps struct {
@@ -173,26 +176,33 @@ func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
 }
 
 type authRecoveryCodesGetDeps struct {
-	pageRenderer  PageRenderer
-	ceremonyStore CeremonyStore
-	database      *datamocks.Database
-	auditLogger   AuditLogger
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
 }
 
 func buildAuthRecoveryCodesGet(d authRecoveryCodesGetDeps) http.HandlerFunc {
 	return HandleAuthRecoveryCodesGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodesPrompt(d.database))
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodesPrompt(d.database, d.userSessionManager, d.auditLogger))
 }
 
 type authRecoveryCodesPostDeps struct {
-	pageRenderer  PageRenderer
-	ceremonyStore CeremonyStore
-	auditLogger   AuditLogger
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
 }
 
 func buildAuthRecoveryCodesPost(d authRecoveryCodesPostDeps) http.HandlerFunc {
 	return HandleAuthRecoveryCodesPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.ceremonyStore)
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodesContinuation(d.database, d.userSessionManager, d.auditLogger))
 }
 
 type authCompletedGetDeps struct {
