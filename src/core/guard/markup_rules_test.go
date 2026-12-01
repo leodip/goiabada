@@ -31,7 +31,7 @@ func markupDetails(src string) []string {
 		panic("the rule tests' stylesheet does not read")
 	}
 	var out []string
-	for _, f := range findMarkupProblems("template/t.html", src, mono) {
+	for _, f := range findMarkupProblems("template/t.html", src, mono, true) {
 		out = append(out, f.detail)
 	}
 	return out
@@ -338,9 +338,148 @@ func TestWellFormedTemplates_TheRuleTable(t *testing.T) {
 			`{{define "field"}}<input aria-label="X"{{if .error}} aria-describedby="e"{{end}}>{{end}}` +
 				`{{if .error}}<p id="e">E</p>{{end}}{{template "field" .form}}`,
 			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders`}},
-		{"a condition calling a function is its own",
-			`{{if eq .a "x"}}<p id="e">E</p>{{end}}<input aria-label="X"{{if eq .a "x"}} aria-describedby="e"{{end}}>`,
+		{"a condition calling an unknown function is its own",
+			`{{if customFn .a "x"}}<p id="e">E</p>{{end}}<input aria-label="X"{{if customFn .a "x"}} aria-describedby="e"{{end}}>`,
 			[]string{`line 1: aria-describedby names id "e", which is not declared wherever the reference renders`}},
+		{"a field naming its message under the same refused-field test",
+			`<input id="name" aria-label="Name"{{if .error}}{{if eq .errorField "name"}} aria-invalid="true" aria-describedby="name-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "name"}}<p class="field-error" id="name-error">{{.error}}</p>{{end}}{{end}}`, nil},
+		{"a field naming its message under and of error and refused-field test",
+			`<input id="name" aria-label="Name"{{if and .error (eq .errorField "name")}} aria-invalid="true" aria-describedby="name-error"{{end}}>` +
+				`{{if and .error (eq .errorField "name")}}<p class="field-error" id="name-error">{{.error}}</p>{{end}}`, nil},
+		{"a field naming its message with printf in a range",
+			`{{range $i, $link := .links}}{{$prefix := printf "footerLinks-%d-" $i}}` +
+				`<input id="footerLinks-{{$i}}-label" aria-label="Label"{{if $.error}}{{if eq $.errorField (printf "%slabel" $prefix)}} aria-invalid="true" aria-describedby="footerLinks-{{$i}}-label-error"{{end}}{{end}}>` +
+				`{{if $.error}}{{if eq $.errorField (printf "%slabel" $prefix)}}<p class="field-error" id="footerLinks-{{$i}}-label-error">{{$.error}}</p>{{end}}{{end}}{{end}}`, nil},
+		{"a reassigned variable in eq is not one condition",
+			`{{$x := "a"}}{{if eq .errorField $x}}<p class="field-error" id="e">E</p>{{end}}{{$x = "b"}}` +
+				`<input aria-label="X"{{if eq .errorField $x}} aria-describedby="e"{{end}}>`,
+			[]string{
+				`line 1: aria-describedby names id "e", which is not declared wherever the reference renders`,
+				`line 1: field-error "e" is not named by any control or group's aria-describedby in the same branch`,
+			}},
+		{"a notice and a message with one id under not errorField and eq errorField",
+			`{{if .error}}{{if not .errorField}}<div class="notice notice-danger" role="alert" id="email-error"><p>{{.error}}</p></div>{{end}}{{end}}` +
+				`<input id="email" aria-label="Email"{{if .error}}{{if eq .errorField "email"}} aria-invalid="true" aria-describedby="email-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "email"}}<p class="field-error" id="email-error">{{.error}}</p>{{end}}{{end}}`, nil},
+		{"a notice and a message with one id under eq empty and eq field",
+			`{{if .error}}{{if eq .errorField ""}}<div class="notice notice-danger" role="alert" id="email-error"><p>{{.error}}</p></div>{{end}}{{end}}` +
+				`<input id="email" aria-label="Email"{{if .error}}{{if eq .errorField "email"}} aria-invalid="true" aria-describedby="email-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "email"}}<p class="field-error" id="email-error">{{.error}}</p>{{end}}{{end}}`, nil},
+		{"a notice and a message with one id under else of errorField and eq field",
+			`{{if .error}}{{if .errorField}}{{else}}<div class="notice notice-danger" role="alert" id="otp-error"><p>{{.error}}</p></div>{{end}}{{end}}` +
+				`<input id="otp" aria-label="Code"{{if .error}}{{if eq .errorField "otp"}} aria-invalid="true" aria-describedby="otp-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "otp"}}<p class="field-error" id="otp-error">{{.error}}</p>{{end}}{{end}}`, nil},
+		{"a notice and a message with one id that can render together",
+			`{{if .error}}<div class="notice notice-danger" role="alert" id="email-error"><p>{{.error}}</p></div>{{end}}` +
+				`<input id="email" aria-label="Email"{{if .error}}{{if eq .errorField "email"}} aria-invalid="true" aria-describedby="email-error"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "email"}}<p class="field-error" id="email-error">{{.error}}</p>{{end}}{{end}}`,
+			[]string{
+				`line 1: id "email-error" is declared twice where both can render`,
+				`line 1: <input> is described by refusal notice "email-error": draw a field-error under the field instead`,
+			}},
+
+		// Field-error rules (#845 decisions 8, 11, 12, 15).
+		{"a refused field described by the refusal's notice",
+			`{{if .error}}<div class="notice notice-danger" role="alert" id="form-error"><p>{{.error}}</p></div>{{end}}` +
+				`<input id="a" aria-label="A"{{if .error}}{{if eq .errorField "a"}} aria-invalid="true" aria-describedby="form-error"{{end}}{{end}}>`,
+			[]string{
+				`line 1: <input> is described by refusal notice "form-error": draw a field-error under the field instead`,
+				`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`,
+			}},
+		{"a group described by the refusal's notice with nothing marked invalid",
+			`{{if .error}}<div class="notice notice-danger" role="alert" id="brand-error"><p>{{.error}}</p></div>{{end}}` +
+				`<fieldset{{if .error}}{{if eq .errorField "logo"}} aria-describedby="brand-error"{{end}}{{end}}><legend>Logo</legend><button type="button">Upload</button></fieldset>`,
+			[]string{`line 1: <fieldset> is described by refusal notice "brand-error": draw a field-error under the field instead`}},
+		{"a field marked for a refusal with no message describing it",
+			`<input id="a" aria-label="A"{{if .error}}{{if eq .errorField "a"}} aria-invalid="true"{{end}}{{end}}>`,
+			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
+		{"a field marked invalid described only by its help",
+			`<input id="a" aria-label="A" aria-describedby="aHint"{{if .error}} aria-invalid="true"{{end}}><p class="field-hint" id="aHint">Hint</p>`,
+			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
+		{"a field marked invalid described only by a hidden field-error",
+			`<input id="a" aria-label="A" aria-invalid="true" aria-describedby="a-error"><p class="field-error" id="a-error" hidden></p>`,
+			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
+		{"an upload slot drawing a field-error that its group does not name",
+			`<fieldset><legend>Logo</legend><button type="button">Upload</button>` +
+				`{{if .error}}{{if eq .errorField "logo"}}<p class="field-error" id="logo-error">{{.error}}</p>{{end}}{{end}}</fieldset>`,
+			[]string{`line 1: field-error "logo-error" is not named by any control or group's aria-describedby in the same branch`}},
+		{"a visible field-error without an id",
+			`<input id="a" aria-label="A"><p class="field-error">{{.error}}</p>`,
+			[]string{`line 1: field-error has no id for a control or group's aria-describedby to name`}},
+		{"an ordinary control inside a fieldset cannot rely on the fieldset's description",
+			`<fieldset{{if .error}} aria-describedby="g-error"{{end}}><legend>Group</legend>` +
+				`<input id="a" aria-label="A"{{if .error}} aria-invalid="true"{{end}}>` +
+				`{{if .error}}<p class="field-error" id="g-error">{{.error}}</p>{{end}}</fieldset>`,
+			[]string{`line 1: <input> is marked aria-invalid="true" without a field-error describing it in the same branch`}},
+		{"a group's options described through their group",
+			`<fieldset{{if .error}}{{if eq .errorField "mode"}} aria-describedby="mode-error"{{end}}{{end}}><legend>Mode</legend>` +
+				`<label><input type="radio" name="mode" value="a"{{if .error}}{{if eq .errorField "mode"}} aria-invalid="true"{{end}}{{end}}>A</label>` +
+				`<label><input type="radio" name="mode" value="b"{{if .error}}{{if eq .errorField "mode"}} aria-invalid="true"{{end}}{{end}}>B</label>` +
+				`{{if .error}}{{if eq .errorField "mode"}}<p class="field-error" id="mode-error">{{.error}}</p>{{end}}{{end}}</fieldset>`, nil},
+		{"an upload slot's group naming its message with nothing marked invalid",
+			`<fieldset aria-describedby="{{if .error}}{{if eq .errorField "logo"}}logo-error {{end}}{{end}}logoHint logoState"><legend id="logoLabel">Logo</legend>` +
+				`<p class="field-hint" id="logoHint">Hint</p><span class="field-hint" id="logoState">None</span><button type="button">Upload</button>` +
+				`{{if .error}}{{if eq .errorField "logo"}}<p class="field-error" id="logo-error">{{.error}}</p>{{end}}{{end}}</fieldset>`, nil},
+		{"a group with two refusable parts each drawing its message under its part",
+			`<fieldset aria-describedby="{{if .error}}{{if eq .errorField "bg"}}bg-error {{else if eq .errorField "fit"}}fit-error {{end}}{{end}}bgHint fitHint">` +
+				`<legend>Background</legend><p class="field-hint" id="bgHint">Img</p><button type="button">Upload</button>` +
+				`{{if .error}}{{if eq .errorField "bg"}}<p class="field-error" id="bg-error">{{.error}}</p>{{end}}{{end}}` +
+				`<p class="field-hint" id="fitHint">Fit</p>` +
+				`<label><input type="radio" name="fit" value="cover"{{if .error}}{{if eq .errorField "fit"}} aria-invalid="true"{{end}}{{end}}>Cover</label>` +
+				`{{if .error}}{{if eq .errorField "fit"}}<p class="field-error" id="fit-error">{{.error}}</p>{{end}}{{end}}</fieldset>`, nil},
+		{"a control described by a stored-data caution",
+			`{{if .problems}}<div class="notice notice-caution" id="problems"><p>Problem</p></div>{{end}}` +
+				`<input id="uri" aria-label="URI"{{if .problems}} aria-describedby="problems"{{end}}>`, nil},
+		{"a control marked invalid for stored data described by its caution and by a field-error on refusal",
+			`{{if .invalid}}<div class="notice notice-caution" id="problems"><p>Problem</p></div>{{end}}` +
+				`<input id="subject" aria-label="Subject"` +
+				`{{- if .error}} aria-describedby="{{if eq .errorField "subject"}}subject-error {{end}}subjectHint"{{if eq .errorField "subject"}} aria-invalid="true"{{end}}` +
+				`{{- else if .invalid}} aria-describedby="{{if index .problemIn "subject"}}problems {{end}}subjectHint"{{if index .problemIn "subject"}} aria-invalid="true"{{end}}` +
+				`{{- else}} aria-describedby="subjectHint"{{end}}>` +
+				`{{if .error}}{{if eq .errorField "subject"}}<p class="field-error" id="subject-error">{{.error}}</p>{{end}}{{end}}` +
+				`<p class="field-hint" id="subjectHint">Hint</p>`, nil},
+		{"a field's help under its control before its message",
+			`<div class="field"><label for="a">A</label>` +
+				`<input id="a" aria-describedby="{{if .error}}a-error {{end}}aHint"{{if .error}} aria-invalid="true"{{end}}>` +
+				`<p class="field-hint" id="aHint">Hint</p>` +
+				`{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}</div>`,
+			[]string{`line 1: field-hint "aHint" sits under <input> before field-error "a-error": put the message directly under the control, before the help`}},
+		{"an unreferenced field-hint inside a field under its control before its message",
+			`<div class="field"><label for="a">A</label>` +
+				`<input id="a"{{if .error}} aria-invalid="true" aria-describedby="a-error"{{end}}>` +
+				`<p class="field-hint">Hint</p>` +
+				`{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}</div>`,
+			[]string{`line 1: field-hint sits under <input> before field-error: put the message directly under the control, before the help`}},
+		{"a script field's help under its control before its hidden message outside the field",
+			`<div class="field"><label for="p">P</label><select id="p" aria-describedby="pHint p-error"><option>X</option></select>` +
+				`<p class="field-hint" id="pHint"></p></div><p class="field-error" id="p-error" hidden></p>`,
+			[]string{`line 1: field-hint "pHint" sits under <select> before field-error "p-error": put the message directly under the control, before the help`}},
+		{"a group's help under its options before its message",
+			`<fieldset aria-describedby="{{if .error}}mode-error {{end}}modeHint"><legend>Mode</legend>` +
+				`<label><input type="radio" name="mode" value="a"{{if .error}} aria-invalid="true"{{end}}>A</label>` +
+				`<p class="field-hint" id="modeHint">Hint</p>` +
+				`{{if .error}}<p class="field-error" id="mode-error">{{.error}}</p>{{end}}</fieldset>`,
+			[]string{`line 1: field-hint "modeHint" sits under <fieldset>'s controls before field-error "mode-error": put the message directly under the controls, before the help`}},
+		{"a field's message directly under its control before its help",
+			`<div class="field"><label for="a">A</label>` +
+				`<input id="a" aria-describedby="{{if .error}}a-error {{end}}aHint"{{if .error}} aria-invalid="true"{{end}}>` +
+				`{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}` +
+				`<p class="field-hint" id="aHint">Hint</p></div>`, nil},
+		{"help above a control with the message under it",
+			`<div class="field"><label for="css">CSS</label><p class="field-hint" id="cssHint">Hint</p>` +
+				`<textarea id="css" aria-describedby="{{if .error}}css-error {{end}}cssHint"{{if .error}} aria-invalid="true"{{end}}></textarea>` +
+				`{{if .error}}<p class="field-error" id="css-error">{{.error}}</p>{{end}}</div>`, nil},
+		{"shared instructions before several fields",
+			`<p class="field-hint" id="sharedHint">Shared</p>` +
+				`<div class="field"><label for="a">A</label><input id="a" aria-describedby="{{if .error}}{{if eq .errorField "a"}}a-error {{end}}{{end}}sharedHint"{{if .error}}{{if eq .errorField "a"}} aria-invalid="true"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "a"}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}{{end}}</div>` +
+				`<div class="field"><label for="b">B</label><input id="b" aria-describedby="{{if .error}}{{if eq .errorField "b"}}b-error {{end}}{{end}}sharedHint"{{if .error}}{{if eq .errorField "b"}} aria-invalid="true"{{end}}{{end}}>` +
+				`{{if .error}}{{if eq .errorField "b"}}<p class="field-error" id="b-error">{{.error}}</p>{{end}}{{end}}</div>`, nil},
+		{"the preview's picture stays outside the field-error rules",
+			`<div class="brand-sample" hidden inert aria-hidden="true">` +
+				`<div class="notice notice-danger" id="sample-error"><p>E</p></div>` +
+				`<span class="control" aria-invalid="true"></span></div>`, nil},
 		{"an h1 in opposite branches of two ifs on one condition", `{{if .x}}<h1>A</h1>{{end}}{{if .x}}{{else}}<h1>B</h1>{{end}}`, nil},
 		{"an id in the same branch of two ifs on one condition", `{{if .x}}<p id="a">x</p>{{end}}{{if .x}}<p id="a">y</p>{{end}}`,
 			[]string{`line 1: id "a" is declared twice where both can render`}},
@@ -589,7 +728,7 @@ func TestWellFormedTemplates_AMonospaceSelectorTheGuardCannotReadIsReported(t *t
 
 	report := Run(func(r Reporter) {
 		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"),
-			[]byte(monospaceSheet+".key:hover { font-family: var(--font-mono); }"))
+			[]byte(monospaceSheet+".key:hover { font-family: var(--font-mono); }"), nil)
 	})
 
 	require.True(t, report.Failed(), "a monospace rule the guard cannot read passed")
@@ -604,13 +743,13 @@ func TestWellFormedTemplates_AStylesheetDrawingNothingInMonospaceIsFatal(t *test
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: var(--font-sans); }`))
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: var(--font-sans); }`), nil)
 	})
 	require.True(t, report.Stopped, "a stylesheet drawing nothing in a monospace font leaves the rule checking nothing")
 	assert.Contains(t, report.Fatal, "main.css draws nothing in a monospace font")
 
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: monospace;`))
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: monospace;`), nil)
 	})
 	require.True(t, report.Stopped, "a stylesheet the guard cannot read must be fatal")
 	assert.Contains(t, report.Fatal, "reading main.css for what it draws in a monospace font")
@@ -633,7 +772,7 @@ func TestWellFormedTemplates_TheGuardFailsOnATreeThatBreaksARule(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet))
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
 	})
 
 	require.True(t, report.Failed(), "an unlabelled control passed the guard")
@@ -648,23 +787,72 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet))
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
 	})
 
 	assert.False(t, report.Failed(), "a clean tree failed the guard: %s", report.Text())
 }
 
+// The auth server's cards keep their top notice and stay outside the field-error rules by passing
+// nil; enabling FieldErrorRules holds the same markup to them. Pending lists templates not yet
+// converted, and fails if a listed entry does not exist, is listed twice, or breaks no field-error
+// rule.
+func TestWellFormedTemplates_FieldErrorRulesScopeAndPendingList(t *testing.T) {
+	authCard := `{{define "title"}}Sign in{{end}}` +
+		`{{define "body"}}<main><h1>Sign in</h1><form>` +
+		`{{if .error}}<div class="notice notice-danger" role="alert" id="pwd-error"><p>{{.error}}</p></div>{{end}}` +
+		`<label for="email">Email</label><input id="email" type="email" dir="ltr"` +
+		`{{if .error}} aria-invalid="true" aria-describedby="pwd-error"{{end}}></form></main>{{end}}`
+	cleanPage := `{{define "title"}}Clean{{end}}` +
+		`{{define "body"}}<main><h1>Clean</h1><form><label for="a">A</label>` +
+		`<input id="a"{{if .error}} aria-invalid="true" aria-describedby="a-error"{{end}}>` +
+		`{{if .error}}<p class="field-error" id="a-error">{{.error}}</p>{{end}}</form></main>{{end}}`
+	fsys := fstest.MapFS{
+		"template/layouts/base.html": {Data: []byte(servedLayout)},
+		"template/card.html":         {Data: []byte(authCard)},
+		"template/clean.html":        {Data: []byte(cleanPage)},
+	}
+	handlers := handlerSource("card.html", "clean.html")
+
+	report := Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), nil)
+	})
+	assert.False(t, report.Failed(), "the auth server's card should pass when field-error rules are off: %s", report.Text())
+
+	report = Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{})
+	})
+	require.True(t, report.Failed(), "a console template on the old notice pattern must fail when field-error rules are on")
+	assert.Contains(t, report.Text(), `template/card.html: line 1: <input> is described by refusal notice "pwd-error"`)
+	assert.NotContains(t, report.Text(), "template/clean.html")
+
+	report = Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{Pending: []string{"card.html"}})
+	})
+	assert.False(t, report.Failed(), "a pending template still on the old pattern should pass while listed: %s", report.Text())
+
+	report = Run(func(r Reporter) {
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{
+			Pending: []string{"card.html", "card.html", "clean.html", "gone.html"},
+		})
+	})
+	require.True(t, report.Failed(), "duplicate, already-clean and missing pending entries must fail")
+	assert.Contains(t, report.Text(), "template/card.html: listed twice as pending field-error conversion")
+	assert.Contains(t, report.Text(), "template/clean.html: listed as pending field-error conversion, and breaks no field-error rule; remove it from the list")
+	assert.Contains(t, report.Text(), "template/gone.html: listed as pending field-error conversion, and no such template exists; remove it from the list")
+}
+
 func TestWellFormedTemplates_AWalkThatReachesNothingIsFatal(t *testing.T) {
 	empty := fstest.MapFS{"template/readme.txt": {Data: []byte("no pages here")}}
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), []byte(monospaceSheet))
+		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
 	})
 	require.True(t, report.Stopped, "an empty walk must be fatal rather than a pass")
 	assert.Contains(t, report.Fatal, "walked no .html files under template")
 
 	unserved := fstest.MapFS{"template/emails/a.html": {Data: []byte(`<p>x</p>`)}}
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, unserved, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, []byte(monospaceSheet))
+		assertWellFormedTemplates(r, unserved, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, []byte(monospaceSheet), nil)
 	})
 	require.True(t, report.Stopped, "handlers naming no page leave every page unread as served, and must be fatal")
 	assert.Contains(t, report.Fatal, "found no RenderTemplate call naming a layout and a page")

@@ -30,8 +30,11 @@ import (
 // as it is served. Every fact is kept per branch: an attribute, a value or a name written in one
 // branch alone is not taken as written in the other, a label shown in one branch labels no control
 // outside it, and two <h1> or two ids in branches that never render together do not collide. Two
-// {{if}} on the same field, such as .error, read from the same dot in the same call, take the same
-// branch, so a field's aria-describedby under one names a notice declared under the other.
+// {{if}} on the same pure condition, such as .error, eq .errorField "name", or
+// and .error (eq .errorField "name"), read from the same dot in the same call with no variable
+// between them reassigned, take the same branch, so a field's aria-describedby under one names a
+// message declared under the other, and mutually exclusive tests on one field, such as
+// not .errorField and eq .errorField "email", never collide.
 //
 // Markup:
 //   - every element is closed explicitly and in order, a void element never is, and none is closed
@@ -68,15 +71,28 @@ import (
 //     its element or its classes, states its direction: it writes dir in every branch, or holds its
 //     text only inside elements that do, as a cell holding its value in a <bdi dir="ltr"> stays
 //     aligned with the page. A monospace selector the guard cannot read is reported.
-func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte) {
+//
+// Field errors (#845 decisions 8, 11, 12 and 15), when fieldErrors is non-nil (console templates;
+// the auth server's cards pass nil, and inert aria-hidden illustrations such as the brand preview
+// stay outside them):
+//   - no control or group is described by a refusal's notice (notice-danger); a caution about
+//     stored data (notice-caution) may describe one;
+//   - nothing is marked aria-invalid="true" without a visible field-error (or, for a stored-data
+//     warning, a notice-caution) describing it in the same branch, accepting an enclosing group's
+//     description for its invalid radio or checkbox options, and every visible field-error is named
+//     by some control or group's aria-describedby in the same branch, which checks an upload slot's
+//     group with nothing marked invalid;
+//   - no field-hint sitting under a control (or under a group's controls) comes before its
+//     field-error; help above a control and instructions shared by several fields are allowed.
+func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte, fieldErrors *FieldErrorRules) {
 	t.Helper()
 
-	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css)
+	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css, fieldErrors)
 }
 
 // assertWellFormedTemplates is the reporting half, failing through a Reporter so a rule test can
 // drive it against fixture trees. See Reporter in guard.go.
-func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte) {
+func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte, fieldErrors *FieldErrorRules) {
 	r.Helper()
 
 	mono, unread, err := monospaceOf(css)
@@ -115,11 +131,41 @@ func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.
 
 	set := newTemplateSet(root, files, bindings)
 	set.monospace = mono
+	var pendingOrder []string
+	if fieldErrors != nil {
+		set.fieldErrors = true
+		set.pending = map[string]bool{}
+		set.pendingBroken = map[string]bool{}
+		for _, entry := range fieldErrors.Pending {
+			if set.pending[entry] {
+				r.Errorf("%s: listed twice as pending field-error conversion", fullTemplatePath(root, entry))
+				continue
+			}
+			set.pending[entry] = true
+			pendingOrder = append(pendingOrder, entry)
+		}
+	}
 	for _, path := range set.order {
 		for _, f := range set.problems(path) {
 			r.Errorf("%s: %s", f.path, f.detail)
 		}
 	}
+	for _, entry := range pendingOrder {
+		full := fullTemplatePath(root, entry)
+		switch {
+		case set.files[full] == nil:
+			r.Errorf("%s: listed as pending field-error conversion, and no such template exists; remove it from the list", full)
+		case !set.pendingBroken[entry]:
+			r.Errorf("%s: listed as pending field-error conversion, and breaks no field-error rule; remove it from the list", full)
+		}
+	}
+}
+
+func fullTemplatePath(root, rel string) string {
+	if root == "" {
+		return rel
+	}
+	return root + "/" + rel
 }
 
 // renderMethods are the renderer's two methods and where each takes its layout; the page follows.
@@ -302,10 +348,12 @@ func stringLiteral(lit *ast.BasicLit) (string, bool) {
 }
 
 // findMarkupProblems checks one template file on its own, as a rule test reads it: each tree's
-// structure and the rules about a page, but no <h1> owed, with mono as what is monospace.
-func findMarkupProblems(path, content string, mono monospace) []templateFinding {
+// structure and the rules about a page, but no <h1> owed, with mono as what is monospace and
+// fieldErrors enabling the console's three field-error rules.
+func findMarkupProblems(path, content string, mono monospace, fieldErrors bool) []templateFinding {
 	set := newTemplateSet("", map[string]string{path: content}, nil)
 	set.monospace = mono
+	set.fieldErrors = fieldErrors
 	f := set.files[path]
 	if f.err != nil {
 		return []templateFinding{{path: path, detail: "does not parse: " + f.err.Error()}}
@@ -338,6 +386,12 @@ type templateSet struct {
 	bindings map[string][]string
 	// monospace is what the stylesheet draws in a monospace font, which the direction rules read.
 	monospace monospace
+	// fieldErrors enables the console's three field-error rules (#845 decision 8); pending names
+	// page paths under root still exempted from them, and pendingBroken records each one that
+	// still breaks a field-error rule.
+	fieldErrors   bool
+	pending       map[string]bool
+	pendingBroken map[string]bool
 }
 
 func newTemplateSet(root string, contents map[string]string, bindings map[string][]string) *templateSet {
@@ -543,13 +597,72 @@ const hole = "null"
 // per combination of branches inside it. A text with more is reported rather than read in part.
 const maxAlternatives = 32
 
+type stepKind uint8
+
+const (
+	stepOpaque stepKind = iota // arbitrary {{if}}, {{with}} or {{range}}
+	stepTruthy                 // truthiness of subject (branch 0 = truthy, branch 1 = falsy)
+	stepEq                     // equality of subject with literal (branch 0 = equal, branch 1 = not equal)
+)
+
 // markupStep is one branch taken: the branching node, by its tree and position, and which of its
-// lists, the body (0) or the else (1). An {{if}} on the same condition as one before it, read from
-// the same dot in the same call, is keyed by that first one's position: the two take the same list.
+// lists, the body (0) or the else (1). An {{if}} on the same pure condition as one before it, read
+// from the same dot in the same call with no variable between them reassigned, is keyed by that
+// first one's position: the two take the same list. When the condition tests a field's truthiness
+// or compares a field to a string literal, kind, subject and literal record that fact so mutually
+// exclusive branches on the same field (such as {{if not .errorField}} and
+// {{if eq .errorField "email"}}) are read as never rendering together.
 type markupStep struct {
-	tree   string
-	pos    int
-	branch int
+	tree    string
+	pos     int
+	branch  int
+	kind    stepKind
+	subject string
+	literal string
+}
+
+// stepImplies reports whether a branch where have holds is also one where need holds.
+func stepImplies(have, need markupStep) bool {
+	if have == need {
+		return true
+	}
+	if have.subject == "" || have.subject != need.subject {
+		return false
+	}
+	switch {
+	case need.kind == stepTruthy && need.branch == 0 && have.kind == stepEq && have.branch == 0 && have.literal != "":
+		return true
+	case need.kind == stepTruthy && need.branch == 1 && have.kind == stepEq && have.branch == 0 && have.literal == "":
+		return true
+	case need.kind == stepEq && need.branch == 1 && have.kind == stepEq && have.branch == 0 && have.literal != need.literal:
+		return true
+	case need.kind == stepEq && need.branch == 1 && need.literal != "" && have.kind == stepTruthy && have.branch == 1:
+		return true
+	}
+	return false
+}
+
+// stepsContradict reports whether a and b can never hold together.
+func stepsContradict(a, b markupStep) bool {
+	if a.tree == b.tree && a.pos == b.pos && a.branch != b.branch {
+		return true
+	}
+	if a.subject == "" || a.subject != b.subject {
+		return false
+	}
+	switch {
+	case a.kind == stepEq && a.branch == 0 && b.kind == stepEq && b.branch == 0 && a.literal != b.literal:
+		return true
+	case a.kind == stepEq && a.branch == 0 && a.literal != "" && b.kind == stepTruthy && b.branch == 1:
+		return true
+	case b.kind == stepEq && b.branch == 0 && b.literal != "" && a.kind == stepTruthy && a.branch == 1:
+		return true
+	case a.kind == stepEq && a.branch == 0 && a.literal == "" && b.kind == stepTruthy && b.branch == 0:
+		return true
+	case b.kind == stepEq && b.branch == 0 && b.literal == "" && a.kind == stepTruthy && a.branch == 0:
+		return true
+	}
+	return false
 }
 
 // markupPath is the branches taken to reach a fact. Each step is a condition the fact needs, so the
@@ -569,17 +682,17 @@ func (p markupPath) holdsWherever(q markupPath) bool {
 
 func (p markupPath) takes(step markupStep) bool {
 	for _, s := range p {
-		if s == step {
+		if stepImplies(s, step) {
 			return true
 		}
 	}
 	return false
 }
 
-// decides reports whether p takes either list of the node step names.
+// decides reports whether p takes or rules out the condition step names.
 func (p markupPath) decides(step markupStep) bool {
 	for _, s := range p {
-		if s.tree == step.tree && s.pos == step.pos {
+		if (s.tree == step.tree && s.pos == step.pos) || stepImplies(s, step) || stepsContradict(s, step) {
 			return true
 		}
 	}
@@ -614,6 +727,9 @@ func covers(paths []markupPath, p markupPath) bool {
 	for branch := 0; branch < 2; branch++ {
 		step := *split
 		step.branch = branch
+		if p.excludes(markupPath{step}) {
+			continue
+		}
 		if !covers(paths, append(append(markupPath{}, p...), step)) {
 			return false
 		}
@@ -621,12 +737,11 @@ func covers(paths []markupPath, p markupPath) bool {
 	return true
 }
 
-// excludes reports whether facts on p and q never render together: they take different lists of
-// one branching node.
+// excludes reports whether facts on p and q never render together: they take conflicting branches.
 func (p markupPath) excludes(q markupPath) bool {
 	for _, a := range p {
 		for _, b := range q {
-			if a.tree == b.tree && a.pos == b.pos && a.branch != b.branch {
+			if stepsContradict(a, b) {
 				return true
 			}
 		}
@@ -725,15 +840,18 @@ func (t *markupTag) every(name string, ok func(string) bool) bool {
 }
 
 type openElement struct {
-	name    string
-	where   markupWhere
-	foreign bool
-	named   bool // it holds text, an action or a named image, or carries a name of its own
-	script  string
-	stated  bool // it writes dir in every branch
-	mono    bool // it is monospace and writes no dir, so its text is owed to elements that do
-	held    bool // a monospace element holds text inside an element stating its direction
-	bare    bool // a monospace element holds text outside one, which is reported
+	name        string
+	where       markupWhere
+	foreign     bool
+	named       bool // it holds text, an action or a named image, or carries a name of its own
+	script      string
+	stated      bool // it writes dir in every branch
+	mono        bool // it is monospace and writes no dir, so its text is owed to elements that do
+	held        bool // a monospace element holds text inside an element stating its direction
+	bare        bool // a monospace element holds text outside one, which is reported
+	inertHidden bool // it or an ancestor carries inert and aria-hidden="true" (such as the brand preview)
+	groupIdx    int  // index into w.fe.groups, or -1
+	fieldIdx    int  // index into w.fe.fields, or -1
 }
 
 type markupState struct {
@@ -747,6 +865,9 @@ type markupState struct {
 	// scope names the dot: the {{with}} and {{range}} bodies the state is inside, each of which
 	// rebinds it.
 	scope string
+	// vars tracks each template variable's current assignment version, so a condition naming a
+	// variable before and after a reassignment is not taken as one branch.
+	vars map[string]int
 	// headings holds the levels the last heading may have had, bit 0 for none yet, one bit per level
 	// a branch may have left.
 	headings uint8
@@ -757,6 +878,12 @@ func (s *markupState) clone() *markupState {
 	n.stack = append(n.stack, s.stack...)
 	n.raw = append(n.raw, s.raw...)
 	n.path = append(n.path, s.path...)
+	if len(s.vars) > 0 {
+		n.vars = make(map[string]int, len(s.vars))
+		for k, v := range s.vars {
+			n.vars[k] = v
+		}
+	}
 	return n
 }
 
@@ -866,6 +993,12 @@ type markupWalk struct {
 	h1       []markupFact
 	// conditions keys each {{if}} condition sameBranch reads to the first {{if}} on it.
 	conditions map[string]int
+	// varSeq hands out distinct versions as template variables are declared or reassigned.
+	varSeq int
+	// seq numbers opened elements in walk order for field-error ordering checks.
+	seq int
+	// fe collects facts for the console's three field-error rules when enabled on a page reading.
+	fe *fieldErrorWalk
 	// onElement, when set, sees every element the reading opens, as AssertClassesAreDrawn reads them.
 	onElement func(t *markupTag)
 }
@@ -880,7 +1013,11 @@ type markupFrame struct {
 }
 
 func newMarkupWalk(set *templateSet, trees map[string]*parse.Tree, kind readingKind) *markupWalk {
-	return &markupWalk{set: set, trees: trees, kind: kind, conditions: map[string]int{}}
+	w := &markupWalk{set: set, trees: trees, kind: kind, conditions: map[string]int{}}
+	if set != nil && set.fieldErrors && kind != fileReading {
+		w.fe = &fieldErrorWalk{}
+	}
+	return w
 }
 
 // pageRules reports whether the reading holds the rules about a whole page.
@@ -929,6 +1066,7 @@ func (w *markupWalk) walkNode(s *markupState, node parse.Node) {
 		w.text(s, string(n.Text), int(n.Pos))
 	case *parse.ActionNode:
 		w.rootBinding(n.Pipe)
+		w.recordVars(s, n.Pipe)
 		if n.Pipe != nil && (len(n.Pipe.Decl) > 0 || n.Pipe.IsAssign) {
 			return // a declaration or an assignment renders nothing
 		}
@@ -938,13 +1076,18 @@ func (w *markupWalk) walkNode(s *markupState, node parse.Node) {
 		w.call(s, n)
 	case *parse.IfNode:
 		w.rootBinding(n.Pipe)
-		w.branches(s, branching{pos: int(n.Pos), key: w.sameBranch(s, n)}, n.List, n.ElseList)
+		if c1, c2, ok := w.parseAndCondition(s, n.Pipe); ok {
+			w.walkAndIf(s, int(n.Pos), c1, c2, n.List, n.ElseList)
+			return
+		}
+		b := w.branchingForIf(s, n)
+		w.branches(s, b, n.List, n.ElseList)
 	case *parse.WithNode:
 		w.rootBinding(n.Pipe)
-		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true}, n.List, n.ElseList)
+		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true, decl: n.Pipe}, n.List, n.ElseList)
 	case *parse.RangeNode:
 		w.rootBinding(n.Pipe)
-		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true, isRange: true}, n.List, n.ElseList)
+		w.branches(s, branching{pos: int(n.Pos), key: int(n.Pos), rebinds: true, isRange: true, decl: n.Pipe}, n.List, n.ElseList)
 	case *parse.ListNode:
 		w.walkList(s, n)
 	}
@@ -976,9 +1119,12 @@ func (w *markupWalk) call(s *markupState, n *parse.TemplateNode) {
 	}
 	site := w.at(int(n.Pos))
 	via := fmt.Sprintf("%s line %d", site.file, site.line)
+	savedVars := s.vars
+	s.vars = nil
 	w.frames = append(w.frames, markupFrame{tree: called, file: w.set.files[called.ParseName], via: via, scope: s.scope})
 	w.walkList(s, called.Root)
 	w.frames = w.frames[:len(w.frames)-1]
+	s.vars = savedVars
 }
 
 // levelsLeft walks a {{range}} body from s, recording and reporting nothing, and returns the heading
@@ -986,20 +1132,63 @@ func (w *markupWalk) call(s *markupState, n *parse.TemplateNode) {
 // leaves no level the first could not.
 func (w *markupWalk) levelsLeft(s *markupState, body *parse.ListNode) uint8 {
 	probe := &markupWalk{set: w.set, trees: w.trees, kind: w.kind, frames: append([]markupFrame(nil), w.frames...),
-		conditions: w.conditions}
+		conditions: w.conditions, varSeq: w.varSeq}
 	end := s.clone()
 	probe.walkList(end, body)
 	return end.headings
 }
 
 // branching is one {{if}}, {{with}} or {{range}}: where it is, which node its lists are taken as
-// (its own position, or an earlier {{if}}'s on the same condition), whether its body rebinds dot, and
-// whether it is a {{range}}.
+// (its own position, or an earlier {{if}}'s on the same condition), whether its body rebinds dot,
+// whether it is a {{range}}, and any condition metadata or variable declaration it carries.
 type branching struct {
-	pos     int
-	key     int
-	rebinds bool
-	isRange bool
+	pos      int
+	key      int
+	kind     stepKind
+	subject  string
+	literal  string
+	invert   bool
+	rebinds  bool
+	isRange  bool
+	decl     *parse.PipeNode
+	declBoth bool
+}
+
+func (w *markupWalk) nextVar() int {
+	w.varSeq++
+	return w.varSeq
+}
+
+// recordVars bumps the version of every template variable declared or assigned in pipe or any
+// nested pipeline, so a condition naming a variable before and after an assignment is not read as
+// the same branch.
+func (w *markupWalk) recordVars(s *markupState, pipe *parse.PipeNode) {
+	if pipe == nil {
+		return
+	}
+	for _, v := range pipe.Decl {
+		if v.Ident[0] == "$" {
+			continue
+		}
+		if s.vars == nil {
+			s.vars = map[string]int{}
+		}
+		s.vars[v.Ident[0]] = w.nextVar()
+	}
+	for _, cmd := range pipe.Cmds {
+		for _, arg := range cmd.Args {
+			for {
+				chain, ok := arg.(*parse.ChainNode)
+				if !ok {
+					break
+				}
+				arg = chain.Node
+			}
+			if nested, ok := arg.(*parse.PipeNode); ok {
+				w.recordVars(s, nested)
+			}
+		}
+	}
 }
 
 // rootBinding reports a pipeline that declares or assigns $, itself or in a pipeline nested in its
@@ -1042,50 +1231,237 @@ func rebindingOf(pipe *parse.PipeNode) (int, bool) {
 	return 0, false
 }
 
-// sameBranch answers the node an {{if}} is keyed as: the first {{if}} of this reading on the same
-// condition, in the same call and read from the same dot, when the condition reads fields alone, such
-// as .error or $.error, which nothing between the two can change; otherwise the {{if}} itself. $ is
-// the dot the template was called with, since no template rebinds it (rootBinding), so .error read
-// from that dot and $.error read from anywhere in the call are one condition. So {{if .error}}
-// around a notice and {{if .error}} around the aria-describedby naming it are one branch, and the
-// reference is read as rendering only where the notice does.
-func (w *markupWalk) sameBranch(s *markupState, n *parse.IfNode) int {
-	cond, ok := fieldCondition(n.Pipe)
-	if !ok {
-		return int(n.Pos)
-	}
-	var key strings.Builder
-	for _, f := range w.frames {
-		key.WriteString(f.tree.ParseName + "\x00" + f.tree.Name + "\x00" + f.via + "\x00")
-	}
-	if root, isRoot := strings.CutPrefix(cond, "$"); isRoot {
-		cond = "." + strings.TrimPrefix(root, ".")
-	} else if s.scope != w.frames[len(w.frames)-1].scope {
-		key.WriteString(s.scope)
-	}
-	key.WriteString("\x00" + cond)
-	if first, seen := w.conditions[key.String()]; seen {
-		return first
-	}
-	w.conditions[key.String()] = int(n.Pos)
-	return int(n.Pos)
+// condAtom is one normalized pure condition an {{if}} tests: its lookup key in w.conditions, its
+// position in the template, whether its branch sense is inverted (not / ne), and optional stepKind,
+// subject and literal for mutual-exclusion and implication reasoning on one field.
+type condAtom struct {
+	key     string
+	pos     int
+	kind    stepKind
+	subject string
+	literal string
+	invert  bool
 }
 
-// fieldCondition answers the condition a pipeline reads when it is a field of dot or of $ and
-// nothing else: no function, no variable but $, no declaration.
-func fieldCondition(pipe *parse.PipeNode) (string, bool) {
-	if pipe == nil || len(pipe.Decl) > 0 || pipe.IsAssign || len(pipe.Cmds) != 1 || len(pipe.Cmds[0].Args) != 1 {
-		return "", false
+type exprInfo struct {
+	key     string
+	isField bool
+	isLit   bool
+	litVal  string
+}
+
+func (w *markupWalk) framePrefix() string {
+	var b strings.Builder
+	for _, f := range w.frames {
+		b.WriteString(f.tree.ParseName + "\x00" + f.tree.Name + "\x00" + f.via + "\x00")
 	}
-	switch arg := pipe.Cmds[0].Args[0].(type) {
+	return b.String()
+}
+
+// pureExpr normalizes an AST argument whose value cannot change between two evaluations in the
+// same call and dot scope: a field of dot or of $, a string/number/bool literal, a template
+// variable at its current assignment version, or a parenthesized call to printf or index of pure
+// arguments.
+func (w *markupWalk) pureExpr(s *markupState, node parse.Node) (exprInfo, bool) {
+	prefix := w.framePrefix()
+	switch a := node.(type) {
 	case *parse.FieldNode, *parse.DotNode:
-		return arg.String(), true
-	case *parse.VariableNode:
-		if arg.Ident[0] == "$" {
-			return arg.String(), true
+		var b strings.Builder
+		b.WriteString(prefix)
+		if s.scope != w.frames[len(w.frames)-1].scope {
+			b.WriteString(s.scope)
 		}
+		b.WriteString("\x00" + a.String())
+		return exprInfo{key: b.String(), isField: true}, true
+	case *parse.VariableNode:
+		if a.Ident[0] == "$" {
+			rest := strings.TrimPrefix(a.String(), "$")
+			cond := "." + strings.TrimPrefix(rest, ".")
+			return exprInfo{key: prefix + "\x00" + cond, isField: true}, true
+		}
+		name := a.Ident[0]
+		rest := strings.TrimPrefix(a.String(), name)
+		key := fmt.Sprintf("%s\x00var:%s@%d%s", prefix, name, s.vars[name], rest)
+		return exprInfo{key: key}, true
+	case *parse.StringNode:
+		return exprInfo{key: "str:" + strconv.Quote(a.Text), isLit: true, litVal: a.Text}, true
+	case *parse.NumberNode, *parse.BoolNode:
+		return exprInfo{key: "lit:" + a.String()}, true
+	case *parse.PipeNode:
+		if len(a.Decl) > 0 || a.IsAssign || len(a.Cmds) != 1 {
+			return exprInfo{}, false
+		}
+		return w.pureCmd(s, a.Cmds[0])
 	}
-	return "", false
+	return exprInfo{}, false
+}
+
+func (w *markupWalk) pureCmd(s *markupState, cmd *parse.CommandNode) (exprInfo, bool) {
+	if len(cmd.Args) == 1 {
+		return w.pureExpr(s, cmd.Args[0])
+	}
+	id, ok := cmd.Args[0].(*parse.IdentifierNode)
+	if !ok || (id.Ident != "printf" && id.Ident != "index") {
+		return exprInfo{}, false
+	}
+	parts := make([]string, 0, len(cmd.Args)-1)
+	for _, arg := range cmd.Args[1:] {
+		e, ok := w.pureExpr(s, arg)
+		if !ok {
+			return exprInfo{}, false
+		}
+		parts = append(parts, e.key)
+	}
+	return exprInfo{key: "call:" + id.Ident + "(" + strings.Join(parts, ",") + ")"}, true
+}
+
+// parseCondition reads a single pure condition from a pipeline or command argument: a field of dot
+// or $, not <cond>, eq/ne of pure expressions, or index of pure expressions.
+func (w *markupWalk) parseCondition(s *markupState, pipe *parse.PipeNode) (condAtom, bool) {
+	if pipe == nil || len(pipe.Decl) > 0 || pipe.IsAssign || len(pipe.Cmds) != 1 {
+		return condAtom{}, false
+	}
+	return w.parseCondCmd(s, pipe.Cmds[0], int(pipe.Pos))
+}
+
+func (w *markupWalk) parseCondArg(s *markupState, arg parse.Node) (condAtom, bool) {
+	if p, ok := arg.(*parse.PipeNode); ok {
+		return w.parseCondition(s, p)
+	}
+	e, ok := w.pureExpr(s, arg)
+	if !ok || !e.isField {
+		return condAtom{}, false
+	}
+	return condAtom{key: e.key, pos: int(arg.Position()), kind: stepTruthy, subject: e.key}, true
+}
+
+func (w *markupWalk) parseCondCmd(s *markupState, cmd *parse.CommandNode, pos int) (condAtom, bool) {
+	if len(cmd.Args) == 0 {
+		return condAtom{}, false
+	}
+	if len(cmd.Args) == 1 {
+		return w.parseCondArg(s, cmd.Args[0])
+	}
+	id, ok := cmd.Args[0].(*parse.IdentifierNode)
+	if !ok {
+		return condAtom{}, false
+	}
+	switch id.Ident {
+	case "not":
+		if len(cmd.Args) != 2 {
+			return condAtom{}, false
+		}
+		inner, ok := w.parseCondArg(s, cmd.Args[1])
+		if !ok {
+			return condAtom{}, false
+		}
+		inner.invert = !inner.invert
+		inner.pos = pos
+		return inner, true
+	case "eq", "ne":
+		if len(cmd.Args) < 3 {
+			return condAtom{}, false
+		}
+		if id.Ident == "ne" && len(cmd.Args) != 3 {
+			return condAtom{}, false
+		}
+		args := make([]exprInfo, 0, len(cmd.Args)-1)
+		for _, a := range cmd.Args[1:] {
+			e, ok := w.pureExpr(s, a)
+			if !ok {
+				return condAtom{}, false
+			}
+			args = append(args, e)
+		}
+		if len(args) == 2 {
+			lhs, rhs := args[0], args[1]
+			if rhs.isField && lhs.isLit {
+				lhs, rhs = rhs, lhs
+			}
+			if lhs.isField && rhs.isLit {
+				return condAtom{
+					key:     lhs.key + "\x00==" + rhs.key,
+					pos:     pos,
+					kind:    stepEq,
+					subject: lhs.key,
+					literal: rhs.litVal,
+					invert:  id.Ident == "ne",
+				}, true
+			}
+			return condAtom{
+				key:    "eq(" + lhs.key + "," + rhs.key + ")",
+				pos:    pos,
+				invert: id.Ident == "ne",
+			}, true
+		}
+		keys := make([]string, len(args))
+		for i, a := range args {
+			keys[i] = a.key
+		}
+		return condAtom{key: "eq(" + strings.Join(keys, ",") + ")", pos: pos}, true
+	case "index":
+		e, ok := w.pureCmd(s, cmd)
+		if !ok {
+			return condAtom{}, false
+		}
+		return condAtom{key: e.key, pos: pos}, true
+	}
+	return condAtom{}, false
+}
+
+// parseAndCondition splits a two-argument {{if and A B}} whose arguments are both pure conditions,
+// so {{if and .error (eq .errorField "name")}} produces the same branch steps as nested ifs.
+func (w *markupWalk) parseAndCondition(s *markupState, pipe *parse.PipeNode) (condAtom, condAtom, bool) {
+	if pipe == nil || len(pipe.Decl) > 0 || pipe.IsAssign || len(pipe.Cmds) != 1 {
+		return condAtom{}, condAtom{}, false
+	}
+	cmd := pipe.Cmds[0]
+	if len(cmd.Args) != 3 {
+		return condAtom{}, condAtom{}, false
+	}
+	id, ok := cmd.Args[0].(*parse.IdentifierNode)
+	if !ok || id.Ident != "and" {
+		return condAtom{}, condAtom{}, false
+	}
+	c1, ok1 := w.parseCondArg(s, cmd.Args[1])
+	c2, ok2 := w.parseCondArg(s, cmd.Args[2])
+	if !ok1 || !ok2 {
+		return condAtom{}, condAtom{}, false
+	}
+	return c1, c2, true
+}
+
+func (w *markupWalk) branchingForAtom(pos int, c condAtom) branching {
+	key, seen := w.conditions[c.key]
+	if !seen {
+		key = c.pos
+		w.conditions[c.key] = key
+	}
+	return branching{
+		pos:     pos,
+		key:     key,
+		kind:    c.kind,
+		subject: c.subject,
+		literal: c.literal,
+		invert:  c.invert,
+	}
+}
+
+func (w *markupWalk) branchingForIf(s *markupState, n *parse.IfNode) branching {
+	c, ok := w.parseCondition(s, n.Pipe)
+	if !ok {
+		return branching{pos: int(n.Pos), key: int(n.Pos), decl: n.Pipe, declBoth: true}
+	}
+	c.pos = int(n.Pos)
+	return w.branchingForAtom(int(n.Pos), c)
+}
+
+func (w *markupWalk) walkAndIf(s *markupState, pos int, c1, c2 condAtom, body, otherwise *parse.ListNode) {
+	b1 := w.branchingForAtom(pos, c1)
+	b2 := w.branchingForAtom(pos, c2)
+	w.branchesCustom(s, b1,
+		func(b *markupState) { w.branches(b, b2, body, otherwise) },
+		func(b *markupState) { w.walkList(b, otherwise) })
 }
 
 // branches walks each list of a branching node from the state before it, and requires each to end
@@ -1095,22 +1471,44 @@ func fieldCondition(pipe *parse.PipeNode) (string, bool) {
 // element, each branch's text as an alternative of its own. A {{range}} body starts from the levels
 // it may leave too, since it may run again.
 func (w *markupWalk) branches(s *markupState, node branching, body, otherwise *parse.ListNode) {
+	w.branchesCustom(s, node,
+		func(b *markupState) {
+			if node.isRange {
+				b.ranges++
+				b.headings |= w.levelsLeft(b, body)
+			}
+			w.walkList(b, body)
+		},
+		func(b *markupState) { w.walkList(b, otherwise) })
+}
+
+func (w *markupWalk) branchesCustom(s *markupState, node branching, walkBody, walkElse func(*markupState)) {
 	pos := node.pos
 	w.settle(s)
 	before := s.clone()
 	tree := w.frames[len(w.frames)-1].tree.ParseName
 	var ends []*markupState
-	for i, list := range []*parse.ListNode{body, otherwise} {
+	for i, walk := range []func(*markupState){walkBody, walkElse} {
 		b := before.clone()
-		b.path = append(b.path, markupStep{tree: tree, pos: node.key, branch: i})
+		branch := i
+		if node.invert {
+			branch = 1 - i
+		}
+		b.path = append(b.path, markupStep{
+			tree:    tree,
+			pos:     node.key,
+			branch:  branch,
+			kind:    node.kind,
+			subject: node.subject,
+			literal: node.literal,
+		})
 		if node.rebinds && i == 0 {
 			b.scope += "\x00" + tree + "@" + strconv.Itoa(pos)
 		}
-		if node.isRange && i == 0 {
-			b.ranges++
-			b.headings |= w.levelsLeft(b, list)
+		if node.decl != nil && (i == 0 || node.declBoth) {
+			w.recordVars(b, node.decl)
 		}
-		w.walkList(b, list)
+		walk(b)
 		w.settle(b)
 		ends = append(ends, b)
 	}
@@ -1124,6 +1522,17 @@ func (w *markupWalk) branches(s *markupState, node branching, body, otherwise *p
 	}
 	if !shaped {
 		return
+	}
+
+	for _, b := range ends {
+		for name, ver := range b.vars {
+			if before.vars[name] != ver {
+				if s.vars == nil {
+					s.vars = map[string]int{}
+				}
+				s.vars[name] = w.nextVar()
+			}
+		}
 	}
 
 	for i := range s.stack {
@@ -1584,7 +1993,7 @@ func (w *markupWalk) startElement(s *markupState, t *markupTag, foreign bool) {
 		if t.selfClose {
 			return
 		}
-		s.stack = append(s.stack, openElement{name: name, where: where, foreign: true})
+		s.stack = append(s.stack, openElement{name: name, where: where, foreign: true, inertHidden: s.isInertHidden(), groupIdx: -1, fieldIdx: -1})
 		return
 	}
 
@@ -1682,8 +2091,9 @@ func (w *markupWalk) startElement(s *markupState, t *markupTag, foreign bool) {
 		}
 	}
 
-	el := openElement{name: name, where: where, named: named}
+	el := openElement{name: name, where: where, named: named, inertHidden: s.isInertHidden(), groupIdx: -1, fieldIdx: -1}
 	w.directionRules(t, &el)
+	w.recordFieldErrorElement(s, t, &el)
 	if voidElements[name] {
 		return
 	}
@@ -1784,6 +2194,7 @@ func (w *markupWalk) closeElement(s *markupState, t *markupTag) {
 	}
 	el := s.stack[at]
 	s.stack = s.stack[:at]
+	w.closeFieldErrorElement(&el)
 	if el.named {
 		s.markName()
 	}
@@ -1851,6 +2262,7 @@ func (w *markupWalk) finish(s *markupState) {
 		w.found = append(w.found, markupFinding{file: w.pageFile, line: 1,
 			message: "the page has no <h1> on every branch", context: pageSuffix(w.page)})
 	}
+	w.checkFieldErrors()
 }
 
 func pageSuffix(page string) string {
