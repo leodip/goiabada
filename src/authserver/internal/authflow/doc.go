@@ -40,16 +40,20 @@
 //     to a user session by reusing the browser's or creating one, or restarts it at level 1
 //     (decideCompletion), then sends it to the acceptance step when the user owes a legal document,
 //     or to consent or to issuance (decideAfterBinding).
-//   - LegalAcceptance, GET and POST /auth/legal-acceptance (#622): lists the must-accept legal
-//     documents the user owes for the client (Prompt), and records the versions shown or ends the
-//     sign-in with access_denied (Submit). Once nothing is owed it decides consent or issuance as
-//     Completion does (routeBoundCeremony).
-//   - ConsentPrompt, GET /auth/consent: shows the consent screen (consentScreenOwed), handing its
-//     data to the handler to render, or moves a ceremony whose scope is already consented on to
-//     issuance.
-//   - ConsentSubmission, POST /auth/consent: reads the user's answer from the submitted body, weighs
-//     the ticked scopes against the permissions the user holds now (decideConsentSubmission), and
-//     records the consent (userconsent.Record) or refuses with access_denied.
+//   - LegalAcceptance, GET and POST /auth/legal-acceptance (#622): both check first that the
+//     sign-in's bound session (without max_age) and credential still stand (checkBoundStepProof,
+//     Decline included), then list the must-accept legal documents the user owes for the client
+//     (Prompt), and record the versions shown or end the sign-in with access_denied (Submit). Once
+//     nothing is owed it decides consent or issuance as Completion does (routeBoundCeremony).
+//   - ConsentPrompt, GET /auth/consent: checks first that the sign-in's bound session (without
+//     max_age) and credential still stand (checkBoundStepProof), then shows the consent screen
+//     (consentScreenOwed), handing its data to the handler to render, or moves a ceremony whose
+//     scope is already consented on to issuance.
+//   - ConsentSubmission, POST /auth/consent: checks first that the sign-in's bound session
+//     (without max_age) and credential still stand (checkBoundStepProof, Cancel included), then
+//     reads the user's answer from the submitted body, weighs the ticked scopes against the
+//     permissions the user holds now (decideConsentSubmission), and records the consent
+//     (userconsent.Record) or refuses with access_denied.
 //   - SilentAuthentication, GET /auth/authorize with prompt=none, once Authorization has accepted
 //     it: decides whether the browser's session answers it without showing anything
 //     (decideSilentAuthentication), and either refuses it for the client or adopts the session,

@@ -240,31 +240,36 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 }
 
 type consentGetDeps struct {
-	pageRenderer  PageRenderer
-	ceremonyStore CeremonyStore
-	database      *datamocks.Database
-	auditLogger   AuditLogger
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
 }
 
 func buildConsentGet(d consentGetDeps) http.HandlerFunc {
 	return HandleConsentGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.pageRenderer, d.ceremonyStore, authflow.NewConsentPrompt(d.database))
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewConsentPrompt(d.database, d.userSessionManager, d.auditLogger))
 }
 
 type consentPostDeps struct {
-	pageRenderer      PageRenderer
-	ceremonyStore     CeremonyStore
-	database          *datamocks.Database
-	templateFS        fs.FS
-	auditLogger       AuditLogger
-	permissionChecker PermissionChecker
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
+	permissionChecker  PermissionChecker
 }
 
 func buildConsentPost(d consentPostDeps) http.HandlerFunc {
 	return HandleConsentPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore,
-		authflow.NewConsentSubmission(d.database, d.permissionChecker, d.auditLogger))
+		authflow.NewConsentSubmission(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger))
 }
 
 // issueGetDeps.tokenMetrics left out is a recorder over a registry of its own (testTokenMetrics).
@@ -344,17 +349,18 @@ func legalDocumentsOrNone(legalDocuments legalDocumentsPort) legalDocumentsPort 
 }
 
 type legalAcceptanceDeps struct {
-	pageRenderer      PageRenderer
-	ceremonyStore     CeremonyStore
-	database          *datamocks.Database
-	templateFS        fs.FS
-	auditLogger       AuditLogger
-	permissionChecker PermissionChecker
-	legalDocuments    legalDocumentsPort
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
+	permissionChecker  PermissionChecker
+	legalDocuments     legalDocumentsPort
 }
 
 func (d legalAcceptanceDeps) step() *authflow.LegalAcceptance {
-	return authflow.NewLegalAcceptance(d.database, d.permissionChecker, d.auditLogger,
+	return authflow.NewLegalAcceptance(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger,
 		legalDocumentsOrNone(d.legalDocuments))
 }
 

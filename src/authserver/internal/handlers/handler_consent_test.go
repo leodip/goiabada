@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
@@ -41,6 +42,38 @@ var consentSaveTx = &sql.Tx{}
 func stubUserHoldsEveryScope(permissionChecker *handlersmocks.PermissionChecker) {
 	permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, mock.Anything, mock.Anything).
 		Return(func(_ context.Context, scope string, user *record.User) string { return scope }, nil)
+}
+
+const consentTestSessionID = "consent-test-session-id"
+
+// stubValidConsentSession wires a valid bound user session for userID (checked without max_age)
+// and attaches its session identifier to req, so existing consent tests exercise what happens once
+// the post-completion step-proof session check passes (#945).
+func stubValidConsentSession(
+	req *http.Request,
+	database *datamocks.Database,
+	userSessionManager *handlersmocks.UserSessionManager,
+	userID int64,
+) *http.Request {
+	sess := &record.UserSession{ID: 1, SessionIdentifier: consentTestSessionID, UserID: userID}
+	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, consentTestSessionID).
+		Return(sess, nil).Once()
+	userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+		Return(true).Once()
+	return req.WithContext(reqctx.WithSessionIdentifier(req.Context(), consentTestSessionID))
+}
+
+// stubValidConsentProof wires both the valid bound user session and an enabled user for userID.
+func stubValidConsentProof(
+	req *http.Request,
+	database *datamocks.Database,
+	userSessionManager *handlersmocks.UserSessionManager,
+	userID int64,
+) *http.Request {
+	req = stubValidConsentSession(req, database, userSessionManager, userID)
+	database.On("GetUserByID", mock.Anything, mock.Anything, userID).
+		Return(&record.User{ID: userID, Enabled: true}, nil).Once()
+	return req
 }
 
 func TestHandleConsentGet(t *testing.T) {
@@ -108,18 +141,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("User not found", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -145,18 +181,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("Client not found", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -167,7 +206,7 @@ func TestHandleConsentGet(t *testing.T) {
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, nil)
@@ -186,18 +225,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("Successful consent page rendering", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -209,7 +251,7 @@ func TestHandleConsentGet(t *testing.T) {
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		client := &record.Client{
@@ -251,18 +293,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("Fully consented scopes, redirect to issue", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -274,7 +319,7 @@ func TestHandleConsentGet(t *testing.T) {
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		client := &record.Client{
@@ -308,18 +353,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("a ceremony replaced before the save answers no longer active", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
@@ -329,7 +377,7 @@ func TestHandleConsentGet(t *testing.T) {
 			ClientID:   "test-client",
 			Scope:      "openid profile",
 		}, nil)
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client", Description: "Test Client"}, nil)
 		database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).Return(
@@ -347,18 +395,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("Partial consent, render consent page", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -370,7 +421,7 @@ func TestHandleConsentGet(t *testing.T) {
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		client := &record.Client{
@@ -414,18 +465,21 @@ func TestHandleConsentGet(t *testing.T) {
 	t.Run("The render names the ceremony", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := buildConsentGet(consentGetDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
@@ -437,7 +491,7 @@ func TestHandleConsentGet(t *testing.T) {
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
 		database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).Return(nil, nil)
@@ -664,6 +718,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("User cancels consent", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -671,11 +726,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -683,12 +739,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -720,6 +778,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("User cancels consent, failing clear - server_error to the client", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -727,11 +786,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -739,12 +799,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -774,6 +836,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("User cancels consent, failing clear and an unusable form_post template - last-resort 500", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -789,12 +852,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -802,12 +866,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -837,6 +903,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("User cancels consent, unusable form_post template - 500 when the refusal itself cannot be sent", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -848,12 +915,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -861,12 +929,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -894,17 +964,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("User provides consent", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		stubUserHoldsEveryScope(permissionChecker)
@@ -916,6 +988,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -934,7 +1007,7 @@ func TestHandleConsentPost(t *testing.T) {
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		datamocks.ExpectRunInTransaction(database, consentSaveTx)
@@ -964,17 +1037,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("a ceremony replaced before the save answers no longer active", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		stubUserHoldsEveryScope(permissionChecker)
@@ -986,6 +1061,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -998,7 +1074,7 @@ func TestHandleConsentPost(t *testing.T) {
 		}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 			&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 
 		// The consent is the user's, given before the save, and stands as the stored consent
 		// stands whatever the browser then holds.
@@ -1021,17 +1097,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("Partial consent given", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		stubUserHoldsEveryScope(permissionChecker)
@@ -1043,6 +1121,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1061,7 +1140,7 @@ func TestHandleConsentPost(t *testing.T) {
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		existingConsent := &record.UserConsent{
@@ -1101,17 +1180,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A ticked scope the user no longer holds is not recorded", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1122,6 +1203,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent2", "backend:write")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1137,7 +1219,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		// The whole ticked selection is what the filter is asked about, and backend:write is what
@@ -1197,16 +1279,18 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("The filter failing closed records nothing", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1216,6 +1300,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1231,7 +1316,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid backend:read", user).
@@ -1259,6 +1344,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A selection the filter empties is refused, and says so differently", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1266,11 +1352,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1279,6 +1366,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1297,7 +1385,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "backend:read", user).
@@ -1338,6 +1426,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A selection the filter reduces to offline_access alone is refused with a warning log", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1345,11 +1434,12 @@ func TestHandleConsentPost(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1359,6 +1449,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1377,7 +1468,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "offline_access backend:read", user).
@@ -1422,6 +1513,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("Approving with only offline_access ticked is refused as declined before reading permissions", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1429,11 +1521,12 @@ func TestHandleConsentPost(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1442,6 +1535,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1478,7 +1572,7 @@ func TestHandleConsentPost(t *testing.T) {
 
 		noRecordSays(t, logs, "the consented selection holds no permission")
 
-		// No user read, no permission filter, no consent read/write, and no audit event.
+		// No permission filter, no consent read/write, and no audit event.
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 		database.AssertExpectations(t)
@@ -1493,6 +1587,7 @@ func TestHandleConsentPost(t *testing.T) {
 		t.Run("Implicit "+responseType+" with openid unticked is refused as declined before reading permissions", func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 			stubRegisteredRedirectURI(database, "https://example.com/callback")
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1500,11 +1595,12 @@ func TestHandleConsentPost(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
 
 			handler := buildConsentPost(consentPostDeps{
-				pageRenderer:      pageRenderer,
-				ceremonyStore:     ceremonyStore,
-				database:          database,
-				auditLogger:       auditLogger,
-				permissionChecker: permissionChecker,
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				auditLogger:        auditLogger,
+				permissionChecker:  permissionChecker,
 			})
 
 			form := url.Values{}
@@ -1513,6 +1609,7 @@ func TestHandleConsentPost(t *testing.T) {
 			form.Add("consent1", "on") // profile ticked; consent0 (openid) left unticked
 			req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 			req = withSettings(req, &record.Settings{})
+			req = stubValidConsentProof(req, database, userSessionManager, 1)
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
@@ -1555,7 +1652,7 @@ func TestHandleConsentPost(t *testing.T) {
 
 			noRecordSays(t, logs, "the consented selection holds no permission")
 
-			// No user read, no permission filter, no consent read/write, and no audit event.
+			// No permission filter, no consent read/write, and no audit event.
 			pageRenderer.AssertExpectations(t)
 			ceremonyStore.AssertExpectations(t)
 			database.AssertExpectations(t)
@@ -1569,17 +1666,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("Implicit token with openid unticked saves consent and continues to issuance", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 		stubUserHoldsEveryScope(permissionChecker)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1588,6 +1687,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "on") // profile ticked; consent0 (openid) left unticked
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1606,7 +1706,7 @@ func TestHandleConsentPost(t *testing.T) {
 
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		datamocks.ExpectRunInTransaction(database, consentSaveTx)
@@ -1647,6 +1747,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A selection the filter empties, failing clear - server_error to the client", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1654,11 +1755,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1667,6 +1769,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1685,7 +1788,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "backend:read", user).
@@ -1719,6 +1822,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A selection the filter empties, failing clear and an unusable form_post template - last-resort 500", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1734,12 +1838,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1748,6 +1853,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1766,7 +1872,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "backend:read", user).
@@ -1795,6 +1901,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("A selection the filter empties, unusable form_post template - 500 when the refusal itself cannot be sent", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1806,12 +1913,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1820,6 +1928,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -1838,7 +1947,7 @@ func TestHandleConsentPost(t *testing.T) {
 		client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		user := &record.User{ID: 1}
+		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "backend:read", user).
@@ -1866,6 +1975,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("No consent given", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1873,11 +1983,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1885,12 +1996,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -1927,6 +2040,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("No consent given, failing clear - server_error to the client", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1934,11 +2048,12 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -1946,12 +2061,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -1978,6 +2095,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("No consent given, failing clear and an unusable form_post template - last-resort 500", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1989,12 +2107,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -2002,12 +2121,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -2032,6 +2153,7 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("No consent given, unusable form_post template - 500 when the refusal itself cannot be sent", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		stubRegisteredRedirectURI(database, "https://example.com/callback")
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -2043,12 +2165,13 @@ func TestHandleConsentPost(t *testing.T) {
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			templateFS:        templateFS,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -2056,12 +2179,14 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
 			AuthState:    ceremony.AuthStateRequiresConsent,
 			CeremonyID:   testCeremonyID,
+			UserID:       1,
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
@@ -2221,8 +2346,8 @@ func TestHandleConsentPost(t *testing.T) {
 				// box still checked, which is what the browser posts, on a consent screen reached
 				// at /auth/consent?btnSubmit=submit. r.FormValue found the query's btnSubmit where
 				// the body carried only btnCancel, so the user's refusal granted all three scopes.
-				// The database mock has no expectations, so persisting anything fails this case
-				// rather than merely changing the redirect (#79).
+				// No consent write is expected on the database mock, so persisting anything fails
+				// this case rather than merely changing the redirect (#79).
 				name: "a cancel submission with btnSubmit in the query", scopeCount: 3,
 				query: url.Values{"btnSubmit": {"submit"}},
 				body: url.Values{
@@ -2305,17 +2430,19 @@ func TestHandleConsentPost(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				pageRenderer := handlersmocks.NewPageRenderer(t)
 				ceremonyStore := handlersmocks.NewCeremonyStore(t)
+				userSessionManager := handlersmocks.NewUserSessionManager(t)
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
 				permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 				handler := buildConsentPost(consentPostDeps{
-					pageRenderer:      pageRenderer,
-					ceremonyStore:     ceremonyStore,
-					database:          database,
-					auditLogger:       auditLogger,
-					permissionChecker: permissionChecker,
+					pageRenderer:       pageRenderer,
+					ceremonyStore:      ceremonyStore,
+					userSessionManager: userSessionManager,
+					database:           database,
+					auditLogger:        auditLogger,
+					permissionChecker:  permissionChecker,
 				})
 
 				scopes := scopeList(tc.scopeCount)
@@ -2359,17 +2486,19 @@ func TestHandleConsentPost(t *testing.T) {
 					expectCeremonyMismatchOf(t, pageRenderer, auditLogger, rr, req, authContext)
 
 					buildConsentPost(consentPostDeps{
-						pageRenderer:      pageRenderer,
-						ceremonyStore:     heldStore,
-						database:          database,
-						auditLogger:       auditLogger,
-						permissionChecker: permissionChecker,
+						pageRenderer:       pageRenderer,
+						ceremonyStore:      heldStore,
+						userSessionManager: userSessionManager,
+						database:           database,
+						auditLogger:        auditLogger,
+						permissionChecker:  permissionChecker,
 					}).ServeHTTP(rr, req)
 
 					// Nothing was cleared and nothing was saved: the ceremony is held as it was.
 					assert.Empty(t, rr.Header().Get("Location"))
 					assertStillHeld(t, heldStore, cookies, authContext)
 				case tc.granted == nil:
+					req = stubValidConsentProof(req, database, userSessionManager, 1)
 					stubClientProvenanceLookup(database)
 					// Only this branch emits, so only this branch reaches the emitter's
 					// registration read. Stubbing it above the split would leave the approving
@@ -2383,6 +2512,7 @@ func TestHandleConsentPost(t *testing.T) {
 					assert.Contains(t, rr.Header().Get("Location"),
 						"https://example.com/callback?error=access_denied")
 				default:
+					req = stubValidConsentSession(req, database, userSessionManager, 1)
 					// The counterpart of the stub above: only the approving rows reach the
 					// permission re-check, so stubbing it above the split would leave the
 					// refusing rows carrying an expectation nothing calls.
@@ -2396,7 +2526,7 @@ func TestHandleConsentPost(t *testing.T) {
 
 					client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
 					database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-					database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+					database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 					datamocks.ExpectRunInTransaction(database, consentSaveTx)
 					database.On("GetConsentByUserIDAndClientID", mock.Anything, consentSaveTx, int64(1), int64(1)).Return(nil, nil)
 
@@ -2443,17 +2573,19 @@ func TestHandleConsentPost(t *testing.T) {
 	t.Run("Existing consent is replaced, not appended to", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		stubUserHoldsEveryScope(permissionChecker)
@@ -2464,6 +2596,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent2", "[on]")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -2478,7 +2611,7 @@ func TestHandleConsentPost(t *testing.T) {
 
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		datamocks.ExpectRunInTransaction(database, consentSaveTx)
 		database.On("GetConsentByUserIDAndClientID", mock.Anything, consentSaveTx, int64(1), int64(1)).
 			Return(&record.UserConsent{ID: 1, UserID: 1, ClientID: 1, Scope: "openid profile"}, nil)
@@ -2539,18 +2672,21 @@ func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 		t.Run(tc.locale, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			handler := buildConsentGet(consentGetDeps{
-				pageRenderer:  pageRenderer,
-				ceremonyStore: ceremonyStore,
-				database:      database,
-				auditLogger:   auditLogger,
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				auditLogger:        auditLogger,
 			})
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil)
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
 			req = withSettings(req, &record.Settings{})
+			req = stubValidConsentSession(req, database, userSessionManager, 1)
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
@@ -2560,7 +2696,7 @@ func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 				ClientID:   "portal",
 				Scope:      "openid authserver:manage-account authserver:manage-users custom:read",
 			}, nil)
-			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").
 				Return(&record.Client{ID: 3, ClientIdentifier: "portal"}, nil)
 			database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(3)).Return(nil, nil)
@@ -2591,16 +2727,19 @@ func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 func TestHandleConsentGet_ASelfNamedClientIsShownAsAClaim(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
+	userSessionManager := handlersmocks.NewUserSessionManager(t)
 	database := datamocks.NewDatabase(t)
 	handler := buildConsentGet(consentGetDeps{
-		pageRenderer:  pageRenderer,
-		ceremonyStore: ceremonyStore,
-		database:      database,
-		auditLogger:   handlersmocks.NewAuditLogger(t),
+		pageRenderer:       pageRenderer,
+		ceremonyStore:      ceremonyStore,
+		userSessionManager: userSessionManager,
+		database:           database,
+		auditLogger:        handlersmocks.NewAuditLogger(t),
 	})
 
 	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil),
 		&record.Settings{})
+	req = stubValidConsentSession(req, database, userSessionManager, 1)
 	rr := httptest.NewRecorder()
 
 	ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
@@ -2610,7 +2749,7 @@ func TestHandleConsentGet_ASelfNamedClientIsShownAsAClaim(t *testing.T) {
 		ClientID:   "dcr_a3f9e1b2",
 		Scope:      "openid",
 	}, nil)
-	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "dcr_a3f9e1b2").
 		Return(&record.Client{
 			ID:               7,
@@ -2648,16 +2787,19 @@ func TestHandleConsentGet_ASelfNamedClientIsShownAsAClaim(t *testing.T) {
 func TestHandleConsentGet_PromptConsentShowsAFullyConsentedScope(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
+	userSessionManager := handlersmocks.NewUserSessionManager(t)
 	database := datamocks.NewDatabase(t)
 	handler := buildConsentGet(consentGetDeps{
-		pageRenderer:  pageRenderer,
-		ceremonyStore: ceremonyStore,
-		database:      database,
-		auditLogger:   handlersmocks.NewAuditLogger(t),
+		pageRenderer:       pageRenderer,
+		ceremonyStore:      ceremonyStore,
+		userSessionManager: userSessionManager,
+		database:           database,
+		auditLogger:        handlersmocks.NewAuditLogger(t),
 	})
 
 	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil),
 		&record.Settings{})
+	req = stubValidConsentSession(req, database, userSessionManager, 1)
 	rr := httptest.NewRecorder()
 
 	ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
@@ -2668,7 +2810,7 @@ func TestHandleConsentGet_PromptConsentShowsAFullyConsentedScope(t *testing.T) {
 		Scope:      "openid profile",
 		Prompt:     "consent",
 	}, nil)
-	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
 	database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).

@@ -18,8 +18,9 @@ import (
 )
 
 // userDisabledDescription is the error_description of the access_denied a ceremony is answered with
-// when its user turns out to be disabled: the session shortcut at /auth/authorize, checkStepProof
-// (on /auth/otp, #945 decision 2), /auth/completed once the credential is accepted (Completion),
+// when its user turns out to be disabled: the session shortcut at /auth/authorize,
+// checkStepProof / checkBoundStepProof (on every step between level 1 and /auth/issue, #945
+// decision 2), /auth/completed once the credential is accepted (Completion),
 // and /auth/issue before anything is minted (#197). decideSilentAuthentication answers the same
 // condition with its own description, which the silent checks table on the docs' prompt page holds.
 const userDisabledDescription = "The user account is disabled."

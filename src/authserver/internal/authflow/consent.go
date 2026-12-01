@@ -14,25 +14,31 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// consentPromptDatabase is what ConsentPrompt reads: the user, the client, the user's stored
-// consent to it, and whether the client has a logo for the screen. data.Database satisfies it.
+// consentPromptDatabase is what ConsentPrompt reads: the proof check's session, user and client
+// provenance, the user's stored consent to the client, and whether the client has a logo for the
+// screen. data.Database satisfies it.
 type consentPromptDatabase interface {
+	stepProofDatabase
 	clientDisplayDatabase
 
-	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
-	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
-// ConsentPrompt is GET /auth/consent, reached in requires_consent: it shows the consent screen, or
-// moves a ceremony whose scope is already consented on to issuance. The route table builds one.
+// ConsentPrompt is GET /auth/consent, reached in requires_consent: it checks first that the
+// sign-in's bound session and credential still stand (#945 decisions 1 and 2), then shows the
+// consent screen, or moves a ceremony whose scope is already consented on to issuance. The route
+// table builds one.
 type ConsentPrompt struct {
-	database consentPromptDatabase
+	database    consentPromptDatabase
+	sessions    sessionValidity
+	auditLogger auditLogger
 }
 
-// NewConsentPrompt builds the operation over the database it reads.
-func NewConsentPrompt(database consentPromptDatabase) *ConsentPrompt {
-	return &ConsentPrompt{database: database}
+// NewConsentPrompt builds the operation over the database it reads, the session validity check,
+// and the audit logger its proof check writes.
+func NewConsentPrompt(database consentPromptDatabase, sessions sessionValidity,
+	auditLogger auditLogger) *ConsentPrompt {
+	return &ConsentPrompt{database: database, sessions: sessions, auditLogger: auditLogger}
 }
 
 // ConsentScreen is what the consent screen shows, for the handler to render.
@@ -60,38 +66,55 @@ type ConsentScreen struct {
 	Scopes []ScopeInfo
 }
 
-// ConsentPromptResult is what ConsentPrompt.Run did. Exactly one of Screen and NextStep is set.
+// ConsentPromptResult is what ConsentPrompt.Run did. Exactly one of Screen, NextStep and
+// ClientError is set when Run returns a nil error.
 type ConsentPromptResult struct {
 	// Screen is the consent screen the user is owed. Nothing was saved.
 	Screen *ConsentScreen
 
-	// NextStep is /auth/issue, set when no screen is owed and the ceremony was saved in
+	// NextStep is /auth/level1 when the sign-in's proof no longer stands and the ceremony was
+	// restarted, or /auth/issue when no screen is owed and the ceremony was saved in
 	// ready_to_issue_code.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
+
+	// ClientError is set when the account is disabled (access_denied, "The user account is
+	// disabled."). The ceremony was cleared; ClearErr is that clear's failure.
+	ClientError *ClientError
+	ClearErr    error
 }
 
 // Run, in order:
 //
-//  1. Loads the user, the client and the user's stored consent to the client; a failed read, or a
-//     user or client not found, is returned as an error, and nothing is saved.
-//  2. Builds the screen's rows from the ceremony's scope and the stored consent, and decides whether
+//  1. Checks first that the sign-in's proof still stands (checkBoundStepProof): every sign-in
+//     relies on a valid owned session checked without max_age, and an unchanged authentication
+//     generation; otherwise it restarts at /auth/level1 without loading the client or consent. A
+//     missing user is a 500; a disabled account audits user_disabled, clears the ceremony and
+//     answers access_denied (#945 decisions 1 and 2).
+//  2. Loads the client and the user's stored consent to the client; a failed read, or a client not
+//     found, is returned as an error, and nothing is saved.
+//  3. Builds the screen's rows from the ceremony's scope and the stored consent, and decides whether
 //     the screen is owed (consentScreenOwed), which it always is for a client that does not
 //     remember consent.
-//  3. Owed: reads the client block (getClientDisplayInfo) and returns the screen. Not owed: saves
+//  4. Owed: reads the client block (getClientDisplayInfo) and returns the screen. Not owed: saves
 //     the ceremony in ready_to_issue_code and returns /auth/issue.
-func (o *ConsentPrompt) Run(ctx context.Context, browser stepSaver,
-	authContext *ceremony.AuthContext) (ConsentPromptResult, error) {
+func (o *ConsentPrompt) Run(ctx context.Context, browser stepProofBrowser, settings *record.Settings,
+	authContext *ceremony.AuthContext, sessionIdentifier string) (ConsentPromptResult, error) {
 
-	user, err := o.database.GetUserByID(ctx, nil, authContext.UserID)
+	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
+		authContext, sessionIdentifier)
 	if err != nil {
 		return ConsentPromptResult{}, err
 	}
-	if user == nil {
-		return ConsentPromptResult{}, errs.New("user not found")
+	if proof.Restart {
+		return ConsentPromptResult{NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
 	}
+	if proof.ClientError != nil {
+		return ConsentPromptResult{ClientError: proof.ClientError, ClearErr: proof.ClearErr}, nil
+	}
+	user := proof.User
 
 	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
 	if err != nil {
@@ -134,51 +157,53 @@ func (o *ConsentPrompt) Run(ctx context.Context, browser stepSaver,
 	}, nil
 }
 
-// consentSubmissionDatabase is what ConsentSubmission reads and writes: the client and the user the
-// selection is weighed for, and the consent row userconsent.Record writes. data.Database satisfies
-// it.
+// consentSubmissionDatabase is what ConsentSubmission reads and writes: the proof check's session,
+// user and client provenance, and the consent row userconsent.Record writes. data.Database
+// satisfies it.
 type consentSubmissionDatabase interface {
+	stepProofDatabase
 	userconsent.Database
-
-	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
-	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
 // consentSubmissionBrowser is the two browser-session writes ConsentSubmission makes: the save that
-// moves a granted ceremony on, and the clear that ends a refused one.
+// moves a granted ceremony on or restarts it, and the clear that ends a refused one.
 type consentSubmissionBrowser interface {
 	stepSaver
 	ceremonyClearer
 }
 
 // ConsentSubmission is POST /auth/consent, the user's answer to the consent screen, reached in
-// requires_consent. The route table builds one.
+// requires_consent. It checks first that the sign-in's bound session and credential still stand
+// before using the submitted form (Cancel included, #945 decisions 1 and 2). The route table
+// builds one.
 type ConsentSubmission struct {
 	database    consentSubmissionDatabase
+	sessions    sessionValidity
 	scopes      scopeFilter
 	auditLogger auditLogger
 }
 
-// NewConsentSubmission builds the operation over the database, the scope filter and the audit log
-// it uses.
-func NewConsentSubmission(database consentSubmissionDatabase, scopes scopeFilter,
-	auditLogger auditLogger) *ConsentSubmission {
+// NewConsentSubmission builds the operation over the database, the session validity check, the
+// scope filter and the audit log it uses.
+func NewConsentSubmission(database consentSubmissionDatabase, sessions sessionValidity,
+	scopes scopeFilter, auditLogger auditLogger) *ConsentSubmission {
 
-	return &ConsentSubmission{database: database, scopes: scopes, auditLogger: auditLogger}
+	return &ConsentSubmission{database: database, sessions: sessions, scopes: scopes, auditLogger: auditLogger}
 }
 
 // ConsentSubmissionResult is what ConsentSubmission.Run did. Exactly one of ClientError and
 // NextStep is set.
 type ConsentSubmissionResult struct {
-	// ClientError is the access_denied the client is owed for a refused submission. The ceremony
-	// ends with it: it was cleared, and nothing was recorded.
+	// ClientError is the access_denied the client is owed for a disabled account (#945 decision 2)
+	// or a refused submission. The ceremony ends with it: it was cleared, and nothing was recorded.
 	ClientError *ClientError
 	// ClearErr is the clear's failure: ceremony.ErrCeremonyReplaced, which answers the "no longer
 	// active" page and nothing to the client, or any other, which answers the client server_error
 	// in place of ClientError (#141).
 	ClearErr error
 
-	// NextStep is /auth/issue, set when the consent was recorded and the ceremony saved in
+	// NextStep is /auth/level1 when the sign-in's proof no longer stands and the ceremony was
+	// restarted, or /auth/issue when the consent was recorded and the ceremony saved in
 	// ready_to_issue_code.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
@@ -188,17 +213,22 @@ type ConsentSubmissionResult struct {
 
 // Run, in order:
 //
-//  1. Reads the submission from body, the submitted form body alone (consentApproved,
+//  1. Checks first that the sign-in's proof still stands (checkBoundStepProof), before reading
+//     body (Cancel included): a gone, foreign or expired session (checked without max_age) or a
+//     moved generation restarts at /auth/level1 without recording anything or answering the app; a
+//     disabled account audits user_disabled, clears the ceremony and answers access_denied (#945
+//     decisions 1 and 2).
+//  2. Reads the submission from body, the submitted form body alone (consentApproved,
 //     tickedScopes), and decides it (decideConsentSubmission).
-//  2. Only when that asks for the held scope: loads the client and the user, and narrows the ticked
-//     selection to the permissions the user holds now; a failed read, or a client or user not found,
-//     is returned as an error, and nothing is written.
-//  3. A refusal: the cancel, the nothing-ticked refusal (nothing ticked, or offline_access alone)
+//  3. Only when that asks for the held scope: loads the client and narrows the ticked selection to
+//     the permissions the user holds now; a failed read, or a client not found, is returned as an
+//     error, and nothing is written.
+//  4. A refusal: the cancel, the nothing-ticked refusal (nothing ticked, or offline_access alone)
 //     and an implicit ID token submission omitting openid read the client's provenance
 //     (clientProvenance), since nothing loaded it; the nothing-held refusal (empty, or
 //     offline_access alone after filtering) is logged at warn. Each clears the ceremony and
 //     returns ClientError.
-//  4. A grant: records the consent (userconsent.Record), sets the consented scope, audits
+//  5. A grant: records the consent (userconsent.Record), sets the consented scope, audits
 //     EventSavedConsent after the commit, and saves the ceremony in ready_to_issue_code.
 //
 // The selection is weighed against the permissions the user holds now, which need not be the ones
@@ -209,7 +239,21 @@ type ConsentSubmissionResult struct {
 // use (#241). It is narrowed before the consent row is read, so a selection reduced to nothing or
 // offline_access alone refuses without reading or writing a consent (#903).
 func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBrowser,
-	authContext *ceremony.AuthContext, body url.Values) (ConsentSubmissionResult, error) {
+	settings *record.Settings, authContext *ceremony.AuthContext, sessionIdentifier string,
+	body url.Values) (ConsentSubmissionResult, error) {
+
+	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
+		authContext, sessionIdentifier)
+	if err != nil {
+		return ConsentSubmissionResult{}, err
+	}
+	if proof.Restart {
+		return ConsentSubmissionResult{NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
+	}
+	if proof.ClientError != nil {
+		return ConsentSubmissionResult{ClientError: proof.ClientError, ClearErr: proof.ClearErr}, nil
+	}
+	user := proof.User
 
 	facts := consentSubmissionFacts{
 		approved:     consentApproved(body),
@@ -220,12 +264,10 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	}
 
 	var client *record.Client
-	var user *record.User
 
 	answer, need := decideConsentSubmission(facts)
 	for need != consentSubmissionFactNone {
 		if need == consentSubmissionFactHeldScope {
-			var err error
 			client, err = o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
 			if err != nil {
 				return ConsentSubmissionResult{}, err
@@ -234,17 +276,9 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 				return ConsentSubmissionResult{}, errs.New("client not found")
 			}
 
-			user, err = o.database.GetUserByID(ctx, nil, authContext.UserID)
-			if err != nil {
-				return ConsentSubmissionResult{}, err
-			}
-			if user == nil {
-				return ConsentSubmissionResult{}, errs.New("user not found")
-			}
-
-			heldScope, err := o.scopes.FilterOutScopesWhereUserIsNotAuthorized(ctx, strings.Join(facts.ticked, " "), user)
-			if err != nil {
-				return ConsentSubmissionResult{}, err
+			heldScope, filterErr := o.scopes.FilterOutScopesWhereUserIsNotAuthorized(ctx, strings.Join(facts.ticked, " "), user)
+			if filterErr != nil {
+				return ConsentSubmissionResult{}, filterErr
 			}
 			facts.heldScope = &heldScope
 		}

@@ -2,7 +2,6 @@ package authflow
 
 import (
 	"context"
-	"database/sql"
 	"net/url"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -16,15 +15,13 @@ import (
 // answered with when the user declines the acceptance step (#622 decision 8).
 const legalAcceptanceDeclinedDescription = "The user declined a required legal document"
 
-// legalAcceptanceDatabase is what the acceptance step reads and writes: the client and the user,
-// the user's stored consent to the client, which decides where the ceremony goes once nothing is
-// owed, and the acceptances it records. data.Database satisfies it.
+// legalAcceptanceDatabase is what the acceptance step reads and writes: the proof check's session,
+// user and client provenance, the user's stored consent to the client (which decides where the
+// ceremony goes once nothing is owed), and the acceptances it records. data.Database satisfies it.
 type legalAcceptanceDatabase interface {
+	stepProofDatabase
 	legaldocuments.AcceptanceDatabase
 	consentReader
-
-	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
-	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
 // LegalAcceptanceDocument is one document the acceptance step lists.
@@ -55,15 +52,17 @@ type LegalAcceptanceResult struct {
 	// Screen is the step the user is owed. Nothing was saved or recorded.
 	Screen *LegalAcceptanceScreen
 
-	// NextStep is /auth/consent or /auth/issue, set when nothing is owed and the ceremony was saved
-	// in requires_consent or ready_to_issue_code.
+	// NextStep is /auth/level1 when the sign-in's proof no longer stands and the ceremony was
+	// restarted, or /auth/consent or /auth/issue when nothing is owed and the ceremony was saved in
+	// requires_consent or ready_to_issue_code.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
 
-	// ClientError is the access_denied the client is owed: for a decline, or when the filtered
-	// effective scope is empty or holds only offline_access. The ceremony ends with it: it was cleared.
+	// ClientError is the access_denied the client is owed: for a disabled account (#945 decision
+	// 2), for a decline, or when the filtered effective scope is empty or holds only
+	// offline_access. The ceremony ends with it: it was cleared.
 	ClientError *ClientError
 	// ClearErr is the clear's failure: ceremony.ErrCeremonyReplaced, which answers the "no longer
 	// active" page and nothing to the client, or any other, which answers the client server_error in
@@ -74,35 +73,55 @@ type LegalAcceptanceResult struct {
 // LegalAcceptance is the acceptance step (#622 decisions 7 and 8), reached in
 // requires_legal_acceptance once the ceremony is bound to a session and before consent: GET
 // /auth/legal-acceptance lists the must-accept documents the user owes for the app (Prompt), and
-// POST records them or ends the sign-in (Submit). The route table builds one.
+// POST records them or ends the sign-in (Submit). Both check first that the sign-in's bound
+// session and credential still stand (#945 decisions 1 and 2). The route table builds one.
 type LegalAcceptance struct {
 	database       legalAcceptanceDatabase
+	sessions       sessionValidity
 	scopes         scopeFilter
 	auditLogger    auditLogger
 	legalDocuments legalDocumentsOwed
 }
 
-// NewLegalAcceptance builds the operation over the database, the scope filter, the audit log and
-// the legal documents it uses.
-func NewLegalAcceptance(database legalAcceptanceDatabase, scopes scopeFilter, auditLogger auditLogger,
-	legalDocuments legalDocumentsOwed) *LegalAcceptance {
+// NewLegalAcceptance builds the operation over the database, the session validity check, the scope
+// filter, the audit log and the legal documents it uses.
+func NewLegalAcceptance(database legalAcceptanceDatabase, sessions sessionValidity, scopes scopeFilter,
+	auditLogger auditLogger, legalDocuments legalDocumentsOwed) *LegalAcceptance {
 
-	return &LegalAcceptance{database: database, scopes: scopes, auditLogger: auditLogger,
-		legalDocuments: legalDocuments}
+	return &LegalAcceptance{database: database, sessions: sessions, scopes: scopes,
+		auditLogger: auditLogger, legalDocuments: legalDocuments}
 }
 
 // Prompt is GET /auth/legal-acceptance. In order:
 //
-//  1. Loads the client and the user; a failed read, or one not found, is an error, and nothing is
-//     saved.
-//  2. Reads the documents the user owes for the client.
-//  3. Something owed: returns the screen, every box unticked. Nothing owed any more, accepted in
+//  1. Checks first that the sign-in's proof still stands (checkBoundStepProof): every sign-in
+//     relies on a valid owned session checked without max_age, and an unchanged authentication
+//     generation; otherwise it restarts at /auth/level1 without rendering or writing anything. A
+//     missing user is a 500; a disabled account audits user_disabled, clears the ceremony and
+//     answers access_denied (#945 decisions 1 and 2).
+//  2. Loads the client; a failed read, or one not found, is an error, and nothing is saved.
+//  3. Reads the documents the user owes for the client.
+//  4. Something owed: returns the screen, every box unticked. Nothing owed any more, accepted in
 //     another tab or retired meanwhile: decides where the ceremony goes as Completion would
 //     (routeBoundCeremony) and moves it on.
 func (o *LegalAcceptance) Prompt(ctx context.Context, browser legalAcceptanceBrowser,
-	authContext *ceremony.AuthContext) (LegalAcceptanceResult, error) {
+	settings *record.Settings, authContext *ceremony.AuthContext,
+	sessionIdentifier string) (LegalAcceptanceResult, error) {
 
-	client, user, err := o.load(ctx, authContext)
+	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
+		authContext, sessionIdentifier)
+	if err != nil {
+		return LegalAcceptanceResult{}, err
+	}
+	if proof.Restart {
+		return LegalAcceptanceResult{NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
+	}
+	if proof.ClientError != nil {
+		return LegalAcceptanceResult{ClientError: proof.ClientError, ClearErr: proof.ClearErr}, nil
+	}
+	user := proof.User
+
+	client, err := o.loadClient(ctx, authContext)
 	if err != nil {
 		return LegalAcceptanceResult{}, err
 	}
@@ -118,18 +137,37 @@ func (o *LegalAcceptance) Prompt(ctx context.Context, browser legalAcceptanceBro
 
 // Submit is POST /auth/legal-acceptance, the user's answer to the step. In order:
 //
-//  1. Reads the answer from body, the submitted form body alone (legalAcceptanceAccepted).
-//  2. Decline: reads the client's provenance, records declined_legal_documents, clears the
+//  1. Checks first that the sign-in's proof still stands (checkBoundStepProof), before reading
+//     body (Decline included): a gone, foreign or expired session (checked without max_age) or a
+//     moved generation restarts at /auth/level1 without recording anything or answering the app; a
+//     disabled account audits user_disabled, clears the ceremony and answers access_denied (#945
+//     decisions 1 and 2).
+//  2. Reads the answer from body, the submitted form body alone (legalAcceptanceAccepted).
+//  3. Decline: reads the client's provenance, records declined_legal_documents, clears the
 //     ceremony and returns access_denied. Nothing is stored, so the next sign-in asks again, and
 //     the user's session stays (decision 8).
-//  3. Accept: loads the client and the user and reads what is owed now, then decides
-//     (decideLegalAcceptance). A change since the step was shown, or a box left unticked, returns
-//     the screen again and records nothing. Nothing owed any more moves the ceremony on. Otherwise
-//     records an acceptance of each version shown (legaldocuments.RecordAcceptances), records
+//  4. Accept: loads the client and reads what is owed now, then decides (decideLegalAcceptance). A
+//     change since the step was shown, or a box left unticked, returns the screen again and
+//     records nothing. Nothing owed any more moves the ceremony on. Otherwise records an
+//     acceptance of each version shown (legaldocuments.RecordAcceptances), records
 //     accepted_legal_document for each after the commit, and moves the ceremony on as Completion
 //     would (routeBoundCeremony).
 func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBrowser,
-	authContext *ceremony.AuthContext, body url.Values) (LegalAcceptanceResult, error) {
+	settings *record.Settings, authContext *ceremony.AuthContext, sessionIdentifier string,
+	body url.Values) (LegalAcceptanceResult, error) {
+
+	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
+		authContext, sessionIdentifier)
+	if err != nil {
+		return LegalAcceptanceResult{}, err
+	}
+	if proof.Restart {
+		return LegalAcceptanceResult{NextStep: "/auth/level1", SaveErr: proof.SaveErr}, nil
+	}
+	if proof.ClientError != nil {
+		return LegalAcceptanceResult{ClientError: proof.ClientError, ClearErr: proof.ClearErr}, nil
+	}
+	user := proof.User
 
 	if !legalAcceptanceAccepted(body) {
 		client := clientProvenance(ctx, o.database, authContext.ClientID)
@@ -145,7 +183,7 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 		}, nil
 	}
 
-	client, user, err := o.load(ctx, authContext)
+	client, err := o.loadClient(ctx, authContext)
 	if err != nil {
 		return LegalAcceptanceResult{}, err
 	}
@@ -191,25 +229,18 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 	return o.moveOn(ctx, browser, authContext, client, user)
 }
 
-// load reads the ceremony's client and user, each of which must exist.
-func (o *LegalAcceptance) load(ctx context.Context,
-	authContext *ceremony.AuthContext) (*record.Client, *record.User, error) {
+// loadClient reads the ceremony's client, which must exist.
+func (o *LegalAcceptance) loadClient(ctx context.Context,
+	authContext *ceremony.AuthContext) (*record.Client, error) {
 
 	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if client == nil {
-		return nil, nil, errs.New("client not found")
+		return nil, errs.New("client not found")
 	}
-	user, err := o.database.GetUserByID(ctx, nil, authContext.UserID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if user == nil {
-		return nil, nil, errs.New("user not found")
-	}
-	return client, user, nil
+	return client, nil
 }
 
 // moveOn sends a ceremony that owes nothing on, as Completion would have sent it with nothing owed.
