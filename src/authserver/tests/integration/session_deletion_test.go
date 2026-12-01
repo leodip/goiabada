@@ -330,23 +330,17 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 }
 
 // TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession is the pair of the test
-// above, and the case that decided #129 decision 15.
+// above, and the case that decided #129 decision 15 and #945 decision 1.
 //
 // The ceremony here never enters a password. It reuses an existing level 1 session, is sent
 // to /auth/otp because the client asks for level2_mandatory, and the session is ended while
-// it sits on the OTP form. HandleAuthOTPPost reads no session row, so the termination is
-// invisible to it: it verifies the code and hands off to /auth/completed with
-// AuthenticatedAt set. Only the gate there stops the ceremony, and only because it reads
-// Level1AuthCompleted rather than AuthenticatedAt.
-//
-// Without that distinction the ended session is silently recreated, which is the defect
-// #129 exists to close. The sub-case that makes it serious is a user without OTP on a
-// level2_mandatory client: the enrollment page hands the browser the secret it will be
-// tested on, so a stolen session cookie alone is enough to reach here.
+// it sits on the OTP form. Under #945 decision 1, POST /auth/otp checks first whether the
+// sign-in's level 1 proof still stands, sees the session is gone, leaves the submitted code
+// unused, and restarts the sign-in directly at /auth/level1 (303) instead of accepting the
+// code and waiting for /auth/completed to stop it.
 //
 // This is the same shape as TestSessionDeletedDuringAuthFlow_LoginSucceeds above, varying
-// exactly one thing: whether a password was entered in this ceremony. That pairing is what
-// pins the predicate as "this ceremony did level 1" rather than "no valid session".
+// exactly one thing: whether a password was entered in this ceremony.
 func TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession(t *testing.T) {
 	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
 
@@ -410,14 +404,9 @@ func TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession(t *testing.T
 	resp = authenticateWithOTP(t, httpClient, redirectLocation, resp, otpCode)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
-	// The OTP itself is accepted: the handler reads no session row, so it cannot see the
-	// termination. Asserting this rather than a failure here is deliberate, because it is
-	// what makes the next hop the load-bearing one.
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// The gate. Before #129 this went to /auth/issue with a recreated session behind it.
+	// POST /auth/otp checks the session first, leaves the code unused, and restarts directly
+	// at /auth/level1 with 303 rather than advancing to /auth/completed (#945 decision 1).
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	redirectLocation = assertRedirect(t, resp, "/auth/level1")
 	resp = loadPage(t, httpClient, redirectLocation)
 	defer func() { _ = resp.Body.Close() }()

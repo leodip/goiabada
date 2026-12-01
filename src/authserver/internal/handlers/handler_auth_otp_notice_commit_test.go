@@ -105,11 +105,12 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				secret := otpTestMintedSecret(t)
 				req := signInNoticeRequest(t, signInNoticeSettings(), otptest.Code(t, secret, time.Now()))
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-					AuthState:  ceremony.AuthStateLevel2OTP,
-					CeremonyID: testCeremonyID,
-					UserID:     1,
-					ClientID:   "test-client",
-					OTPKeyURL:  otpTestKeyURL(secret),
+					AuthState:           ceremony.AuthStateLevel2OTP,
+					CeremonyID:          testCeremonyID,
+					UserID:              1,
+					ClientID:            "test-client",
+					OTPKeyURL:           otpTestKeyURL(secret),
+					Level1AuthCompleted: true,
 				}, nil)
 				stubSignInEnrolment(database, auditLogger, before)
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()

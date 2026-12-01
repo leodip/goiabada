@@ -98,9 +98,8 @@ const (
 	ErrCodeHandlerPasswordConfirmationMismatch = "handler.password.confirmation_mismatch"
 
 	// OTP handler — second-factor verification step.
-	ErrCodeOTPAccountDisabled = "handler.otp.account_disabled"
-	ErrCodeOTPCodeRequired    = "handler.otp.code_required"
-	ErrCodeOTPIncorrectCode   = "handler.otp.incorrect_code"
+	ErrCodeOTPCodeRequired  = "handler.otp.code_required"
+	ErrCodeOTPIncorrectCode = "handler.otp.incorrect_code"
 
 	// Admin resource permissions handler — in-page validation for the
 	// permission-creation form (browser-flow JSON, surface A).

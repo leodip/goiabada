@@ -2205,7 +2205,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "お使いのアカウントは無効になっています。"
 "handler.otp.clock_ahead" = "お使いのデバイスの時計が進んでいるようです。日付と時刻が自動で設定されていることを確認してから、認証アプリに表示されているコードを入力してください。"
 "handler.otp.code_required" = "認証アプリに表示される 6 桁のコードを入力してください。"
 "handler.otp.incorrect_code" = "コードが正しくありません。コードは 30 秒ごとに変わるため、現在認証アプリに表示されているコードを入力してください。"

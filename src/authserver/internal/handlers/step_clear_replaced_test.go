@@ -323,11 +323,12 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 	rr := httptest.NewRecorder()
 
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel2OTP,
-		CeremonyID: testCeremonyID,
-		UserID:     1,
-		ClientID:   "test-client",
-		OTPKeyURL:  otpTestKeyURL(otpSecret),
+		AuthState:           ceremony.AuthStateLevel2OTP,
+		CeremonyID:          testCeremonyID,
+		UserID:              1,
+		ClientID:            "test-client",
+		OTPKeyURL:           otpTestKeyURL(otpSecret),
+		Level1AuthCompleted: true,
 	}, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).

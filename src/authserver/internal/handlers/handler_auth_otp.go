@@ -11,6 +11,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/otp"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -24,13 +26,16 @@ const (
 	recoveryCodeField         = "recoveryCode"
 )
 
-// HandleAuthOTPGet is GET /auth/otp, which accepts level2_otp and renders the form
-// authflow.OTPPrompt prepared: the code form for a user with an authenticator, or the recovery-code
-// form in its place when the request asks for it, and the enrolment form, with its QR code and
-// secret, for a user without one, whatever the request asks: a user with no authenticator has no
-// recovery codes (#257 decision 7).
+// HandleAuthOTPGet is GET /auth/otp, which accepts level2_otp, checks that the sign-in's level 1
+// proof still stands, and renders the form authflow.OTPPrompt prepared: the code form for a user
+// with an authenticator, or the recovery-code form in its place when the request asks for it, and
+// the enrolment form, with its QR code and secret, for a user without one, whatever the request
+// asks: a user with no authenticator has no recovery codes (#257 decision 7). When the proof no
+// longer stands it restarts from the password (302 to /auth/level1), and when the account is
+// disabled it answers access_denied through responder (#945 decisions 1 and 2).
 func HandleAuthOTPGet(
 	boundary *CeremonyBoundary,
+	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
 	prompt *authflow.OTPPrompt,
@@ -42,9 +47,21 @@ func HandleAuthOTPGet(
 			return
 		}
 
-		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), authContext, settings.AppName)
+		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
+		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext, sessionIdentifier)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+		if result.ClientError != nil {
+			answerClientAfterStepClear(w, r, boundary, responder,
+				redirectErrorFromAuthContext(authContext, result.ClientError.Client,
+					result.ClientError.Code, result.ClientError.Description),
+				result.ClearErr)
+			return
+		}
+		if result.NextStep != "" {
+			boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
 			return
 		}
 		if result.SaveErr != nil {
@@ -81,12 +98,16 @@ type AccountNotifier interface {
 	SendRecoveryCodeUsed(r *http.Request, to accountnotice.Recipient, remaining int)
 }
 
-// HandleAuthOTPPost is POST /auth/otp, which accepts level2_otp. It reads the code from the
-// submitted body and runs authflow.OTPSubmission on it, then answers what it did: the form again
-// beside a refusal, which for a code from the next step says to check the device's time (#142), the
-// lost-enrolment page, or the redirect to /auth/completed. An authenticator set up by the
-// submission, the refusal that disabled the authenticator, and a recovery code that signed in are
-// then told to the user through notifier, after the response (#724, #737).
+// HandleAuthOTPPost is POST /auth/otp, which accepts level2_otp. It checks first that the
+// sign-in's level 1 proof still stands, before using the submitted code or recovery code: when the
+// proof no longer stands it restarts from the password (303 to /auth/level1), and when the account
+// is disabled it answers access_denied through responder (#945 decisions 1 and 2). Otherwise it
+// runs authflow.OTPSubmission on the submitted code and answers what it did: the form again beside
+// a refusal, which for a code from the next step says to check the device's time (#142), the
+// lost-enrolment page, or the redirect to /auth/completed (or /auth/recovery-codes for an
+// enrolment). An authenticator set up by the submission, the refusal that disabled the
+// authenticator, and a recovery code that signed in are then told to the user through notifier,
+// after the response (#724, #737).
 //
 // A body carrying the recovery-code form's field is that form's submission, and runs
 // OTPSubmission.RunRecoveryCode instead: the same ceremony boundary, state gate and otp limiter
@@ -97,6 +118,7 @@ type AccountNotifier interface {
 // spends no step of a code the current ceremony still needs (#79, #111 decision 3).
 func HandleAuthOTPPost(
 	boundary *CeremonyBoundary,
+	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
 	credentialFailures CredentialFailureRecorder,
@@ -105,23 +127,26 @@ func HandleAuthOTPPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel2OTP)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel2OTP)
 		if !ok {
 			return
 		}
+
+		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
 
 		// The body alone: a code in the request target reaches the browser's history, the Referer
 		// and every proxy's access log (#202).
 		code := r.PostFormValue("otp")
 		recoveryCode := r.PostFormValue(recoveryCodeField)
 		if _, recoveryForm := r.PostForm[recoveryCodeField]; recoveryForm {
-			answerRecoveryCode(w, r, boundary, pageRenderer, ceremonyStore, credentialFailures, submission,
-				notifier, authContext, recoveryCode)
+			answerRecoveryCode(w, r, boundary, responder, pageRenderer, ceremonyStore, credentialFailures, submission,
+				notifier, settings, authContext, sessionIdentifier, recoveryCode)
 			return
 		}
 
 		result, err := submission.Run(r.Context(),
-			newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures), authContext, code)
+			newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures), settings, authContext,
+			sessionIdentifier, code)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			// A change that committed before the error is told all the same: the refusal that
@@ -136,8 +161,13 @@ func HandleAuthOTPPost(
 		}
 
 		switch result.Answer {
-		case authflow.OTPAccountDisabled:
-			renderRefusal(i18n.ErrCodeOTPAccountDisabled)
+		case authflow.OTPRestarted:
+			boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
+		case authflow.OTPClientError:
+			answerClientAfterStepClear(w, r, boundary, responder,
+				redirectErrorFromAuthContext(authContext, result.ClientError.Client,
+					result.ClientError.Code, result.ClientError.Description),
+				result.ClearErr)
 		case authflow.OTPEnrolmentLost:
 			answerLostEnrolment(w, r, boundary, pageRenderer, result.SaveErr)
 		case authflow.OTPCodeMissing:
@@ -176,11 +206,13 @@ func sendOTPNotice(r *http.Request, notifier AccountNotifier, result authflow.OT
 // OTPSubmission.RunRecoveryCode on the code and answers what it did, drawing the recovery-code form
 // again beside a refusal, and then hands a code that signed in to notifier (#737).
 func answerRecoveryCode(w http.ResponseWriter, r *http.Request, boundary *CeremonyBoundary,
-	pageRenderer PageRenderer, ceremonyStore CeremonyStore, credentialFailures CredentialFailureRecorder,
-	submission *authflow.OTPSubmission, notifier AccountNotifier, authContext *ceremony.AuthContext, code string) {
+	responder *ClientErrorResponder, pageRenderer PageRenderer, ceremonyStore CeremonyStore,
+	credentialFailures CredentialFailureRecorder, submission *authflow.OTPSubmission, notifier AccountNotifier,
+	settings *record.Settings, authContext *ceremony.AuthContext, sessionIdentifier string, code string) {
 
 	result, err := submission.RunRecoveryCode(r.Context(),
-		newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures), authContext, code)
+		newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures), settings, authContext,
+		sessionIdentifier, code)
 	if err != nil {
 		pageRenderer.InternalServerError(w, r, err)
 		sendOTPNotice(r, notifier, result)
@@ -196,8 +228,13 @@ func answerRecoveryCode(w http.ResponseWriter, r *http.Request, boundary *Ceremo
 	}
 
 	switch result.Answer {
-	case authflow.OTPAccountDisabled:
-		renderRefusal(i18n.ErrCodeOTPAccountDisabled)
+	case authflow.OTPRestarted:
+		boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
+	case authflow.OTPClientError:
+		answerClientAfterStepClear(w, r, boundary, responder,
+			redirectErrorFromAuthContext(authContext, result.ClientError.Client,
+				result.ClientError.Code, result.ClientError.Description),
+			result.ClearErr)
 	case authflow.OTPEnrolmentLost:
 		answerLostEnrolment(w, r, boundary, pageRenderer, result.SaveErr)
 	case authflow.OTPRecoveryCodeMissing:

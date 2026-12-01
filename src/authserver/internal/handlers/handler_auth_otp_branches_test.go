@@ -33,6 +33,7 @@ import (
 type otpStepMocks struct {
 	pageRenderer       *handlersmocks.PageRenderer
 	ceremonyStore      *handlersmocks.CeremonyStore
+	userSessionManager *handlersmocks.UserSessionManager
 	database           *datamocks.Database
 	auditLogger        *handlersmocks.AuditLogger
 	otpSecretGenerator *handlersmocks.OTPSecretGenerator
@@ -42,6 +43,7 @@ func newOTPStepMocks(t *testing.T) otpStepMocks {
 	return otpStepMocks{
 		pageRenderer:       handlersmocks.NewPageRenderer(t),
 		ceremonyStore:      handlersmocks.NewCeremonyStore(t),
+		userSessionManager: handlersmocks.NewUserSessionManager(t),
 		database:           datamocks.NewDatabase(t),
 		auditLogger:        handlersmocks.NewAuditLogger(t),
 		otpSecretGenerator: handlersmocks.NewOTPSecretGenerator(t),
@@ -50,23 +52,25 @@ func newOTPStepMocks(t *testing.T) otpStepMocks {
 
 func (m otpStepMocks) get() http.HandlerFunc {
 	return buildAuthOTPGet(authOTPGetDeps{pageRenderer: m.pageRenderer, ceremonyStore: m.ceremonyStore,
-		database: m.database, otpSecretGenerator: m.otpSecretGenerator, auditLogger: m.auditLogger})
+		userSessionManager: m.userSessionManager, database: m.database,
+		otpSecretGenerator: m.otpSecretGenerator, auditLogger: m.auditLogger})
 }
 
 func (m otpStepMocks) post() http.HandlerFunc {
 	return buildAuthOTPPost(authOTPPostDeps{pageRenderer: m.pageRenderer, ceremonyStore: m.ceremonyStore,
-		database: m.database, auditLogger: m.auditLogger})
+		userSessionManager: m.userSessionManager, database: m.database, auditLogger: m.auditLogger})
 }
 
 // armOTPCeremony stores a ceremony in level2_otp for user 1 at the client "test-client", carrying
 // keyURL as its enrolment key ("" for none).
 func (m otpStepMocks) armOTPCeremony(keyURL string) *ceremony.AuthContext {
 	authContext := &ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel2OTP,
-		CeremonyID: testCeremonyID,
-		UserID:     1,
-		ClientID:   "test-client",
-		OTPKeyURL:  keyURL,
+		AuthState:           ceremony.AuthStateLevel2OTP,
+		CeremonyID:          testCeremonyID,
+		UserID:              1,
+		ClientID:            "test-client",
+		OTPKeyURL:           keyURL,
+		Level1AuthCompleted: true,
 	}
 	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	return authContext
@@ -178,7 +182,7 @@ func TestHandleAuthOTPGet_AClientReadFailingAnswers500(t *testing.T) {
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(nil, assert.AnError).Once()
 	m.pageRenderer.On("InternalServerError", rr, req, isTheError(assert.AnError)).Return().Once()
@@ -194,7 +198,7 @@ func TestHandleAuthOTPGet_AClientNotFoundAnswers500(t *testing.T) {
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(nil, nil).Once()
 	m.pageRenderer.On("InternalServerError", rr, req, isTheMessage("client not found")).Return().Once()
@@ -212,7 +216,7 @@ func TestHandleAuthOTPGet_ACodeFormThatCannotRenderAnswers500(t *testing.T) {
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpTestKeyURL("STALESECRETSTALE"))
-	m.armUser(&record.User{ID: 1, OTPEnabled: true})
+	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true})
 	m.armClient()
 	m.ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 		return ac.OTPKeyURL == ""
@@ -238,7 +242,7 @@ func TestHandleAuthOTPGet_ASaveFailingAnswers500(t *testing.T) {
 			req := otpGetRequest()
 			rr := httptest.NewRecorder()
 			m.armOTPCeremony(otpTestKeyURL("JBSWY3DPEHPK3PXP"))
-			m.armUser(&record.User{ID: 1, Email: "test@example.com", OTPEnabled: tc.otpEnabled})
+			m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com", OTPEnabled: tc.otpEnabled})
 			m.armClient()
 			m.ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(assert.AnError).Once()
 			m.pageRenderer.On("InternalServerError", rr, req, isTheError(assert.AnError)).Return().Once()
@@ -258,7 +262,7 @@ func TestHandleAuthOTPGet_AKeyThatCannotBeGeneratedAnswers500(t *testing.T) {
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.armClient()
 	m.otpSecretGenerator.On("GenerateKeyURL", "test@example.com", "TestApp").Return("", assert.AnError).Once()
 	m.pageRenderer.On("InternalServerError", rr, req, isTheError(assert.AnError)).Return().Once()
@@ -273,7 +277,7 @@ func TestHandleAuthOTPGet_AGeneratedKeyThatDoesNotParseAnswers500(t *testing.T) 
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	authContext := m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.armClient()
 	m.otpSecretGenerator.On("GenerateKeyURL", "test@example.com", "TestApp").Return("not a key url", nil).Once()
 	m.pageRenderer.On("InternalServerError", rr, req, isTheMessage("otp key url is not a totp key")).Return().Once()
@@ -291,7 +295,7 @@ func TestHandleAuthOTPGet_AKeyThatCannotBeDrawnAnswers500AndSavesNothing(t *test
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpUndrawableKeyURL())
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.armClient()
 	m.pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
 		return err != nil && strings.Contains(err.Error(), "unable to generate otp png image")
@@ -310,7 +314,7 @@ func TestHandleAuthOTPGet_AStoredKeyThatDoesNotParseIsReplaced(t *testing.T) {
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	authContext := m.armOTPCeremony("not a key url")
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.armClient()
 	generated := otpTestKeyURL("JBSWY3DPEHPK3PXP")
 	m.otpSecretGenerator.On("GenerateKeyURL", "test@example.com", "TestApp").Return(generated, nil).Once()
@@ -334,7 +338,7 @@ func TestHandleAuthOTPGet_AnEnrolmentFormThatCannotRenderAnswers500(t *testing.T
 	req := otpGetRequest()
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpTestKeyURL("JBSWY3DPEHPK3PXP"))
-	m.armUser(&record.User{ID: 1, Email: "test@example.com"})
+	m.armUser(&record.User{ID: 1, Enabled: true, Email: "test@example.com"})
 	m.armClient()
 	m.ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()
 	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_enrollment.html",
@@ -344,18 +348,19 @@ func TestHandleAuthOTPGet_AnEnrolmentFormThatCannotRenderAnswers500(t *testing.T
 	m.get().ServeHTTP(rr, req)
 }
 
-// The enrolment key is parsed before anything is read, so a key that does not parse answers 500
-// with no user read and no code looked at.
+// Once the sign-in's proof passes, the enrolment key is parsed before the code is looked at, so a
+// key that does not parse answers 500 with no code checked and no client read.
 func TestHandleAuthOTPPost_AnEnrolmentKeyThatDoesNotParseAnswers500BeforeAnyRead(t *testing.T) {
 	m := newOTPStepMocks(t)
 	req := otpPostRequest("123456")
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony("not a key url")
+	m.armUser(&record.User{ID: 1, Enabled: true})
 	m.pageRenderer.On("InternalServerError", rr, req, isTheMessage("otp key url is not a totp key")).Return().Once()
 
 	m.post().ServeHTTP(rr, req)
 
-	m.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
+	m.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 	m.database.AssertNotCalled(t, "TryConsumeUserOTPStep", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	m.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	m.assertNothingSaved(t)
@@ -456,16 +461,14 @@ func TestHandleAuthOTPPost_AClientNotFoundOnARefusalAnswers500(t *testing.T) {
 }
 
 // The enrolment form shown again beside a refusal redraws its QR code; a key that cannot be drawn
-// answers 500 in place of the form. The disabled account is the refusal, so no code is checked.
+// answers 500 in place of the form. An empty code is the refusal, so no code is checked.
 func TestHandleAuthOTPPost_AnEnrolmentFormWhoseKeyCannotBeDrawnAnswers500(t *testing.T) {
 	m := newOTPStepMocks(t)
-	req := otpPostRequest("123456")
+	req := otpPostRequest("")
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpUndrawableKeyURL())
-	m.armUser(&record.User{ID: 1, Enabled: false})
+	m.armUser(&record.User{ID: 1, Enabled: true})
 	m.armClient()
-	m.auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{"user_id": int64(1)}).
-		Return().Once()
 	m.pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
 		return err != nil && strings.Contains(err.Error(), "unable to generate otp png image")
 	})).Return().Once()

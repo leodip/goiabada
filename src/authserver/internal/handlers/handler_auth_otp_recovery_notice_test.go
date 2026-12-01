@@ -66,10 +66,11 @@ func recoveryNoticeRequest(t *testing.T, settings *record.Settings, code string)
 // otpNoticeCeremony is a ceremony at the sign-in code step for user 1, with no enrolment key.
 func otpNoticeCeremony() *ceremony.AuthContext {
 	return &ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel2OTP,
-		CeremonyID: testCeremonyID,
-		UserID:     1,
-		ClientID:   "test-client",
+		AuthState:           ceremony.AuthStateLevel2OTP,
+		CeremonyID:          testCeremonyID,
+		UserID:              1,
+		ClientID:            "test-client",
+		Level1AuthCompleted: true,
 	}
 }
 

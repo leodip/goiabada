@@ -368,15 +368,16 @@ func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
 				&record.Settings{AppName: "TestApp"})
 			rr := httptest.NewRecorder()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-				CeremonyID: testCeremonyID,
-				AuthState:  ceremony.AuthStateLevel2OTP,
-				ClientID:   "test-client",
-				UserID:     1,
+				CeremonyID:          testCeremonyID,
+				AuthState:           ceremony.AuthStateLevel2OTP,
+				ClientID:            "test-client",
+				UserID:              1,
+				Level1AuthCompleted: true,
 				// A key this ceremony already generated, so the enrolment arm draws no new one.
 				OTPKeyURL: otpTestKeyURL("JBSWY3DPEHPK3PXP"),
 			}, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
-				&record.User{ID: 1, Email: "test@example.com", OTPEnabled: tc.otpEnabled}, nil)
+				&record.User{ID: 1, Enabled: true, Email: "test@example.com", OTPEnabled: tc.otpEnabled}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 				&record.Client{ClientIdentifier: "test-client"}, nil)
 			expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)

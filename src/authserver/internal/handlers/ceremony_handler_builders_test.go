@@ -137,14 +137,18 @@ func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
 type authOTPGetDeps struct {
 	pageRenderer       PageRenderer
 	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
 	database           *datamocks.Database
+	templateFS         fs.FS
 	otpSecretGenerator OTPSecretGenerator
 	auditLogger        AuditLogger
 }
 
 func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
 	return HandleAuthOTPGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.pageRenderer, d.ceremonyStore, authflow.NewOTPPrompt(d.database, d.otpSecretGenerator))
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator))
 }
 
 // authOTPPostDeps.credentialFailures left out records nothing (noCredentialFailures), and
@@ -152,7 +156,9 @@ func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
 type authOTPPostDeps struct {
 	pageRenderer       PageRenderer
 	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
 	database           *datamocks.Database
+	templateFS         fs.FS
 	auditLogger        AuditLogger
 	credentialFailures CredentialFailureRecorder
 	notifier           AccountNotifier
@@ -160,8 +166,10 @@ type authOTPPostDeps struct {
 
 func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
 	return HandleAuthOTPPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewOTPSubmission(d.database, d.auditLogger, testDataCipher), notifierOrNone(d.notifier))
+		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher),
+		notifierOrNone(d.notifier))
 }
 
 type authRecoveryCodesGetDeps struct {

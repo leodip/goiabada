@@ -1,0 +1,159 @@
+package authflow
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/errs"
+)
+
+// stepProofDatabase is what checkStepProof reads: the browser's user session when the ceremony
+// relies on one, the ceremony's user, and the client's provenance when the account is disabled.
+// data.Database satisfies it.
+type stepProofDatabase interface {
+	clientReader
+	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
+	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+}
+
+// stepProofBrowser is what checkStepProof writes when a sign-in's proof no longer stands or its
+// account is disabled: saving the restarted ceremony towards /auth/level1, or clearing the ceremony
+// before answering access_denied.
+type stepProofBrowser interface {
+	stepSaver
+	ceremonyClearer
+}
+
+// stepProofResult is what checkStepProof decided. Exactly one of User, Restart and ClientError is
+// set when checkStepProof returns a nil error.
+type stepProofResult struct {
+	// User is the ceremony's user when the proof stands, returned so the step does not load the
+	// user a second time.
+	User *record.User
+
+	// Restart is true when the proof no longer stands (session gone, foreign or expired, or the
+	// user's authentication generation moved on). The ceremony was restarted (AuthContext.Restart)
+	// and saved towards /auth/level1; SaveErr is that save's failure.
+	Restart bool
+	SaveErr error
+
+	// ClientError is set when the account is disabled (access_denied, userDisabledDescription).
+	// EventUserDisabled was audited and the ceremony was cleared; ClearErr is that clear's failure.
+	ClientError *ClientError
+	ClearErr    error
+}
+
+// checkStepProof checks whether a sign-in's level 1 proof still stands before a step between
+// level 1 and /auth/completed acts on it (#945 decisions 1 to 3).
+//
+// Asked in /auth/issue's order:
+//  1. Session (when the ceremony relies on one, i.e., !authContext.Level1AuthCompleted): the
+//     browser holds a session that exists, belongs to the ceremony's user, and is valid under
+//     settings and the request's max_age, as /auth/completed checks it. Otherwise logs a warning
+//     naming the reason and the user by id only, discards the attempt with AuthContext.Restart,
+//     saves the ceremony towards /auth/level1, and returns Restart: true.
+//  2. User exists: loads the ceremony's user; a failed read or a missing user is returned as an
+//     error (500).
+//  3. Account enabled: a disabled user audits EventUserDisabled, reads the client's provenance,
+//     clears the ceremony, and returns access_denied ("The user account is disabled.").
+//  4. Generation: if the user's authentication generation no longer matches authContext's, logs a
+//     warning naming the reason and the user by id only, restarts from the password, saves the
+//     ceremony towards /auth/level1, and returns Restart: true.
+//  5. Otherwise the proof stands and User is returned for the step to use.
+func checkStepProof(
+	ctx context.Context,
+	database stepProofDatabase,
+	sessions sessionValidity,
+	auditLogger auditLogger,
+	browser stepProofBrowser,
+	settings *record.Settings,
+	authContext *ceremony.AuthContext,
+	sessionIdentifier string,
+) (stepProofResult, error) {
+	if !authContext.Level1AuthCompleted {
+		reason, err := checkStepSession(ctx, database, sessions, settings, authContext, sessionIdentifier)
+		if err != nil {
+			return stepProofResult{}, err
+		}
+		if reason != "" {
+			return restartStepProof(ctx, browser, authContext, reason), nil
+		}
+	}
+
+	user, err := database.GetUserByID(ctx, nil, authContext.UserID)
+	if err != nil {
+		return stepProofResult{}, err
+	}
+	if user == nil {
+		return stepProofResult{}, errs.New("user not found")
+	}
+
+	if !user.Enabled {
+		auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
+			"user_id": user.ID,
+		})
+		client := clientProvenance(ctx, database, authContext.ClientID)
+		return stepProofResult{
+			ClientError: &ClientError{
+				Client:      client,
+				Code:        "access_denied",
+				Description: userDisabledDescription,
+			},
+			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+		}, nil
+	}
+
+	if user.AuthStateGeneration != authContext.AuthStateGeneration {
+		return restartStepProof(ctx, browser, authContext, "generation_moved"), nil
+	}
+
+	return stepProofResult{User: user}, nil
+}
+
+// checkStepSession checks that the browser's current session exists, belongs to the ceremony's
+// user, and is valid under settings and the request's max_age. It returns "" when the session
+// stands, or the restart reason ("session_gone", "session_foreign", "session_expired").
+func checkStepSession(
+	ctx context.Context,
+	database stepProofDatabase,
+	sessions sessionValidity,
+	settings *record.Settings,
+	authContext *ceremony.AuthContext,
+	sessionIdentifier string,
+) (string, error) {
+	if sessionIdentifier == "" {
+		return "session_gone", nil
+	}
+	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
+	if err != nil {
+		return "", err
+	}
+	if userSession == nil {
+		return "session_gone", nil
+	}
+	if !authContext.OwnsSession(userSession) {
+		return "session_foreign", nil
+	}
+	if !sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
+		settings.UserSessionMaxLifetimeInSeconds, authContext.RequestedMaxAge()) {
+		return "session_expired", nil
+	}
+	return "", nil
+}
+
+// restartStepProof logs the warning naming the reason and the user by id only, discards the
+// attempt with AuthContext.Restart, and saves the ceremony towards /auth/level1.
+func restartStepProof(ctx context.Context, browser stepSaver, authContext *ceremony.AuthContext, reason string) stepProofResult {
+	slog.WarnContext(ctx, "the sign-in proof no longer stands, restarting level 1",
+		"reason", reason,
+		"user_id", authContext.UserID)
+	authContext.Restart()
+	return stepProofResult{
+		Restart: true,
+		SaveErr: browser.SaveAuthContext(authContext),
+	}
+}

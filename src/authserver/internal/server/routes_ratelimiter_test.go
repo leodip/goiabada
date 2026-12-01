@@ -342,11 +342,12 @@ func otpCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 	recorder := httptest.NewRecorder()
 	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r,
 		&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel2OTP,
-			CeremonyID: routesTestCeremonyID,
-			UserID:     1,
-			ClientID:   routesTestClientID,
-			OTPKeyURL:  routesTestOTPKeyURL,
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			CeremonyID:          routesTestCeremonyID,
+			UserID:              1,
+			ClientID:            routesTestClientID,
+			OTPKeyURL:           routesTestOTPKeyURL,
+			Level1AuthCompleted: true,
 		}))
 
 	cookies := recorder.Result().Cookies()

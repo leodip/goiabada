@@ -2223,7 +2223,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "계정이 사용 중지되었습니다."
 "handler.otp.clock_ahead" = "기기의 시계가 빠른 것 같습니다. 날짜와 시간이 자동으로 설정되어 있는지 확인한 후 인증 앱에 표시된 코드를 입력하세요."
 "handler.otp.code_required" = "인증 앱에 표시된 6자리 코드를 입력하세요."
 "handler.otp.incorrect_code" = "코드가 올바르지 않습니다. 코드는 30초마다 바뀌므로 지금 인증 앱에 표시된 코드를 입력하세요."
