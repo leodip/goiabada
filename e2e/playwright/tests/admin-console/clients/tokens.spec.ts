@@ -36,12 +36,14 @@ test("a new client's Tokens tab shows an ID token choice, and saves as loaded", 
 test("each duration is read back in words as it is typed", async ({ page, clients }) => {
   const client = await clients.create();
   await page.goto(clientUrl(client.id, "tokens"));
+  const field = page.locator("#tokenExpirationInSeconds");
   const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
   await expect(readout).toHaveText(/^Uses the global setting \(.+\)$/);
-  await page.locator("#tokenExpirationInSeconds").fill("600");
+  await field.fill("600");
   await expect(readout).toHaveText("10 minutes");
-  await page.locator("#tokenExpirationInSeconds").fill("ten");
+  await field.fill("ten");
   await expect(readout).toHaveText("Enter a whole number of seconds.");
+  await expect(field).not.toHaveAttribute("aria-invalid");
 });
 
 // A page in Portuguese (Brazil) says the duration in Portuguese too, as it says the sentence around it.

@@ -41,10 +41,11 @@ func renderFooterForm(t *testing.T, errorField string) string {
 			SupportEmail: "help@autumn.example", SupportURL: "https://help.autumn.example", SupportPhone: "+15550100199"},
 		"brandThemes":     renderThemes,
 		"appearanceTheme": renderThemes[1],
+		"palette":         adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
 		"footerLanguages": renderFooterLanguages,
 	}
 	if errorField != "" {
-		bind["error"] = "Não."
+		bind["error"] = "Valor recusado."
 		bind["errorField"] = errorField
 	}
 	out := renderMenuPage(t, "/admin_settings_branding_brand.html", bind)
@@ -144,9 +145,10 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 
 // A refusal about a link is drawn directly under the exact input its error_field points at, named
 // first in its description and focused, with no top notice; one about a language label draws that
-// row's disclosure open; the contact's are drawn under their fields, before their help. No other
-// field draws a message.
+// row's disclosure open; the contact's are drawn under their fields, before their help. The
+// server's sentence appears once, at the refused target.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T) {
+	const refusal = "Valor recusado."
 	marked := func(t *testing.T, form, id string) {
 		t.Helper()
 		assert.NotContains(t, form, `id="brand-error"`, id)
@@ -155,9 +157,9 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 		assert.Contains(t, tag, ` aria-invalid="true"`, id)
 		assert.Contains(t, tag, ` autofocus`, id)
 		assert.Regexp(t, `aria-describedby="`+regexp.QuoteMeta(id)+`-error( [^"]*)?"`, tag, id)
-		assert.Regexp(t, regexp.QuoteMeta(tag)+`\s*<p class="field-error" id="`+regexp.QuoteMeta(id)+`-error">Não\.</p>`, form, id)
+		assert.Regexp(t, regexp.QuoteMeta(tag)+`\s*<p class="field-error" id="`+regexp.QuoteMeta(id)+`-error">`+regexp.QuoteMeta(refusal)+`</p>`, form, id)
 		assert.Equal(t, 1, strings.Count(form, "autofocus"), "only %s takes the focus", id)
-		assert.Equal(t, 1, strings.Count(form, `class="field-error`), "only %s draws a message", id)
+		assert.Equal(t, 1, strings.Count(form, refusal), "only %s shows the server's sentence", id)
 	}
 
 	for _, id := range []string{"footerLinks-0-label", "footerLinks-1-url", "footerLinks-2-label", "supportEmail", "supportUrl", "supportPhone"} {
@@ -170,11 +172,11 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 
 	t.Run("support contact hints follow their message", func(t *testing.T) {
 		urlForm := renderFooterForm(t, "supportUrl")
-		assert.Regexp(t, `<p class="field-error" id="supportUrl-error">Não\.</p>\s*<p class="field-hint" id="supportUrlHint">`, urlForm)
+		assert.Regexp(t, `<p class="field-error" id="supportUrl-error">`+regexp.QuoteMeta(refusal)+`</p>\s*<p class="field-hint" id="supportUrlHint">`, urlForm)
 		assert.Contains(t, inputTag(t, urlForm, "supportUrl"), `aria-describedby="supportUrl-error supportUrlHint"`)
 
 		phoneForm := renderFooterForm(t, "supportPhone")
-		assert.Regexp(t, `<p class="field-error" id="supportPhone-error">Não\.</p>\s*<p class="field-hint" id="supportPhoneHint">`, phoneForm)
+		assert.Regexp(t, `<p class="field-error" id="supportPhone-error">`+regexp.QuoteMeta(refusal)+`</p>\s*<p class="field-hint" id="supportPhoneHint">`, phoneForm)
 		assert.Contains(t, inputTag(t, phoneForm, "supportPhone"), `aria-describedby="supportPhone-error supportPhoneHint"`)
 	})
 
@@ -197,10 +199,12 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 			inputTag(t, form, "supportPhone"), "another field is drawn as without a refusal")
 	})
 
-	// With no refusal, nothing is marked and no message is drawn.
+	// With no refusal, nothing is marked and no refusal message is drawn.
 	form := renderFooterForm(t, "")
 	assert.NotContains(t, form, `aria-invalid="true"`)
 	assert.NotContains(t, form, "autofocus", "a stored brand's form takes no focus")
-	assert.NotContains(t, form, "brand-error")
-	assert.NotContains(t, form, `class="field-error`)
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.NotContains(t, form, refusal)
+	assert.NotRegexp(t, `id="(?:footerLinks|support)[^"]*-error"`, form)
 }

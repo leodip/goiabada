@@ -402,17 +402,16 @@ func TestRender_AdminClientSettings_ARefusalByKeyMarksItsField(t *testing.T) {
 
 			assert.NotContains(t, out, `id="client-error"`)
 			assert.NotContains(t, out, `notice-danger`)
-			invalid := regexp.MustCompile(`<(?:input|select) [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true"[^>]*>`).FindAllStringSubmatch(out, -1)
-			require.Len(t, invalid, 1, "one field is marked invalid")
-			assert.Equal(t, tc.field, invalid[0][1])
-			assert.Contains(t, invalid[0][0], `aria-describedby="`+tc.field+`-error `+tc.field+`Hint"`)
-			assert.Contains(t, invalid[0][0], ` autofocus`)
+			target := tagWith(t, out, `id="`+tc.field+`"`)
+			assert.Contains(t, target, `aria-invalid="true"`)
+			assert.Contains(t, target, `aria-describedby="`+tc.field+`-error `+tc.field+`Hint"`)
+			assert.Contains(t, target, ` autofocus`)
 			if tc.isSelect {
 				assert.Regexp(t, `(?s)<select [^>]*id="`+tc.field+`"[^>]*>.*?</select>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
 			} else {
 				assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]*>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
 			}
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.refusal))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

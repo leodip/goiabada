@@ -486,11 +486,13 @@ process.stdin.on("end", function () {
 `
 
 // TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited holds the shared duration readout to
-// #845 decision 14 and D2: on a refused duration field (aria-invalid="true"), the readout stays
-// silent about an invalid or too-long number at page load and on an unedited pageshow so the
+// #845 decision 14, D2 and D3: on a refused duration field (aria-invalid="true"), the readout
+// stays silent about an invalid or too-long number at page load and on an unedited pageshow so the
 // server's refusal stands alone. On the first edit (or a pageshow restoring a different value),
 // the live check takes over: the stale server message and its aria-describedby token are removed,
 // aria-invalid follows live validity, and the readout and standing help associations stay intact.
+// On a duration field that arrived without a server refusal, ordinary edits and pageshow restores
+// update the live readout without setting aria-invalid.
 func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
@@ -798,6 +800,148 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					readouts: map[string]string{"idleOut": "Enter a whole number of seconds."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "ordinary edits on unrefused Sessions durations update the readout without setting aria-invalid",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{
+					ID: "userSessionIdleTimeoutInSeconds", OutputID: "idleOut", Value: "3600", DefaultValue: "3600",
+					Attrs: map[string]string{"aria-describedby": "idleOut idleHint"},
+				},
+				{
+					ID: "userSessionMaxLifetimeInSeconds", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
+					Attrs: map[string]string{"aria-describedby": "maxOut maxHint"},
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "edit idle timeout to invalid text", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "abc"},
+				{Name: "edit idle timeout to too-long value", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "200000000"},
+				{Name: "edit idle timeout back to valid value", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "5400"},
+				{Name: "pageshow restoring invalid max lifetime", Type: "pageshow", Values: map[string]string{"userSessionMaxLifetimeInSeconds": "xyz"}},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": "1 hour", "maxOut": "1 day"},
+					fields: map[string]fieldState{
+						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day"},
+					fields: map[string]fieldState{
+						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "That is too long.", "maxOut": "1 day"},
+					fields: map[string]fieldState{
+						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day"},
+					fields: map[string]fieldState{
+						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "ordinary edits on unrefused Tokens durations update the readout without setting aria-invalid",
+			FormDataset: clientFormDataset,
+			Strings:     englishStrings,
+			Fields: []fieldSpec{
+				{
+					ID: "tokenExpirationInSeconds", OutputID: "tokenOut", Value: "0", DefaultValue: "0",
+					Attrs:         map[string]string{"aria-describedby": "tokenOut tokenHint"},
+					OutputDataset: map[string]string{"durationGlobal": "3600"},
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "edit token lifetime to invalid text", Type: "input", ID: "tokenExpirationInSeconds", Value: "abc"},
+				{Name: "edit token lifetime to too-long value", Type: "input", ID: "tokenExpirationInSeconds", Value: "200000000"},
+				{Name: "edit token lifetime to valid value", Type: "input", ID: "tokenExpirationInSeconds", Value: "600"},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"tokenOut": "Uses the global setting (1 hour)"},
+					fields: map[string]fieldState{
+						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"tokenOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"tokenOut": "That is too long."},
+					fields: map[string]fieldState{
+						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"tokenOut": "10 minutes"},
+					fields: map[string]fieldState{
+						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "editing an unrefused sibling on a form with another refused duration keeps aria-invalid absent on the sibling",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{
+					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
+					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError: serverRefusal,
+				},
+				{
+					ID: "max", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
+					Attrs: map[string]string{"aria-describedby": "maxOut maxHint"},
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "edit unrefused sibling to invalid", Type: "input", ID: "max", Value: "oops"},
+				{Name: "edit refused field to valid", Type: "input", ID: "idle", Value: "3600"},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"idleOut": "", "maxOut": "1 day"},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+						"max":  {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "", "maxOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
+						"max":  {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"idleOut": "1 hour", "maxOut": "Enter a whole number of seconds."},
+					fields: map[string]fieldState{
+						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"max":  {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 			},

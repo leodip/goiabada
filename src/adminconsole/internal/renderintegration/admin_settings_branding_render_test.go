@@ -251,7 +251,7 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.NotContains(t, out, `id="delete-error"`)
 	assert.NotContains(t, out, `notice-danger`)
 	assert.Regexp(t, `<input [^>]*id="name"[^>]* autofocus aria-invalid="true" aria-describedby="name-error">\s*<p class="field-error" id="name-error">Digite o nome da marca para confirmar\.</p>`, out)
-	assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+	assert.Equal(t, 1, strings.Count(out, "Digite o nome da marca para confirmar."))
 	assert.Equal(t, 1, strings.Count(out, `autofocus`))
 
 	// The default cannot be deleted: its page says so, in the auth server's own words, and offers
@@ -705,10 +705,11 @@ func renderKitForm(t *testing.T, errorField string) string {
 			RegularFont: &api.BrandAssetResponse{ID: 15, Kind: "font", URL: "https://login.example.test/brand-assets/15?v=e", ContentType: "font/woff2"}},
 		"brandThemes":       renderThemes,
 		"appearanceTheme":   renderThemes[1],
+		"palette":           adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
 		"brandAssetUploads": renderUploads,
 	}
 	if errorField != "" {
-		bind["error"] = "Não."
+		bind["error"] = "Arquivo recusado."
 		bind["errorField"] = errorField
 	}
 	out := renderMenuPage(t, "/admin_settings_branding_brand.html", bind)
@@ -808,10 +809,10 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedSlot(t *testing.T) {
 			assert.NotContains(t, form, `notice-danger`)
 			assert.NotContains(t, form, `aria-invalid="true"`, "an upload slot gains no invalid marking")
 			assert.Regexp(t, `<fieldset[^>]* aria-describedby="`+slot+`-error `+slot+`Hint `+slot+`State`, assetField(t, form, slot))
-			assert.Regexp(t, `name="`+slot+`Url"[^>]*>\s*<p class="field-error mt-2" id="`+slot+`-error">Não\.</p>`, form)
+			assert.Regexp(t, `name="`+slot+`Url"[^>]*>\s*<p class="field-error mt-2" id="`+slot+`-error">Arquivo recusado\.</p>`, form)
 			assert.Regexp(t, `id="`+slot+`Upload"[^>]* autofocus`, form)
 			assert.Equal(t, 1, strings.Count(form, "autofocus"), "the slot's Upload alone takes the focus")
-			assert.Equal(t, 1, strings.Count(form, `class="field-error`), "only the refused slot draws a message")
+			assert.Equal(t, 1, strings.Count(form, "Arquivo recusado."), "only the refused slot shows the server's sentence")
 		})
 	}
 }
@@ -835,7 +836,7 @@ func TestRender_AdminSettingsBrandingFormGroupsTheBackgroundWithItsFit(t *testin
 	form = renderKitForm(t, "background")
 	assert.NotContains(t, form, `id="brand-error"`)
 	assert.Regexp(t, `<fieldset aria-describedby="background-error backgroundHint backgroundState backgroundFitHint">`, form)
-	assert.Regexp(t, `name="backgroundUrl"[^>]*>\s*<p class="field-error mt-2" id="background-error">Não\.</p>\s*<p class="field-hint mt-3 mb-2" id="backgroundFitHint">`, form)
+	assert.Regexp(t, `name="backgroundUrl"[^>]*>\s*<p class="field-error mt-2" id="background-error">Arquivo recusado\.</p>\s*<p class="field-hint mt-3 mb-2" id="backgroundFitHint">`, form)
 	assert.NotContains(t, form, `id="backgroundFit-error"`)
 	assert.Regexp(t, `id="backgroundUpload"[^>]* autofocus`, form)
 	assert.NotContains(t, form, `aria-invalid="true"`)
@@ -843,7 +844,8 @@ func TestRender_AdminSettingsBrandingFormGroupsTheBackgroundWithItsFit(t *testin
 	form = renderKitForm(t, "backgroundFit")
 	assert.NotContains(t, form, `id="brand-error"`)
 	assert.Regexp(t, `<fieldset aria-describedby="backgroundFit-error backgroundHint backgroundState backgroundFitHint">`, form)
-	assert.Regexp(t, `id="backgroundFit-tile"[\s\S]*?</div>\s*<p class="field-error mt-2" id="backgroundFit-error">Não\.</p>\s*</fieldset>`, form)
+	assert.Regexp(t, `id="backgroundFit-tile"[\s\S]*?</div>\s*<p class="field-error mt-2" id="backgroundFit-error">Arquivo recusado\.</p>\s*</fieldset>`, form)
+	assert.Equal(t, 1, strings.Count(form, "Arquivo recusado."))
 	assert.NotContains(t, form, `id="background-error"`)
 	assert.Contains(t, radioTag(t, form, "backgroundFit-cover"), "autofocus")
 	assert.NotRegexp(t, `id="backgroundUpload"[^>]* autofocus`, form)

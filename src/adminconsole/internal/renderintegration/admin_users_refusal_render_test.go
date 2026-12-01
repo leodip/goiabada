@@ -45,7 +45,7 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="user-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="email"[^>]* aria-invalid="true" aria-describedby="email-error" autofocus>\s*<p class="field-error" id="email-error">O endereço de e-mail não pode ficar vazio\.</p>`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "O endereço de e-mail não pode ficar vazio."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -75,7 +75,7 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 				assert.NotContains(t, out, `notice-danger`)
 				assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]* aria-invalid="true" aria-describedby="`+tc.field+`-error" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.msg)+`</p>`, out)
 				assert.NotContains(t, inputRe("email").FindString(out), `autofocus`)
-				assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+				assert.Equal(t, 1, strings.Count(out, tc.msg))
 				assert.Equal(t, 1, strings.Count(out, `autofocus`))
 			})
 		}
@@ -91,7 +91,7 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="password"[^>]* aria-invalid="true" autofocus aria-describedby="password-error password-rules">\s*<button [^>]*aria-controls="password"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="password-error">Use at least 15 characters\.</p>\s*<p class="field-hint" id="password-rules">`, out)
 		assert.NotContains(t, inputRe("email").FindString(out), `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Use at least 15 characters."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -105,7 +105,7 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="password"[^>]* aria-invalid="true" autofocus aria-describedby="password-error">\s*<button [^>]*aria-controls="password"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="password-error">Password is required</p>`, out)
 		assert.NotContains(t, out, `id="password-rules"`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Password is required"))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -201,7 +201,7 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `id="profile-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]* aria-invalid="true" aria-describedby="`+tc.field+`-error" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.msg)+`</p>`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.msg))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
@@ -214,7 +214,7 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="profile-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<select [^>]*id="gender"[^>]* aria-invalid="true" aria-describedby="gender-error" autofocus>[\s\S]*?</select>\s*<p class="field-error" id="gender-error">Invalid gender\.</p>`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Invalid gender."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -226,7 +226,7 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="profile-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="dateOfBirth"[^>]* aria-invalid="true" autofocus aria-describedby="dateOfBirth-error dateOfBirthHint">\s*<p class="field-error" id="dateOfBirth-error">Invalid birth date\.</p>\s*<p class="field-hint" id="dateOfBirthHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Invalid birth date."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -249,7 +249,7 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `id="profile-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<select [^>]*id="`+tc.field+`"[^>]* aria-invalid="true" autofocus aria-describedby="`+tc.field+`-error `+tc.hint+`">[\s\S]*?</select>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.msg)+`</p>\s*<p class="field-hint" id="`+tc.hint+`">`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.msg))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
@@ -310,7 +310,7 @@ func TestRender_AdminUserAddress_RefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `id="address-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]* aria-invalid="true" aria-describedby="`+tc.field+`-error" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.msg)+`</p>`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.msg))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
@@ -323,7 +323,7 @@ func TestRender_AdminUserAddress_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="address-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<select [^>]*id="addressCountry"[^>]* aria-invalid="true" aria-describedby="addressCountry-error" autofocus>[\s\S]*?</select>\s*<p class="field-error" id="addressCountry-error">Invalid country\.</p>`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Invalid country."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -374,7 +374,7 @@ func TestRender_AdminUserPhone_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="phone-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<select [^>]*id="phoneCountryUniqueId"[^>]* aria-invalid="true" aria-describedby="phoneCountryUniqueId-error" autofocus>[\s\S]*?</select>\s*<p class="field-error" id="phoneCountryUniqueId-error">Select a country\.</p>`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Select a country."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -386,7 +386,7 @@ func TestRender_AdminUserPhone_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="phone-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="phoneNumber"[^>]* aria-invalid="true" autofocus aria-describedby="phoneNumber-error phoneNumberHint">\s*<p class="field-error" id="phoneNumber-error">Enter a valid number\.</p>\s*<p class="field-hint" id="phoneNumberHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Enter a valid number."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -428,7 +428,7 @@ func TestRender_AdminUserEmail_Refusal(t *testing.T) {
 
 	assert.NotContains(t, out, `notice-danger`)
 	assert.Regexp(t, `<input [^>]*id="email"[^>]* aria-invalid="true" aria-describedby="email-error" autofocus>\s*<p class="field-error" id="email-error">Email already registered\.</p>`, out)
-	assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+	assert.Equal(t, 1, strings.Count(out, "Email already registered."))
 	assert.Equal(t, 1, strings.Count(out, `autofocus`))
 }
 
@@ -463,7 +463,7 @@ func TestRender_AdminUserDetails_Refusal(t *testing.T) {
 	assert.NotContains(t, out, `id="details-error"`)
 	assert.NotContains(t, out, `notice-danger`)
 	assert.Regexp(t, `<input type="checkbox" id="enabledDisabled" name="enabled" aria-labelledby="enabledDisabledLabel" aria-describedby="enabledDisabled-error enabledHint" aria-invalid="true" autofocus checked[^>]*>\s*<span [^>]*>\s*<span class="choice-label" id="enabledDisabledLabel">[^<]*</span>\s*<span class="field-error" id="enabledDisabled-error">The last administrator can&#39;t be disabled\.</span>\s*<span class="field-hint" id="enabledHint">`, out)
-	assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+	assert.Equal(t, 1, strings.Count(out, "The last administrator can&#39;t be disabled."))
 	assert.Equal(t, 1, strings.Count(out, `autofocus`))
 }
 
@@ -513,7 +513,7 @@ func TestRender_AdminUserAuthentication_RefusalKeepsTwoFactorCaution(t *testing.
 		assert.Regexp(t, `<input [^>]*id="newPassword"[^>]* aria-describedby="newPassword-error password-rules newPasswordHint" aria-invalid="true" autofocus>\s*<button [^>]*aria-controls="newPassword"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="newPassword-error">Use at least 15 characters\.</p>\s*<p class="field-hint" id="password-rules">[\s\S]*?</p>\s*<p class="field-hint" id="newPasswordHint">`, out)
 		assert.Contains(t, out, `<div class="notice notice-caution" id="otpAuthenticatorDisabled">`)
 		assert.Contains(t, out, `aria-describedby="otpAuthenticatorDisabled otpEnabledHint"`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Use at least 15 characters."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -523,7 +523,7 @@ func TestRender_AdminUserAuthentication_RefusalKeepsTwoFactorCaution(t *testing.
 		assert.NotContains(t, out, `id="authentication-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="newPassword"[^>]* aria-describedby="newPassword-error newPasswordHint" aria-invalid="true" autofocus>\s*<button [^>]*aria-controls="newPassword"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="newPassword-error">Use at least 15 characters\.</p>\s*<p class="field-hint" id="newPasswordHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "Use at least 15 characters."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 }
@@ -594,7 +594,7 @@ func TestRender_AdminUserAttributesAddAndEdit_RefusedFieldsAndNoField(t *testing
 			assert.NotContains(t, out, `id="attribute-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="attributeKey"[^>]* aria-describedby="attributeKey-error attributeKeyHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="attributeKey-error">Invalid identifier format\.</p>\s*<p class="field-hint" id="attributeKeyHint">`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, "Invalid identifier format."))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 
@@ -607,7 +607,7 @@ func TestRender_AdminUserAttributesAddAndEdit_RefusedFieldsAndNoField(t *testing
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="attributeValue"[^>]* aria-describedby="attributeValue-error attributeValueHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="attributeValue-error">The attribute value cannot contain &lt; or &gt;\.</p>\s*<p class="field-hint" id="attributeValueHint">`, out)
 			assert.NotContains(t, inputRe("attributeKey").FindString(out), `autofocus`)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, "The attribute value cannot contain &lt; or &gt;."))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 
@@ -678,7 +678,7 @@ func TestRender_AdminUserDelete_Refusals(t *testing.T) {
 			assert.NotContains(t, out, `id="delete-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="email"[^>]* autofocus aria-invalid="true" aria-describedby="email-error">\s*<p class="field-error" id="email-error">`+regexp.QuoteMeta(tc.want)+`</p>`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.want))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

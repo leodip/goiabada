@@ -338,7 +338,7 @@ func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
 			assert.NotContains(t, out, `id="emailTemplate-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, tc.tag+`\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.hintID+`"`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.refusal))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}

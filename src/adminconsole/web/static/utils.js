@@ -935,8 +935,8 @@ function durationLanguage() {
 // (or the browser restores a different value), so the server's refusal stands alone (#845 decision
 // 14). On the first edit, the live check takes over: the stale server message and its
 // aria-describedby token are removed, aria-invalid follows live validity, and the readout and
-// standing help stay attached (#845 D2). Ordinary conversions and other fields' readouts are
-// unchanged.
+// standing help stay attached (#845 D2). Fields without a server refusal keep updating their
+// readout without setting aria-invalid (#845 D3).
 function setUpDurations() {
   document.querySelectorAll("[data-duration-for]").forEach(function (output) {
     const input = document.getElementById(output.dataset.durationFor);
@@ -974,7 +974,7 @@ function setUpDurations() {
         return;
       }
       output.textContent = text;
-      if (edited || hadServerError) {
+      if (hadServerError) {
         if (liveInvalid) {
           input.setAttribute("aria-invalid", "true");
         } else {

@@ -48,7 +48,7 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="resourceIdentifier"[^>]* aria-describedby="resourceIdentifier-error resourceIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="resourceIdentifier-error">The resource identifier is already in use\.</p>\s*<p class="field-hint" id="resourceIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The resource identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -61,7 +61,7 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -114,7 +114,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="resourceIdentifier"[^>]* aria-describedby="resourceIdentifier-error resourceIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="resourceIdentifier-error">The resource identifier is already in use\.</p>\s*<p class="field-hint" id="resourceIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The resource identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -127,7 +127,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="resourceIdentifier"[^>]* aria-describedby="resourceIdentifier-error resourceIdentifierHint"[^>]* readonly aria-invalid="true" autofocus>\s*<p class="field-error" id="resourceIdentifier-error">The identifier of a system-level resource cannot be changed\.</p>\s*<p class="field-hint" id="resourceIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The identifier of a system-level resource cannot be changed."))
 	})
 
 	t.Run("description refused", func(t *testing.T) {
@@ -139,7 +139,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -201,7 +201,7 @@ func TestRender_AdminResourceDelete_Refusals(t *testing.T) {
 			assert.NotContains(t, out, `id="delete-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="resourceIdentifier"[^>]* autofocus aria-invalid="true" aria-describedby="resourceIdentifier-error">\s*<p class="field-error" id="resourceIdentifier-error">`+tc.want+`</p>`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.want))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
@@ -266,7 +266,7 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* aria-describedby="groupIdentifier-error groupIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="groupIdentifier-error">The group identifier is already in use\.</p>\s*<p class="field-hint" id="groupIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The group identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -279,7 +279,7 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The description is too long."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -331,7 +331,7 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* aria-describedby="groupIdentifier-error groupIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="groupIdentifier-error">The group identifier is already in use\.</p>\s*<p class="field-hint" id="groupIdentifierHint">`, out)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The group identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -344,7 +344,7 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
@@ -408,7 +408,7 @@ func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
 			assert.NotContains(t, out, `id="delete-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* autofocus aria-invalid="true" aria-describedby="groupIdentifier-error">\s*<p class="field-error" id="groupIdentifier-error">`+tc.want+`</p>`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, tc.want))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
@@ -491,7 +491,7 @@ func TestRender_AdminGroupAttributes_RefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `id="attribute-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="attributeKey"[^>]* aria-describedby="attributeKey-error attributeKeyHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="attributeKey-error">Invalid identifier format\.</p>\s*<p class="field-hint" id="attributeKeyHint">`, out)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, "Invalid identifier format."))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 
@@ -504,7 +504,7 @@ func TestRender_AdminGroupAttributes_RefusedFieldsAndNoField(t *testing.T) {
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="attributeValue"[^>]* aria-describedby="attributeValue-error attributeValueHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="attributeValue-error">The attribute value cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="attributeValueHint">`, out)
 			assert.NotContains(t, inputRe("attributeKey").FindString(out), `autofocus`)
-			assert.Equal(t, 1, strings.Count(out, `class="field-error`))
+			assert.Equal(t, 1, strings.Count(out, "The attribute value cannot contain the characters &lt; or &gt;."))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 

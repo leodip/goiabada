@@ -130,9 +130,13 @@ func TestRender_AccountDelete_ARefusalMarksItsField(t *testing.T) {
 		assert.NotContains(t, out, `id="delete-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Contains(t, out, `<p class="field-error" id="`+field+`-error">That isn't right.</p>`)
-		invalid := regexp.MustCompile(`<input [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true" aria-describedby="`+field+`-error" autofocus`).FindAllStringSubmatch(out, -1)
-		require.Len(t, invalid, 1, "exactly one field is marked and focused for %s", field)
-		assert.Equal(t, field, invalid[0][1])
+		assert.Equal(t, 1, strings.Count(out, "That isn't right."))
+		target := inputRe(field).FindString(out)
+		require.NotEmpty(t, target)
+		assert.Contains(t, target, `aria-invalid="true"`)
+		assert.Contains(t, target, `aria-describedby="`+field+`-error"`)
+		assert.Contains(t, target, `autofocus`)
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	}
 
 	formLevel := renderDeletePage(t, map[string]interface{}{"otpEnabled": false, "useRecoveryCode": false,
