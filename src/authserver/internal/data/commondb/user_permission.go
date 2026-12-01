@@ -129,6 +129,63 @@ var countEnabledUsersHoldingPermission = statement{
 		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = @p3))",
 }
 
+// selectUserPermissionIdentifiersForResource reads the distinct permission identifiers a user holds
+// on one resource, directly or through any of their groups (#944 decision 1). Each UNION branch
+// starts at user_id so it seeks idx_users_permissions_user_id and idx_users_groups_user_id +
+// idx_groups_permissions_group_id rather than scanning other users' grants. The resource identifier
+// is selected beside the permission identifier so the caller can drop any row an engine's `=`
+// folded (engineFoldedTheMatch).
+var selectUserPermissionIdentifiersForResource = statement{
+	sqlite: "SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_permissions " +
+		"INNER JOIN permissions ON permissions.id = users_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_permissions.user_id = ? AND resources.resource_identifier = ? " +
+		"UNION " +
+		"SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
+		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = ? AND resources.resource_identifier = ?",
+	mysql: "SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_permissions " +
+		"INNER JOIN permissions ON permissions.id = users_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_permissions.user_id = ? AND resources.resource_identifier = ? " +
+		"UNION " +
+		"SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
+		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = ? AND resources.resource_identifier = ?",
+	postgres: "SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_permissions " +
+		"INNER JOIN permissions ON permissions.id = users_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_permissions.user_id = $1 AND resources.resource_identifier = $2 " +
+		"UNION " +
+		"SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
+		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = $3 AND resources.resource_identifier = $4",
+	mssql: "SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_permissions " +
+		"INNER JOIN permissions ON permissions.id = users_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_permissions.user_id = @p1 AND resources.resource_identifier = @p2 " +
+		"UNION " +
+		"SELECT permissions.permission_identifier, resources.resource_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
+		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = @p3 AND resources.resource_identifier = @p4",
+}
+
 func (d *Database) CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error {
 
 	if userPermission.UserID == 0 {
@@ -292,4 +349,40 @@ func (d *Database) CountEnabledUsersHoldingPermission(ctx context.Context, tx *s
 	}
 
 	return holders, nil
+}
+
+// GetUserPermissionIdentifiersForResource returns the distinct permission identifiers userID holds
+// on resourceIdentifier, directly or through any of their groups, in one indexed read (#944
+// decision 1).
+func (d *Database) GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error) {
+	if userID <= 0 {
+		return nil, errs.New("user id must be greater than 0")
+	}
+	if resourceIdentifier == "" {
+		return nil, errs.New("resource identifier must not be empty")
+	}
+
+	rows, err := d.QuerySQL(ctx, tx, selectUserPermissionIdentifiersForResource.text(d.Dialect),
+		userID, resourceIdentifier, userID, resourceIdentifier)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to load the user's permission identifiers for the resource")
+	}
+	defer func() { _ = rows.Close() }()
+
+	var identifiers []string
+	for rows.Next() {
+		var permissionIdentifier, gotResource string
+		if err := rows.Scan(&permissionIdentifier, &gotResource); err != nil {
+			return nil, errs.Wrap(err, "unable to scan the user's permission identifier")
+		}
+		if engineFoldedTheMatch(gotResource, resourceIdentifier) {
+			continue
+		}
+		identifiers = append(identifiers, permissionIdentifier)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errs.Wrap(err, "unable to read query results")
+	}
+
+	return identifiers, nil
 }

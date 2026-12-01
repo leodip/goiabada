@@ -98,7 +98,7 @@ A `400` or a `403` carries only the challenge of the scheme your request used, o
 | 401 | none | none | No token was sent. The answer has `WWW-Authenticate: Bearer realm="goiabada", DPoP realm="goiabada", algs="…"` and no body. |
 | 400 | `invalid_request` | "The Authorization header must be sent once.", "The access_token parameter must be sent once." or "The access token must be sent by one method only." | The token was sent twice |
 | 400 | `invalid_request` | "The request body could not be parsed." | A POST body that can't be read |
-| 401 | `invalid_token` | "The access token is invalid." | The token is expired, its signature doesn't verify, it isn't an access token, its `iss` isn't the current issuer, its client is disabled or deleted, or it or its grant was revoked |
+| 401 | `invalid_token` | "The access token is invalid." | The token is expired, its signature doesn't verify, it isn't an access token, its `iss` isn't the current issuer, its client is disabled or deleted, it or its grant was revoked, or it carries an [administrative scope](/concepts/clients/#administrative-scopes) whose permission the user lacks or whose client isn't allowed to request administrative scopes |
 | 401 | `invalid_token` | "The access token is bound to a DPoP key and must be sent with the DPoP scheme." | A bound token was sent as `Bearer` or in the body |
 | 401 | `invalid_token` | "The access token is not bound to a DPoP key and must be sent with the Bearer scheme." | A token bound to no key was sent with `DPoP` |
 | 401 | `invalid_dpop_proof` | "The DPoP proof is invalid." | With `DPoP`: no proof, more than one, a proof that fails a [check](/concepts/dpop/#what-a-proof-must-say), or one already used |

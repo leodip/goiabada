@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import { addPermissionRow, expectFieldError, groupUrl, resourceUrl, rowWithCell, userUrl } from "../../../lib/admin-console";
+import { addPermissionRow, expectFieldError, grantUserPermission, groupUrl, resourceUrl, rowWithCell, userUrl } from "../../../lib/admin-console";
+import { signInToConsole } from "../../../lib/console-user";
+import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken, userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
@@ -131,4 +133,40 @@ test("Add to group with no group chosen is refused at the field", async ({ page,
   await page.goto(userUrl(user.id, "groups"));
   await page.getByRole("button", { name: "Add to group" }).click();
   await expectFieldError(page, "groupsSelect", "Choose a group to add the user to.");
+});
+
+test("a signed-in administrator who loses authserver:manage is signed out on opening the Users list, and signing in again answers Administrators only", async ({
+  page,
+  browser,
+  users,
+}) => {
+  const secondAdmin = await users.create();
+  await grantUserPermission(page, secondAdmin.id, "authserver", "manage");
+
+  const session = await signInToConsole(browser, secondAdmin, "/admin/users");
+  try {
+    await expect(session.page).toHaveURL(`${env.adminUrl}/admin/users`);
+
+    // The first administrator removes authserver:manage from the second administrator.
+    await page.goto(userUrl(secondAdmin.id, "permissions"));
+    await page.locator("#permissionsTable").getByRole("button", { name: "Remove authserver:manage", exact: true }).click();
+    await page.locator("#btnSave").click();
+    await expect(page.getByText(permissionsSaved)).toBeVisible();
+
+    // Opening the Users list calls the Admin API with the held token, which is now refused 401 and
+    // signs the second administrator out with the session-ended notice.
+    await session.page.goto(`${env.adminUrl}/admin/users`);
+    await expect(session.page).toHaveURL(`${env.adminUrl}/`);
+    await expect(session.page.getByRole("status")).toHaveText("Your sign-in has ended. Sign in again.");
+    await expect(session.page.locator(".identity-row")).toHaveCount(0);
+
+    // Signing in again issues a token for what the user still holds (without authserver:manage), so
+    // an admin page answers Administrators only.
+    await session.page.goto(`${env.adminUrl}/admin/users`);
+    await expect(session.page).toHaveURL(`${env.adminUrl}/unauthorized`);
+    await expect(session.page).toHaveTitle(/^Administrators only – /);
+    await expect(session.page.getByRole("heading", { level: 1 })).toHaveText("Administrators only");
+  } finally {
+    await session.context.close();
+  }
 });

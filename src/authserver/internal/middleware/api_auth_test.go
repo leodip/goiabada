@@ -816,6 +816,8 @@ func TestRequireValidSession(t *testing.T) {
 	t.Run("passes through when token has no sid claim (client_credentials/ROPC)", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		armGuardClient(mockDB)
+		mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), int64(7), "authserver").
+			Return([]string{"manage"}, nil).Once()
 
 		token := issuedAccessToken(map[string]interface{}{
 			"sub":   "client123",
@@ -837,7 +839,7 @@ func TestRequireValidSession(t *testing.T) {
 
 		assert.True(t, nextCalled, "next handler should be called")
 		assert.Equal(t, http.StatusOK, rr.Code)
-		// Its client is read; nothing about a user is.
+		// Its client and its administrative permissions are read; nothing about a user is.
 	})
 
 	t.Run("passes through when token sid resolves to a valid session", func(t *testing.T) {

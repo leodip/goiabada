@@ -1,11 +1,12 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation and the grant it stands for still
-// hold, and, for an access token, whether it is one at all under RFC 9068 and, without a grant,
-// whether its jti was revoked. It reads the stored state and returns a verdict; what to answer and
-// what to log are the caller's. The bearer guard in front of /userinfo, the admin and account APIs
-// and the browser session API calls AccessToken, the refresh grant calls RefreshToken, and
-// revocation and introspection call the same checks, so they can never disagree about a token
-// (#676 decisions 1 and 7).
+// client, the user, the session, the authentication generation, the grant and, for an
+// administrative token, the holder's administrative permissions (and, for a user's token, the
+// client's allowance) still hold, and, for an access token, whether it is one at all under RFC 9068
+// and, without a grant, whether its jti was revoked. It reads the stored state and returns a
+// verdict; what to answer and what to log are the caller's. The bearer guard in front of /userinfo,
+// the admin and account APIs and the browser session API calls AccessToken, the refresh grant calls
+// RefreshToken, and revocation and introspection call the same checks, so they can never disagree
+// about a token (#676 decisions 1 and 7, #944 decisions 1 to 3).
 package liveness
 
 import (
@@ -16,12 +17,16 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/issuance"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -76,10 +81,18 @@ const (
 	// AccessTokenRevoked is a token without grant_id whose jti is stored as revoked, or that carries
 	// no jti, which the auth server never signs (#676 decision 1).
 	AccessTokenRevoked
+	// AdministrativeScopeNotAllowed is a user's token carrying an administrative scope whose client
+	// may no longer request administrative scopes (#944 decision 3).
+	AdministrativeScopeNotAllowed
+	// AdministrativePermissionNotHeld is a token carrying an administrative scope whose holder no
+	// longer holds that permission (#944 decision 1).
+	AdministrativePermissionNotHeld
 )
 
-// Database is what the check reads: the token's client, a deletion of its identifier, its user, the session its sid names, the
-// grant its grant_id names and, for a token without one, whether its jti is stored as revoked.
+// Database is what the check reads: the token's client, a deletion of its identifier, its user,
+// the session its sid names, the grant its grant_id names, for a token without one whether its jti
+// is stored as revoked, and for an administrative token which permissions the user or client holds
+// on the authserver resource.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
@@ -87,22 +100,38 @@ type Database interface {
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
+	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
+	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
 }
 
 // Verdict is the check's answer, with what it read on the way so a caller can log it: the client,
-// once the token's client_id resolved to one; the user, once the subject resolved to one; the session identifier, once the check reached the token's
-// session; and the session, once it was found.
+// once the token's client_id resolved to one; the user, once the subject resolved to one; the
+// session identifier, once the check reached the token's session; the session, once it was found;
+// and Scope, the administrative scope refused by AdministrativeScopeNotAllowed or
+// AdministrativePermissionNotHeld.
 type Verdict struct {
 	Refusal           Refusal
 	Client            *record.Client
 	User              *record.User
 	SessionIdentifier string
 	Session           *record.UserSession
+	Scope             string
 }
 
 // Live reports whether the token is live.
 func (v Verdict) Live() bool {
 	return v.Refusal == Live
+}
+
+// Revocable reports whether an explicit revocation at /auth/revoke should be carried out for a
+// token with this verdict (#944 decision 10). A live token is revocable, and so is one refused
+// only because its holder lost an administrative permission or its client's allowance was switched
+// off: every other check has already passed, so restoring the authority before expiry would
+// otherwise make the token live again.
+func (v Verdict) Revocable() bool {
+	return v.Refusal == Live ||
+		v.Refusal == AdministrativeScopeNotAllowed ||
+		v.Refusal == AdministrativePermissionNotHeld
 }
 
 // Subject is the one reading of an access token's subject: trimmed, and false when nothing is left.
@@ -130,14 +159,22 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // does one from a renamed client once another client holds the identifier it names. See
 // tokenClientRow and issuedToClient.
 //
-// Last, once everything below has passed, its grant (decision 1): a token carrying grant_id is live
-// only while its grant is, and a token without one only while its jti is not stored as revoked. See
-// grantAccessToken and revokedAccessToken.
+// Then, once the user, session and generation checks have passed, its grant (#676 decision 1): a
+// token carrying grant_id is live only while its grant is, and a token without one only while its
+// jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
-// A token with no `auth_time` claim is a client's, from the client credentials grant, and is live
-// once its client is and its jti is not stored as revoked: it has no user to check anything about. `auth_time`, not `sid`, is the "this
-// is a user token" discriminator. sid is conditional: password-grant and offline tokens have none,
-// so keying on it would let exactly those tokens past every check below.
+// Last, for a token carrying any of the six administrative scopes on the authserver resource, its
+// holder must still hold each of those permissions: for a user's token, its client must still be
+// allowed to request administrative scopes and the user must hold each permission directly or
+// through a group; for a client's own token (client credentials), the client must still hold each
+// permission, never judged by the allowance switch (#944 decisions 1 to 3). See
+// administrativeAccessToken.
+//
+// A token with no `auth_time` claim is a client's, from the client credentials grant: it has no
+// user to check anything about, and is live once its client is, its jti is not stored as revoked,
+// and the client still holds any administrative permissions the token carries. `auth_time`, not
+// `sid`, is the "this is a user token" discriminator. sid is conditional: password-grant and
+// offline tokens have none, so keying on it would let exactly those tokens past every check below.
 //
 // A user's token is checked for four things, and which apply depends on the token:
 //
@@ -219,7 +256,11 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	return grantAccessToken(ctx, database, token, verdict)
+	verdict, err = grantAccessToken(ctx, database, token, verdict)
+	if err != nil || !verdict.Live() {
+		return verdict, err
+	}
+	return administrativeAccessToken(ctx, database, token, verdict)
 }
 
 // tokenClientRow reads the client row an access token names in client_internal_id (#710 decision 9):
@@ -326,8 +367,8 @@ func issuedToClient(ctx context.Context, database Database, token oauth.JWTToken
 	return deleted == nil || deleted.DeletedAt.Unix() < issuedAt, nil
 }
 
-// grantAccessToken is AccessToken's last check, the grant (#676 decision 1), for a token everything
-// else has passed, whose verdict so far is passed in. A token carrying grant_id lives only while its
+// grantAccessToken checks the grant (#676 decision 1) after the token, client, user, session and
+// generation checks have passed, whose verdict so far is passed in. A token carrying grant_id lives only while its
 // grant does: its refresh token family has no revocation record and still has a member that is not
 // revoked. So withdrawing consent, making the client public, ending the session behind an offline
 // grant and containing a replay each refuse the grant's access tokens at once, though the token
@@ -359,8 +400,8 @@ func grantAccessToken(ctx context.Context, database Database, token oauth.JWTTok
 	return verdict, nil
 }
 
-// revokedAccessToken is AccessToken's last check for a token without grant_id, whose verdict so far
-// is passed in (#676 decision 1). Such a token, of the client credentials grant or the implicit
+// revokedAccessToken checks a token without grant_id by its jti, whose verdict so far is passed in
+// (#676 decision 1). Such a token, of the client credentials grant or the implicit
 // flow, has no grant whose revocation could end it, so the revocation endpoint stores its jti
 // instead, and the token is live only while its jti is not stored. A token carrying grant_id never
 // reaches here: its grant already answers, so it costs no read of the stored jtis.
@@ -383,6 +424,75 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 		verdict.Refusal = AccessTokenRevoked
 	}
 	return verdict, nil
+}
+
+// administrativeAccessToken is AccessToken's last check, of administrative authority (#944
+// decisions 1 to 3). Running it after every other check guarantees that a token dead for another
+// reason never pays the extra read, and that a token refused only here is still revocable
+// (decision 10).
+//
+// A token carrying none of the six administrative scopes on the authserver resource is untouched
+// and costs no read. For a user's token carrying any of them, its client must still be allowed to
+// request administrative scopes (record.Client.MayRequestAdministrativeScopes, which always admits
+// the admin console's own client and costs no read), and the user must still hold every
+// administrative scope the token carries, directly or through a group, read in one query. For a
+// client's own token (client credentials, verdict.User == nil) carrying any of them, the allowance
+// switch does not apply, and the client must still hold every administrative scope the token
+// carries, read in one query.
+func administrativeAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+	adminScopes := administrativeScopes(token)
+	if len(adminScopes) == 0 {
+		return verdict, nil
+	}
+
+	var (
+		held []string
+		err  error
+	)
+	if verdict.User != nil {
+		if !verdict.Client.MayRequestAdministrativeScopes() {
+			verdict.Refusal = AdministrativeScopeNotAllowed
+			verdict.Scope = adminScopes[0]
+			return verdict, nil
+		}
+		held, err = database.GetUserPermissionIdentifiersForResource(ctx, nil, verdict.User.ID, builtin.AuthServerResourceIdentifier)
+		if err != nil {
+			verdict.Refusal = 0
+			return verdict, errs.Wrap(err, "failed to look up the user's administrative permissions for bearer token validation")
+		}
+	} else {
+		held, err = database.GetClientPermissionIdentifiersForResource(ctx, nil, verdict.Client.ID, builtin.AuthServerResourceIdentifier)
+		if err != nil {
+			verdict.Refusal = 0
+			return verdict, errs.Wrap(err, "failed to look up the client's administrative permissions for bearer token validation")
+		}
+	}
+
+	heldSet := make(map[string]bool, len(held))
+	for _, identifier := range held {
+		heldSet[identifier] = true
+	}
+	for _, scope := range adminScopes {
+		_, permissionIdentifier, _ := strings.Cut(scope, ":")
+		if !heldSet[permissionIdentifier] {
+			verdict.Refusal = AdministrativePermissionNotHeld
+			verdict.Scope = scope
+			return verdict, nil
+		}
+	}
+	return verdict, nil
+}
+
+// administrativeScopes returns the administrative scopes the token carries, in the order the scope
+// claim names them, deduplicated. A token carrying none returns nil.
+func administrativeScopes(token oauth.JWTToken) []string {
+	var scopes []string
+	for _, s := range oidc.SplitScope(token.StringClaim("scope")) {
+		if permissions.IsAdministrativeScope(s) && !slices.Contains(scopes, s) {
+			scopes = append(scopes, s)
+		}
+	}
+	return scopes
 }
 
 // userAccessToken is AccessToken's checks of the user, the session and the generation, for a token

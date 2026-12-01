@@ -612,6 +612,10 @@ type Database interface {
 	// has written. It is what the last-administrator guard counts, under AcquireManagePermissionRow,
 	// before and after a write that can remove a holder of authserver:manage (#402 decision 10).
 	CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error)
+	// GetUserPermissionIdentifiersForResource returns the distinct permission identifiers userID
+	// holds on resourceIdentifier, directly or through any of their groups, in one indexed read.
+	// Read on tx, it sees what the transaction itself has written (#944 decision 1).
+	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
 
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
 	UpdateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
@@ -659,6 +663,10 @@ type Database interface {
 	GetClientPermissionByClientIDAndPermissionID(ctx context.Context, tx *sql.Tx, clientID, permissionID int64) (*record.ClientPermission, error)
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
+	// GetClientPermissionIdentifiersForResource returns the distinct permission identifiers
+	// clientID holds on resourceIdentifier, in one indexed read. Read on tx, it sees what the
+	// transaction itself has written (#944 decision 1).
+	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and
 	// resource, removed with either side (#676 decisions 5 and 14). A second row of one pair is a

@@ -183,12 +183,16 @@ func parityAllowlist() []parityRule {
 				"migration does not, so MySQL carries an index the other three were never asked " +
 				"for. Adding the same indexes elsewhere is a performance change with its own " +
 				"risk and its own measurement, which #282 deferred and #284 keeps out of scope. " +
-				"One place left this rule rather than being added to it: #139 needed " +
+				"Places leave this rule when a read needs them: #139 needed " +
 				"user_session_clients(client_id) indexed on the other three, for a read " +
 				"DeleteClient now makes, so 000044 creates it there and renames MySQL's " +
-				"fk_user_session_clients_client to match.",
-			Count:  18,
-			Digest: "590f29659d1b0541",
+				"fk_user_session_clients_client to match; #944 needed both columns of the four " +
+				"grant tables (users_permissions, users_groups, groups_permissions, " +
+				"clients_permissions) indexed on the other three for access-token liveness " +
+				"checks, so 000098 creates those eight there and renames MySQL's eight fk_* " +
+				"indexes to match.",
+			Count:  10,
+			Digest: "ca574c7aaa935094",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisIndex && oddOneOut(d, data.MySQL) &&
 					d.Says[data.MySQL] == "present" && d.Says[data.SQLite] == "absent"

@@ -1,0 +1,8 @@
+DROP INDEX idx_clients_permissions_permission_id;
+DROP INDEX idx_clients_permissions_client_id;
+DROP INDEX idx_groups_permissions_permission_id;
+DROP INDEX idx_groups_permissions_group_id;
+DROP INDEX idx_users_groups_group_id;
+DROP INDEX idx_users_groups_user_id;
+DROP INDEX idx_users_permissions_permission_id;
+DROP INDEX idx_users_permissions_user_id;

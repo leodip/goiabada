@@ -42,8 +42,8 @@ type revokeDatabase interface {
 // read (decision 12), so a repeated one is ignored with it.
 var revokeRequestParameters = []string{"token", "client_id", "client_secret"}
 
-// errAnotherClientsToken is decision 8's answer to a client that sent another client's live token:
-// RFC 6749 section 5.2's invalid_grant names a grant "issued to another client".
+// errAnotherClientsToken is decision 8's answer to a client that sent another client's revocable
+// token: RFC 6749 section 5.2's invalid_grant names a grant "issued to another client".
 var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 	"The token was issued to another client.", http.StatusBadRequest)
 
@@ -53,7 +53,7 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // revoked, which ends the grant's access tokens at the auth server's own endpoints too. An access
 // token without a grant, of the client credentials grant or the implicit flow, is revoked on its own:
 // its jti is stored until it expires, which ends it at those endpoints as well. A second revocation
-// of it finds the token no longer live, and is answered as any invalid token is.
+// of it finds the token no longer revocable, and is answered as any invalid token is.
 //
 // The order is decision 10's countermeasure: the client is authenticated before anything else, as at
 // the token endpoint, so a request with no client costs one read of it. The token parser refuses a
@@ -63,9 +63,11 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // token by its typ claim.
 //
 // Then the token is judged by the same liveness checks the auth server's own endpoints apply, and
-// only then is its owner compared with the caller (decision 8): an invalid token is answered 200
-// whatever client it names (RFC 7009 section 2.2), and a live one of another client 400
-// invalid_grant, with nothing revoked.
+// only then is its owner compared with the caller (decision 8): a token that is not revocable is
+// answered 200 whatever client it names (RFC 7009 section 2.2), and a revocable one of another
+// client 400 invalid_grant, with nothing revoked. An access token refused only because its holder
+// lost an administrative permission or its client's allowance was switched off is still revocable
+// so restoring the authority afterwards leaves it refused (#944 decision 10).
 //
 // A fault reading the database or the signing keys is 503, never the 200 of an invalid token: RFC 7009
 // section 2.2.1 has the client assume the token still exists and retry. The revocation may have
@@ -190,11 +192,11 @@ func (e revocationEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 func (e revocationEndpoint) revokeAccessToken(w http.ResponseWriter, r *http.Request, client *record.Client,
 	token oauth.JWTToken, verdict liveness.Verdict) {
 
-	if !verdict.Live() {
+	if !verdict.Revocable() {
 		e.invalid(w)
 		return
 	}
-	// A live token's client_id has resolved to an enabled client: the token's owner.
+	// A revocable token's client_id has resolved to an enabled client: the token's owner.
 	if verdict.Client.ID != client.ID {
 		e.refuseAnotherClientsToken(w, r, client, verdict.Client, revocation.TokenTypeAccessToken)
 		return
@@ -214,7 +216,7 @@ func (e revocationEndpoint) revokeAccessToken(w http.ResponseWriter, r *http.Req
 	e.revokeGrant(w, r, client, userID, grantID, revocation.TokenTypeAccessToken)
 }
 
-// revokeByJTI revokes a live access token without a grant, of the client credentials grant or the
+// revokeByJTI revokes a revocable access token without a grant, of the client credentials grant or the
 // implicit flow, by storing its jti until it expires (decision 1), audits it, and answers 200 with
 // an empty body. The check found its jti not stored, so it carries one. A revocation that overlapped
 // this one and stored the jti first leaves nothing for this one to do: it is answered as a token
@@ -300,8 +302,8 @@ func (e revocationEndpoint) revokeGrant(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusOK)
 }
 
-// invalid answers a token that is not live, RFC 7009 section 2.2's 200: nothing happened, so nothing
-// is recorded.
+// invalid answers a token that is not revocable, RFC 7009 section 2.2's 200: nothing happened, so
+// nothing is recorded.
 func (e revocationEndpoint) invalid(w http.ResponseWriter) {
 	e.metrics.Count(revocationmetrics.InvalidToken)
 	w.WriteHeader(http.StatusOK)
