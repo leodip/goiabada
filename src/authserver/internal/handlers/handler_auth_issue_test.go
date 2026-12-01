@@ -2581,6 +2581,11 @@ func TestIssueImplicitTokens(t *testing.T) {
 				why:         "decision 8's family: a valid absolute-URI that Go reads with no host and a browser reads as evil.example",
 			},
 			{
+				name:        "https with a port and no hostname",
+				redirectURI: "https://:443/return",
+				why:         "RFC 9110 sections 4.2.1-4.2.2: a sender must not generate an http(s) URI with an empty host identifier",
+			},
+			{
 				name:        "relative",
 				redirectURI: "/relative/cb",
 				why:         "the tokens arrive back at this authorization server rather than at any client",

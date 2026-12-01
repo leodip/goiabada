@@ -224,10 +224,11 @@ Notes on rows that are not self-evident:
   counts the same unit, but the wizard cannot link that package, so the leaf counts it itself, and
   `core/guard`'s `imports_only_lint_test.go` holds it to `core/errs` and the standard library (#615).
 - `core/loopback` is kernel for `core/adminpassword`'s reason: it answers which hosts are the
-  loopback interface, and whether a URL is plain `http` off it, once for the auth server's
-  redirect-URI matching and intakes and for the setup wizard's URL checks, so the two cannot
-  disagree on which URLs are loopback. `core/guard`'s `imports_only_lint_test.go` holds it to the
-  standard library (#590).
+  loopback interface — `127.0.0.1`, any zone-free spelling of `::1` by parsed address, and
+  `localhost` exact after case folding — and whether a URL is plain `http` off it, once for the
+  auth server's redirect-URI matching, intakes and admin-console URL start check and for the setup
+  wizard's URL checks, so they cannot disagree on which URLs are loopback. `core/guard`'s
+  `imports_only_lint_test.go` holds it to the standard library (#590, #712).
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

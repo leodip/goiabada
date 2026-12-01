@@ -94,6 +94,21 @@ const (
 	SettingsKeysRotationInProgress   = "handler.settings_keys.rotation_in_progress"
 	SettingsKeysCommitOutcomeUnknown = "handler.settings_keys.commit_outcome_unknown"
 
+	// Refusal and marker sentences that leave the URI out when a URI carries a user name or
+	// password on http or https: the refusal keeps its existing wire error_code while rendering
+	// a sentence without the URI or its prefix (#712 decision 19).
+	ClientRedirectURITooLongNoURI                 = "handler.client_redirect_uris.too_long_no_uri" // Args: {"length": int, "max": int}
+	ClientRedirectURINotAbsoluteNoURI             = "handler.client_redirect_uris.not_absolute_no_uri"
+	ClientRedirectURIInsecureHTTPNoURI            = "handler.client_redirect_uris.insecure_http_no_uri"
+	ClientRedirectURIInvalidSyntaxNoURI           = "handler.client_redirect_uris.invalid_syntax_no_uri"
+	ClientRedirectURIReservedQueryParameterNoURI  = "handler.client_redirect_uris.reserved_query_parameter_no_uri" // Args: {"parameter": string}
+	ClientPostLogoutRedirectURITooLongNoURI       = "handler.client_post_logout_redirect_uris.too_long_no_uri"     // Args: {"length": int, "max": int}
+	ClientPostLogoutRedirectURINotAbsoluteNoURI   = "handler.client_post_logout_redirect_uris.not_absolute_no_uri"
+	ClientPostLogoutRedirectURIInsecureHTTPNoURI  = "handler.client_post_logout_redirect_uris.insecure_http_no_uri"
+	ClientPostLogoutRedirectURIInvalidSyntaxNoURI = "handler.client_post_logout_redirect_uris.invalid_syntax_no_uri"
+	ClientBackchannelLogoutURITooLongNoURI        = "handler.client_backchannel_logout.uri_too_long_no_uri" // Args: {"length": int, "max": int}
+	ClientBackchannelLogoutURIInvalidNoURI        = "handler.client_backchannel_logout.uri_invalid_no_uri"
+
 	// Authorize endpoint, client and redirect_uri validation. These seven are
 	// the only authorize-endpoint errors represented here, and the reason is
 	// where they come out rather than what they say: RFC 6749 4.1.2.1 forbids

@@ -77,6 +77,90 @@ func TestRender_AdminClientBackchannelLogout_AClientThatSignsUsersIn(t *testing.
 	assert.Equal(t, 1, strings.Count(out, `id="btnSave"`))
 	assert.NotContains(t, out, `data-confirm-always=`, "an ordinary client's save asks nothing")
 	assert.NotContains(t, out, `A back-channel logout URI is for the authorization code flow`)
+	assert.NotContains(t, out, `id="backchannel-logout-uri-problems"`)
+}
+
+// A stored back-channel logout URI that the admin API reports problems on is marked with a caution
+// notice beside the URI field, linked by aria-describedby, with HTML escaped and Arabic prose
+// aligned right-to-left outside monospace (#712 decision 10). A client without a sign-in flow
+// shows only its no-sign-in-flow notice and no problem marker.
+func TestRender_AdminClientBackchannelLogout_MarksStoredURIProblems(t *testing.T) {
+	const syntaxMsg = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
+
+	t.Run("one problem shows caution notice described on URI field", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                           7,
+			ClientIdentifier:             "a-web-app",
+			AuthorizationCodeEnabled:     true,
+			BackchannelLogoutURI:         "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: syntaxMsg}},
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+
+		noticeRe := regexp.MustCompile(`(?s)<div class="notice notice-caution mt-2" id="backchannel-logout-uri-problems">.*?</div>`)
+		notice := noticeRe.FindString(out)
+		require.NotEmpty(t, notice, "caution notice is rendered")
+		assert.Contains(t, notice, `<p>`+syntaxMsg+`</p>`)
+		assert.NotContains(t, notice, `<ul`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `value="https://app.example.com/bcl[bad]"`)
+		assert.Contains(t, uri, `dir="ltr"`)
+		assert.Regexp(t, `aria-describedby="[^"]*\bbackchannel-logout-uri-problems\b[^"]*"`, uri)
+		assert.NotContains(t, uri, `aria-invalid`, "a stored problem notice alone does not mark the field invalid before submission")
+	})
+
+	t.Run("escapes HTML in problem messages", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                           7,
+			ClientIdentifier:             "a-web-app",
+			AuthorizationCodeEnabled:     true,
+			BackchannelLogoutURI:         "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Bad <script>alert(1)</script>"}},
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+
+		assert.NotContains(t, out, `<script>alert(1)</script>`)
+		assert.Contains(t, out, `Bad &lt;script&gt;alert(1)&lt;/script&gt;`)
+	})
+
+	t.Run("right-to-left Arabic keeps URI input dir=ltr and problem prose outside monospace", func(t *testing.T) {
+		const arabicMsg = "يجب أن يتبع الـ back-channel logout URI صياغة RFC 3986 الصالحة."
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                           7,
+			ClientIdentifier:             "a-web-app",
+			AuthorizationCodeEnabled:     true,
+			BackchannelLogoutURI:         "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: arabicMsg}},
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "ar")
+
+		assert.Contains(t, out, `dir="rtl"`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `dir="ltr"`)
+		assert.Contains(t, out, `<div class="notice notice-caution mt-2" id="backchannel-logout-uri-problems">`)
+		assert.Contains(t, out, `<p>`+arabicMsg+`</p>`)
+	})
+
+	t.Run("hidden when client has no sign-in flow", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                           7,
+			ClientIdentifier:             "a-service",
+			ClientCredentialsEnabled:     true,
+			BackchannelLogoutURI:         "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: syntaxMsg}},
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+		body := pageBodyAfterNoscript(t, out)
+		assert.NotContains(t, body, syntaxMsg)
+		assert.NotContains(t, body, `backchannel-logout-uri-problems`)
+		assert.NotContains(t, body, `notice-caution`)
+	})
 }
 
 // A client with neither the authorization code flow nor the implicit flow signs nobody in: the tab

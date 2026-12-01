@@ -27,6 +27,16 @@ function entries() {
 
 const loadedEntries = entries();
 
+// Keep each loaded row's server-reported problem notice keyed by its exact URI so removing a
+// marked row and re-adding the same URI before saving still shows its problems (#712).
+const loadedProblems = Object.create(null);
+Array.from(listRows.querySelectorAll("tr")).forEach(function (row) {
+  const problems = row.querySelector("[data-list-problems]");
+  if (problems) {
+    loadedProblems[row.dataset.value] = problems;
+  }
+});
+
 function showEmpty() {
   const empty = listRows.querySelector("tr") === null;
   listRegion.hidden = empty;
@@ -52,8 +62,17 @@ function rowFor(value) {
   const row = document.createElement("tr");
   row.dataset.value = value;
   const cell = document.createElement("td");
-  cell.className = "cell-mono cell-wrap";
-  cell.appendChild(isolatedText(value, "ltr"));
+  const problems = loadedProblems[value];
+  if (problems) {
+    cell.className = "cell-wrap";
+    const uri = document.createElement("div");
+    uri.className = "cell-mono cell-wrap";
+    uri.appendChild(isolatedText(value, "ltr"));
+    cell.append(uri, problems);
+  } else {
+    cell.className = "cell-mono cell-wrap";
+    cell.appendChild(isolatedText(value, "ltr"));
+  }
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");

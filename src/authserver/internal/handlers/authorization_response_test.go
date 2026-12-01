@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -124,21 +125,21 @@ func TestWriteResponseParams(t *testing.T) {
 			name:        "An unsent state is dropped rather than answered from the registered query",
 			redirectURI: "https://app.example.com/cb?state=fixed&lang=en",
 			params:      []responseParam{{"code", "fresh-code"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&code=fresh-code",
 		},
 		{
 			name:        "A registered error does not ride along with an authorization code",
 			redirectURI: "https://app.example.com/cb?error=stale&error_description=stale-detail&lang=en",
 			params:      []responseParam{{"code", "fresh-code"}, {"state", "client-csrf"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&code=fresh-code&state=client-csrf",
 		},
 		{
 			name:        "A registered code does not ride along with an error",
 			redirectURI: "https://app.example.com/cb?code=stale&lang=en",
 			params:      []responseParam{{"error", "access_denied"}, {"error_description", "denied"}, {"state", "client-csrf"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&error=access_denied&error_description=denied&state=client-csrf",
 		},
 		{
@@ -148,7 +149,7 @@ func TestWriteResponseParams(t *testing.T) {
 			name:        "A registered error_uri survives, because no response emits one",
 			redirectURI: "https://app.example.com/cb?error_uri=https%3A%2F%2Fstale&lang=en",
 			params:      []responseParam{{"error", "access_denied"}, {"error_description", "denied"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?error_uri=https%3A%2F%2Fstale&lang=en&error=access_denied&error_description=denied",
 		},
 		{
@@ -157,14 +158,14 @@ func TestWriteResponseParams(t *testing.T) {
 			name:        "A registered iss is dropped even when unsent",
 			redirectURI: "https://app.example.com/cb?iss=https%3A%2F%2Fevil.example&lang=en",
 			params:      []responseParam{{"code", "fresh-code"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&code=fresh-code",
 		},
 		{
 			name:        "A percent-encoded reserved name is dropped even when unsent",
 			redirectURI: "https://app.example.com/cb?%73tate=fixed&lang=en",
 			params:      []responseParam{{"code", "fresh-code"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&code=fresh-code",
 		},
 		{
@@ -174,14 +175,14 @@ func TestWriteResponseParams(t *testing.T) {
 			name:        "Reserved names are dropped even with no params to write",
 			redirectURI: "https://app.example.com/cb?state=fixed&code=stale",
 			params:      nil,
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb",
 		},
 		{
 			name:        "A reserved name the response also emits is dropped exactly once",
 			redirectURI: "https://app.example.com/cb?state=fixed&lang=en",
 			params:      []responseParam{{"code", "fresh-code"}, {"state", "client-csrf"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?lang=en&code=fresh-code&state=client-csrf",
 		},
 		{
@@ -192,14 +193,14 @@ func TestWriteResponseParams(t *testing.T) {
 			name:        "A lone surviving empty field keeps the query delimiter",
 			redirectURI: "https://app.example.com/cb?state=fixed&",
 			params:      nil,
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?",
 		},
 		{
 			name:        "A surviving empty field keeps its separator in front of the params",
 			redirectURI: "https://app.example.com/cb?state=fixed&",
 			params:      []responseParam{{"code", "fresh-code"}},
-			reserved:    authorizationResponseParamNames,
+			reserved:    urlmatch.AuthorizationResponseParamNames(),
 			expected:    "https://app.example.com/cb?&code=fresh-code",
 		},
 	}

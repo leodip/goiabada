@@ -4,6 +4,13 @@ import (
 	"time"
 )
 
+// URIProblemResponse is one rule a stored client URI breaks: the rule name and the sentence a save
+// would refuse that URI with, in the caller's language (#712 decision 4).
+type URIProblemResponse struct {
+	Rule    string `json:"rule"`
+	Message string `json:"message"`
+}
+
 // RedirectURIResponse is a client's redirect URI as this API publishes it.
 //
 // It exists because ClientResponse used to carry record.RedirectURI directly. That is a
@@ -15,10 +22,11 @@ import (
 // exactly this position until it moved here. Adding a field to the persistence row must no longer
 // change the wire (#350).
 type RedirectURIResponse struct {
-	ID        int64      `json:"id"`
-	CreatedAt *time.Time `json:"createdAt"`
-	URI       string     `json:"uri"`
-	ClientID  int64      `json:"clientId"`
+	ID        int64                `json:"id"`
+	CreatedAt *time.Time           `json:"createdAt"`
+	URI       string               `json:"uri"`
+	ClientID  int64                `json:"clientId"`
+	Problems  []URIProblemResponse `json:"problems"`
 }
 
 // PostLogoutRedirectURIResponse is one of a client's sign-out redirect URIs as this API publishes
@@ -26,10 +34,11 @@ type RedirectURIResponse struct {
 // Connect RP-Initiated Logout 1.0. Its shape is RedirectURIResponse's, so a consumer reads both
 // lists alike, and the type is its own so that neither list's shape can change the other's (#147).
 type PostLogoutRedirectURIResponse struct {
-	ID        int64      `json:"id"`
-	CreatedAt *time.Time `json:"createdAt"`
-	URI       string     `json:"uri"`
-	ClientID  int64      `json:"clientId"`
+	ID        int64                `json:"id"`
+	CreatedAt *time.Time           `json:"createdAt"`
+	URI       string               `json:"uri"`
+	ClientID  int64                `json:"clientId"`
+	Problems  []URIProblemResponse `json:"problems"`
 }
 
 // WebOriginResponse is a client's allowed web origin as this API publishes it, and is here for the
@@ -65,6 +74,9 @@ type ClientResponse struct {
 	// section 2.2). Both change only through UpdateClientBackchannelLogoutRequest (#784 decision 9).
 	BackchannelLogoutURI             string `json:"backchannelLogoutUri"`
 	BackchannelLogoutSessionRequired bool   `json:"backchannelLogoutSessionRequired"`
+	// BackchannelLogoutURIProblems reports the new rules a stored back-channel logout URI breaks
+	// (invalid_syntax), always present and [] when the client has no URI or it is fine (#712 decision 10).
+	BackchannelLogoutURIProblems []URIProblemResponse `json:"backchannelLogoutUriProblems"`
 	// DPoPBoundAccessTokens is "Require DPoP for token requests" (RFC 9449 section 5.2's
 	// dpop_bound_access_tokens): while it is on, the client's token requests need a DPoP proof, and
 	// it is refused the implicit response types that return an access token. It changes only through

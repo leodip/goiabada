@@ -1,9 +1,14 @@
-// Package urlmatch holds dependency-free helpers for comparing redirect URIs and for
-// canonicalizing browser origins.
+// Package urlmatch holds dependency-free helpers for comparing and checking redirect URIs,
+// back-channel logout URIs, RFC 3986 absolute URIs, and canonical browser origins.
 //
-// It deliberately knows nothing about OAuth2 concepts: callers decide which flows a given
-// rule applies to. Loopback port flexibility is scoped to the authorization code flow, and
-// that gate lives with the caller rather than here (#41). Which hosts are loopback is
+// It owns the general RFC 3986 absolute-URI grammar check (IsRFC3986AbsoluteURI), the
+// redirect-URI intake rules distinguishing redirect URIs from sign-out redirect URIs
+// (CheckRedirectURIRules), the five authorization-response query parameter names shared with
+// the response builder (AuthorizationResponseParamNames, #712), and the back-channel logout
+// URI rule every intake and delivery checks (CheckBackchannelLogoutURI, #784).
+//
+// Matching stays flow-agnostic: callers decide which flow receives loopback port flexibility,
+// which is scoped to the authorization code flow (#41). Which hosts are loopback is
 // core/loopback's answer, shared with the redirect-URI intakes (#590).
 package urlmatch
 
@@ -31,14 +36,17 @@ import (
 //
 //	http:/evil.example/cb      hier-part admits path-absolute, so this is a valid absolute-URI
 //	https:///evil.example/cb   an empty authority followed by a path
+//	https://:443/return        a port-only authority with an empty host identifier
 //
-// Go reports Host == "" for both and emits them verbatim into a Location header. A browser
-// resolving that Location reports host = evil.example and delivers the authorization code
-// there. The three-slash and backslash forms reach the attacker whatever scheme the
-// deployment itself runs on; the one-slash and opaque forms do so when the value's scheme
+// Go reports Hostname() == "" for all of these (Host is "" for the first two and ":443" for the
+// third) and emits them verbatim into a Location header. RFC 9110 sections 4.2.1 and 4.2.2 require
+// recipients to reject an http or https URI with an empty host identifier and forbid senders from
+// generating one. A browser resolving the first two reports host = evil.example and delivers the
+// authorization code there. The three-slash and backslash forms reach the attacker whatever scheme
+// the deployment itself runs on; the one-slash and opaque forms do so when the value's scheme
 // differs from the page's. So the question this predicate has to answer is not "is this an
 // absolute-URI" but "will a user agent navigate to the host this string names", and the
-// empty-host test is what closes the gap between the two (#122).
+// empty-hostname test is what closes the gap between the two (#122).
 //
 // # The scoping to http and https is load-bearing. Do not widen it
 //
@@ -46,11 +54,11 @@ import (
 //
 //	com.example.app:/oauth2redirect/example-provider
 //
-// One slash, no authority, and Go parses it with Host == "". A rule phrased as "an empty host
-// is refused" would refuse the document's own example and break every native and MCP client on
-// every deployment. Private-use schemes are hostless by design and are resolved by the
+// One slash, no authority, and Go parses it with Hostname() == "". A rule phrased as "an empty
+// host is refused" would refuse the document's own example and break every native and MCP client
+// on every deployment. Private-use schemes are hostless by design and are resolved by the
 // operating system rather than navigated to, so they carry none of the risk above. Refuse an
-// empty host for http and https, and for nothing else.
+// empty hostname for http and https, and for nothing else.
 //
 // The scheme comparison is against lowercase because url.Parse lowercases the scheme during
 // parsing; "HTTP:///evil.example/cb" therefore arrives here as "http" and is refused. That is
@@ -69,12 +77,12 @@ import (
 //	x:[      a gen-delim that pchar excludes outside an authority
 //	x:你好    non-ASCII, which RFC 3986 requires to be percent-encoded
 //
-// Implementing pchar properly would have to be position-aware, since "[" and "]" are legal in
-// an authority ("http://[::1]/cb"), and hand-rolled character validation is where false
-// rejections come from. Neither shape is usable as a redirect URI anyway, because no user
-// agent will deliver an authorization response to them. Callers needing true grammar
-// conformance must add it; callers needing "is this scheme-relative, relative, or
-// fragment-bearing" are served exactly.
+// IsRFC3986AbsoluteURI is the strict, position-aware RFC 3986 section 4.3 grammar validator
+// (and CheckRedirectURIRules adds the userinfo and reserved-query-parameter intake rules). This
+// predicate deliberately stays narrower because sign-in, sign-out and response emission apply it
+// to stored rows that must keep working even when they violate the stricter grammar (#712).
+// Callers needing true grammar conformance call IsRFC3986AbsoluteURI; callers needing "is this
+// scheme-relative, relative, fragment-bearing, or a hostless http/https URI" are served here.
 //
 // Two things this rejects that a scheme-only test does not. A scheme-relative value such as
 // "//evil.example/cb" is emitted verbatim as a protocol-relative Location, which the user
@@ -111,8 +119,9 @@ func IsAbsoluteRedirectURI(raw string) bool {
 	}
 	// See "Why the host rule is here" above. Scoped to http and https because RFC 8252
 	// section 7.1's own example, "com.example.app:/oauth2redirect/example-provider", is
-	// hostless and must stay accepted.
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Host == "" {
+	// hostless and must stay accepted. Hostname() rather than Host so a port-only authority
+	// such as "https://:443/return" or "https://:/return" is also refused (RFC 9110 §§4.2.1-4.2.2).
+	if (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() == "" {
 		return false
 	}
 	// url.Parse does not validate percent-escapes in an opaque URI, so "x:%zz" and "x:%2"

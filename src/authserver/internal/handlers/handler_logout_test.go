@@ -1809,6 +1809,31 @@ func TestHandleLogoutPost(t *testing.T) {
 				stubDB:      registersLoadOptional("https:///evil.example/cb"),
 			},
 			{
+				// RFC 9110 sections 4.2.1-4.2.2 forbid an empty host identifier even when a port
+				// is present. A stored port-only sign-out URI receives no redirect.
+				name:        "the registered URI is https with a port and no hostname",
+				clientID:    "test_client",
+				redirectURI: "https://:443/return",
+				stubDB:      registersLoadOptional("https://:443/return"),
+			},
+			{
+				name:        "the registered URI is http with a port and no hostname",
+				clientID:    "test_client",
+				redirectURI: "http://:80/return",
+				stubDB:      registersLoadOptional("http://:80/return"),
+				checkLogs: func(t *testing.T, logs *logtest.SlogCapture) {
+					var refusals []logtest.CapturedRecord
+					for _, rec := range logs.Records() {
+						if rec.Message == "post_logout_redirect_uri is not an absolute URI, not redirecting" {
+							refusals = append(refusals, rec)
+						}
+					}
+					require.Len(t, refusals, 1, "host requirement must answer before the plain-http loopback check")
+					assert.Equal(t, slog.LevelWarn, refusals[0].Level)
+					assert.Equal(t, "test_client", refusals[0].Attrs["client_identifier"])
+				},
+			},
+			{
 				// The host is the operator's own and the redirect still must not happen: url.Parse
 				// splits the fragment off, so the state written into the query lands before it and
 				// the RP is called at ".../out?state=abc#frag". A fragment is forbidden on a

@@ -16,6 +16,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -202,6 +204,27 @@ func TestHandleDynamicClientRegistrationPost_RefusesABackchannelLogoutSettingItC
 		{name: "2049 bytes",
 			body:  confidentialBody(`,"backchannel_logout_uri":"` + backchannelURIOfBytes(t, 2049) + `"`),
 			field: "backchannel_logout_uri", says: "2048 bytes"},
+		{name: "brackets in path (RFC 3986 syntax, URI not repeated)",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://app.example.com/backchannel-logout[bad]"`),
+			field: "backchannel_logout_uri", says: "RFC 3986", hidden: "app.example.com"},
+		{name: "brackets in query (RFC 3986 syntax, URI not repeated)",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://app.example.com/backchannel-logout?a[]=1"`),
+			field: "backchannel_logout_uri", says: "RFC 3986", hidden: "app.example.com"},
+		{name: "non-ASCII in path (RFC 3986 syntax, URI not repeated)",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://app.example.com/bcl/你好"`),
+			field: "backchannel_logout_uri", says: "RFC 3986", hidden: "app.example.com"},
+		{name: "trailing U+00A0 (RFC 3986 syntax, URI not repeated)",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://app.example.com/bcl\u00a0"`),
+			field: "backchannel_logout_uri", says: "RFC 3986", hidden: "app.example.com"},
+		{name: "IPv6 zone (RFC 3986 syntax, URI not repeated)",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://[fe80::1%25eth0]/bcl"`),
+			field: "backchannel_logout_uri", says: "RFC 3986", hidden: "fe80"},
+		{name: "http beats RFC 3986 syntax",
+			body:  confidentialBody(`,"backchannel_logout_uri":"http://app.example.com/bcl[bad]"`),
+			field: "backchannel_logout_uri", says: "https"},
+		{name: "userinfo beats RFC 3986 syntax",
+			body:  confidentialBody(`,"backchannel_logout_uri":"https://alice:s3cret@app.example.com/bcl[bad]"`),
+			field: "backchannel_logout_uri", says: "user name or password", hidden: "s3cret"},
 		{name: "no flow that signs users in",
 			body:  `{"grant_types":["client_credentials"],"backchannel_logout_uri":"https://app.example.com/backchannel-logout"}`,
 			field: "backchannel_logout_uri", says: "authorization_code"},
@@ -257,4 +280,47 @@ func TestHandleDynamicClientRegistrationPost_AnotherFieldOfTheWrongTypeIsStillAn
 	envelope := decodeDCRError(t, rr)
 	assert.Equal(t, "invalid_client_metadata", envelope.Error)
 	assert.Equal(t, "Invalid request body", envelope.ErrorDescription)
+}
+
+// A malformed backchannel_logout_uri that also carries HTTP(S) userinfo keeps its existing
+// invalid_client_metadata refusal while omitting the URI from both the HTTP description and the
+// Warn log's reason so submitted credentials are not echoed.
+func TestHandleDynamicClientRegistrationPost_MalformedBackchannelLogoutWithCredentialsOmitsURI(t *testing.T) {
+	const wantDesc = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes"
+
+	for _, tc := range []struct {
+		name string
+		uri  string
+	}{
+		{"literal space in path", "https://alice:s3cret@app.example.com/bcl with space"},
+		{"fragment", "https://alice:s3cret@app.example.com/bcl#frag"},
+		{"malformed escape", "https://alice:s3cret@app.example.com/bcl%zz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logged := logtest.CaptureSlog(t)
+
+			rr := serveDCRBody(t, confidentialBody(`,"backchannel_logout_uri":"`+tc.uri+`"`), database, auditLogger)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			envelope := decodeDCRError(t, rr)
+			assert.Equal(t, "invalid_client_metadata", envelope.Error)
+			assert.Equal(t, wantDesc, envelope.ErrorDescription)
+			for _, forbidden := range []string{"alice", "s3cret", "app.example.com"} {
+				assert.NotContains(t, envelope.ErrorDescription, forbidden)
+			}
+
+			records := logged.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelWarn, records[0].Level)
+			assert.Equal(t, "client registration refused", records[0].Message)
+			reason, _ := records[0].Attrs["reason"].(string)
+			assert.Equal(t, "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no character[truncated, 128 of 144 bytes]", reason)
+			for _, forbidden := range []string{"alice", "s3cret", "app.example.com"} {
+				assert.NotContains(t, reason, forbidden)
+			}
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		})
+	}
 }

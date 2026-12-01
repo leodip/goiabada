@@ -274,6 +274,9 @@ func TestAPIClientPostLogoutRedirectURIsPut_TheEntryRules(t *testing.T) {
 		{[]string{"not-a-url"}, "invalid", "Invalid sign-out redirect URI: not-a-url"},
 		{[]string{"//evil.example/bye"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): //evil.example/bye"},
 		{[]string{"https:///evil.example/bye"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https:///evil.example/bye"},
+		{[]string{"https://:443/return"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:443/return"},
+		{[]string{"https://:/return"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://:/return"},
+		{[]string{"http://:80/return"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): http://:80/return"},
 		{[]string{"https://app.example/bye#done"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://app.example/bye#done"},
 		{[]string{"com.example.app:%zz"}, "not_absolute", "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): com.example.app:%zz"},
 		{[]string{"http://app.example.com/bye"}, "insecure_http", "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/bye"},
@@ -331,6 +334,70 @@ func TestAPIClientPostLogoutRedirectURIsPut_AStoredPlainHTTPURIBlocksTheSaveUnti
 	status, body = savePostLogoutRedirectURIs(t, accessToken, client.ID, removed, loaded)
 	require.Equal(t, http.StatusOK, status, body)
 	assert.ElementsMatch(t, removed, storedPostLogoutRedirectURIs(t, client.ID))
+}
+
+// Stored sign-out redirect URIs breaking userinfo, invalid_syntax or ending in U+00A0 can be
+// carried back unchanged while adding a valid URI, cannot be smuggled through
+// expectedPostLogoutRedirectURIs, and a trailing-U+00A0 row sent corrected is replaced in one
+// save. A stored plain-http row with userinfo still blocks the save as insecure_http without
+// repeating the URI or password (#712 decisions 2, 6, 8, 16, 19 and 20).
+func TestAPIClientPostLogoutRedirectURIsPut_SaveBackAndExactText(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+	client := newRedirectURIsClient(t, "signout-saveback-")
+
+	const (
+		storedUserinfo = "https://alice:s3cr3t@app.example.com/bye"
+		storedSyntax   = "https://app.example.com/bye[bad]"
+		storedNBSP     = "https://app.example.com/bye\u00a0"
+		addedValid     = "https://added.example.com/bye?state=fixed"
+	)
+	initial := []string{storedUserinfo, storedSyntax, storedNBSP}
+	for _, uri := range initial {
+		require.NoError(t, database.CreatePostLogoutRedirectURI(context.Background(), nil,
+			&record.PostLogoutRedirectURI{ClientID: client.ID, URI: uri}))
+	}
+	loaded := readPostLogoutRedirectURIs(t, accessToken, client.ID)
+	require.ElementsMatch(t, initial, loaded)
+
+	// Carry every stored rule-breaking row back verbatim while adding a valid URI (with state=fixed).
+	withAdded := append(append([]string{}, loaded...), addedValid)
+	status, body := savePostLogoutRedirectURIs(t, accessToken, client.ID, withAdded, loaded)
+	require.Equal(t, http.StatusOK, status, body)
+	afterAdd := readPostLogoutRedirectURIs(t, accessToken, client.ID)
+	assert.ElementsMatch(t, withAdded, afterAdd)
+
+	// Adding a new rule-breaking sign-out URI not in expected is refused 400.
+	status, body = savePostLogoutRedirectURIs(t, accessToken, client.ID,
+		append(append([]string{}, afterAdd...), "https://new.example.com/bye[bad]"), afterAdd)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "handler.client_post_logout_redirect_uris.invalid_syntax", body["error_code"])
+	assert.ElementsMatch(t, afterAdd, storedPostLogoutRedirectURIs(t, client.ID))
+
+	// Naming an unstored rule-breaking URI in expected answers 409 and writes nothing.
+	status, body = savePostLogoutRedirectURIs(t, accessToken, client.ID,
+		append(append([]string{}, afterAdd...), "https://smuggled.example.com/bye[bad]"),
+		append(append([]string{}, afterAdd...), "https://smuggled.example.com/bye[bad]"))
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
+	assert.ElementsMatch(t, afterAdd, storedPostLogoutRedirectURIs(t, client.ID))
+
+	// Sending the trailing-U+00A0 row corrected replaces it in one save.
+	corrected := []string{storedUserinfo, storedSyntax, "https://app.example.com/bye", addedValid}
+	status, body = savePostLogoutRedirectURIs(t, accessToken, client.ID, corrected, afterAdd)
+	require.Equal(t, http.StatusOK, status, body)
+	assert.ElementsMatch(t, corrected, storedPostLogoutRedirectURIs(t, client.ID))
+
+	// A stored plain-http row with userinfo carried back is refused as insecure_http without URI.
+	const storedHTTPUserinfo = "http://alice:s3cr3t@intranet.example.com/bye"
+	require.NoError(t, database.CreatePostLogoutRedirectURI(context.Background(), nil,
+		&record.PostLogoutRedirectURI{ClientID: client.ID, URI: storedHTTPUserinfo}))
+	withHTTP := readPostLogoutRedirectURIs(t, accessToken, client.ID)
+	status, body = savePostLogoutRedirectURIs(t, accessToken, client.ID, withHTTP, withHTTP)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "handler.client_post_logout_redirect_uris.insecure_http", body["error_code"])
+	assert.Equal(t, "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).", body["error_description"])
+	assert.NotContains(t, body["error_description"], "s3cr3t")
+	assert.NotContains(t, body["error_description"], "intranet.example.com")
 }
 
 // A committed save leaves one updated_post_logout_redirect_uris row naming the client and the caller;

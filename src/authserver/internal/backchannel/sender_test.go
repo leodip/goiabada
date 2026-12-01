@@ -468,6 +468,18 @@ func TestSend_AStoredURIBreakingTheRulesIsSkipped(t *testing.T) {
 	}
 }
 
+// TestSend_AStoredURIBreakingRFC3986StillReceivesLogoutTokens pins #712 decision 9: deliveries
+// keep CheckBackchannelLogoutURI alone so a stored URI breaking RFC 3986 syntax (such as brackets
+// in the query) keeps receiving logout tokens.
+func TestSend_AStoredURIBreakingRFC3986StillReceivesLogoutTokens(t *testing.T) {
+	rc := newReceiver(t, http.StatusOK)
+	h := newHarness(t)
+	h.sender.Send(context.Background(), testIssuer, []Delivery{confidential(rc.server.URL + "/bcl?a[]=1")})
+
+	require.Len(t, rc.received(), 1)
+	assert.Equal(t, "delivered", h.sent(t)["outcome"])
+}
+
 // TestSend_CountsEachDeliveryByOutcome is decision 8's metric: one closed label, every series at
 // zero from the first scrape.
 func TestSend_CountsEachDeliveryByOutcome(t *testing.T) {

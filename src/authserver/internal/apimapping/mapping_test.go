@@ -1,6 +1,7 @@
 package apimapping
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -127,7 +128,7 @@ func TestToClientResponse_CarriesNoClientSecret(t *testing.T) {
 		Enabled:               true,
 	}
 
-	resp := ToClientResponse(client)
+	resp := ToClientResponse(context.Background(), client)
 	assert.NotNil(t, resp)
 
 	marshalled, err := json.Marshal(resp)
@@ -319,7 +320,7 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 	assert.Nil(t, ToPermissionResponses(nil))
 	assert.Nil(t, ToResourceResponse(nil))
 	assert.Nil(t, ToResourceResponses(nil))
-	assert.Nil(t, ToClientResponse(nil))
+	assert.Nil(t, ToClientResponse(context.Background(), nil))
 }
 
 // The group and client list mappers return an empty slice rather than nil, so
@@ -327,7 +328,7 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 // inconsistency is load-bearing for API clients, so it is pinned here.
 func TestListMappers_NilSliceBehaviorDiffersByType(t *testing.T) {
 	assert.Equal(t, []api.GroupResponse{}, ToGroupResponses(nil, nil))
-	assert.Equal(t, []api.ClientResponse{}, ToClientResponses(nil))
+	assert.Equal(t, []api.ClientResponse{}, ToClientResponses(context.Background(), nil))
 	assert.Nil(t, ToUserResponses(nil))
 
 	groupsJSON, err := json.Marshal(ToGroupResponses(nil, nil))
@@ -965,7 +966,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 		WebOrigins:                              []record.WebOrigin{{ID: 1, Origin: "https://app.example.com"}},
 	}
 
-	resp := ToClientResponse(client)
+	resp := ToClientResponse(context.Background(), client)
 
 	assert.Equal(t, int64(12), resp.ID)
 	assert.Equal(t, "web-app", resp.ClientIdentifier)
@@ -988,7 +989,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 	assert.Equal(t, 300, resp.TokenExpirationInSeconds)
 	assert.Equal(t, 3600, resp.RefreshTokenOfflineIdleTimeoutInSeconds)
 	assert.Equal(t, 86400, resp.RefreshTokenOfflineMaxLifetimeInSeconds)
-	assert.Equal(t, []api.RedirectURIResponse{{ID: 1, URI: "https://app.example.com/cb"}}, resp.RedirectURIs)
+	assert.Equal(t, []api.RedirectURIResponse{{ID: 1, URI: "https://app.example.com/cb", Problems: []api.URIProblemResponse{}}}, resp.RedirectURIs)
 	assert.Equal(t, []api.WebOriginResponse{{ID: 1, Origin: "https://app.example.com"}}, resp.WebOrigins)
 	assert.Equal(t, client.IsSystemLevelClient(), resp.IsSystemLevelClient)
 }
@@ -999,7 +1000,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 // badges self-registered clients straight off this field, so a mapper stuck on either value would
 // mark every client or none of them (#108).
 func TestToClientResponse_CreatedViaDCRIsCopiedNotAssumed(t *testing.T) {
-	resp := ToClientResponse(&record.Client{ClientIdentifier: "web-app", CreatedViaDCR: false})
+	resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: "web-app", CreatedViaDCR: false})
 	assert.False(t, resp.CreatedViaDCR)
 }
 
@@ -1010,7 +1011,7 @@ func TestToClientResponse_CreatedViaDCRIsCopiedNotAssumed(t *testing.T) {
 func TestToClientResponse_TokenEndpointAuthMethodIsTheStoredOne(t *testing.T) {
 	for _, stored := range []string{"client_secret_basic", "client_secret_post", ""} {
 		t.Run("stored "+stored, func(t *testing.T) {
-			resp := ToClientResponse(&record.Client{ClientIdentifier: "dcr_a3f9", CreatedViaDCR: true,
+			resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: "dcr_a3f9", CreatedViaDCR: true,
 				TokenEndpointAuthMethod: stored})
 			assert.Equal(t, stored, resp.TokenEndpointAuthMethod)
 		})
@@ -1034,7 +1035,7 @@ func TestToClientResponse_AdministrativeScopesAllowedIsWhatTheServerApplies(t *t
 		{"the admin console's client with its row edited to not allowed", "admin-console-client", false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resp := ToClientResponse(&record.Client{ClientIdentifier: c.identifier, AdministrativeScopesAllowed: c.stored})
+			resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: c.identifier, AdministrativeScopesAllowed: c.stored})
 			assert.Equal(t, c.want, resp.AdministrativeScopesAllowed)
 		})
 	}
@@ -1046,7 +1047,7 @@ func TestToClientResponse_AdministrativeScopesAllowedIsWhatTheServerApplies(t *t
 func TestToClientResponse_RememberConsentIsTheStoredValue(t *testing.T) {
 	for _, isPublic := range []bool{true, false} {
 		for _, stored := range []bool{true, false} {
-			resp := ToClientResponse(&record.Client{ClientIdentifier: "web-app", IsPublic: isPublic, RememberConsent: stored})
+			resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: "web-app", IsPublic: isPublic, RememberConsent: stored})
 			assert.Equalf(t, stored, resp.RememberConsent, "public %v, stored %v", isPublic, stored)
 		}
 	}
@@ -1114,14 +1115,14 @@ func TestMappers_CopyCreatedAtAndUpdatedAt(t *testing.T) {
 	})
 
 	t.Run("client", func(t *testing.T) {
-		resp := ToClientResponse(&record.Client{ID: 1, CreatedAt: valid, UpdatedAt: validUpdated})
+		resp := ToClientResponse(context.Background(), &record.Client{ID: 1, CreatedAt: valid, UpdatedAt: validUpdated})
 		assert.Equal(t, &createdAt, resp.CreatedAt)
 		assert.Equal(t, &updatedAt, resp.UpdatedAt)
 	})
 }
 
 func TestToClientResponses_MapsEachClientDistinctly(t *testing.T) {
-	responses := ToClientResponses([]record.Client{
+	responses := ToClientResponses(context.Background(), []record.Client{
 		{ID: 1, ClientIdentifier: "one"},
 		{ID: 2, ClientIdentifier: "two"},
 	})
@@ -1132,5 +1133,5 @@ func TestToClientResponses_MapsEachClientDistinctly(t *testing.T) {
 }
 
 func TestToClientResponses_EmptySliceYieldsEmptySlice(t *testing.T) {
-	assert.Equal(t, []api.ClientResponse{}, ToClientResponses([]record.Client{}))
+	assert.Equal(t, []api.ClientResponse{}, ToClientResponses(context.Background(), []record.Client{}))
 }

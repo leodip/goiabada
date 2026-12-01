@@ -376,8 +376,9 @@ func validateDCRRedirectURIs(req *oidc.DynamicClientRegistrationRequest) error {
 	return validateDCRURIList(req.RedirectURIs, req.TokenEndpointAuthMethod == "none", redirectURIField)
 }
 
-// validateDCRPostLogoutRedirectURIs validates a registration's sign-out redirect URIs under every
-// rule its redirect URIs get, client-type table included (#147 decision 7). The field is optional
+// validateDCRPostLogoutRedirectURIs validates a registration's sign-out redirect URIs under the
+// redirect URI rules — apart from reserved query parameter names, which apply to redirect_uris
+// only (#712 decision 2) — client-type table included (#147 decision 7). The field is optional
 // whatever the grant types, as redirect_uris is when the authorization code flow isn't asked for.
 func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationRequest) error {
 	return validateDCRURIList(req.PostLogoutRedirectURIs, req.TokenEndpointAuthMethod == "none", postLogoutRedirectURIField)
@@ -387,12 +388,14 @@ func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationReques
 // Connect Back-Channel Logout 1.0 section 2.2 as #784 decision 6 settles it for a self-registered
 // client, urlmatch.CheckBackchannelLogoutURI with no http: https only, whatever the client type,
 // since nobody has vetted the client and an anonymous registrant may not ask for the token in the
-// clear. It is refused too on a registration with no authorization_code grant, the only flow a
-// registration can ask for that signs users in, as the admin API refuses it on a client with no
-// such flow: such a client has no session to end. An empty URI is no URI.
+// clear. Beside it and after it, the URI must also be valid RFC 3986 absolute-URI syntax (#712
+// decisions 9 and 10). It is refused too on a registration with no authorization_code grant, the
+// only flow a registration can ask for that signs users in, as the admin API refuses it on a client
+// with no such flow: such a client has no session to end. An empty URI is no URI.
 //
-// Each description names the field. A URI carrying a user name or password is not repeated, since
-// the refusal is also logged.
+// Each description names the field. The length, userinfo, RFC 3986 syntax and grant-type
+// refusals leave the URI out, and the malformed-URI refusal leaves it out when the URI carries
+// http or https userinfo.
 func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) error {
 	uri := req.BackchannelLogoutURI
 	if uri == "" {
@@ -407,7 +410,15 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 	case urlmatch.BackchannelLogoutURIUserinfo:
 		return errs.Errorf("backchannel_logout_uri cannot carry a user name or password")
 	default:
+		if urlmatch.HasHTTPUserinfo(uri) {
+			return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes")
+		}
 		return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes: %s", uri)
+	}
+	// RFC 3986 section 4.3 absolute-URI syntax, checked beside CheckBackchannelLogoutURI and after
+	// it so older rules keep their refusals, and without repeating the URI (#712 decisions 9 and 10).
+	if !urlmatch.IsRFC3986AbsoluteURI(uri) {
+		return errs.Errorf("backchannel_logout_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)")
 	}
 	if !containsGrantType(req.GrantTypes, oidc.GrantTypeAuthorizationCode) {
 		return errs.Errorf("backchannel_logout_uri needs the authorization_code grant type: a client that signs no users in has no session to end")
@@ -433,19 +444,31 @@ func dcrMemberTypeRefusal(err error) (description string, ok bool) {
 }
 
 // dcrURIField names the registration field a list of URIs came in, the way a refusal names it, so
-// a registrant learns which of the two lists to change.
+// a registrant learns which of the two lists to change, and which list CheckRedirectURIRules runs
+// for.
 type dcrURIField struct {
 	// entry is one value of the list, such as "redirect_uri".
 	entry string
 	// list is the field itself, such as "redirect_uris".
 	list string
+	// uriList identifies the list for urlmatch.CheckRedirectURIRules (reserved query parameter
+	// names apply to redirect_uris only).
+	uriList urlmatch.RedirectURIList
 }
 
 var (
-	redirectURIField = dcrURIField{entry: "redirect_uri", list: "redirect_uris"}
+	redirectURIField = dcrURIField{
+		entry:   "redirect_uri",
+		list:    "redirect_uris",
+		uriList: urlmatch.RedirectURIListRedirect,
+	}
 	// The entry spelling carries the field's own name, so every refusal of a sign-out redirect URI
 	// names post_logout_redirect_uris, as decision 7 asks.
-	postLogoutRedirectURIField = dcrURIField{entry: "post_logout_redirect_uris entry", list: "post_logout_redirect_uris"}
+	postLogoutRedirectURIField = dcrURIField{
+		entry:   "post_logout_redirect_uris entry",
+		list:    "post_logout_redirect_uris",
+		uriList: urlmatch.RedirectURIListPostLogout,
+	}
 )
 
 // validateDCRURIList applies the bounds and the per-URI rules to one of a registration's URI lists.
@@ -511,8 +534,9 @@ func keptDCRDocumentURI(uri string, redirectURIs []string) string {
 // takes for a client's privacy policy and terms of service URLs, their columns' width.
 const clientDocumentURIMaxLength = 256
 
-// excludedURIChars are the characters RFC 3986 excludes from URIs. They must be
-// percent-encoded to appear at all, so a redirect URI carrying one literally is malformed.
+// excludedURIChars are the characters RFC 3986 excludes from URIs, kept here for policy_uri and
+// tos_uri in keptDCRDocumentURI (#712 decision 11). The two redirect URI lists use the full RFC
+// 3986 absolute-URI grammar check through urlmatch.CheckRedirectURIRules instead.
 const excludedURIChars = "<>\"{}|\\^` "
 
 // deniedRedirectURISchemes are schemes a redirect URI may not use. Three groups, and the
@@ -534,8 +558,12 @@ var deniedRedirectURISchemes = map[string]bool{
 }
 
 // validateRedirectURI validates a single redirect URI per RFC 7591 §5, or a single sign-out
-// redirect URI, which gets every one of the same checks (#147 decision 7); field names which in the
-// refusal.
+// redirect URI, which gets every check except reserved query parameter names (#147 decision 7,
+// #712 decision 2); field names which in the refusal.
+//
+// Check order (#712 decision 8): parse, absolute URI, userinfo, scheme denylist, plain http off
+// loopback, RFC 3986 syntax, reserved query parameter names (redirect_uris only), then the
+// client-type rules.
 func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	parsed, err := url.ParseRequestURI(uri)
 	if err != nil {
@@ -554,26 +582,27 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// matching, which is what covers rows stored before any of these rules existed. Keep the
 	// rule in the predicate rather than here, so the three cannot drift (#122).
 	if !urlmatch.IsAbsoluteRedirectURI(uri) {
+		if urlmatch.HasHTTPUserinfo(uri) {
+			return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host", field.entry)
+		}
 		return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: %s", field.entry, uri)
 	}
 
-	// Characters RFC 3986 excludes from URIs entirely. A redirect URI carrying them is
-	// malformed, and it is also how markup reaches the admin console, which renders stored
-	// redirect URIs into the page.
-	//
-	// Checked ahead of the client-type branches on purpose: an https URI on a confidential
-	// client reaches the same place, so gating this inside the custom-scheme branch would
-	// miss it.
-	if strings.ContainsAny(uri, excludedURIChars) {
-		return errs.Errorf("%s contains characters that are not permitted in a URI: %s", field.entry, uri)
+	problems := urlmatch.CheckRedirectURIRules(uri, field.uriList)
+
+	// RFC 9110 section 4.2.4 forbids generating userinfo in http or https URIs. Ordered ahead of
+	// the scheme denylist, plain-http and grammar checks, and leaves the URI out of the refusal
+	// so a password is never repeated in the response or the Warn log (#712 decisions 6 and 8).
+	if len(problems) > 0 && problems[0].Rule == urlmatch.RedirectURIRuleUserinfo {
+		return errs.Errorf("an http or https %s cannot carry a user name or password", field.entry)
 	}
 
 	// Schemes that cannot receive an authorization response, or that execute script.
 	//
 	// This denylist cannot be the primary defence and is not one: the verified markup
-	// payload used the scheme "x", which no list of names would catch. The character gate
-	// above is what stops that class. This gate stops the schemes that carry no excluded
-	// characters at all, such as javascript: and ftp:.
+	// payload used the scheme "x", which no list of names would catch. The RFC 3986 grammar
+	// check below is what stops that class. This gate stops the schemes that are valid RFC
+	// 3986 syntax, such as javascript: and ftp:.
 	if deniedRedirectURISchemes[strings.ToLower(parsed.Scheme)] {
 		return errs.Errorf("%s scheme %q is not permitted: %s", field.entry, parsed.Scheme, uri)
 	}
@@ -585,6 +614,20 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// localhost.attacker.com included, in both client-type branches below (#105).
 	if loopback.IsPlainHTTPOff(uri) {
 		return errs.Errorf("http %s must use the loopback hosts 127.0.0.1, [::1] or localhost: %s", field.list, uri)
+	}
+
+	// RFC 3986 section 4.3 absolute-URI grammar (replacing the narrower excluded-characters
+	// check for the two URI lists) and, for redirect_uris, reserved authorization response query
+	// parameter names. Checked ahead of the client-type branches, with the field, rule and any
+	// reserved name before the URI so ConformErrorDescription keeps them when truncating a
+	// long URI (#712 decisions 2, 8, 13 and 15).
+	for _, problem := range problems {
+		switch problem.Rule {
+		case urlmatch.RedirectURIRuleInvalidSyntax:
+			return errs.Errorf("%s must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): %s", field.entry, uri)
+		case urlmatch.RedirectURIRuleReservedQueryParameter:
+			return errs.Errorf("%s cannot use reserved query parameter %s (code, state, error, error_description and iss are reserved for authorization responses): %s", field.entry, problem.Parameter, uri)
+		}
 	}
 
 	// For public clients (MCP use case), only allow loopback http or custom schemes.

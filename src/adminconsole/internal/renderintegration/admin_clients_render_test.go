@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
@@ -48,14 +49,14 @@ func TestRender_AdminClientRedirectURIs(t *testing.T) {
 				ClientID              int64
 				ClientIdentifier      string
 				CanManageRedirectURIs bool
-				RedirectURIs          []string
+				RedirectURIs          []adminclienthandlers.RedirectURIRow
 				IsSystemLevelClient   bool
 				IsPublic              bool
 			}{
 				ClientID:              7,
 				ClientIdentifier:      "an-implicit-app",
 				CanManageRedirectURIs: canManage,
-				RedirectURIs:          []string{"https://example.com/cb"},
+				RedirectURIs:          []adminclienthandlers.RedirectURIRow{{URI: "https://example.com/cb"}},
 			},
 			"savedSuccessfully": false,
 		})
@@ -85,14 +86,17 @@ func TestRender_AdminClientRedirectURIs_SendsTheLoadedList(t *testing.T) {
 			ClientID              int64
 			ClientIdentifier      string
 			CanManageRedirectURIs bool
-			RedirectURIs          []string
+			RedirectURIs          []adminclienthandlers.RedirectURIRow
 			IsSystemLevelClient   bool
 			IsPublic              bool
 		}{
 			ClientID:              7,
 			ClientIdentifier:      "an-app",
 			CanManageRedirectURIs: true,
-			RedirectURIs:          []string{"https://example.com/a", "https://example.com/b?x=1&y=2"},
+			RedirectURIs: []adminclienthandlers.RedirectURIRow{
+				{URI: "https://example.com/a"},
+				{URI: "https://example.com/b?x=1&y=2"},
+			},
 		},
 		"savedSuccessfully": false,
 	})
@@ -238,10 +242,10 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			ClientID              int64
 			ClientIdentifier      string
 			CanManageRedirectURIs bool
-			RedirectURIs          []string
+			RedirectURIs          []adminclienthandlers.RedirectURIRow
 			IsSystemLevelClient   bool
 			IsPublic              bool
-		}{ClientID: 7, ClientIdentifier: "an-app", CanManageRedirectURIs: true, RedirectURIs: []string{"https://example.com/cb"}}},
+		}{ClientID: 7, ClientIdentifier: "an-app", CanManageRedirectURIs: true, RedirectURIs: []adminclienthandlers.RedirectURIRow{{URI: "https://example.com/cb"}}}},
 			"https://example.com/cb", "pages/client-uri-list.js"},
 		{"/admin_clients_web_origins.html", map[string]interface{}{"client": struct {
 			ClientID            int64

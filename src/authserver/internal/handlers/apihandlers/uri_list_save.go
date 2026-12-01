@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/i18n"
@@ -12,45 +13,63 @@ import (
 
 // A client holds two lists of URIs a browser is sent to: its redirect URIs, where an authorization
 // response goes, and its sign-out redirect URIs, where a sign-out may return. The admin API saves
-// both under one set of rules, so an administrator learns them once, and each list refuses with
-// its own messages, so a refusal says which list it is about (#147 decision 4). The rules live
-// here, and each save passes its list's catalog keys.
+// both under one rule set — apart from reserved query parameter names, which apply to redirect URIs
+// only — and each list refuses with its own messages, so a refusal says which list it is about
+// (#147 decision 4, #712 decision 2). The rules live here, and each save passes its list and its
+// list's catalog keys.
 
 // uriListRefusals is the catalog keys one list's save refuses with, one per rule.
 type uriListRefusals struct {
-	tooMany      string // Args: {"max": int, "count": int}
-	empty        string
-	tooLong      string // Args: {"length": int, "max": int, "prefix": string}
-	invalid      string // Args: {"uri": string}
-	notAbsolute  string // Args: {"uri": string}
-	insecureHTTP string // Args: {"uri": string}
-	duplicate    string
+	tooMany                string // Args: {"max": int, "count": int}
+	empty                  string
+	tooLong                string // Args: {"length": int, "max": int, "prefix": string}
+	tooLongNoURI           string // Args: {"length": int, "max": int}; omits prefix when HTTP credentials may be present
+	invalid                string // Args: {"uri": string}
+	notAbsolute            string // Args: {"uri": string}
+	notAbsoluteNoURI       string // Sentence without URI when http(s) userinfo is present (#712 decision 19)
+	userinfo               string
+	insecureHTTP           string // Args: {"uri": string}
+	insecureHTTPNoURI      string // Sentence without URI for carried-back userinfo rows (#712 decision 19)
+	invalidSyntax          string // Args: {"uri": string}
+	reservedQueryParameter string // Args: {"uri": string, "parameter": string}
+	duplicate              string
 }
 
 // redirectURIRefusals is the redirect URI save's.
 var redirectURIRefusals = uriListRefusals{
-	tooMany:      i18n.ErrCodeClientRedirectURIsTooMany,
-	empty:        i18n.ErrCodeClientRedirectURIEmpty,
-	tooLong:      i18n.ErrCodeClientRedirectURITooLong,
-	invalid:      i18n.ErrCodeClientRedirectURIInvalid,
-	notAbsolute:  i18n.ErrCodeClientRedirectURINotAbsolute,
-	insecureHTTP: i18n.ErrCodeClientRedirectURIInsecureHTTP,
-	duplicate:    i18n.ErrCodeClientRedirectURIsDuplicate,
+	tooMany:                i18n.ErrCodeClientRedirectURIsTooMany,
+	empty:                  i18n.ErrCodeClientRedirectURIEmpty,
+	tooLong:                i18n.ErrCodeClientRedirectURITooLong,
+	tooLongNoURI:           errcode.ClientRedirectURITooLongNoURI,
+	invalid:                i18n.ErrCodeClientRedirectURIInvalid,
+	notAbsolute:            i18n.ErrCodeClientRedirectURINotAbsolute,
+	notAbsoluteNoURI:       errcode.ClientRedirectURINotAbsoluteNoURI,
+	userinfo:               i18n.ErrCodeClientRedirectURIUserinfo,
+	insecureHTTP:           i18n.ErrCodeClientRedirectURIInsecureHTTP,
+	insecureHTTPNoURI:      errcode.ClientRedirectURIInsecureHTTPNoURI,
+	invalidSyntax:          i18n.ErrCodeClientRedirectURIInvalidSyntax,
+	reservedQueryParameter: i18n.ErrCodeClientRedirectURIReservedQueryParameter,
+	duplicate:              i18n.ErrCodeClientRedirectURIsDuplicate,
 }
 
 // postLogoutRedirectURIRefusals is the sign-out redirect URI save's (#147 decision 5).
 var postLogoutRedirectURIRefusals = uriListRefusals{
-	tooMany:      i18n.ErrCodeClientPostLogoutRedirectURIsTooMany,
-	empty:        i18n.ErrCodeClientPostLogoutRedirectURIEmpty,
-	tooLong:      i18n.ErrCodeClientPostLogoutRedirectURITooLong,
-	invalid:      i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
-	notAbsolute:  i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
-	insecureHTTP: i18n.ErrCodeClientPostLogoutRedirectURIInsecureHTTP,
-	duplicate:    i18n.ErrCodeClientPostLogoutRedirectURIsDuplicate,
+	tooMany:           i18n.ErrCodeClientPostLogoutRedirectURIsTooMany,
+	empty:             i18n.ErrCodeClientPostLogoutRedirectURIEmpty,
+	tooLong:           i18n.ErrCodeClientPostLogoutRedirectURITooLong,
+	tooLongNoURI:      errcode.ClientPostLogoutRedirectURITooLongNoURI,
+	invalid:           i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
+	notAbsolute:       i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
+	notAbsoluteNoURI:  errcode.ClientPostLogoutRedirectURINotAbsoluteNoURI,
+	userinfo:          i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
+	insecureHTTP:      i18n.ErrCodeClientPostLogoutRedirectURIInsecureHTTP,
+	insecureHTTPNoURI: errcode.ClientPostLogoutRedirectURIInsecureHTTPNoURI,
+	invalidSyntax:     i18n.ErrCodeClientPostLogoutRedirectURIInvalidSyntax,
+	duplicate:         i18n.ErrCodeClientPostLogoutRedirectURIsDuplicate,
 }
 
-// expectedURIList reads a save's expected list, the list as the caller loaded it: each value trimmed,
-// in order, the form the rows are stored in.
+// expectedURIList reads a save's expected list for the transaction's conflict comparison: each
+// value trimmed, in order (#428, #712 decision 20).
 func expectedURIList(raw []string) []string {
 	expected := make([]string, 0, len(raw))
 	for _, value := range raw {
@@ -59,74 +78,158 @@ func expectedURIList(raw []string) []string {
 	return expected
 }
 
-// normalizeURIList checks a whole list a save is about to store and answers it trimmed, in order, or
-// the first refusal, in the list's own words. Nothing is read or written: every refusal is decided
-// before the save opens its transaction.
-func normalizeURIList(wanted []string, refusals uriListRefusals) ([]string, *i18n.LocalizedError) {
+// allStoredExact reports whether every URI in entries exists by exact text in stored. A save calls
+// it inside its transaction for any entry that relied on the save-back pass (a carried-back URI
+// that broke a new rule or kept a leading/trailing space character), so naming a trailing-space
+// variant in expected cannot smuggle a new rule-breaking row past the trimmed conflict check
+// (#712 decisions 16 and 20).
+func allStoredExact[R any](stored []R, exactKey func(R) string, entries []string) bool {
+	if len(entries) == 0 {
+		return true
+	}
+	storedExact := make(map[string]struct{}, len(stored))
+	for _, row := range stored {
+		storedExact[exactKey(row)] = struct{}{}
+	}
+	for _, entry := range entries {
+		if _, ok := storedExact[entry]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeURIList checks a whole list a save is about to store and answers the entries to store,
+// in order, the entries that relied on being carried back from expectedRaw (for the transaction to
+// confirm against the exact stored rows), or the first refusal, in the list's own words. Nothing
+// is read or written: every refusal is decided before the save opens its transaction.
+func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURIList, refusals uriListRefusals) ([]string, []string, error) {
 	// The bounds are the model's, the same at dynamic client registration: at most
 	// RedirectURIsMaxPerClient per list, each at most RedirectURIMaxBytes, which the columns hold
 	// on every engine. A save replaces the whole set, so a client already over either bound cannot
 	// be saved until the administrator trims it in the same save, which is #122's precedent for a
 	// legacy row below (#428).
 	if len(wanted) > record.RedirectURIsMaxPerClient {
-		return nil, i18n.NewLocalizedError(refusals.tooMany, map[string]any{"max": record.RedirectURIsMaxPerClient, "count": len(wanted)})
+		return nil, nil, i18n.NewLocalizedError(refusals.tooMany, map[string]any{"max": record.RedirectURIsMaxPerClient, "count": len(wanted)})
+	}
+
+	// Exact-text lookup for expectedRaw (#712 decision 20): a URI sent verbatim as listed in
+	// expectedRaw is recognized as that stored row before trimming, kept byte for byte, and given
+	// the save-back pass over the new rules (#712 decision 16). Any other entry is trimmed as
+	// usual, so removing a stray trailing space character (such as U+00A0) fixes a stored row in
+	// one save.
+	expectedExact := make(map[string]struct{}, len(expectedRaw))
+	for _, value := range expectedRaw {
+		expectedExact[value] = struct{}{}
 	}
 
 	seen := make(map[string]struct{})
 	normalized := make([]string, 0, len(wanted))
+	var carriedBackPass []string
 	for _, raw := range wanted {
-		uri := strings.TrimSpace(raw)
-		if uri == "" {
-			return nil, i18n.NewLocalizedError(refusals.empty, nil)
+		_, carriedBack := expectedExact[raw]
+		uri := raw
+		if !carriedBack {
+			uri = strings.TrimSpace(raw)
+		}
+
+		// Check order (#712 decision 8): empty, too long, cannot be parsed, not an absolute URI,
+		// userinfo, plain http off loopback, invalid_syntax, reserved_query_parameter, duplicate.
+		if strings.TrimSpace(uri) == "" {
+			return nil, nil, i18n.NewLocalizedError(refusals.empty, nil)
 		}
 		// Before the parse, so an overlong value is never parsed. The message names the value by
-		// its beginning rather than echoing up to the whole body back.
+		// its beginning rather than echoing up to the whole body back, and omits the prefix when
+		// the bounded authority scan sees http(s) userinfo or an unclosed authority so credentials
+		// are never echoed.
 		if len(uri) > record.RedirectURIMaxBytes {
-			return nil, i18n.NewLocalizedError(refusals.tooLong, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
+			if urlmatch.HasHTTPUserinfoWithin(uri, record.RedirectURIMaxBytes) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.tooLong,
+					message: i18n.NewLocalizedError(refusals.tooLongNoURI, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes}),
+				}
+			}
+			return nil, nil, i18n.NewLocalizedError(refusals.tooLong, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
 		}
 		if _, parseErr := url.ParseRequestURI(uri); parseErr != nil {
-			return nil, i18n.NewLocalizedError(refusals.invalid, map[string]any{"uri": uri})
+			return nil, nil, i18n.NewLocalizedError(refusals.invalid, map[string]any{"uri": uri})
 		}
 		// url.ParseRequestURI above accepts "//evil.example/cb", "/relative/cb",
 		// "http://host/cb#frag" and "https:///evil.example/cb", every one of which is later
 		// emitted verbatim into a Location header. RFC 6749 section 3.1.2 is what refuses them,
 		// through the same predicate dynamic registration and the authorization endpoint use.
-		// Ordered after the parse and before the duplicate check, mirroring the dynamic
-		// registration gate.
 		//
-		// Only the absolute-URI rule crosses over from dynamic registration, not that endpoint's
-		// scheme denylist or excluded-character set. The absolute-URI rule is a protocol
-		// requirement and binds an administrator exactly as it binds an anonymous registrant; the
-		// other two exist because that caller is anonymous, and an administrator has legitimate
-		// reasons to register a custom scheme (#122), for a sign-out as for a sign-in, which
-		// RP-Initiated Logout 1.0 section 2 permits (#147).
+		// The absolute-URI rule, RFC 3986 grammar check, userinfo prohibition, plain-http rule and
+		// (for redirect URIs) reserved query parameter check are protocol requirements that bind an
+		// administrator just as they bind dynamic registration (#122, #712). Only dynamic
+		// registration's scheme denylist stays there, because that caller is anonymous while an
+		// administrator has legitimate reasons to register a custom scheme, for a sign-out as for a
+		// sign-in, which RP-Initiated Logout 1.0 section 2 permits (#147).
 		//
 		// Accepted cost: a save replaces the whole set, so a deployment still holding a legacy
 		// non-absolute row cannot save the list until the administrator removes that URI from it.
-		// The message names the offending value, and taking that remediation also deletes the row.
+		// The message names the offending value (omitting it when http or https userinfo is present
+		// so credentials are never echoed), and taking that remediation also deletes the row.
 		if !urlmatch.IsAbsoluteRedirectURI(uri) {
-			return nil, i18n.NewLocalizedError(refusals.notAbsolute, map[string]any{"uri": uri})
+			if urlmatch.HasHTTPUserinfo(uri) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.notAbsolute,
+					message: i18n.NewLocalizedError(refusals.notAbsoluteNoURI, nil),
+				}
+			}
+			return nil, nil, i18n.NewLocalizedError(refusals.notAbsolute, map[string]any{"uri": uri})
 		}
+
+		problems := urlmatch.CheckRedirectURIRules(uri, list)
+		hasUserinfo := len(problems) > 0 && problems[0].Rule == urlmatch.RedirectURIRuleUserinfo
+
+		// RFC 9110 section 4.2.4 forbids generating userinfo in http or https URIs. Ordered before
+		// plain-http so a URI carrying a password is never repeated in the plain-http refusal, and
+		// skipped for a stored row carried back (#712 decisions 6, 8 and 16).
+		if hasUserinfo && !carriedBack {
+			return nil, nil, i18n.NewLocalizedError(refusals.userinfo, nil)
+		}
+
 		// RFC 9700 section 2.6: an authorization response MUST NOT travel over an unencrypted
 		// connection, so a redirect URI may use http only on the loopback interface (RFC 8252
-		// section 7.3). Dynamic registration already refuses this shape; the admin API did not,
-		// and a saved http URI then received the code in the clear. The MUST binds an
-		// administrator as it binds a registrant, exactly as the absolute-URI rule above does
-		// (#122). A sign-out redirect URI is held to the same rule, as the #702 decision on #147
-		// records.
+		// section 7.3). A sign-out redirect URI is held to the same rule (#147, #702).
 		//
 		// Sign-in and sign-out refuse a stored one too, so such a row receives nothing (#590). A
-		// save carrying one back is therefore refused like an addition, as a legacy non-absolute
-		// row above is: the message names it, and removing it from the list in the same save
-		// deletes the row. Nothing deletes it on its own.
+		// save carrying one back is therefore refused like an addition until the administrator
+		// removes it in the same save. When the carried-back row also carries userinfo, the refusal
+		// keeps its insecure_http code and leaves the URI out so the password is never repeated
+		// (#712 decision 19).
 		if loopback.IsPlainHTTPOff(uri) {
-			return nil, i18n.NewLocalizedError(refusals.insecureHTTP, map[string]any{"uri": uri})
+			if hasUserinfo {
+				return nil, nil, &codedRefusal{
+					code:    refusals.insecureHTTP,
+					message: i18n.NewLocalizedError(refusals.insecureHTTPNoURI, nil),
+				}
+			}
+			return nil, nil, i18n.NewLocalizedError(refusals.insecureHTTP, map[string]any{"uri": uri})
 		}
+
+		// RFC 3986 section 4.3 absolute-URI grammar and (for redirect URIs) reserved authorization
+		// response query parameter names: enforced on additions, skipped for stored rows carried
+		// back (#712 decisions 2, 13, 15 and 16).
+		if !carriedBack {
+			for _, problem := range problems {
+				switch problem.Rule {
+				case urlmatch.RedirectURIRuleInvalidSyntax:
+					return nil, nil, i18n.NewLocalizedError(refusals.invalidSyntax, map[string]any{"uri": uri})
+				case urlmatch.RedirectURIRuleReservedQueryParameter:
+					return nil, nil, i18n.NewLocalizedError(refusals.reservedQueryParameter, map[string]any{"uri": uri, "parameter": problem.Parameter})
+				}
+			}
+		} else if len(problems) > 0 || uri != strings.TrimSpace(uri) {
+			carriedBackPass = append(carriedBackPass, uri)
+		}
+
 		if _, exists := seen[uri]; exists {
-			return nil, i18n.NewLocalizedError(refusals.duplicate, nil)
+			return nil, nil, i18n.NewLocalizedError(refusals.duplicate, nil)
 		}
 		seen[uri] = struct{}{}
 		normalized = append(normalized, uri)
 	}
-	return normalized, nil
+	return normalized, carriedBackPass, nil
 }

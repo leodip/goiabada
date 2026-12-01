@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -36,6 +35,7 @@ var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutNoSignInFlow:          "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURITooLong:            "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIInvalid:            "backchannelLogoutUri",
+	i18n.ErrCodeClientBackchannelLogoutURIInvalidSyntax:      "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURISchemeInvalid:      "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIUserinfo:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIHTTPPublicClient:   "backchannelLogoutUri",
@@ -54,6 +54,7 @@ type ClientBackchannelLogout struct {
 	ClientIdentifier                 string
 	CanManageBackchannelLogout       bool
 	BackchannelLogoutURI             string
+	BackchannelLogoutURIProblems     []api.URIProblemResponse
 	BackchannelLogoutSessionRequired bool
 	IsSystemLevelClient              bool
 	// IsPublic is not edited here; the tab bar reads it to leave out a public client's
@@ -69,6 +70,7 @@ func clientBackchannelLogoutFrom(c *api.ClientResponse, canManage bool) ClientBa
 		ClientIdentifier:                 c.ClientIdentifier,
 		CanManageBackchannelLogout:       canManage,
 		BackchannelLogoutURI:             c.BackchannelLogoutURI,
+		BackchannelLogoutURIProblems:     c.BackchannelLogoutURIProblems,
 		BackchannelLogoutSessionRequired: c.BackchannelLogoutSessionRequired,
 		IsSystemLevelClient:              c.IsSystemLevelClient,
 		IsPublic:                         c.IsPublic,
@@ -144,9 +146,10 @@ func HandleBackchannelLogoutGet(
 
 // HandleBackchannelLogoutPost saves the tab through the auth server's own route for both settings,
 // PUT /clients/{id}/backchannel-logout, which takes both, so a save always sends both: the URI as
-// typed, trimmed, an emptied field clearing it, and the checkbox, on only for its own value. Both are
-// read from the body alone: a browser submits an unticked checkbox as nothing, and a value in the
-// query is no submission of this form.
+// typed, untrimmed (so a stored URI ending in a space character such as U+00A0 can be saved back
+// unchanged; the auth server trims any changed value, #712 decision 20), an emptied field clearing
+// it, and the checkbox, on only for its own value. Both are read from the body alone: a browser
+// submits an unticked checkbox as nothing, and a value in the query is no submission of this form.
 //
 // A refusal draws the tab again with the inputs as typed and the refusal on the field it is about.
 // Setting or changing the URI takes authserver:manage, and the auth server answers any other token's
@@ -184,14 +187,17 @@ func HandleBackchannelLogoutPost(
 			return
 		}
 
-		uri := strings.TrimSpace(r.PostFormValue("backchannelLogoutUri"))
+		uri := r.PostFormValue("backchannelLogoutUri")
 		sessionRequired := r.PostFormValue("backchannelLogoutSessionRequired") == "on"
 
 		// A refusal is drawn on the form it answers, whatever the auth server said: the form was
 		// drawn to be submitted, and a client that lost its sign-in flow since is refused on the URI.
 		renderError := func(message, errorField string) {
 			typed := clientBackchannelLogoutFrom(clientResp, true)
-			typed.BackchannelLogoutURI = r.PostFormValue("backchannelLogoutUri")
+			typed.BackchannelLogoutURI = uri
+			if typed.BackchannelLogoutURI != clientResp.BackchannelLogoutURI {
+				typed.BackchannelLogoutURIProblems = nil
+			}
 			typed.BackchannelLogoutSessionRequired = sessionRequired
 			bind := map[string]interface{}{
 				"client":     typed,

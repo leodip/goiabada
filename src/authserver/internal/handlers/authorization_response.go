@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -22,38 +23,6 @@ import (
 // responseParam is one parameter this server writes into a client's redirect URI: an
 // authorization response field such as "code", "state", "error" or "access_token".
 type responseParam struct{ name, value string }
-
-// authorizationResponseParamNames are the names an authorization response owns in the query
-// component of a client's redirect URI. A registered field carrying one of them is dropped
-// by writeResponseParams whether or not the selected response emits it.
-//
-// Filtering only what a response actually emits is not enough. A client registering
-// "?error=stale" would read "?error=stale&code=fresh&state=...", success and failure at once,
-// and an RP that checks for "error" before reading "code" (the usual order) reads it as a
-// refusal. One registering "?state=fixed" and sending no state of its own would be handed a
-// state on the code redirect that it never sent and cannot have bound to its user agent (#146).
-//
-// iss is among them because every authorization response writes it (RFC 9207 section 2), so a
-// registered "iss" is always replaced and reserving it changes nothing a client sees; it is listed
-// so that the set names what this server emits (#576).
-//
-// The set is these five and not six: RFC 6749 section 4.1.2.1 also defines "error_uri",
-// but this server never emits it, so reserving it would only delete a registered field no
-// response of ours can collide with. Adding a name here is therefore a decision about what
-// this server emits, not a tidy-up, and it takes a field away from every client that
-// registered it.
-//
-// Nothing in RFC 6749 forces this. Section 3.1.2 says the registered query "MUST be
-// retained when adding additional query parameters", which argues the other way; section
-// 4.1.2 says only that "The client MUST ignore unrecognized response parameters", and these
-// are recognized ones. It is a judgement call (#146): the two shapes above are
-// worth more than a registered fixed value, which a client can keep by choosing a name this
-// server does not emit.
-//
-// The end_session_endpoint deliberately reserves nothing, so buildPostLogoutRedirect passes
-// nil and a registered post-logout "?state=fixed" survives. See its comment: the two
-// endpoints differ because their specifications do.
-var authorizationResponseParamNames = []string{"code", "state", "error", "error_description", "iss"}
 
 // encodeResponseParams renders params as an "application/x-www-form-urlencoded" field
 // list, in the order given, and returns "" for an empty slice.
@@ -78,8 +47,8 @@ func encodeResponseParams(params []responseParam) string {
 //
 // reservedNames are names the response owns whether or not it emits them, and it is the one
 // difference between the two endpoints that call this. The authorization emitters pass
-// authorizationResponseParamNames, whose comment carries why; buildPostLogoutRedirect passes
-// nil, so a registered field survives there unless the response actually replaces it.
+// urlmatch.AuthorizationResponseParamNames(), whose comment carries why; buildPostLogoutRedirect
+// passes nil, so a registered field survives there unless the response actually replaces it.
 //
 // This is the one construction in this package that writes response parameters into a
 // client's redirect URI, and every emitter goes through it, so the rule lives in one place
@@ -288,13 +257,12 @@ func writeFragmentRedirect(w http.ResponseWriter, r *http.Request, redirectURI s
 // re-encoding would also rewrite the registered query, against RFC 6749 3.1.2's "MUST be retained".
 // The shared helper's comment carries the detail (#146).
 //
-// authorizationResponseParamNames, so a registered "code" is dropped from an error response and a
-// registered "error" from a success response, and no response says success and failure at once. It
-// also drops a registered "?state=fixed"
-// when the request carried no state of its own, so the client is never handed a state it did not
-// send (#146).
+// urlmatch.AuthorizationResponseParamNames(), so a registered "code" is dropped from an error
+// response and a registered "error" from a success response, and no response says success and
+// failure at once. It also drops a registered "?state=fixed" when the request carried no state of
+// its own, so the client is never handed a state it did not send (#146).
 func writeQueryRedirect(w http.ResponseWriter, r *http.Request, redirectURI string, params []responseParam) error {
-	location, err := writeResponseParams(redirectURI, params, authorizationResponseParamNames)
+	location, err := writeResponseParams(redirectURI, params, urlmatch.AuthorizationResponseParamNames())
 	if err != nil {
 		return errs.Wrap(err, "unable to build the authorization response redirect")
 	}

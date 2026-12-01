@@ -27,11 +27,12 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		// KEEP THESE. The hostless rows are the conformance boundary of the empty-host rule
 		// below, not decoration: RFC 8252 section 7.1's complete example of a native-app
 		// redirect URI is "com.example.app:/oauth2redirect/example-provider", one slash and
-		// no authority. Anyone "simplifying" that rule into a bare u.Host == "" test refuses
+		// no authority. Anyone "simplifying" that rule into a bare u.Hostname() == "" test refuses
 		// every one of these and breaks every native and MCP client. These rows are the only
 		// thing that catches it mechanically.
 		{"myapp://callback", true},
 		{"myapp:/cb", true},
+		{"myapp://:8080/cb", true},
 		{"com.example.app:/oauth", true},
 		{"org.example.app.oauth://redirect", true},
 
@@ -73,6 +74,14 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		{`http:\/evil.example/cb`, false},
 		{`https:\\evil.example\cb`, false},
 
+		// http and https with a port (or bare port colon) and no hostname. Go sets Host to ":443",
+		// ":" or ":80" while Hostname() is empty; RFC 9110 sections 4.2.1 and 4.2.2 require a
+		// non-empty host identifier on http and https URIs.
+		{"https://:443/return", false},
+		{"https://:/return", false},
+		{"http://:80/return", false},
+		{"HTTPS://:443/return", false},
+
 		// the same family with the scheme cased. url.Parse lowercases the scheme, so these
 		// reach the rule as "http" and "https"; an implementation comparing the raw scheme
 		// passes every row above and fails exactly these two. A user agent lowercases the
@@ -107,9 +116,8 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 		{"myapp://cb%2", false},           // truncated, hierarchical form
 
 		// Documented limits rather than assertions of correctness: this is a form check, not
-		// a grammar validator. Both violate RFC 3986 and both are reported as absolute URIs.
-		// See the doc comment. If either becomes a problem, the fix is real pchar validation,
-		// which has to be position-aware because "[" is legal in an authority.
+		// a grammar validator. Both violate RFC 3986 and both are reported as absolute URIs
+		// here so stored rows keep working; IsRFC3986AbsoluteURI is what refuses them (#712).
 		{"x:[", true},
 		{"x:你好", true},
 	}
@@ -137,6 +145,7 @@ func TestRedirectURIMatches(t *testing.T) {
 		{"port changed", "http://127.0.0.1:8080/callback", "http://127.0.0.1:54321/callback", true},
 		{"port removed", "http://127.0.0.1:8080/cb", "http://127.0.0.1/cb", true},
 		{"ipv6", "http://[::1]/callback", "http://[::1]:9999/callback", true},
+		{"ipv6 expanded spelling", "http://[0:0:0:0:0:0:0:1]/cb", "http://[0:0:0:0:0:0:0:1]:5000/cb", true},
 		{"localhost", "http://localhost/cb", "http://localhost:3000/cb", true}, // pins decision 1
 		{"default port is still port variance", "http://127.0.0.1/cb", "http://127.0.0.1:80/cb", true},
 		{"host case consistent on both sides", "http://LOCALHOST/cb", "http://LOCALHOST:3000/cb", true}, // pins decision 10
@@ -163,10 +172,15 @@ func TestRedirectURIMatches(t *testing.T) {
 		{"double slash", "http://127.0.0.1/cb", "http://127.0.0.1:9//cb", false},
 		{"host case differs between the two", "http://LOCALHOST/cb", "http://localhost:3000/cb", false},
 		{"v4 is not v6", "http://127.0.0.1/cb", "http://[::1]:9/cb", false},
+		// Only the loopback check reads the IP literal by value; matching still compares the
+		// spelling as text (#712 decision 17).
+		{"ipv6 spelling differs", "http://[0:0:0:0:0:0:0:1]/cb", "http://[::1]:5000/cb", false},
 
 		// the registered side must be a loopback host
 		{"not loopback", "https://example.com/cb", "https://example.com:8080/cb", false},
 		{"#105 interaction", "http://localhost.attacker.com/cb", "http://localhost.attacker.com:9/cb", false},
+		{"ipv4-mapped loopback is not loopback", "http://[::ffff:127.0.0.1]/cb", "http://[::ffff:127.0.0.1]:5000/cb", false},
+		{"zoned ipv6 loopback is not loopback", "http://[::1%25eth0]/cb", "http://[::1%25eth0]:5000/cb", false},
 
 		// the registered side must be http (decision 11)
 		{"https ip literal", "https://127.0.0.1/cb", "https://127.0.0.1:9000/cb", false},

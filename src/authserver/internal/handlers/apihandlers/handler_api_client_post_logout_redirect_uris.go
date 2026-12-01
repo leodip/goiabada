@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -20,10 +21,12 @@ import (
 //
 // Replaces the whole of a client's sign-out redirect URIs, the addresses a sign-out may send the
 // browser back to, and answers the updated client. It is the redirect URI save with the other list
-// (#147 decisions 4 and 5): the same redirect-flow gate, the same entry and list rules through
-// normalizeURIList, the same administrator-client ceiling, and the same transaction, which answers
-// 409 when the stored list is not the one the caller loaded. It never reads or writes a redirect
-// URI, so a sign-out landing page saved here never becomes a place an authorization code is sent.
+// (#147 decisions 4 and 5, #712 decision 2): the same redirect-flow gate, the same entry and list
+// rules through normalizeURIList (apart from reserved query parameter names, which apply to
+// redirect URIs only), the same administrator-client ceiling, and the same transaction, which
+// answers 409 when the stored list is not the one the caller loaded. It never reads or writes a
+// redirect URI, so a sign-out landing page saved here never becomes a place an authorization code
+// is sent.
 func HandleClientPostLogoutRedirectURIsPut(
 	database clientsDatabase,
 	auditLogger AuditLogger,
@@ -78,7 +81,7 @@ func HandleClientPostLogoutRedirectURIsPut(
 		}
 		expected := expectedURIList(req.ExpectedPostLogoutRedirectURIs)
 
-		normalized, refusal := normalizeURIList(req.PostLogoutRedirectURIs, postLogoutRedirectURIRefusals)
+		normalized, carriedBackPass, refusal := normalizeURIList(req.PostLogoutRedirectURIs, req.ExpectedPostLogoutRedirectURIs, urlmatch.RedirectURIListPostLogout, postLogoutRedirectURIRefusals)
 		if refusal != nil {
 			writeValidationError(w, r, refusal)
 			return
@@ -89,7 +92,8 @@ func HandleClientPostLogoutRedirectURIsPut(
 			return
 		}
 
-		key := func(row record.PostLogoutRedirectURI) string { return strings.TrimSpace(row.URI) }
+		trimmedKey := func(row record.PostLogoutRedirectURI) string { return strings.TrimSpace(row.URI) }
+		exactKey := func(row record.PostLogoutRedirectURI) string { return row.URI }
 		rowID := func(row record.PostLogoutRedirectURI) int64 { return row.ID }
 
 		// One transaction, as the redirect URI save's: a failure part way through commits nothing,
@@ -100,11 +104,11 @@ func HandleClientPostLogoutRedirectURIsPut(
 			if loadErr := database.ClientLoadPostLogoutRedirectURIs(r.Context(), tx, client); loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client sign-out redirect URIs before update")
 			}
-			if !sameSet(client.PostLogoutRedirectURIs, key, expected) {
+			if !sameSet(client.PostLogoutRedirectURIs, trimmedKey, expected) || !allStoredExact(client.PostLogoutRedirectURIs, exactKey, carriedBackPass) {
 				return errListChanged
 			}
 
-			insert, remove := replaceSet(client.PostLogoutRedirectURIs, key, rowID, normalized)
+			insert, remove := replaceSet(client.PostLogoutRedirectURIs, exactKey, rowID, normalized)
 			for _, removed := range remove {
 				if deleteErr := database.DeletePostLogoutRedirectURI(r.Context(), tx, removed); deleteErr != nil {
 					return errs.Wrapf(deleteErr, "database error deleting sign-out redirect URI %d", removed)
@@ -141,6 +145,6 @@ func HandleClientPostLogoutRedirectURIsPut(
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(client)})
+		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)})
 	}
 }

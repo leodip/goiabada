@@ -286,24 +286,29 @@ const (
 	ErrCodeClientIntrospectionResourcesPublicClient       = "handler.client_introspection_resources.public_client"
 	ErrCodeClientPermissionsClientCredentialsDisabled     = "handler.client_permissions.client_credentials_disabled"
 
-	ErrCodeClientRedirectURIsNoRedirectFlow = "handler.client_redirect_uris.no_redirect_flow"
-	ErrCodeClientRedirectURIsTooMany        = "handler.client_redirect_uris.too_many" // Args: {"max": int, "count": int}
-	ErrCodeClientRedirectURIEmpty           = "handler.client_redirect_uris.empty"
-	ErrCodeClientRedirectURITooLong         = "handler.client_redirect_uris.too_long"      // Args: {"length": int, "max": int, "prefix": string}
-	ErrCodeClientRedirectURIInvalid         = "handler.client_redirect_uris.invalid"       // Args: {"uri": string}
-	ErrCodeClientRedirectURIInsecureHTTP    = "handler.client_redirect_uris.insecure_http" // Args: {"uri": string}
-	ErrCodeClientRedirectURINotAbsolute     = "handler.client_redirect_uris.not_absolute"  // Args: {"uri": string}
-	ErrCodeClientRedirectURIsDuplicate      = "handler.client_redirect_uris.duplicate"
+	ErrCodeClientRedirectURIsNoRedirectFlow        = "handler.client_redirect_uris.no_redirect_flow"
+	ErrCodeClientRedirectURIsTooMany               = "handler.client_redirect_uris.too_many" // Args: {"max": int, "count": int}
+	ErrCodeClientRedirectURIEmpty                  = "handler.client_redirect_uris.empty"
+	ErrCodeClientRedirectURITooLong                = "handler.client_redirect_uris.too_long"                 // Args: {"length": int, "max": int, "prefix": string}
+	ErrCodeClientRedirectURIInvalid                = "handler.client_redirect_uris.invalid"                  // Args: {"uri": string}
+	ErrCodeClientRedirectURIUserinfo               = "handler.client_redirect_uris.userinfo"                 // No URI arg (#712 decision 6)
+	ErrCodeClientRedirectURIInsecureHTTP           = "handler.client_redirect_uris.insecure_http"            // Args: {"uri": string}
+	ErrCodeClientRedirectURINotAbsolute            = "handler.client_redirect_uris.not_absolute"             // Args: {"uri": string}
+	ErrCodeClientRedirectURIInvalidSyntax          = "handler.client_redirect_uris.invalid_syntax"           // Args: {"uri": string}
+	ErrCodeClientRedirectURIReservedQueryParameter = "handler.client_redirect_uris.reserved_query_parameter" // Args: {"uri": string, "parameter": string}
+	ErrCodeClientRedirectURIsDuplicate             = "handler.client_redirect_uris.duplicate"
 
-	// The sign-out list's refusals, one for each of the redirect URI save's, since the two lists
-	// are saved under the same rules and a refusal must say which list it is about (#147).
+	// The sign-out list's refusals, mirroring the redirect URI save's except for
+	// reserved_query_parameter, which applies to redirect URIs only (#147, #712).
 	ErrCodeClientPostLogoutRedirectURIsNoRedirectFlow = "handler.client_post_logout_redirect_uris.no_redirect_flow"
 	ErrCodeClientPostLogoutRedirectURIsTooMany        = "handler.client_post_logout_redirect_uris.too_many" // Args: {"max": int, "count": int}
 	ErrCodeClientPostLogoutRedirectURIEmpty           = "handler.client_post_logout_redirect_uris.empty"
-	ErrCodeClientPostLogoutRedirectURITooLong         = "handler.client_post_logout_redirect_uris.too_long"      // Args: {"length": int, "max": int, "prefix": string}
-	ErrCodeClientPostLogoutRedirectURIInvalid         = "handler.client_post_logout_redirect_uris.invalid"       // Args: {"uri": string}
-	ErrCodeClientPostLogoutRedirectURIInsecureHTTP    = "handler.client_post_logout_redirect_uris.insecure_http" // Args: {"uri": string}
-	ErrCodeClientPostLogoutRedirectURINotAbsolute     = "handler.client_post_logout_redirect_uris.not_absolute"  // Args: {"uri": string}
+	ErrCodeClientPostLogoutRedirectURITooLong         = "handler.client_post_logout_redirect_uris.too_long"       // Args: {"length": int, "max": int, "prefix": string}
+	ErrCodeClientPostLogoutRedirectURIInvalid         = "handler.client_post_logout_redirect_uris.invalid"        // Args: {"uri": string}
+	ErrCodeClientPostLogoutRedirectURIUserinfo        = "handler.client_post_logout_redirect_uris.userinfo"       // No URI arg (#712 decision 6)
+	ErrCodeClientPostLogoutRedirectURIInsecureHTTP    = "handler.client_post_logout_redirect_uris.insecure_http"  // Args: {"uri": string}
+	ErrCodeClientPostLogoutRedirectURINotAbsolute     = "handler.client_post_logout_redirect_uris.not_absolute"   // Args: {"uri": string}
+	ErrCodeClientPostLogoutRedirectURIInvalidSyntax   = "handler.client_post_logout_redirect_uris.invalid_syntax" // Args: {"uri": string}
 	ErrCodeClientPostLogoutRedirectURIsDuplicate      = "handler.client_post_logout_redirect_uris.duplicate"
 
 	// The back-channel logout save's refusals, one per field and rule, so a refusal marks the field
@@ -313,8 +318,9 @@ const (
 	ErrCodeClientBackchannelLogoutNoSignInFlow            = "handler.client_backchannel_logout.no_sign_in_flow"
 	ErrCodeClientBackchannelLogoutURITooLong              = "handler.client_backchannel_logout.uri_too_long"             // Args: {"length": int, "max": int, "prefix": string}
 	ErrCodeClientBackchannelLogoutURIInvalid              = "handler.client_backchannel_logout.uri_invalid"              // Args: {"uri": string}
+	ErrCodeClientBackchannelLogoutURIInvalidSyntax        = "handler.client_backchannel_logout.uri_invalid_syntax"       // No URI arg (#712 decision 10)
 	ErrCodeClientBackchannelLogoutURISchemeInvalid        = "handler.client_backchannel_logout.uri_scheme_invalid"       // Args: {"uri": string}
-	ErrCodeClientBackchannelLogoutURIUserinfo             = "handler.client_backchannel_logout.uri_userinfo"             // Args: {"uri": string}
+	ErrCodeClientBackchannelLogoutURIUserinfo             = "handler.client_backchannel_logout.uri_userinfo"             // No URI arg (#712 decision 7)
 	ErrCodeClientBackchannelLogoutURIHTTPPublicClient     = "handler.client_backchannel_logout.uri_http_public_client"   // Args: {"uri": string}
 	ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered   = "handler.client_backchannel_logout.uri_http_self_registered" // Args: {"uri": string}
 

@@ -1446,7 +1446,7 @@ func finishLogout(
 // is kept rather than filtered: an empty params replaces no field, and the nil reserved-name
 // set reserves none. That is the behaviour this function had before it delegated, preserved
 // deliberately, and it is where this site parts company with the authorization emitters:
-// they pass authorizationResponseParamNames and drop a registered "state" whether or not
+// they pass urlmatch.AuthorizationResponseParamNames() and drop a registered "state" whether or not
 // they emit one, because a client that sent no state should not read one back off the
 // redirect carrying its authorization code. Here there is no such redirect and no such
 // code, and RP-Initiated Logout 1.0 says only "If included in the logout request, the OP

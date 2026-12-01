@@ -234,7 +234,7 @@ func HandleClientLegalDocumentsGet(database clientLegalDocumentsDatabase) http.H
 		}
 
 		response := api.GetClientLegalDocumentsResponse{
-			Client:         *apimapping.ToClientResponse(client),
+			Client:         *apimapping.ToClientResponse(r.Context(), client),
 			LegalDocuments: []api.LegalDocumentResponse{},
 		}
 		for i := range docs {

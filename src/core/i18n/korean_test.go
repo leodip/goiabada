@@ -108,3 +108,26 @@ func TestKorean_KeptEnglishTermsTakeTheirParticle(t *testing.T) {
 	assert.Equal(t, "아직 client가 없습니다.", T(ctx, "adminconsole.admin_clients.list.empty"))
 	assert.Equal(t, "이름, 이메일 주소, 사용자 이름 또는 subject", T(ctx, "adminconsole.admin_users.list.search_placeholder"))
 }
+
+// Both Korean reserved-query-parameter messages identify the parameter name rather than its value,
+// keeping the list of reserved names and including the URI only in the URI-bearing variant.
+func TestKorean_ReservedQueryParameterIdentifiesName(t *testing.T) {
+	ctx := WithLocale(context.Background(), true, "ko", "en")
+
+	withURI := T(ctx, "handler.client_redirect_uris.reserved_query_parameter", map[string]any{
+		"parameter": "code",
+		"uri":       "https://app.example/cb?code=abc",
+	})
+	assert.Equal(t,
+		"redirect URI는 예약된 code 쿼리 매개변수 이름을 사용할 수 없습니다(code, state, error, error_description 및 iss는 인가 응답용으로 예약되어 있습니다): https://app.example/cb?code=abc",
+		withURI,
+	)
+
+	withoutURI := T(ctx, "handler.client_redirect_uris.reserved_query_parameter_no_uri", map[string]any{
+		"parameter": "code",
+	})
+	assert.Equal(t,
+		"redirect URI는 예약된 code 쿼리 매개변수 이름을 사용할 수 없습니다(code, state, error, error_description 및 iss는 인가 응답용으로 예약되어 있습니다).",
+		withoutURI,
+	)
+}

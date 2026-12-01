@@ -149,13 +149,16 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `FieldForLog`, the one rendering of a request target for a record: the path escaped, every query
   value redacted but those an allowlist names, and the whole bounded. The request logger and the
   CSRF refusal in `httpmw/` and the auth server's API debug middleware call it (#159, #442)
-- `loopback/` - The one answer to "is this the loopback interface", `IsHost`: `127.0.0.1`, `::1`
-  and `localhost`, exact after case folding, with a numeric port or IPv6 brackets accepted, so
-  `localhost.attacker.com` is not loopback. `IsPlainHTTPOff` builds RFC 9700 section 2.6's rule on
-  it: an `http` URI on any other host. The auth server's redirect-URI matching grants loopback port
-  flexibility by `IsHost`, and its redirect-URI intakes refuse by `IsPlainHTTPOff`. A
-  standard-library leaf, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
-  `core/guard`'s `imports_only_lint_test.go` (#590)
+- `loopback/` - The one answer to "is this the loopback interface", `IsHost`: `127.0.0.1` and any
+  legitimate RFC 4291 spelling of `::1` without a zone, recognized by parsed address via
+  `net/netip` (so `127.0.0.2`, `127.000.000.001`, `[::ffff:127.0.0.1]` and zoned `::1` are not
+  loopback), plus `localhost` exact after case folding (so `localhost.attacker.com` is not
+  loopback), with a numeric port or IPv6 brackets accepted. `IsPlainHTTPOff` builds RFC 9700
+  section 2.6's rule on it: an `http` URI on any other host. The auth server's redirect-URI
+  matching grants loopback port flexibility by `IsHost`, and its redirect-URI intakes and start
+  check of the admin console URL refuse by `IsPlainHTTPOff`. A standard-library leaf, for
+  `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
+  `imports_only_lint_test.go` (#590, #712)
 - `metrics/` - The Prometheus metrics both servers expose, written here with no third-party
   dependency: counters, gauges and fixed-bucket histograms in a `Registry`, the text exposition
   format 0.0.4 its `Handler` writes under `Content-Type: text/plain; version=0.0.4; charset=utf-8`,
@@ -487,7 +490,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake
-  and delivery checks (#784); `oidc` also holds the grant type list every grant-type reader
+  and delivery checks (#784), the general RFC 3986 `absolute-URI` grammar check
+  (`IsRFC3986AbsoluteURI`), the redirect-URI rule check (`CheckRedirectURIRules`), and the
+  authorization response's reserved query parameter names (`AuthorizationResponseParamNames`), shared
+  with the response builder (#712); `oidc` also holds the grant type list every grant-type reader
   consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
