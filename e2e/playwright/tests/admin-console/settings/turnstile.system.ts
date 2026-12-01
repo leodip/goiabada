@@ -3,7 +3,7 @@
 // test starts and ends with the challenge off and no keys stored, as the baseline has it
 // (lib/settings.ts).
 import type { Page } from "@playwright/test";
-import { cancelDialog, confirmDialog, expectRefusal } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { fillSettingsForm, readSettingsForm, saveSettings } from "../../../lib/settings";
@@ -128,28 +128,27 @@ test("the auth server's refusals are shown at their fields, and nothing refused 
   // Turned on without a site key: the typed secret key comes back in its box.
   await fillSettingsForm(page, { turnstileEnabled: true, turnstileSecretKey: secretKey });
   await save(page, { asks: true });
-  await expectRefusal(page, "turnstile-error", "turnstileSiteKey", "Enter the site key to turn the Turnstile challenge on.");
+  await expectFieldRefusal(page, "turnstileSiteKey", "Enter the site key to turn the Turnstile challenge on.");
   await expect(page.locator("#turnstileSecretKey")).toHaveValue(secretKey);
 
   // Turned on without a secret key.
   await page.goto(`${env.adminUrl}${turnstile}`);
   await fillSettingsForm(page, { turnstileEnabled: true, turnstileSiteKey: siteKey });
   await save(page, { asks: true });
-  await expectRefusal(page, "turnstile-error", "turnstileSecretKey", "Enter the secret key to turn the Turnstile challenge on.");
+  await expectFieldRefusal(page, "turnstileSecretKey", "Enter the secret key to turn the Turnstile challenge on.");
 
   // A site key longer than its column.
   await page.goto(`${env.adminUrl}${turnstile}`);
   await fillSettingsForm(page, { turnstileSiteKey: "x".repeat(129) });
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "turnstile-error", "turnstileSiteKey", "The site key can't be longer than 128 characters.");
+  await expectFieldRefusal(page, "turnstileSiteKey", "The site key can't be longer than 128 characters.");
 
   // A secret key Cloudflare doesn't know, checked with it on save: the typed key comes back in its box.
   await page.goto(`${env.adminUrl}${turnstile}`);
   await fillSettingsForm(page, { turnstileSiteKey: siteKey, turnstileSecretKey: unknownSecretKey });
   await page.locator("#btnSave").click();
-  await expectRefusal(
+  await expectFieldRefusal(
     page,
-    "turnstile-error",
     "turnstileSecretKey",
     "Cloudflare doesn't accept the secret key. Copy it again from the widget in the Cloudflare dashboard.",
   );
@@ -168,13 +167,13 @@ test("the auth server's refusals are shown at their fields, and nothing refused 
   await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
   await fillSettingsForm(page, { turnstileSiteKey: otherSiteKey });
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "turnstile-error", "turnstileSecretKey", "The site key has changed: enter the secret key again, or remove it.");
+  await expectFieldRefusal(page, "turnstileSecretKey", "The site key has changed: enter the secret key again, or remove it.");
   await expect(page.locator("#turnstileSiteKey")).toHaveValue(otherSiteKey);
 
   await page.goto(`${env.adminUrl}${turnstile}`);
   await fillSettingsForm(page, { clearTurnstileSecretKey: true });
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "turnstile-error", "clearTurnstileSecretKey", "The secret key can't be removed while the Turnstile challenge is on.");
+  await expectFieldRefusal(page, "clearTurnstileSecretKey", "The secret key can't be removed while the Turnstile challenge is on.");
   await expect(page.locator("#clearTurnstileSecretKey")).toBeChecked();
   await expect(page.locator("#turnstileSecretKey")).toBeDisabled();
 

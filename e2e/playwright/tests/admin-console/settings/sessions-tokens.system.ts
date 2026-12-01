@@ -2,7 +2,7 @@
 // pages is Settings - Branding, in admin-console/branding/brands.system.ts.
 import { expect, test } from "../../../lib/fixtures";
 import { env } from "../../../lib/environment";
-import { clientUrl, expectRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
+import { clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
 import { openSignIn, signInThroughClient, submitPassword, testRedirectUri, type BrowserSignIn } from "../../../lib/browser-sign-in";
 import { clientCredentialsToken, userTokens } from "../../../lib/oauth";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
@@ -31,7 +31,18 @@ test("session timeouts are saved, and refused when out of range or inconsistent"
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "sessions-error", field, message);
+      await expectFieldRefusal(page, field, message);
+      if (values.userSessionMaxLifetimeInSeconds === "abc") {
+        // The readout stays silent about an invalid number on the refused field until edited (#845 decision 14).
+        const readout = page.locator('[data-duration-for="userSessionMaxLifetimeInSeconds"]');
+        await expect(readout).toHaveText("");
+        await page.locator("#userSessionMaxLifetimeInSeconds").fill("ab");
+        await expect(readout).toHaveText("Enter a whole number of seconds.");
+        await page.locator("#userSessionMaxLifetimeInSeconds").fill("3600");
+        await expect(readout).toHaveText("1 hour");
+      } else if (values.userSessionIdleTimeoutInSeconds === "90000") {
+        await expect(page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]')).toHaveText("1 day, 1 hour");
+      }
     }
 
     await page.goto(`${env.adminUrl}${sessionsPath}`);
@@ -157,7 +168,7 @@ test("the session cap is refused out of range, and past it a sign-in ends the us
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, { maxUserSessionsPerUser: value });
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "sessions-error", "maxUserSessionsPerUser", message);
+      await expectFieldRefusal(page, "maxUserSessionsPerUser", message);
     }
     await page.goto(`${env.adminUrl}${sessionsPath}`);
     await fillSettingsForm(page, { maxUserSessionsPerUser: "2" });
@@ -242,7 +253,10 @@ test("token durations out of range, inconsistent or not whole numbers are refuse
       await page.goto(`${env.adminUrl}${tokensPath}`);
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "tokens-error", field, message);
+      await expectFieldRefusal(page, field, message);
+      if (values.refreshTokenOfflineMaxLifetimeInSeconds === "1.5") {
+        await expect(page.locator('[data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds"]')).toHaveText("");
+      }
     }
   });
 });

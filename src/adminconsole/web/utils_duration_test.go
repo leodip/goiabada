@@ -370,3 +370,248 @@ func TestUtilsJS_Durations(t *testing.T) {
 		}
 	}
 }
+
+// durationSetupRun exercises setUpDurations in utils.js under Node with a minimal DOM stand-in for
+// a form holding two duration fields: one refused by the server (aria-invalid="true") and one
+// sibling. Timers are driven synchronously by flushTimers() so the test observes the page-load
+// readout, pageshow restore, and debounced input edits without real sleeps (#845 decision 14).
+const durationSetupRun = `"use strict";
+const vm = require("vm");
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", function (chunk) { input += chunk; });
+process.stdin.on("end", function () {
+  const request = JSON.parse(input);
+  const results = [];
+  request.cases.forEach(function (c) {
+    const timers = new Map();
+    let nextTimer = 1;
+    const windowListeners = {};
+    const form = { dataset: Object.assign({}, c.formDataset || {}) };
+    const inputs = {};
+    const outputs = [];
+    (c.fields || []).forEach(function (f) {
+      const attrs = Object.assign({}, f.attrs || {});
+      const listeners = {};
+      const inputEl = {
+        id: f.id,
+        form: form,
+        value: f.value,
+        defaultValue: f.defaultValue !== undefined ? f.defaultValue : f.value,
+        getAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null; },
+        hasAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name); },
+        addEventListener: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        fire: function (type) { (listeners[type] || []).forEach(function (fn) { fn(); }); }
+      };
+      inputs[f.id] = inputEl;
+      outputs.push({
+        id: f.outputId,
+        dataset: Object.assign({ durationFor: f.id }, f.outputDataset || {}),
+        textContent: ""
+      });
+    });
+    const block = { textContent: JSON.stringify(c.strings || {}) };
+    const ctx = {
+      setTimeout: function (fn) { const id = nextTimer++; timers.set(id, fn); return id; },
+      clearTimeout: function (id) { timers.delete(id); },
+      document: {
+        documentElement: { lang: "en", dataset: { catalogLang: "en" }, dir: "ltr" },
+        getElementById: function (id) {
+          if (id === "js-i18n") { return block; }
+          return inputs[id] || null;
+        },
+        querySelectorAll: function (sel) {
+          return sel === "[data-duration-for]" ? outputs : [];
+        }
+      },
+      window: {
+        addEventListener: function (type, fn) { (windowListeners[type] = windowListeners[type] || []).push(fn); }
+      }
+    };
+    const flushTimers = function () {
+      const pending = Array.from(timers.entries());
+      timers.clear();
+      pending.forEach(function (entry) { entry[1](); });
+    };
+    const snapshot = function () {
+      const state = {};
+      outputs.forEach(function (o) { state[o.id] = o.textContent; });
+      return state;
+    };
+    vm.createContext(ctx);
+    vm.runInContext(request.utils, ctx, { filename: "utils.js" });
+    ctx.setUpDurations();
+    const steps = [{ step: "load", readouts: snapshot() }];
+    (c.actions || []).forEach(function (a) {
+      if (a.type === "input") {
+        inputs[a.id].value = a.value;
+        inputs[a.id].fire("input");
+        flushTimers();
+      } else if (a.type === "pageshow") {
+        if (a.values) {
+          Object.keys(a.values).forEach(function (id) { inputs[id].value = a.values[id]; });
+        }
+        (windowListeners.pageshow || []).forEach(function (fn) { fn(); });
+      }
+      steps.push({ step: a.name, readouts: snapshot() });
+    });
+    results.push({ name: c.name, steps: steps });
+  });
+  process.stdout.write(JSON.stringify(results));
+});
+`
+
+// TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited holds the shared duration readout to
+// #845 decision 14: on a refused duration field (aria-invalid="true"), the readout stays silent
+// about an invalid or too-long number at page load and on an unedited pageshow so the server's
+// refusal stands alone, then resumes once the person edits the field (or the browser restores a
+// different value); ordinary conversions and sibling fields' readouts are unchanged throughout.
+func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
+	node, err := exec.LookPath("node")
+	require.NoError(t, err, "node must be on PATH")
+
+	formDataset := map[string]string{
+		"durationInvalid": "Enter a whole number of seconds.",
+		"durationTooLong": "That is too long.",
+	}
+	clientFormDataset := map[string]string{
+		"durationInvalid": "Enter a whole number of seconds.",
+		"durationTooLong": "That is too long.",
+		"durationZero":    "Uses the global setting",
+	}
+
+	type fieldSpec struct {
+		ID            string            `json:"id"`
+		OutputID      string            `json:"outputId"`
+		Value         string            `json:"value"`
+		DefaultValue  string            `json:"defaultValue"`
+		Attrs         map[string]string `json:"attrs,omitempty"`
+		OutputDataset map[string]string `json:"outputDataset,omitempty"`
+	}
+	type actionSpec struct {
+		Name   string            `json:"name"`
+		Type   string            `json:"type"`
+		ID     string            `json:"id,omitempty"`
+		Value  string            `json:"value,omitempty"`
+		Values map[string]string `json:"values,omitempty"`
+	}
+	type setupCase struct {
+		Name        string            `json:"name"`
+		FormDataset map[string]string `json:"formDataset"`
+		Strings     map[string]string `json:"strings,omitempty"`
+		Fields      []fieldSpec       `json:"fields"`
+		Actions     []actionSpec      `json:"actions"`
+		want        []map[string]string
+	}
+
+	cases := []setupCase{
+		{
+			Name:        "refused non-number stays silent on load and pageshow, sibling stays live, edit resumes",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
+				{ID: "max", OutputID: "maxOut", Value: "86400", DefaultValue: "86400"},
+				{ID: "otherInvalid", OutputID: "otherOut", Value: "xyz", DefaultValue: "xyz"},
+			},
+			Actions: []actionSpec{
+				{Name: "pageshow unchanged", Type: "pageshow"},
+				{Name: "edit refused to another non-number", Type: "input", ID: "idle", Value: "ab"},
+				{Name: "edit refused to valid number", Type: "input", ID: "idle", Value: "5400"},
+				{Name: "edit refused back to original non-number", Type: "input", ID: "idle", Value: "abc"},
+			},
+			want: []map[string]string{
+				{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+				{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+				{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+				{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+				{"idleOut": "Enter a whole number of seconds.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds."},
+			},
+		},
+		{
+			Name:        "refused too-long number stays silent on load and resumes after edit",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{ID: "idle", OutputID: "idleOut", Value: "200000000", DefaultValue: "200000000", Attrs: map[string]string{"aria-invalid": "true"}},
+			},
+			Actions: []actionSpec{
+				{Name: "edit to another too-long number", Type: "input", ID: "idle", Value: "200000001"},
+				{Name: "edit to valid number", Type: "input", ID: "idle", Value: "3600"},
+			},
+			want: []map[string]string{
+				{"idleOut": ""},
+				{"idleOut": "That is too long."},
+				{"idleOut": "1 hour"},
+			},
+		},
+		{
+			Name:        "refused valid number keeps its ordinary conversion on load",
+			FormDataset: clientFormDataset,
+			Strings:     englishStrings,
+			Fields: []fieldSpec{
+				{ID: "idle", OutputID: "idleOut", Value: "90000", DefaultValue: "90000", Attrs: map[string]string{"aria-invalid": "true"}},
+				{ID: "zero", OutputID: "zeroOut", Value: "0", DefaultValue: "0", Attrs: map[string]string{"aria-invalid": "true"}, OutputDataset: map[string]string{"durationGlobal": "3600"}},
+			},
+			Actions: []actionSpec{
+				{Name: "edit idle to invalid", Type: "input", ID: "idle", Value: "nope"},
+			},
+			want: []map[string]string{
+				{"idleOut": "1 day, 1 hour", "zeroOut": "Uses the global setting (1 hour)"},
+				{"idleOut": "Enter a whole number of seconds.", "zeroOut": "Uses the global setting (1 hour)"},
+			},
+		},
+		{
+			Name:        "pageshow restoring a different invalid value resumes the readout",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
+			},
+			Actions: []actionSpec{
+				{Name: "pageshow with restored different value", Type: "pageshow", Values: map[string]string{"idle": "xyz"}},
+			},
+			want: []map[string]string{
+				{"idleOut": ""},
+				{"idleOut": "Enter a whole number of seconds."},
+			},
+		},
+		{
+			Name:        "editing and returning to the original refused value before debounce still resumes",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc", Attrs: map[string]string{"aria-invalid": "true"}},
+			},
+			Actions: []actionSpec{
+				{Name: "input event leaving value equal to defaultValue", Type: "input", ID: "idle", Value: "abc"},
+			},
+			want: []map[string]string{
+				{"idleOut": ""},
+				{"idleOut": "Enter a whole number of seconds."},
+			},
+		},
+	}
+
+	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
+	require.NoError(t, err)
+	cmd := exec.CommandContext(t.Context(), node, "-e", durationSetupRun)
+	cmd.Stdin = bytes.NewReader(input)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	require.NoError(t, cmd.Run(), "node failed: %s", stderr.String())
+
+	var results []struct {
+		Name  string `json:"name"`
+		Steps []struct {
+			Step     string            `json:"step"`
+			Readouts map[string]string `json:"readouts"`
+		} `json:"steps"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &results))
+	require.Len(t, results, len(cases))
+	for i, tc := range cases {
+		require.Len(t, results[i].Steps, len(tc.want), tc.Name)
+		for j, want := range tc.want {
+			step := results[i].Steps[j]
+			require.Equal(t, want, step.Readouts, "%s / step %q", tc.Name, step.Step)
+		}
+	}
+}

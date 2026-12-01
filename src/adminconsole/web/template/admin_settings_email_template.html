@@ -34,19 +34,21 @@
 
 {{/* The editor's text of this language: what was last saved, which for an invalid edit is the
      edit as stored and not the built-in text being sent, or the text as typed when a save was
-     refused. errorField names the field a refusal is about, which is marked invalid, described by
-     the notice and focused; with no refusal, each field an invalid edit's problems are about is
-     marked and described by the warning. */}}
+     refused. errorField names the field a refusal is about: drawn as a field-error directly under
+     that field and named first in its aria-describedby, with the field marked invalid and focused
+     (#845); a refusal naming no field stays in #emailTemplate-error at the top. With no refusal,
+     each field an invalid edit's problems are about is marked and described by the stored-problems
+     warning (#845 decision 11). */}}
 {{/* The form and, beside it on a wide screen, its preview and Send test email. */}}
 <div class="grid items-start gap-6 xl:grid-cols-2">
 <form class="panel" id="emailTemplateForm" method="post" action="{{ .pagePath }}" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="emailTemplate-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedNotice }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -76,27 +78,30 @@
     <div class="field">
       <label class="field-label" for="subject">{{ T $.ctx "adminconsole.email_templates.editor.field_subject" }}</label>
       <input class="control" id="subject" type="text" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="subject" value="{{ .form.Subject }}" autocomplete="off" spellcheck="true"
-        {{- if .error }} aria-describedby="{{ if eq .errorField "subject" }}emailTemplate-error {{ end }}subjectHint"{{ if eq .errorField "subject" }} aria-invalid="true" autofocus{{ end }}
+        {{- if .error }} aria-describedby="{{ if eq .errorField "subject" }}subject-error {{ end }}subjectHint"{{ if eq .errorField "subject" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "subject" }}emailTemplateProblems {{ end }}subjectHint"{{ if index .problemIn "subject" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="subjectHint"{{ end }}>
+      {{ if .error }}{{ if eq .errorField "subject" }}<p class="field-error" id="subject-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="subjectHint">{{ T $.ctx "adminconsole.email_templates.editor.subject_hint" }}</p>
     </div>
     {{ if .hasButton }}
     <div class="field">
       <label class="field-label" for="buttonLabel">{{ T $.ctx "adminconsole.email_templates.editor.field_button_label" }}</label>
       <input class="control" id="buttonLabel" type="text" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="buttonLabel" value="{{ .form.ButtonLabel }}" autocomplete="off" spellcheck="true"
-        {{- if .error }} aria-describedby="{{ if eq .errorField "buttonLabel" }}emailTemplate-error {{ end }}buttonLabelHint"{{ if eq .errorField "buttonLabel" }} aria-invalid="true" autofocus{{ end }}
+        {{- if .error }} aria-describedby="{{ if eq .errorField "buttonLabel" }}buttonLabel-error {{ end }}buttonLabelHint"{{ if eq .errorField "buttonLabel" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "buttonLabel" }}emailTemplateProblems {{ end }}buttonLabelHint"{{ if index .problemIn "buttonLabel" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="buttonLabelHint"{{ end }}>
+      {{ if .error }}{{ if eq .errorField "buttonLabel" }}<p class="field-error" id="buttonLabel-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="buttonLabelHint">{{ T $.ctx "adminconsole.email_templates.editor.button_label_hint" }}</p>
     </div>
     {{ end }}
     <div class="field">
       <label class="field-label" for="body">{{ T $.ctx "adminconsole.email_templates.editor.field_body" }}</label>
       <textarea class="control control-mono template-text" id="body" lang="{{ .language }}" dir="{{ DirectionOf .language }}" name="body" rows="16" spellcheck="true"
-        {{- if .error }} aria-describedby="{{ if eq .errorField "body" }}emailTemplate-error {{ end }}bodyHint"{{ if eq .errorField "body" }} aria-invalid="true" autofocus{{ end }}
+        {{- if .error }} aria-describedby="{{ if eq .errorField "body" }}body-error {{ end }}bodyHint"{{ if eq .errorField "body" }} aria-invalid="true" autofocus{{ end }}
         {{- else if .invalid }} aria-describedby="{{ if index .problemIn "body" }}emailTemplateProblems {{ end }}bodyHint"{{ if index .problemIn "body" }} aria-invalid="true"{{ end }}
         {{- else }} aria-describedby="bodyHint"{{ end }}>{{ .form.Body }}</textarea>
+      {{ if .error }}{{ if eq .errorField "body" }}<p class="field-error" id="body-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="bodyHint">{{ T $.ctx "adminconsole.email_templates.editor.body_hint" }}</p>
     </div>
 

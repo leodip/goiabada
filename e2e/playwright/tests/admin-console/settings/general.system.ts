@@ -8,6 +8,7 @@ import {
   confirmDialog,
   deleteClient,
   deleteUser,
+  expectFieldRefusal,
   expectRefusal,
   idFromListLink,
   readClientSecret,
@@ -64,7 +65,7 @@ for (const { name, values, field, message } of [
       await page.locator("#btnSave").click();
       // Changing the issuer asks first; the refusal comes after.
       if ("issuer" in values) await confirmDialog(page, issuerChange);
-      await expectRefusal(page, "general-error", field, message);
+      await expectFieldRefusal(page, field, message);
     });
   });
 }
@@ -93,7 +94,7 @@ test("a refused save keeps comparing against the stored issuer, so saving it aga
     await fillSettingsForm(page, { appName: "x".repeat(100), issuer: changed });
     await page.locator("#btnSave").click();
     await confirmDialog(page, issuerChange);
-    await expectRefusal(page, "general-error", "appName", "App name is too long. The maximum length is 30 characters.");
+    await expectFieldRefusal(page, "appName", "App name is too long. The maximum length is 30 characters.");
     // The inputs keep what was submitted; the issuer they are compared against is the stored one.
     await expect(page.locator("#issuer")).toHaveValue(changed);
 

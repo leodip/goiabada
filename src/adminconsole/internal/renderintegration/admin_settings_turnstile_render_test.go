@@ -119,34 +119,53 @@ func TestRender_AdminSettingsTurnstileAsksBeforeTurningTheChallengeOn(t *testing
 }
 
 // After a refused save the page comes back as it was submitted: the typed secret key in its box, the
-// removal ticked if it was, the badge and the stored switch as they were, and the field the refusal
-// is about marked, described by the notice and focused (#642 decision 11).
+// removal ticked if it was, the badge and the stored switch as they were, and the refusal drawn
+// directly under the field it is about (before any help), named first in aria-describedby, with the
+// field marked invalid and focused and no top notice; a refusal naming no field keeps
+// #turnstile-error at the top and marks nothing (#642 decision 11, #845).
 func TestRender_AdminSettingsTurnstileRedrawnAfterARefusedSave(t *testing.T) {
 	testCases := []struct {
-		name     string
-		settings adminsettingshandlers.SettingsTurnstile
-		field    string
-		marked   *regexp.Regexp
+		name         string
+		settings     adminsettingshandlers.SettingsTurnstile
+		field        string
+		marked       *regexp.Regexp
+		describedBy  string
+		orderPattern string
 	}{
 		{
-			name: "the secret key's refusal",
+			name: "the secret key's refusal with a saved secret key",
 			settings: adminsettingshandlers.SettingsTurnstile{TurnstileEnabled: true, TurnstileSiteKey: "2x00000000000000000000AB",
 				TurnstileSecretKey: "typed-secret", HasTurnstileSecretKey: true, SavedTurnstileEnabled: true},
-			field:  "turnstileSecretKey",
-			marked: turnstileSecretRe,
+			field:        "turnstileSecretKey",
+			marked:       turnstileSecretRe,
+			describedBy:  "turnstileSecretKey-error turnstileSecretKeyHint",
+			orderPattern: `id="turnstileSecretKey"[^>]*>[\s\S]*?</div>\s*<p class="field-error" id="turnstileSecretKey-error">The refusal &amp; its &lt;reason&gt;\.</p>\s*<input id="hasTurnstileSecretKey"[^>]*>\s*<p class="field-hint" id="turnstileSecretKeyHint">`,
 		},
 		{
-			name:     "the site key's refusal",
-			settings: adminsettingshandlers.SettingsTurnstile{TurnstileEnabled: true, TurnstileSecretKey: "typed-secret"},
-			field:    "turnstileSiteKey",
-			marked:   turnstileSiteKeyRe,
+			name: "the secret key's refusal with no saved secret key",
+			settings: adminsettingshandlers.SettingsTurnstile{TurnstileEnabled: true, TurnstileSiteKey: "1x00000000000000000000AA",
+				TurnstileSecretKey: "typed-secret"},
+			field:        "turnstileSecretKey",
+			marked:       turnstileSecretRe,
+			describedBy:  "turnstileSecretKey-error",
+			orderPattern: `id="turnstileSecretKey"[^>]*>[\s\S]*?</div>\s*<p class="field-error" id="turnstileSecretKey-error">The refusal &amp; its &lt;reason&gt;\.</p>\s*<input id="hasTurnstileSecretKey"`,
+		},
+		{
+			name:         "the site key's refusal",
+			settings:     adminsettingshandlers.SettingsTurnstile{TurnstileEnabled: true, TurnstileSecretKey: "typed-secret"},
+			field:        "turnstileSiteKey",
+			marked:       turnstileSiteKeyRe,
+			describedBy:  "turnstileSiteKey-error",
+			orderPattern: `id="turnstileSiteKey"[^>]*>\s*<p class="field-error" id="turnstileSiteKey-error">The refusal &amp; its &lt;reason&gt;\.</p>`,
 		},
 		{
 			name: "the removal's refusal",
 			settings: adminsettingshandlers.SettingsTurnstile{TurnstileEnabled: true, TurnstileSiteKey: "1x00000000000000000000AA",
 				HasTurnstileSecretKey: true, ClearTurnstileSecretKey: true, SavedTurnstileEnabled: true},
-			field:  "clearTurnstileSecretKey",
-			marked: turnstileClearBoxRe,
+			field:        "clearTurnstileSecretKey",
+			marked:       turnstileClearBoxRe,
+			describedBy:  "clearTurnstileSecretKey-error",
+			orderPattern: `id="clearTurnstileSecretKey"[^>]*>[\s\S]*?</div>\s*<p class="field-error" id="clearTurnstileSecretKey-error">The refusal &amp; its &lt;reason&gt;\.</p>\s*</div>`,
 		},
 	}
 
@@ -158,21 +177,36 @@ func TestRender_AdminSettingsTurnstileRedrawnAfterARefusedSave(t *testing.T) {
 				"errorField": tc.field,
 			})
 
-			assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="turnstile-error">`)
-			assert.Contains(t, out, "The refusal &amp; its &lt;reason&gt;.", "the API's sentence, escaped")
+			assert.NotContains(t, out, `id="turnstile-error"`)
+			assert.NotContains(t, out, `notice-danger`)
 			assert.Contains(t, turnstileSecretRe.FindString(out), `value="`+tc.settings.TurnstileSecretKey+`"`)
 			marked := tc.marked.FindString(out)
 			require.NotEmpty(t, marked)
 			assert.Contains(t, marked, `aria-invalid="true"`)
-			assert.Contains(t, marked, "turnstile-error")
+			assert.Contains(t, marked, `aria-describedby="`+tc.describedBy+`"`)
 			assert.Contains(t, marked, "autofocus")
+			assert.Regexp(t, tc.orderPattern, out)
 			assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`), "one field is marked")
+			assert.Equal(t, 1, strings.Count(out, `autofocus`), "one field is focused")
 			if tc.settings.ClearTurnstileSecretKey {
 				assert.Regexp(t, checkedRe, turnstileClearBoxRe.FindString(out))
 				assert.Regexp(t, `<div class="notice notice-caution" id="clearTurnstileSecretKeyNotice">`, out)
 			}
 		})
 	}
+
+	t.Run("no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_turnstile.html", map[string]interface{}{
+			"settings":   adminsettingshandlers.SettingsTurnstile{},
+			"error":      "Too many requests.",
+			"errorField": "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="turnstile-error">`)
+		assert.Contains(t, out, `<p>Too many requests.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }
 
 // A save is said on the page it saved.

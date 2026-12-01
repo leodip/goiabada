@@ -930,7 +930,10 @@ function durationLanguage() {
 // setUpDurations writes, under each duration field, the number of seconds typed as a duration a
 // person reads, as the value changes and as the browser restores it: into each element marked
 // data-duration-for, naming the field, with the sentences describeSeconds takes from the field's
-// form, and the element's own data-duration-global.
+// form, and the element's own data-duration-global. A field redrawn with a server refusal
+// (aria-invalid="true") stays silent about an invalid or too-long number until the person edits it
+// (or the browser restores a different value), so the server's refusal stands alone (#845 decision
+// 14); ordinary conversions and other fields' readouts are unchanged.
 function setUpDurations() {
   document.querySelectorAll("[data-duration-for]").forEach(function (output) {
     const input = document.getElementById(output.dataset.durationFor);
@@ -938,10 +941,23 @@ function setUpDurations() {
       return;
     }
     const messages = Object.assign({}, input.form.dataset, output.dataset);
+    let holdingServerError = input.getAttribute("aria-invalid") === "true";
     const update = function () {
-      output.textContent = describeSeconds(input.value, messages);
+      if (holdingServerError && input.value !== input.defaultValue) {
+        holdingServerError = false;
+      }
+      const text = describeSeconds(input.value, messages);
+      if (holdingServerError && (text === messages.durationInvalid || text === messages.durationTooLong)) {
+        output.textContent = "";
+        return;
+      }
+      output.textContent = text;
     };
-    input.addEventListener("input", debounce(update, 300));
+    const onInput = debounce(update, 300);
+    input.addEventListener("input", function () {
+      holdingServerError = false;
+      onInput();
+    });
     // pageshow comes after the browser restores the form, as on Back, which fires no input.
     window.addEventListener("pageshow", update);
     update();

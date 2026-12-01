@@ -14,20 +14,22 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the notice
-     and focused. A change of issuer asks first, against the issuer as stored, which a refused save
-     keeps while the field shows what was sent (#562 decision 6). The verification row shows only
-     while registration is on, and each caution while what it warns about holds, as
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #general-error at the
+     top. A change of issuer asks first, against the issuer as stored, which a refused save keeps
+     while the field shows what was sent (#562 decision 6). The verification row shows only while
+     registration is on, and each caution while what it warns about holds, as
      admin-settings-general.js decides again as the boxes change; data-smtp-enabled is whether
      email is set up. */}}
 <form class="panel" method="post" novalidate data-smtp-enabled="{{ .smtpEnabled }}" data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.modal.save_title" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="general-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -39,15 +41,17 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="appName">{{ T $.ctx "adminconsole.admin_settings.general.field.app_name" }}</label>
-        <input class="control" id="appName" type="text" name="appName" value="{{ .settings.AppName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "appName" }}general-error {{ end }}{{ end }}appNameHint"
+        <input class="control" id="appName" type="text" name="appName" value="{{ .settings.AppName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "appName" }}appName-error {{ end }}{{ end }}appNameHint"
           {{- if .error }}{{ if eq .errorField "appName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "appName" }}<p class="field-error" id="appName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="appNameHint">{{ T $.ctx "adminconsole.admin_settings.general.app_name_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="issuer">{{ T $.ctx "adminconsole.admin_settings.general.field.issuer" }}</label>
-        <input class="control" id="issuer" type="text" dir="ltr" inputmode="url" name="issuer" value="{{ .settings.Issuer }}" autocomplete="off" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "issuer" }}general-error {{ end }}{{ end }}issuerHint"
+        <input class="control" id="issuer" type="text" dir="ltr" inputmode="url" name="issuer" value="{{ .settings.Issuer }}" autocomplete="off" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "issuer" }}issuer-error {{ end }}{{ end }}issuerHint"
           {{- if .error }}{{ if eq .errorField "issuer" }} aria-invalid="true" autofocus{{ end }}{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_settings.general.issuer_change_warning" }}" data-stored-value="{{ .storedSettings.Issuer }}">
+        {{ if .error }}{{ if eq .errorField "issuer" }}<p class="field-error" id="issuer-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="issuerHint">{{ T $.ctx "adminconsole.admin_settings.general.issuer_tooltip" }}</p>
       </div>
     </div>
@@ -139,10 +143,11 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.general.section_account_deletion" }}</h2>
     <div class="check-list">
       <label class="check-row" for="accountDeletionEnabled">
-        <input type="checkbox" id="accountDeletionEnabled" name="accountDeletionEnabled" aria-describedby="{{ if .error }}{{ if eq .errorField "accountDeletionEnabled" }}general-error {{ end }}{{ end }}accountDeletionHint"{{ if .settings.AccountDeletionEnabled }} checked{{ end }}
+        <input type="checkbox" id="accountDeletionEnabled" name="accountDeletionEnabled" aria-labelledby="accountDeletionLabel" aria-describedby="{{ if .error }}{{ if eq .errorField "accountDeletionEnabled" }}accountDeletionEnabled-error {{ end }}{{ end }}accountDeletionHint"{{ if .settings.AccountDeletionEnabled }} checked{{ end }}
           {{- if .error }}{{ if eq .errorField "accountDeletionEnabled" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.account_deletion_enabled" }}</span>
+          <span class="choice-label" id="accountDeletionLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.account_deletion_enabled" }}</span>
+          {{ if .error }}{{ if eq .errorField "accountDeletionEnabled" }}<span class="field-error" id="accountDeletionEnabled-error">{{ .error }}</span>{{ end }}{{ end }}
           <span class="field-hint" id="accountDeletionHint">{{ T $.ctx "adminconsole.admin_settings.general.account_deletion_enabled_tooltip" }}</span>
         </span>
       </label>

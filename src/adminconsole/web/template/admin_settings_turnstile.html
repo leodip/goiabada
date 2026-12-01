@@ -13,20 +13,22 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the notice
-     and focused. The keys stay shown while the challenge is off, since turning it off keeps them.
-     Turning the challenge on asks first, against the switch as stored, which savedTurnstileEnabled
-     carries through a refused save: a wrong site key cannot be checked on save, and leaves every
-     submission of the three forms refused. The secret key is shown and kept as the SMTP password is
-     (admin_settings_email.html). */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #turnstile-error at the
+     top. The keys stay shown while the challenge is off, since turning it off keeps them. Turning
+     the challenge on asks first, against the switch as stored, which savedTurnstileEnabled carries
+     through a refused save: a wrong site key cannot be checked on save, and leaves every
+     submission of the three forms refused. The secret key is shown and kept as the SMTP password
+     is (admin_settings_email.html). */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.modal.save_title" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="turnstile-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -56,7 +58,8 @@
       <div class="field">
         <label class="field-label" for="turnstileSiteKey">{{ T $.ctx "adminconsole.admin_settings.turnstile.field.site_key" }}</label>
         <input class="control" id="turnstileSiteKey" type="text" dir="ltr" name="turnstileSiteKey" value="{{ .settings.TurnstileSiteKey }}" autocomplete="off" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "turnstileSiteKey" }} aria-describedby="turnstile-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "turnstileSiteKey" }} aria-describedby="turnstileSiteKey-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "turnstileSiteKey" }}<p class="field-error" id="turnstileSiteKey-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="turnstileSecretKey">{{ T $.ctx "adminconsole.admin_settings.turnstile.field.secret_key" }}
@@ -64,10 +67,11 @@
           {{- else }} <span class="tag -my-0.5">{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_not_set" }}</span>{{ end }}</label>
         <div class="input-row">
           <input class="control" id="turnstileSecretKey" type="password" dir="ltr" name="turnstileSecretKey" value="{{ .settings.TurnstileSecretKey }}"{{ if .settings.HasTurnstileSecretKey }} placeholder="{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_keep_placeholder" }}"{{ end }} autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"
-            {{- if .settings.HasTurnstileSecretKey }} aria-describedby="{{ if .error }}{{ if eq .errorField "turnstileSecretKey" }}turnstile-error {{ end }}{{ end }}turnstileSecretKeyHint"{{ else }}{{ if .error }}{{ if eq .errorField "turnstileSecretKey" }} aria-describedby="turnstile-error"{{ end }}{{ end }}{{ end }}
+            {{- if .settings.HasTurnstileSecretKey }} aria-describedby="{{ if .error }}{{ if eq .errorField "turnstileSecretKey" }}turnstileSecretKey-error {{ end }}{{ end }}turnstileSecretKeyHint"{{ else }}{{ if .error }}{{ if eq .errorField "turnstileSecretKey" }} aria-describedby="turnstileSecretKey-error"{{ end }}{{ end }}{{ end }}
             {{- if .error }}{{ if eq .errorField "turnstileSecretKey" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="turnstileSecretKey" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_secret_key" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_secret_key" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .error }}{{ if eq .errorField "turnstileSecretKey" }}<p class="field-error" id="turnstileSecretKey-error">{{ .error }}</p>{{ end }}{{ end }}
         <input id="hasTurnstileSecretKey" type="hidden" name="hasTurnstileSecretKey" value="{{ if .settings.HasTurnstileSecretKey }}true{{ end }}">
         {{- if .settings.HasTurnstileSecretKey }}
         <p class="field-hint" id="turnstileSecretKeyHint">{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_tooltip" }}</p>
@@ -75,12 +79,15 @@
       </div>
     </div>
     {{ if .settings.HasTurnstileSecretKey }}
-    <div class="check-list">
-      <label class="check-row" for="clearTurnstileSecretKey">
-        <input type="checkbox" id="clearTurnstileSecretKey" name="clearTurnstileSecretKey"{{ if .settings.ClearTurnstileSecretKey }} checked{{ end }}
-          {{- if .error }}{{ if eq .errorField "clearTurnstileSecretKey" }} aria-describedby="turnstile-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
-        <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.turnstile.clear_secret_key" }}</span>
-      </label>
+    <div class="field">
+      <div class="check-list">
+        <label class="check-row" for="clearTurnstileSecretKey">
+          <input type="checkbox" id="clearTurnstileSecretKey" name="clearTurnstileSecretKey"{{ if .settings.ClearTurnstileSecretKey }} checked{{ end }}
+            {{- if .error }}{{ if eq .errorField "clearTurnstileSecretKey" }} aria-describedby="clearTurnstileSecretKey-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.turnstile.clear_secret_key" }}</span>
+        </label>
+      </div>
+      {{ if .error }}{{ if eq .errorField "clearTurnstileSecretKey" }}<p class="field-error" id="clearTurnstileSecretKey-error">{{ .error }}</p>{{ end }}{{ end }}
     </div>
     <div class="notice notice-caution" id="clearTurnstileSecretKeyNotice"{{ if not .settings.ClearTurnstileSecretKey }} hidden{{ end }}>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>

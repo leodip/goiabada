@@ -2,7 +2,7 @@
 // through the links and codes in each message. SMTP pointing at Mailpit is part of the baseline the
 // setup step restores, and none of these tests changes it.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { deleteUser } from "../../lib/admin-console";
+import { deleteUser, expectFieldRefusal } from "../../lib/admin-console";
 import { openSignIn, redirectParams, testRedirectUri } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
@@ -90,8 +90,7 @@ test("a test email to a missing or malformed address is refused at the field, wh
     await page.locator("#destinationEmail").fill(address);
     await page.locator("#btnSend").click();
     await expect(page).toHaveURL(sendTest);
-    await expect(page.locator("#sendtest-error")).toHaveText(message);
-    await expect(page.locator("#destinationEmail")).toHaveAttribute("aria-invalid", "true");
+    await expectFieldRefusal(page, "destinationEmail", message);
     await expect(page.locator("#destinationEmail")).toHaveValue(address);
     await expect(page.getByText(/^Test email sent to/)).toHaveCount(0);
   }
