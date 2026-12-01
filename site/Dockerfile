@@ -29,9 +29,15 @@ FROM sources AS builder
 
 RUN npm run build
 
-# Astro copies public/ with the checkout's permissions, so an owner-only checkout
-# leaves those files unreadable to nginx's worker.
-RUN chmod -R a+rX /repo/site/dist
+# Pre-compress compressible text assets >= 1024 bytes so nginx serves them via
+# gzip_static with distinct strong ETags and consistent Vary on 200 and 304,
+# keeping a .gz file only when it is strictly smaller than the original.
+# Astro copies public/ with the checkout's permissions, so make the built site
+# readable to nginx's worker afterward.
+RUN find /repo/site/dist -type f -size +1023c \
+        \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.json' -o -name '*.xml' -o -name '*.txt' -o -name '*.svg' \) \
+        -exec sh -eu -c 'for f do gzip -k -9 "$f"; if [ "$(wc -c < "$f.gz")" -ge "$(wc -c < "$f")" ]; then rm -f "$f.gz"; fi; done' _ {} + \
+    && chmod -R a+rX /repo/site/dist
 
 # Production stage
 FROM ${baseRegistry}/nginx:alpine
