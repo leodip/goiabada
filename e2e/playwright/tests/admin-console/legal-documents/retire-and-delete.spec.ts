@@ -1,4 +1,4 @@
-import { confirmDialog, detail, legalDocumentUrl, rowWithCell } from "../../../lib/admin-console";
+import { confirmDialog, detail, expectFieldRefusal, legalDocumentUrl, rowWithCell } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
@@ -18,11 +18,10 @@ test("a document never published is deleted once its short name is typed", async
   const input = page.getByLabel("To confirm, type the short name");
   const deleteButton = page.getByRole("button", { name: "Delete document", exact: true });
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("Type the short name to confirm.");
-  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "shortName", "Type the short name to confirm.");
   await input.fill(`${doc.shortName}-wrong`);
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("That isn't this document's short name. Type it as shown above.");
+  await expectFieldRefusal(page, "shortName", "That isn't this document's short name. Type it as shown above.");
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL(list);
   await expect(rowWithCell(page, doc.title)).toHaveCount(1);

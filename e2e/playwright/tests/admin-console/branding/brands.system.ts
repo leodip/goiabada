@@ -14,7 +14,7 @@
 // wherever the console offers it.
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "../../../lib/fixtures";
-import { clientBrandChoice, clientIdFromList, confirmDialog, expectFieldRefusal, expectGroupRefusal, expectRefusal, setClientBrand } from "../../../lib/admin-console";
+import { clientBrandChoice, clientIdFromList, confirmDialog, expectFieldRefusal, expectGroupRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandClientCounts,
   brandUrl,
@@ -142,7 +142,7 @@ test("a brand is created, edited and deleted, and each refusal is shown on its f
     await expect(page.locator(".page-lead")).toHaveText("The brand will be deleted. No client uses it, so no page will change.");
     await page.locator("#name").fill(name);
     await page.locator("#btnDelete").click();
-    await expectRefusal(page, "delete-error", "name", "That isn't this brand's name. Type it as shown above.");
+    await expectFieldRefusal(page, "name", "That isn't this brand's name. Type it as shown above.");
     await deleteBrand(page, id);
     id = undefined;
     expect((await listBrands(page)).map((brand) => brand.name)).not.toContain(`${name}-2`);

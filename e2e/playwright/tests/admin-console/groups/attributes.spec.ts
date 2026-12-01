@@ -2,7 +2,7 @@ import {
   addGroupAttribute,
   cancelDialog,
   confirmDialog,
-  expectRefusal,
+  expectFieldRefusal,
   groupUrl,
   rowWithCell,
   submitGroupAttributeForm,
@@ -78,7 +78,7 @@ test("a refused edit keeps the typed key, and the title names the stored one", a
   await addGroupAttribute(page, group.id, { key: "department", value: "Sales" });
   await rowWithCell(page, "department").getByRole("link", { name: "department", exact: true }).click();
   await submitGroupAttributeForm(page, { key: "not valid", value: "Sales" });
-  await expectRefusal(page, "attribute-error", "attributeKey", "Invalid identifier format.");
+  await expectFieldRefusal(page, "attributeKey", /^Invalid identifier format\./);
   await expect(page.getByRole("heading", { name: "Edit attribute department", exact: true })).toBeVisible();
   await expect(page).toHaveTitle(new RegExp(`^Edit attribute department – ${group.identifier} – `));
   await expect(page.locator("#attributeKey")).toHaveValue("not valid");
@@ -88,7 +88,7 @@ test("a refused edit keeps the typed key, and the title names the stored one", a
 
 for (const { key, value, field, message } of [
   { key: "", value: "x", field: "attributeKey", message: "Attribute key is required" },
-  { key: "not valid", value: "x", field: "attributeKey", message: "Invalid identifier format." },
+  { key: "not valid", value: "x", field: "attributeKey", message: /^Invalid identifier format\./ },
   {
     key: "department",
     value: "x".repeat(251),
@@ -105,7 +105,7 @@ for (const { key, value, field, message } of [
     await page.goto(`${env.adminUrl}/admin/groups/${group.id}/attributes/add`);
     await expect(page.getByRole("heading", { name: "New attribute", exact: true })).toBeVisible();
     await submitGroupAttributeForm(page, { key, value, includeInAccessToken: false });
-    await expectRefusal(page, "attribute-error", field, message);
+    await expectFieldRefusal(page, field, message);
     await expect(page.locator("#attributeKey")).toHaveValue(key);
     await expect(page.locator('input[name="attributeValue"]')).toHaveValue(value);
     await expect(page.locator('input[name="includeInAccessToken"]')).not.toBeChecked();

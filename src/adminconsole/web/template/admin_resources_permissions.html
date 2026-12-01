@@ -27,15 +27,15 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="permissionIdentifier">{{ T $.ctx "adminconsole.admin_resources.permissions.field.permission_identifier" }}</label>
-        <input class="control control-mono" id="permissionIdentifier" type="text" dir="ltr" value="" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="permissionIdentifierHint permissionIdentifier-error">
-        <p class="field-hint" id="permissionIdentifierHint">{{ T $.ctx "adminconsole.admin_resources.permissions.permission_identifier_tooltip" }}</p>
+        <input class="control control-mono" id="permissionIdentifier" type="text" dir="ltr" value="" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="permissionIdentifier-error permissionIdentifierHint">
         <p class="field-error" id="permissionIdentifier-error" hidden></p>
+        <p class="field-hint" id="permissionIdentifierHint">{{ T $.ctx "adminconsole.admin_resources.permissions.permission_identifier_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="permissionDescription">{{ T $.ctx "adminconsole.admin_resources.permissions.field.permission_description" }}</label>
-        <input class="control" id="permissionDescription" type="text" value="" autocomplete="off" aria-describedby="permissionDescriptionHint permissionDescription-error">
-        <p class="field-hint" id="permissionDescriptionHint">{{ T $.ctx "adminconsole.admin_resources.permissions.permission_description_tooltip" }}</p>
+        <input class="control" id="permissionDescription" type="text" value="" autocomplete="off" aria-describedby="permissionDescription-error permissionDescriptionHint">
         <p class="field-error" id="permissionDescription-error" hidden></p>
+        <p class="field-hint" id="permissionDescriptionHint">{{ T $.ctx "adminconsole.admin_resources.permissions.permission_description_tooltip" }}</p>
       </div>
     </div>
     <div class="flex flex-wrap gap-2">

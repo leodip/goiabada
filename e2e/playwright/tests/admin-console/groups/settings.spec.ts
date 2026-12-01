@@ -1,4 +1,4 @@
-import { cancelDialog, confirmDialog, expectRefusal, groupUrl, idFromListLink, rowWithCell, saveAndExpectSaved } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal, groupUrl, idFromListLink, rowWithCell, saveAndExpectSaved } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -59,13 +59,13 @@ test("renaming to an identifier in use, or an invalid one, is refused", async ({
   const second = await groups.create();
   for (const { identifier, message } of [
     { identifier: first.identifier, message: "The group identifier is already in use" },
-    { identifier: "not valid", message: "Invalid identifier format." },
+    { identifier: "not valid", message: /^Invalid identifier format\./ },
   ]) {
     await page.goto(groupUrl(second.id, "settings"));
     await page.locator("#groupIdentifier").fill(identifier);
     await page.locator("#btnSave").click();
     await confirmDialog(page, renaming);
-    await expectRefusal(page, "group-error", "groupIdentifier", message);
+    await expectFieldRefusal(page, "groupIdentifier", message);
   }
   await page.goto(groupUrl(second.id, "settings"));
   await expect(page.locator("#groupIdentifier")).toHaveValue(second.identifier);
@@ -79,7 +79,7 @@ test("a refused rename is drawn with the stored identifier, and the same rename 
   await page.locator('input[name="description"]').fill("a <b> tag");
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
-  await expectRefusal(page, "group-error", "description", "The description cannot contain the characters < or >.");
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
   await expect(page.getByRole("heading", { level: 1, name: group.identifier, exact: true })).toBeVisible();
   await expect(page).toHaveTitle(new RegExp(`^Settings – ${group.identifier} – `));
   await expect(page.locator("#groupIdentifier")).toHaveValue(renamed);

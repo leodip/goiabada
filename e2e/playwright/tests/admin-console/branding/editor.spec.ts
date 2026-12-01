@@ -7,7 +7,7 @@
 //
 // The brands and the clients are the test's own, so no other page changes, and this is an ordinary
 // parallel spec.
-import { expectFieldRefusal, expectGroupRefusal, expectRefusal, setClientBrand } from "../../../lib/admin-console";
+import { expectFieldRefusal, expectGroupRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandingUrl,
   brandRow,
@@ -89,7 +89,7 @@ test("the delete page refuses an empty name, and counts two clients using the br
       `The brand will be deleted. 2 clients use it. They will move to the default brand, ${seeded.name}.`,
     );
     await page.locator("#btnDelete").click();
-    await expectRefusal(page, "delete-error", "name", "Type the brand's name to confirm.");
+    await expectFieldRefusal(page, "name", "Type the brand's name to confirm.");
     await expect(page).toHaveURL(brandUrl(brand.id, "delete"));
   });
 });

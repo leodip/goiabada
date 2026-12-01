@@ -1,4 +1,4 @@
-import { cancelDialog, confirmDialog, legalDocumentUrl, saveLegalDocumentDraft } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal, legalDocumentUrl, saveLegalDocumentDraft } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
@@ -109,8 +109,7 @@ test("a draft with no text is refused at the text", async ({ page, legalDocument
   await page.locator("#btnPublish").click();
   await confirmDialog(page);
   await expect(page).toHaveURL(`${env.adminUrl}/admin/legal-documents/${doc.id}/publish`);
-  await expect(page.locator("#draft-error")).toContainText("The draft has no text to publish.");
-  await expect(page.locator("#markdown")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "markdown", "The draft has no text to publish.");
 
   await page.goto(legalDocumentUrl(doc.id, "versions"));
   await expect(page.getByText("Not published yet. Publishing the draft makes it version 1.", { exact: true })).toBeVisible();

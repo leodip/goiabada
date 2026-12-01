@@ -239,6 +239,21 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.Contains(t, out, `<input class="control" id="name" type="text" name="name" value=""`)
 	assert.Contains(t, out, `<button id="btnDelete" class="button button-danger" type="submit">Excluir marca</button>`)
 
+	// A refusal on a non-default brand's delete form is drawn directly under #name with no top
+	// notice (#845).
+	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
+		"brand": adminsettingshandlers.BrandRow{
+			BrandResponse:  api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "dark", Theme: "plum"},
+			AppearanceName: "Escuro", ThemeName: "Ameixa"},
+		"clientsNote": "2 clientes a usam. Eles passarão para a marca padrão, Default.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
+		"error":       "Digite o nome da marca para confirmar.",
+	})
+	assert.NotContains(t, out, `id="delete-error"`)
+	assert.NotContains(t, out, `notice-danger`)
+	assert.Regexp(t, `<input [^>]*id="name"[^>]* autofocus aria-invalid="true" aria-describedby="name-error">\s*<p class="field-error" id="name-error">Digite o nome da marca para confirmar\.</p>`, out)
+	assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`))
+	assert.Equal(t, 1, strings.Count(out, `autofocus`))
+
 	// The default cannot be deleted: its page says so, in the auth server's own words, and offers
 	// no deletion.
 	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
@@ -250,6 +265,18 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.NotContains(t, out, "btnDelete")
 	assert.NotContains(t, out, `name="name"`)
 	assert.Contains(t, out, `href="/admin/settings/branding">Voltar às marcas</a>`)
+
+	// A refusal about the default brand (made default after the page opened) has no form or input,
+	// so it stays in the top danger notice.
+	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
+		"brand": adminsettingshandlers.BrandRow{
+			BrandResponse:  api.BrandResponse{ID: 5, Name: "Default", Appearance: "auto", Theme: "blueberry", IsDefault: true},
+			AppearanceName: "Automático", ThemeName: "Mirtilo"},
+		"error": "A marca padrão não pode ser excluída.",
+	})
+	assert.Contains(t, out, `<div class="notice notice-danger" role="alert">`)
+	assert.Contains(t, out, `<p>A marca padrão não pode ser excluída.</p>`)
+	assert.NotContains(t, out, `class="field-error"`)
 }
 
 // sampleOf is the sample of the mode named in the preview: from its opening tag to the next

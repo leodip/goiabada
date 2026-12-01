@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
   deleteLegalDocument,
-  expectRefusal,
+  expectFieldRefusal,
+  expectGroupRefusal,
   legalDocumentIdFrom,
   legalDocumentUrl,
   rowWithCell,
@@ -81,7 +82,7 @@ test("a document with no kind chosen is refused at the kind, keeping what was ty
   const shortName = uniqueIdentifier("ld");
   await submitNewLegalDocument(page, { title: "No kind", shortName });
   await expect(page).toHaveURL(`${list}/new`);
-  await expectRefusal(page, "legal-document-error", "kindMustAccept",
+  await expectGroupRefusal(page, "kind-error", "kindMustAccept",
     "Choose whether users must accept the document or it is for information.");
   await expect(page.locator("#title")).toHaveValue("No kind");
   await expect(page.locator("#shortName")).toHaveValue(shortName);
@@ -89,7 +90,7 @@ test("a document with no kind chosen is refused at the kind, keeping what was ty
 
 test("a document with no title is refused at the title", async ({ page }) => {
   await submitNewLegalDocument(page, { kind: "for_information", title: "", shortName: uniqueIdentifier("ld") });
-  await expectRefusal(page, "legal-document-error", "title", "Title is required.");
+  await expectFieldRefusal(page, "title", "Title is required.");
   // The kind chosen is kept.
   await expect(page.locator("#kindForInformation")).toBeChecked();
 });
@@ -97,7 +98,7 @@ test("a document with no title is refused at the title", async ({ page }) => {
 for (const shortName of ["Has Capitals", "ends-with-", "-starts", "under_score"]) {
   test(`the short name ${JSON.stringify(shortName)} is refused`, async ({ page }) => {
     await submitNewLegalDocument(page, { kind: "for_information", title: "Bad short name", shortName });
-    await expectRefusal(page, "legal-document-error", "shortName",
+    await expectFieldRefusal(page, "shortName",
       "The short name can hold only lowercase letters, digits and hyphens, and must start and end with a letter or a digit.");
     await expect(page.locator("#shortName")).toHaveValue(shortName);
   });
@@ -106,7 +107,7 @@ for (const shortName of ["Has Capitals", "ends-with-", "-starts", "under_score"]
 test("a short name another document holds is refused", async ({ page, legalDocuments }) => {
   const existing = await legalDocuments.create();
   await submitNewLegalDocument(page, { kind: "for_information", title: "Taken", shortName: existing.shortName });
-  await expectRefusal(page, "legal-document-error", "shortName", "Another document already uses this short name.");
+  await expectFieldRefusal(page, "shortName", "Another document already uses this short name.");
   await page.goto(list);
   await expect(page.locator("#legalDocumentsTable").getByText(existing.shortName, { exact: true })).toHaveCount(1);
 });

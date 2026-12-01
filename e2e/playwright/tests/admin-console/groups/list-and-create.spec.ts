@@ -1,4 +1,4 @@
-import { deleteGroup, expectRefusal, idFromListLink, rowWithCell, submitNewGroup } from "../../../lib/admin-console";
+import { deleteGroup, expectFieldRefusal, idFromListLink, rowWithCell, submitNewGroup } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -37,7 +37,7 @@ test("the new group form starts with both include switches on", async ({ page })
   await expect(page.locator('input[name="includeInIdToken"]')).toBeChecked();
 });
 
-const badFormat = "Invalid identifier format.";
+const badFormat = /^Invalid identifier format\./;
 for (const { identifier, message } of [
   { identifier: "", message: "Group identifier is required" },
   { identifier: "ab", message: "The identifier must be at least 3 characters long." },
@@ -49,7 +49,7 @@ for (const { identifier, message } of [
   test(`the identifier ${JSON.stringify(identifier)} is refused, and the form keeps what was typed`, async ({ page }) => {
     await submitNewGroup(page, { identifier, description: "kept" });
     await expect(page).toHaveURL(`${list}/new`);
-    await expectRefusal(page, "group-error", "groupIdentifier", message);
+    await expectFieldRefusal(page, "groupIdentifier", message);
     await expect(page.locator("#groupIdentifier")).toHaveValue(identifier);
     await expect(page.locator('input[name="description"]')).toHaveValue("kept");
   });
@@ -59,7 +59,7 @@ for (const { identifier, message } of [
 // create a group the administrator had kept out of the tokens.
 test("a refused group keeps the include switches as they were set", async ({ page }) => {
   await submitNewGroup(page, { identifier: "1abc", includeInAccessToken: false, includeInIdToken: false });
-  await expectRefusal(page, "group-error", "groupIdentifier", badFormat);
+  await expectFieldRefusal(page, "groupIdentifier", badFormat);
   await expect(page.locator('input[name="includeInAccessToken"]')).not.toBeChecked();
   await expect(page.locator('input[name="includeInIdToken"]')).not.toBeChecked();
 });
@@ -68,7 +68,7 @@ test("an identifier already in use is refused", async ({ page, groups }) => {
   const existing = await groups.create();
   await submitNewGroup(page, { identifier: existing.identifier });
   await expect(page).toHaveURL(`${list}/new`);
-  await expectRefusal(page, "group-error", "groupIdentifier", "The group identifier is already in use");
+  await expectFieldRefusal(page, "groupIdentifier", "The group identifier is already in use");
   await page.goto(list);
   await expect(rowWithCell(page, existing.identifier)).toHaveCount(1);
 });
@@ -81,7 +81,7 @@ for (const { description, message } of [
     const identifier = uniqueIdentifier("g");
     await submitNewGroup(page, { identifier, description });
     await expect(page).toHaveURL(`${list}/new`);
-    await expectRefusal(page, "group-error", "description", message);
+    await expectFieldRefusal(page, "description", message);
     await page.goto(list);
     await expect(rowWithCell(page, identifier)).toHaveCount(0);
   });

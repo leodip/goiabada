@@ -1,4 +1,4 @@
-import { detail, idFromListLink, resourceUrl, rowWithCell } from "../../../lib/admin-console";
+import { detail, expectFieldRefusal, idFromListLink, resourceUrl, rowWithCell } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
@@ -21,12 +21,11 @@ test("deleting needs the identifier typed: empty or wrong is refused, the right 
   const input = page.getByLabel("To confirm, type the resource identifier");
   const deleteButton = page.getByRole("button", { name: "Delete resource", exact: true });
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("Type the resource identifier to confirm.");
-  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "resourceIdentifier", "Type the resource identifier to confirm.");
 
   await input.fill(`${resource.identifier}-wrong`);
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("That isn't this resource's identifier. Type it as shown above.");
+  await expectFieldRefusal(page, "resourceIdentifier", "That isn't this resource's identifier. Type it as shown above.");
   // The refusal renders the same page, ready for another try.
   await expect(detail(page, "Permissions").getByRole("listitem")).toHaveText(["read", "write"]);
   // Cancel goes back to the list, the resource still in it.

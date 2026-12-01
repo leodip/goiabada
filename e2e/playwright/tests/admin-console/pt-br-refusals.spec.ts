@@ -7,7 +7,7 @@
 //
 // These fail against releases before the one carrying #559, which answer all four in English.
 import type { Page } from "@playwright/test";
-import { expectFieldError, resourceUrl } from "../../lib/admin-console";
+import { expectFieldError, expectFieldRefusal, resourceUrl } from "../../lib/admin-console";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 
@@ -25,16 +25,14 @@ test("the API's refusal of an identifier in an invalid format, translated before
   page,
 }) => {
   await submitNewResourceInPortuguese(page, "abc-");
-  await expect(page.locator("#resource-error")).toContainText("Formato de identificador inválido.");
-  await expect(page.locator("#resourceIdentifier")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "resourceIdentifier", /^Formato de identificador inválido\./);
 });
 
 test("the API's refusal of an empty resource identifier, newly translated, reaches the page in Portuguese", async ({
   page,
 }) => {
   await submitNewResourceInPortuguese(page, "");
-  await expect(page.locator("#resource-error")).toContainText("O identificador do recurso é obrigatório");
-  await expect(page.locator("#resourceIdentifier")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "resourceIdentifier", "O identificador do recurso é obrigatório");
 });
 
 test("the console's own refusal of a delete whose identifier does not match is in Portuguese", async ({
@@ -46,8 +44,7 @@ test("the console's own refusal of a delete whose identifier does not match is i
   await page.locator("#resourceIdentifier").fill(`${resource.identifier}-wrong`);
   await page.locator("#btnDelete").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
-  await expect(page.locator("#delete-error")).toHaveText("Este não é o identificador deste recurso. Digite-o como aparece acima.");
-  await expect(page.locator("#resourceIdentifier")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "resourceIdentifier", "Este não é o identificador deste recurso. Digite-o como aparece acima.");
 });
 
 test("a refusal the page's own request brings back to its field is in Portuguese", async ({ page, resources }) => {

@@ -590,8 +590,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   For any console field, nothing of the field sits between its control and its message, whether
   drawn by the server or shown by a script: a field with help under its control reads label,
   control, message (`field-error`), help (`field-hint`); help that sits above a control (the Custom
-  CSS and a legal document's draft) stays above it, and instructions shared by several fields (such
-  as the line above a footer link's language labels) may precede them (#845 decisions 4 and 15).
+  CSS) stays above it, and instructions shared by several fields (such as the line above a footer
+  link's language labels) may precede them (#845 decisions 4 and 15).
   A group (`<fieldset>`, `role="group"` or `role="radiogroup"`) owns one message (`<group>-error`),
   named first in the group's `aria-describedby` (#845 decision 12): an option group (option cards or
   radios) reads heading, any group help above the options, the options, the message, then any help
