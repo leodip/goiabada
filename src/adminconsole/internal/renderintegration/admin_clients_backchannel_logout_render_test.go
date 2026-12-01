@@ -1,11 +1,19 @@
 package renderintegration
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 
@@ -362,6 +370,146 @@ func TestRender_AdminClientBackchannelLogout_Cleared(t *testing.T) {
 	})
 }
 
+// backchannelLogoutPostAPI stubs the Back-channel logout tab's port for a refused POST render test.
+type backchannelLogoutPostAPI struct {
+	client    *api.ClientResponse
+	updateErr error
+}
+
+func (s *backchannelLogoutPostAPI) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
+	return s.client, nil
+}
+
+func (s *backchannelLogoutPostAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
+	return &api.SettingsGeneralResponse{}, nil
+}
+
+func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(context.Context, string, int64, *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {
+	return nil, s.updateErr
+}
+
+// postBackchannelLogoutRender runs the real Back-channel logout POST handler with the real renderer
+// in locale and returns the rendered page.
+func postBackchannelLogoutRender(t *testing.T, apiClient *backchannelLogoutPostAPI, form url.Values, locale string) string {
+	t.Helper()
+	h := render.New(web.TemplateFS(), web.StaticFS())
+	handler := adminclienthandlers.HandleBackchannelLogoutPost(h, newRenderSessionStore(t), apiClient, "https://console.example")
+	req := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
+		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+		handlertest.WithForm(form))
+	req = req.WithContext(i18n.WithLocale(req.Context(), true, locale))
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, "refused POST renders the tab in %s: %s", locale, rec.Body.String())
+	return rec.Body.String()
+}
+
+// A refused clearing on an administrator client draws the administrator-client sentence in the
+// state it came from (the clearing state or the ordinary form), without marking the URI field
+// invalid (#793 decision 2).
+func TestRender_AdminClientBackchannelLogout_AdminClientRefusalInBothStates(t *testing.T) {
+	const refusal = "This is an administrator client. Only an administrator holding authserver:manage can change it."
+
+	t.Run("clearing state from bind", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{
+			ClientID:                  7,
+			ClientIdentifier:          "admin-service",
+			CanClearBackchannelLogout: true,
+			BackchannelLogoutURI:      "https://app.example.com/bcl",
+		}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{
+			"client":     client,
+			"error":      refusal,
+			"errorField": "",
+		})
+
+		body := pageBodyAfterNoscript(t, out)
+		errIdx := strings.Index(body, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		cautionIdx := strings.Index(body, `notice notice-caution`)
+		require.NotEqual(t, -1, errIdx, "the danger notice is drawn")
+		require.NotEqual(t, -1, cautionIdx, "the clearing state's caution notice is still drawn")
+		assert.Less(t, errIdx, cautionIdx, "the refusal sits above the caution notice")
+		assert.Contains(t, out, `<p>`+refusal+`</p>`)
+		assert.Contains(t, out, `<bdi dir="ltr">https://app.example.com/bcl</bdi>`)
+		assert.Contains(t, out, `id="btnClearUri"`)
+		assert.NotContains(t, out, `id="backchannelLogoutUri"`)
+		assert.NotContains(t, out, `id="backchannelLogoutSessionRequired"`)
+		assert.NotContains(t, out, `id="btnSave"`)
+	})
+
+	t.Run("ordinary form from bind does not mark the URI field invalid", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{
+			ClientID:                         7,
+			ClientIdentifier:                 "admin-web-app",
+			CanManageBackchannelLogout:       true,
+			BackchannelLogoutURI:             "",
+			BackchannelLogoutSessionRequired: true,
+		}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{
+			"client":     client,
+			"error":      refusal,
+			"errorField": "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		assert.Contains(t, out, `<p>`+refusal+`</p>`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri, "the editable form is drawn")
+		assert.Contains(t, uri, `value=""`)
+		assert.NotContains(t, uri, `aria-invalid`, "the refusal is not drawn as a fault of the URI field")
+		assert.False(t, hasAttr(uri, "autofocus"), "the URI field is not focused as invalid: %s", uri)
+		assert.NotContains(t, uri, `backchannel-logout-error`, "the URI field is not described by the administrator-client notice")
+		assert.Contains(t, uri, `aria-describedby="backchannelLogoutUriHint"`)
+		checkbox := sessionRequiredRe.FindString(out)
+		require.NotEmpty(t, checkbox)
+		assert.True(t, hasAttr(checkbox, "checked"), "submitted checkbox state is preserved: %s", checkbox)
+		assert.Contains(t, out, `id="btnSave"`)
+	})
+
+	t.Run("simulated 403 MANAGE_SCOPE_REQUIRED on clearing renders in the clearing state", func(t *testing.T) {
+		out := postBackchannelLogoutRender(t, &backchannelLogoutPostAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: "API message"},
+		}, url.Values{"action": {"clear"}}, "en")
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		assert.Contains(t, out, `<p>`+refusal+`</p>`)
+		assert.Contains(t, out, `<bdi dir="ltr">https://app.example.com/bcl</bdi>`)
+		assert.Contains(t, out, `id="btnClearUri"`)
+		assert.NotContains(t, out, `id="backchannelLogoutUri"`)
+	})
+
+	t.Run("simulated 403 MANAGE_SCOPE_REQUIRED on ordinary form empty URI renders without invalid URI", func(t *testing.T) {
+		out := postBackchannelLogoutRender(t, &backchannelLogoutPostAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-web-app",
+				AuthorizationCodeEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: "API message"},
+		}, url.Values{"backchannelLogoutUri": {""}}, "en")
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		assert.Contains(t, out, `<p>`+refusal+`</p>`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.NotContains(t, uri, `aria-invalid`)
+		assert.False(t, hasAttr(uri, "autofocus"))
+		assert.NotContains(t, uri, `backchannel-logout-error`)
+	})
+}
+
 // The tab's strings are in every built-in catalog: a missing key leaks its own name into the page,
 // and an untranslated one shows the English sentence.
 func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
@@ -408,6 +556,25 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 				assert.NotContains(t, out, "can set or change it", "%s: the manage line is translated", locale)
 				assert.NotContains(t, out, "URI cleared.", "%s: the cleared notice is translated", locale)
 			}
+		}
+		refused := postBackchannelLogoutRender(t, &backchannelLogoutPostAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: "API message"},
+		}, url.Values{"action": {"clear"}}, locale)
+		visible := regexp.MustCompile(`(?s)<script.*?</script>`).ReplaceAllString(refused, "")
+		assert.Empty(t, leakedKey.FindString(visible), "%s: a catalog key leaked into the refused page", locale)
+		assert.Contains(t, refused, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		assert.Contains(t, refused, "authserver:manage", "%s: the refusal names the scope", locale)
+		if locale == "en" {
+			assert.Contains(t, refused, "This is an administrator client. Only an administrator holding authserver:manage can change it.")
+		} else {
+			assert.NotContains(t, visible, "This is an administrator client.", "%s: the administrator-client refusal is translated", locale)
+			assert.NotContains(t, visible, "Only an administrator holding authserver:manage can change it.", "%s: the administrator-client refusal is translated", locale)
 		}
 	}
 }

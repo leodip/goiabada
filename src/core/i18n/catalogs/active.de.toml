@@ -1101,6 +1101,7 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Jedes an diesen Client gesendete Token nennt die Sitzung (sid). Aktivieren Sie dies, wenn Ihre App ihre Sitzungen allein über sid findet."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-Channel-Logout-Einstellungen gespeichert."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Nur die Administration mit authserver:manage kann die Back-Channel-Logout-URI festlegen oder ändern. Sie können sie weiterhin leeren oder ändern, ob die Sitzungskennung verlangt wird."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Dies ist ein administrativer Client. Nur die Administration mit authserver:manage kann ihn ändern."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Eine Back-Channel-Logout-URI wird für den Authorization Code Flow und den Implicit Flow verwendet, und dieser Client hat keinen davon. Er hat weiterhin die unten stehende URI, und der Authentifizierungsserver kann weiterhin Back-Channel-Logout-Tokens an sie senden, wenn eine Sitzung endet, in der dieser Client verwendet wurde. Leeren Sie die URI, damit für danach endende Sitzungen kein Back-Channel-Logout-Token mehr gesendet wird. Um sie stattdessen zu ändern, aktivieren Sie einen der Flows im Tab „OAuth2-Flows“."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI leeren"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-Channel-Logout-URI leeren?"

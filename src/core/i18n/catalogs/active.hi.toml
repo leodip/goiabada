@@ -1146,6 +1146,7 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "इस client को भेजा गया हर token सेशन (sid) बताता है। इसे तब चालू करें, जब आपका ऐप्लिकेशन अपने सेशन केवल sid से ढूंढता है।"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout सेटिंग सेव कर दी गई हैं।"
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "केवल authserver:manage वाला एडमिन ही back-channel logout URI सेट कर सकता है या बदल सकता है। इसे अब भी खाली किया जा सकता है, या यह बदला जा सकता है कि सेशन आइडेंटिफ़ायर ज़रूरी है या नहीं।"
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "यह एक एडमिन client है। इसे केवल authserver:manage वाला एडमिन ही बदल सकता है।"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "back-channel logout URI, authorization code फ़्लो और implicit flow के लिए है, और इस client में इनमें से कोई नहीं है। इसमें नीचे दिया गया URI अब भी है, और जब कोई ऐसा सेशन समाप्त होता है जिसमें यह client था, तो ऑथ सर्वर अब भी उस पर back-channel logout token भेज सकता है। URI खाली कर दें, तो इसके बाद समाप्त होने वाले किसी भी सेशन के लिए कोई back-channel logout token नहीं भेजा जाता। इसके बजाय इसे बदलने के लिए, OAuth2 फ़्लो टैब पर इनमें से एक फ़्लो चालू करें।"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI खाली करें"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "क्या back-channel logout URI खाली करें?"

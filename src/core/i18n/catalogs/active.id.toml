@@ -1105,6 +1105,7 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Setiap token yang dikirim ke client ini menyebutkan sesinya (sid). Aktifkan jika aplikasi Anda menemukan sesinya hanya berdasarkan sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Pengaturan back-channel logout disimpan."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubah URI back-channel logout. Anda tetap dapat mengosongkannya, atau mengubah apakah pengenal sesi wajib."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Ini adalah client administrator. Hanya administrator yang memiliki authserver:manage yang dapat mengubahnya."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk alur authorization code dan alur implisit, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim token back-channel logout ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada token back-channel logout yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Kosongkan URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Kosongkan URI back-channel logout?"

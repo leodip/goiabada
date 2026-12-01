@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -25,11 +26,13 @@ type clientBackchannelLogoutAPI interface {
 }
 
 // manageScopeRequiredCode is the admin API's refusal of a write only authserver:manage may make,
-// answered 403. On this tab it is the ceiling on setting or changing the URI (#784 decision 15).
+// answered 403. On this tab it arrives under two rules: setting or changing the URI (#784 decision
+// 15), or saving anything on an administrator client (#402, #793 decision 2).
 const manageScopeRequiredCode = "MANAGE_SCOPE_REQUIRED"
 
-// backchannelLogoutErrorFields maps the tab's refusals to the field each is about. Every refusal the
-// save meets is about the URI: the flag is always sent, so its own refusal never comes back.
+// backchannelLogoutErrorFields maps the tab's URI-related refusals to the URI field. The flag is
+// always sent, so its own refusal never comes back; an empty-URI MANAGE_SCOPE_REQUIRED refusal is
+// about the administrator client and marks no field (#793 decision 2).
 var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutURIRequired:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutNoSignInFlow:          "backchannelLogoutUri",
@@ -162,10 +165,12 @@ func HandleBackchannelLogoutGet(
 //
 // A refusal draws the tab again in the state the submission came from: the clearing state for a
 // clearing, or the ordinary form with the inputs as typed and the refusal on the field it is about.
-// Setting or changing the URI takes authserver:manage, and the auth server answers any other token's
-// try 403 MANAGE_SCOPE_REQUIRED (#784 decision 15). That one 403 is drawn on the URI in the console's
-// own sentence, which says what the administrator can still do; the API's own sentence is English
-// and speaks of administrators. Any other 403 is a server error, as on every tab.
+// The admin API answers 403 MANAGE_SCOPE_REQUIRED under two rules: setting or changing the URI
+// (#784 decision 15), and saving anything on an administrator client (#402). The URI rule never
+// refuses an empty URI, so a save with an empty URI refused 403 MANAGE_SCOPE_REQUIRED is answered
+// in the state it came from with the administrator-client sentence, without marking the URI field
+// (#793 decision 2); a save that sends a URI keeps the URI-ceiling sentence on the URI field. Any
+// other 403 is a server error, as on every tab.
 func HandleBackchannelLogoutPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
@@ -241,8 +246,12 @@ func HandleBackchannelLogoutPost(
 			})
 		if err != nil {
 			if isManageScopeRequired(err) {
-				renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.manage_required"),
-					backchannelLogoutErrorFields[manageScopeRequiredCode])
+				if strings.TrimSpace(uri) == "" {
+					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.admin_client_manage_required"), "")
+				} else {
+					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.manage_required"),
+						backchannelLogoutErrorFields[manageScopeRequiredCode])
+				}
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {

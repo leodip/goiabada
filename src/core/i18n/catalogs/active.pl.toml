@@ -1127,6 +1127,7 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Każdy token wysyłany do tego clienta wskazuje sesję (sid). Włącz to, gdy twoja aplikacja znajduje swoje sesje wyłącznie po sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Zapisano ustawienia back-channel logout."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Tylko administrator z uprawnieniem authserver:manage może ustawić lub zmienić back-channel logout URI. Nadal możesz go wyczyścić albo zmienić, czy identyfikator sesji jest wymagany."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "To jest client administratora. Zmienić go może tylko administrator z authserver:manage."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI służy do authorization code flow i implicit flow, a ten client nie ma żadnego z nich. Nadal ma poniższy URI i serwer uwierzytelniania nadal może wysyłać na niego tokeny back-channel logout, gdy kończy się sesja, w której był używany ten client. Wyczyść URI, a dla sesji kończących się później nie zostanie wysłany żaden token back-channel logout. Aby go zamiast tego zmienić, włącz jeden z przepływów na karcie Przepływy OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Wyczyść URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Wyczyścić back-channel logout URI?"

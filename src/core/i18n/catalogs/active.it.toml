@@ -1105,6 +1105,7 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Ogni token inviato a questo client indica la sessione (sid). Attivalo quando la tua app trova le sue sessioni solo tramite sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Impostazioni di uscita back-channel salvate."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Solo un amministratore con authserver:manage può impostare o modificare l'URI di uscita back-channel. Puoi comunque svuotarlo o cambiare se l'identificatore di sessione è richiesto."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Questo è un client amministratore. Solo un amministratore con authserver:manage può modificarlo."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Un URI di uscita back-channel serve al flusso codice di autorizzazione e al flusso implicito, e questo client non ha nessuno dei due. Ha ancora l'URI qui sotto, e il server di autenticazione può ancora inviargli token di uscita back-channel quando termina una sessione in cui era presente questo client. Svuota l'URI e nessun token di uscita back-channel viene inviato per una sessione che termina dopo. Per modificarlo invece, attiva uno dei flussi nella scheda Flussi OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Svuota URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Svuotare l'URI di uscita back-channel?"
