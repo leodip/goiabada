@@ -9,63 +9,63 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The two versions migration 000098 sits between. Literals: nothing in production code names this
+// The two versions migration 000099 sits between. Literals: nothing in production code names this
 // pair, and deriving them from a helper would test the helper against itself.
 const (
-	beforeParkedRequests000098 = 97
-	parkedRequests000098       = 98
+	beforeParkedRequests000099 = 98
+	parkedRequests000099       = 99
 )
 
-// Migration 000098 (#948 decision 2) replaces authorize_requests with parked_requests on all four
+// Migration 000099 (#948 decision 2) replaces authorize_requests with parked_requests on all four
 // engines, adding the endpoint column so /auth/authorize and /auth/logout share one table while
 // keeping their handles scoped to the endpoint that issued them.
 //
-//   - before 000098, authorize_requests exists and parked_requests does not;
-//   - after 000098, parked_requests exists with the endpoint column (case-sensitive on MySQL and
+//   - before 000099, authorize_requests exists and parked_requests does not;
+//   - after 000099, parked_requests exists with the endpoint column (case-sensitive on MySQL and
 //     SQL Server, NOT NULL), the existing columns and unbounded request_form, and its two indexes
 //     (unique handle_hash, plain expires_at), and authorize_requests is gone;
-//   - after rolling back to 000097, authorize_requests is back with its 000053 shape and
+//   - after rolling back to 000098, authorize_requests is back with its 000053 shape and
 //     parked_requests is gone;
-//   - re-applying 000098 restores parked_requests and drops authorize_requests again.
+//   - re-applying 000099 restores parked_requests and drops authorize_requests again.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
-//	--run TestMigration000098_ParkedRequests
-func TestMigration000098_ParkedRequests(t *testing.T) {
+//	--run TestMigration000099_ParkedRequests
+func TestMigration000099_ParkedRequests(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeParkedRequests000098), "migrate to 000097 on %s", dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeParkedRequests000099), "migrate to 000098 on %s", dbType())
 	before := listTables(t, h)
 	assert.Contains(t, before, "authorize_requests",
-		"authorize_requests must exist at 000097 before 000098 replaces it")
+		"authorize_requests must exist at 000098 before 000099 replaces it")
 	assert.NotContains(t, before, "parked_requests",
-		"parked_requests must not exist at 000097, so what is found afterwards is what 000098 added")
+		"parked_requests must not exist at 000098, so what is found afterwards is what 000099 added")
 
 	expectedAfterUp := replaceTableName(before, "authorize_requests", "parked_requests")
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, parkedRequests000098), "apply 000098 on %s", dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, parkedRequests000099), "apply 000099 on %s", dbType())
 	afterUp := listTables(t, h)
-	assert.Contains(t, afterUp, "parked_requests", "000098 must create parked_requests")
-	assert.NotContains(t, afterUp, "authorize_requests", "000098 must drop authorize_requests")
-	assert.ElementsMatch(t, expectedAfterUp, afterUp, "000098 must replace authorize_requests with parked_requests and change no other table")
+	assert.Contains(t, afterUp, "parked_requests", "000099 must create parked_requests")
+	assert.NotContains(t, afterUp, "authorize_requests", "000099 must drop authorize_requests")
+	assert.ElementsMatch(t, expectedAfterUp, afterUp, "000099 must replace authorize_requests with parked_requests and change no other table")
 	assertParkedRequestsShape(t, h, "after apply")
 
 	// Down, then up again. SQL Server's and MySQL's DDL behave differently in both directions.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeParkedRequests000098), "roll back 000098 to 000097 on %s", dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeParkedRequests000099), "roll back 000099 to 000098 on %s", dbType())
 	afterDown := listTables(t, h)
 	assert.Contains(t, afterDown, "authorize_requests", "the down migration must recreate authorize_requests")
 	assert.NotContains(t, afterDown, "parked_requests", "the down migration must drop parked_requests")
-	assert.ElementsMatch(t, before, afterDown, "the down migration must restore the 000097 table set")
-	assertAuthorizeRequestsShape(t, h, "after 000098 down")
+	assert.ElementsMatch(t, before, afterDown, "the down migration must restore the 000098 table set")
+	assertAuthorizeRequestsShape(t, h, "after 000099 down")
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, parkedRequests000098), "apply 000098 again on %s", dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, parkedRequests000099), "apply 000099 again on %s", dbType())
 	afterReapply := listTables(t, h)
-	assert.Contains(t, afterReapply, "parked_requests", "re-applying 000098 must create parked_requests")
-	assert.NotContains(t, afterReapply, "authorize_requests", "re-applying 000098 must drop authorize_requests")
-	assert.ElementsMatch(t, expectedAfterUp, afterReapply, "re-applying 000098 must leave the same table set")
+	assert.Contains(t, afterReapply, "parked_requests", "re-applying 000099 must create parked_requests")
+	assert.NotContains(t, afterReapply, "authorize_requests", "re-applying 000099 must drop authorize_requests")
+	assert.ElementsMatch(t, expectedAfterUp, afterReapply, "re-applying 000099 must leave the same table set")
 	assertParkedRequestsShape(t, h, "after down then up")
 }
 
@@ -82,7 +82,7 @@ func replaceTableName(tables []string, oldName, newName string) []string {
 	return out
 }
 
-// assertParkedRequestsShape holds parked_requests to the shape migration 000098 promises.
+// assertParkedRequestsShape holds parked_requests to the shape migration 000099 promises.
 func assertParkedRequestsShape(t *testing.T, h *isolatedDB, when string) {
 	t.Helper()
 
