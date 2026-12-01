@@ -139,11 +139,11 @@ func TestMigrateTo_StepsDownUnderALoweredFloor(t *testing.T) {
 	assert.Contains(t, out.String(), "target schema version: 000041")
 	// Highest first, these are the .down.sql files run from the top down, and the list is the
 	// versions THIS engine carries rather than a count: 000067, 000052 and 000049 are on the other
-	// three engines and 000042 is a MySQL migration, so SQLite steps from 000098 to 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069 and 000068, straight to 000066, then to 000065, 000064, 000063, 000062, 000061, 000060, 000059,
+	// three engines and 000042 is a MySQL migration, so SQLite steps from 000099 to 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069 and 000068, straight to 000066, then to 000065, 000064, 000063, 000062, 000061, 000060, 000059,
 	// 000058, 000057, 000056, 000055, 000054, 000053 and 000051, then to 000050, straight from 000050 to 000048, and from 000043 to 000041. Spelled
 	// out rather than derived, because the CHAIN is what is under test here: a migration added on
 	// other engines alone must not appear in it.
-	assert.Contains(t, out.String(), "migrations to run, in order: 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045, 000044, 000043\n")
+	assert.Contains(t, out.String(), "migrations to run, in order: 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045, 000044, 000043\n")
 	assert.Contains(t, out.String(), "now at schema version 000041")
 
 	version, dirty, err := m.Version(context.Background())
@@ -196,10 +196,11 @@ func TestMigrateTo_RefusesATargetAboveTheHead(t *testing.T) {
 	require.NoError(t, m.Up(context.Background()))
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", "99"}, db, m, rollbackFloor, &out)
+	aboveHead := head(m) + 1
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(aboveHead)}, db, m, rollbackFloor, &out)
 
 	require.Equal(t, 1, code)
-	assert.Contains(t, out.String(), "000099")
+	assert.Contains(t, out.String(), fmt.Sprintf("%06d", aboveHead))
 	assert.Contains(t, out.String(), headf(m))
 	assert.Contains(t, out.String(), "newer release")
 }

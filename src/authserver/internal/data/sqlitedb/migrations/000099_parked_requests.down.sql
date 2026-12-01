@@ -1,4 +1,4 @@
--- Reverses migration 000098 (#948 decision 2): restores authorize_requests in its 000053 shape
+-- Reverses migration 000099 (#948 decision 2): restores authorize_requests in its 000053 shape
 -- and drops parked_requests.
 --
 -- Every parked request in flight is lost. Each lives five minutes at most and is consumed within

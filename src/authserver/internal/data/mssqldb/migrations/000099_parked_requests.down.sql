@@ -1,4 +1,4 @@
--- Reverses migration 000098 (#948 decision 2). See the sqlite migration of the same number for
+-- Reverses migration 000099 (#948 decision 2). See the sqlite migration of the same number for
 -- what is lost: every parked request in flight, each of which lives five minutes at most.
 CREATE TABLE [authorize_requests] (
     [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
