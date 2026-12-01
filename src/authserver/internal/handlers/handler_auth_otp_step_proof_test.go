@@ -59,6 +59,9 @@ func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string) *
 		AuthStateGeneration: otpProofGeneration,
 		OTPKeyURL:           keyURL,
 	}
+	if level1AuthCompleted {
+		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	}
 	store := handlersmocks.NewCeremonyStore(t)
 	store.On("GetAuthContext", mock.Anything).Return(ac, nil)
 

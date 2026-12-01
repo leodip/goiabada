@@ -111,6 +111,7 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 					ClientID:            "test-client",
 					OTPKeyURL:           otpTestKeyURL(secret),
 					Level1AuthCompleted: true,
+					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 				}, nil)
 				stubSignInEnrolment(database, auditLogger, before)
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()

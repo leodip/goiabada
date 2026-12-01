@@ -50,6 +50,9 @@ func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1
 		Level1AuthCompleted: level1AuthCompleted,
 		AuthStateGeneration: preCompletionGeneration,
 	}
+	if level1AuthCompleted {
+		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	}
 	if state == ceremony.AuthStateLevel2RecoveryCodes {
 		ac.AuthMethods = "pwd otp"
 		ac.RecoveryCodes = append([]string(nil), setupRecoveryCodes...)

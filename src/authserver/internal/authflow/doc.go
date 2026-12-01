@@ -36,7 +36,8 @@
 //     /auth/recovery-codes: both check first that the sign-in's level 1 proof still stands
 //     (checkStepProof); GET then takes the enrolment's recovery codes off the ceremony to show
 //     once, and POST moves the ceremony on to authentication_completed.
-//   - Completion, GET /auth/completed: decides on the user (decideBeforeBinding), binds the ceremony
+//   - Completion, GET /auth/completed: decides on the user (decideBeforeBinding, including the
+//     30-minute password cap for password-backed sign-ins), binds the ceremony
 //     to a user session by reusing the browser's or creating one, or restarts it at level 1
 //     (decideCompletion), then sends it to the acceptance step when the user owes a legal document,
 //     or to consent or to issuance (decideAfterBinding).

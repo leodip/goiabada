@@ -69,6 +69,7 @@ func TestHandleAuthOTPPost_TheRefusalThatDisablesTheAuthenticatorIsAudited(t *te
 				UserID:              1,
 				ClientID:            "test-client",
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 				ID:                     1,

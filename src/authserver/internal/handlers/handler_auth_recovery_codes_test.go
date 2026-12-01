@@ -85,6 +85,7 @@ func (m recoveryCodesStepMocks) armRecoveryCodesCeremony(codes []string) *ceremo
 		ClientID:            "test-client",
 		AuthMethods:         "pwd otp",
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 	if codes != nil {
 		authContext.RecoveryCodes = append([]string(nil), codes...)
@@ -337,7 +338,7 @@ func TestHandleAuthRecoveryCodesGet_OverlappingLoadsShowTheSetOnce(t *testing.T)
 	require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
 		&ceremony.AuthContext{CeremonyID: testCeremonyID, ClientID: "test-client", UserID: 1,
 			AuthState: ceremony.AuthStateLevel2RecoveryCodes, AuthMethods: "pwd otp",
-			Level1AuthCompleted: true, RecoveryCodes: setupRecoveryCodes}))
+			Level1AuthCompleted: true, PasswordVerifiedAt: recentPasswordVerifiedAt(), RecoveryCodes: setupRecoveryCodes}))
 	cookies := seed.Result().Cookies()
 	require.NotEmpty(t, cookies)
 

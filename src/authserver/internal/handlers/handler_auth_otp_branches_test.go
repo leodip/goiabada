@@ -71,6 +71,7 @@ func (m otpStepMocks) armOTPCeremony(keyURL string) *ceremony.AuthContext {
 		ClientID:            "test-client",
 		OTPKeyURL:           keyURL,
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	return authContext

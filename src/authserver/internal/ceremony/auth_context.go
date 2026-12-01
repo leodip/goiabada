@@ -211,8 +211,11 @@ type AuthContext struct {
 	// as the session's password_auth_time, the time a removal of the authenticator lowers auth_time
 	// to, so a session left claiming amr ["pwd"] says when the password was entered (#542).
 	//
-	// Absent from a context written by an older binary it unmarshals as nil, and /auth/completed
-	// refuses to bind a ceremony that verified the password without it rather than invent one.
+	// It is also what the 30-minute cap on a password-backed sign-in measures against before
+	// /auth/completed records the sign-in in a user session (PasswordProofExpired, #945 decisions 5
+	// and 6). Absent from a context written by an older binary it unmarshals as nil, which
+	// PasswordProofExpired treats as expired (restarting from the password) and /auth/completed
+	// refuses to bind without it rather than invent one.
 	PasswordVerifiedAt *time.Time `json:"PasswordVerifiedAt"`
 	// OTPClaimGeneration is the otp_config_generation of the authenticator the one-time code in
 	// AuthMethods came from: the session's when the ceremony adopted it, the one the code was
@@ -623,6 +626,28 @@ func (ac *AuthContext) computeTargetACRLevel(defaultACRLevelFromClient record.AC
 // (#436).
 func (ac *AuthContext) InState(accepted ...AuthState) bool {
 	return slices.Contains(accepted, ac.AuthState)
+}
+
+// PasswordProofMaxAge is how long a password entered in a ceremony stands before the ceremony is
+// recorded in a user session (#945 decision 5). Once the password is more than 30 minutes old
+// (exactly 30 minutes still stands), the ceremony starts over from the password, however often its
+// pages were loaded.
+const PasswordProofMaxAge = 30 * time.Minute
+
+// PasswordProofExpired reports whether this ceremony's own password proof has passed
+// PasswordProofMaxAge at now (#945 decision 5). It applies only to a ceremony that entered the
+// password itself (Level1AuthCompleted): a ceremony that adopted an existing session relies on
+// that session's own timeouts, so this returns false for it. A password-backed ceremony carrying
+// no password time (nil or zero, such as one in flight across an upgrade) fails closed and returns
+// true. A password exactly PasswordProofMaxAge old still stands; strictly older is expired.
+func (ac *AuthContext) PasswordProofExpired(now time.Time) bool {
+	if !ac.Level1AuthCompleted {
+		return false
+	}
+	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() {
+		return true
+	}
+	return now.UTC().After(ac.PasswordVerifiedAt.UTC().Add(PasswordProofMaxAge))
 }
 
 // HasPromptValue checks if a specific prompt value was requested.

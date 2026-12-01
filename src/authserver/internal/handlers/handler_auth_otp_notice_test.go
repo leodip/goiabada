@@ -147,6 +147,7 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 				ClientID:            "test-client",
 				OTPKeyURL:           otpTestKeyURL(secret),
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			user := signInNoticeUser()
@@ -275,6 +276,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 				UserID:              1,
 				ClientID:            "test-client",
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -316,6 +318,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 		ClientID:            "test-client",
 		OTPKeyURL:           otpTestKeyURL(secret),
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	user := signInNoticeUser()

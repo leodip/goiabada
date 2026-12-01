@@ -141,6 +141,7 @@ func TestHandleAuthLevel2Get_AStepResumingAfterANewerAuthorize(t *testing.T) {
 					ClientID:            "test-client",
 					UserID:              1,
 					Level1AuthCompleted: true,
+					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 				}))
 			cookies := seed.Result().Cookies()
 			require.Len(t, cookies, 1)
@@ -295,6 +296,7 @@ func TestHandleAuthLevel1CompletedGet_AReplacedCeremonyAnswersNoLongerActive(t *
 				ClientID:            "test-client",
 				UserID:              1,
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
 				&record.User{ID: 1, Enabled: true}, nil)
@@ -330,6 +332,7 @@ func TestHandleAuthLevel2Get_AReplacedCeremonyAnswersNoLongerActive(t *testing.T
 		ClientID:            "test-client",
 		UserID:              1,
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
 		&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
@@ -375,6 +378,7 @@ func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
 				ClientID:            "test-client",
 				UserID:              1,
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 				// A key this ceremony already generated, so the enrolment arm draws no new one.
 				OTPKeyURL: otpTestKeyURL("JBSWY3DPEHPK3PXP"),
 			}, nil)

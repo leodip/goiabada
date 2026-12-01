@@ -102,6 +102,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -145,6 +146,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -201,6 +203,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -262,6 +265,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -322,6 +326,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -366,6 +371,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			ClientID:            "test-client",
 			UserID:              1,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -431,6 +437,7 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 				ClientID:            "test-client",
 				UserID:              1,
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 			tc.arm(database)

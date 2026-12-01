@@ -398,6 +398,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			CeremonyID:          testCeremonyID,
 			AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			ClientID:            "test-client",
 			UserID:              1,
 		}
@@ -735,6 +736,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 						CeremonyID:          testCeremonyID,
 						AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
 						Level1AuthCompleted: true,
+						PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 						ClientID:            "test-client",
 						UserID:              1,
 					}
@@ -838,6 +840,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					CeremonyID:          testCeremonyID,
 					AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
 					Level1AuthCompleted: true,
+					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 					ClientID:            "test-client",
 					UserID:              2,
 				}
@@ -893,6 +896,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 			CeremonyID:               testCeremonyID,
 			AuthState:                state,
 			Level1AuthCompleted:      state == ceremony.AuthStateLevel1PasswordCompleted,
+			PasswordVerifiedAt:       recentPasswordVerifiedAt(),
 			UserID:                   1,
 			ClientID:                 "test-client",
 			RedirectURI:              "https://legit.example/cb",
@@ -1163,6 +1167,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 			CeremonyID:          testCeremonyID,
 			AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
 			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			ClientID:            "test-client",
 			UserID:              1,
 		}

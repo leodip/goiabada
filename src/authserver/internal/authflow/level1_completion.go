@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -36,6 +37,7 @@ type Level1Completion struct {
 	database    level1CompletionDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	now         func() time.Time
 }
 
 // NewLevel1Completion builds the operation over the database it reads, the session validity check,
@@ -43,6 +45,12 @@ type Level1Completion struct {
 func NewLevel1Completion(database level1CompletionDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *Level1Completion {
 	return &Level1Completion{database: database, sessions: sessions, auditLogger: auditLogger}
+}
+
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (o *Level1Completion) WithNow(now func() time.Time) *Level1Completion {
+	o.now = now
+	return o
 }
 
 // Level1CompletionResult is what Level1Completion.Run did. Exactly one of NextStep and ClientError
@@ -68,10 +76,11 @@ type Level1CompletionResult struct {
 // Run, in order:
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
-//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age), or
-//     any ceremony whose user's authentication generation moved on, restarts from the password
+//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
+//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
 //     (/auth/level1); a disabled account audits user_disabled, clears the ceremony and answers
-//     access_denied (#945 decisions 1 and 2). This runs before a parked error is delivered (RFC
+//     access_denied (#945 decisions 1, 2 and 5). This runs before a parked error is delivered (RFC
 //     9700 section 4.11.2) and restarts an SSO ceremony with no valid session instead of sending it
 //     to level 2.
 //  2. A parked error: reads the client's provenance (clientProvenance), clears the ceremony and
@@ -102,7 +111,8 @@ type Level1CompletionResult struct {
 func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level1CompletionResult, error) {
 
-	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext, sessionIdentifier)
+	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
+		sessionIdentifier, nowUTC(o.now))
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}

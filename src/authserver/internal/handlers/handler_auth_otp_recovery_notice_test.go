@@ -71,6 +71,7 @@ func otpNoticeCeremony() *ceremony.AuthContext {
 		UserID:              1,
 		ClientID:            "test-client",
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 }
 

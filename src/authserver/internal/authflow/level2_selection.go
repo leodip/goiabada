@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -21,6 +22,7 @@ type Level2Selection struct {
 	database    level2SelectionDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	now         func() time.Time
 }
 
 // NewLevel2Selection builds the operation over the database it reads, the session validity check,
@@ -28,6 +30,12 @@ type Level2Selection struct {
 func NewLevel2Selection(database level2SelectionDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *Level2Selection {
 	return &Level2Selection{database: database, sessions: sessions, auditLogger: auditLogger}
+}
+
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (o *Level2Selection) WithNow(now func() time.Time) *Level2Selection {
+	o.now = now
+	return o
 }
 
 // Level2SelectionResult is what Level2Selection.Run did. Exactly one of NextStep and ClientError is
@@ -50,10 +58,11 @@ type Level2SelectionResult struct {
 // Run, in order:
 //
 //  1. checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
-//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age), or
-//     any ceremony whose user's authentication generation moved on, restarts from the password
+//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
+//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
 //     (/auth/level1); a missing user is a 500 (#242 decision 5); a disabled account audits
-//     user_disabled, clears the ceremony and answers access_denied (#945 decisions 1 and 2);
+//     user_disabled, clears the ceremony and answers access_denied (#945 decisions 1, 2 and 5);
 //  2. loads the client; a failed read or a client not found is returned as an error, and nothing is
 //     saved;
 //  3. captures the user's OTP configuration generation on the auth context;
@@ -70,7 +79,8 @@ type Level2SelectionResult struct {
 func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level2SelectionResult, error) {
 
-	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext, sessionIdentifier)
+	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
+		sessionIdentifier, nowUTC(o.now))
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}

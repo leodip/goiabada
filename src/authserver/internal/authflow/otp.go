@@ -60,6 +60,7 @@ type OTPPrompt struct {
 	sessions     sessionValidity
 	auditLogger  auditLogger
 	keyGenerator otpKeyGenerator
+	now          func() time.Time
 }
 
 // NewOTPPrompt builds the operation over the database it reads, the session validity check, the
@@ -68,6 +69,12 @@ func NewOTPPrompt(database otpStepDatabase, sessions sessionValidity, auditLogge
 	keyGenerator otpKeyGenerator) *OTPPrompt {
 
 	return &OTPPrompt{database: database, sessions: sessions, auditLogger: auditLogger, keyGenerator: keyGenerator}
+}
+
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (o *OTPPrompt) WithNow(now func() time.Time) *OTPPrompt {
+	o.now = now
+	return o
 }
 
 // OTPPromptResult is what OTPPrompt.Run prepared.
@@ -97,10 +104,11 @@ type OTPPromptResult struct {
 // Run prepares the OTP form for the ceremony. In order:
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
-//     sign-in whose session is gone, foreign or expired, or any sign-in whose user's generation
-//     moved on, restarts at /auth/level1 without loading the client or minting a key; a missing
+//     sign-in whose session is gone, foreign or expired, any sign-in whose user's generation moved
+//     on, or a password-backed sign-in whose password is missing a timestamp or more than 30
+//     minutes old, restarts at /auth/level1 without loading the client or minting a key; a missing
 //     user is an error; a disabled account audits EventUserDisabled, clears the ceremony and
-//     answers access_denied (#945 decisions 1 and 2).
+//     answers access_denied (#945 decisions 1, 2 and 5).
 //  2. Loads the client block (loadClientDisplay); a failure is returned as an error.
 //  3. A user with an authenticator: clears the ceremony's enrolment key and saves the ceremony, for
 //     OTPCodeForm. A key generated before the user enrolled elsewhere is dead, and the POST picks
@@ -114,7 +122,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	authContext *ceremony.AuthContext, sessionIdentifier string) (OTPPromptResult, error) {
 
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, nowUTC(o.now))
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
@@ -197,6 +205,7 @@ type OTPSubmission struct {
 	sessions    sessionValidity
 	auditLogger auditLogger
 	dataCipher  *encryption.DataCipher
+	now         func() time.Time
 }
 
 // NewOTPSubmission builds the operation over the database it reads and writes, the session validity
@@ -205,6 +214,12 @@ func NewOTPSubmission(database otpSubmissionDatabase, sessions sessionValidity, 
 	dataCipher *encryption.DataCipher) *OTPSubmission {
 
 	return &OTPSubmission{database: database, sessions: sessions, auditLogger: auditLogger, dataCipher: dataCipher}
+}
+
+// WithNow configures the clock checkStepProof and OTP verification read; nil uses time.Now().UTC().
+func (o *OTPSubmission) WithNow(now func() time.Time) *OTPSubmission {
+	o.now = now
+	return o
 }
 
 // OTPAnswer is how OTPSubmission answered a submission.
@@ -309,10 +324,11 @@ type OTPSubmissionResult struct {
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof), before using the
 //     submitted code or the ceremony's enrolment key: a session-backed sign-in whose session is
-//     gone, foreign or expired, or any sign-in whose user's generation moved on, restarts at
+//     gone, foreign or expired, any sign-in whose user's generation moved on, or a password-backed
+//     sign-in whose password is missing a timestamp or more than 30 minutes old, restarts at
 //     /auth/level1 (OTPRestarted); a missing user is an error; a disabled account audits
 //     EventUserDisabled, clears the ceremony and answers access_denied (OTPClientError) (#945
-//     decisions 1 and 2).
+//     decisions 1, 2 and 5).
 //  2. Parses the ceremony's enrolment key, when it holds one; a key that does not parse is returned
 //     as an error, before the code is looked at.
 //  3. An enrolment key on the ceremony for a user who has an authenticator now, set up in another tab
@@ -363,7 +379,7 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	authContext *ceremony.AuthContext, sessionIdentifier string, code string) (OTPSubmissionResult, error) {
 
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, nowUTC(o.now))
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
@@ -400,9 +416,9 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 
 	var verified otpcredential.VerifyResult
 	if user.OTPEnabled {
-		verified, err = otpcredential.VerifyStored(ctx, o.database, o.dataCipher, user, code, time.Now().UTC())
+		verified, err = otpcredential.VerifyStored(ctx, o.database, o.dataCipher, user, code, nowUTC(o.now))
 	} else {
-		verified, err = otpcredential.VerifySupplied(ctx, o.database, user, secret, code, time.Now().UTC())
+		verified, err = otpcredential.VerifySupplied(ctx, o.database, user, secret, code, nowUTC(o.now))
 	}
 	if err != nil {
 		return OTPSubmissionResult{}, err
@@ -478,7 +494,7 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 		"user_id": user.ID,
 	})
 
-	authContext.RecordOTPVerified(time.Now(), verifiedGeneration, enrolled)
+	authContext.RecordOTPVerified(nowUTC(o.now), verifiedGeneration, enrolled)
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"
@@ -499,10 +515,11 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 // field, in place of an authenticator code (#257 decisions 4, 6 and 7). In order:
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof), before using the
-//     submitted code: a session-backed sign-in whose session is gone, foreign or expired, or any
-//     sign-in whose user's generation moved on, restarts at /auth/level1 (OTPRestarted); a missing
-//     user is an error; a disabled account audits EventUserDisabled, clears the ceremony and
-//     answers access_denied (OTPClientError) (#945 decisions 1 and 2).
+//     submitted code: a session-backed sign-in whose session is gone, foreign or expired, any
+//     sign-in whose user's generation moved on, or a password-backed sign-in whose password is
+//     missing a timestamp or more than 30 minutes old, restarts at /auth/level1 (OTPRestarted); a
+//     missing user is an error; a disabled account audits EventUserDisabled, clears the ceremony
+//     and answers access_denied (OTPClientError) (#945 decisions 1, 2 and 5).
 //  2. An enrolment key on the ceremony for a user who has an authenticator now: ends the lost
 //     enrolment, as Run does.
 //  3. No code, once spaces and hyphens are taken out: OTPRecoveryCodeMissing.
@@ -527,7 +544,7 @@ func (o *OTPSubmission) RunRecoveryCode(ctx context.Context, browser otpSubmissi
 	authContext *ceremony.AuthContext, sessionIdentifier string, code string) (OTPSubmissionResult, error) {
 
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, nowUTC(o.now))
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
@@ -579,7 +596,7 @@ func (o *OTPSubmission) RunRecoveryCode(ctx context.Context, browser otpSubmissi
 	result.NoticeTo = used.Current
 	result.NoticeRecoveryCodesLeft = used.Remaining
 
-	authContext.RecordRecoveryCodeVerified(time.Now(), user.OTPConfigGeneration)
+	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.OTPConfigGeneration)
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"

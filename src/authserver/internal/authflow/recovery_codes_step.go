@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -57,6 +58,7 @@ type RecoveryCodesPrompt struct {
 	database    recoveryCodesPromptDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	now         func() time.Time
 }
 
 // NewRecoveryCodesPrompt builds the operation over the database it reads, the session validity
@@ -64,6 +66,12 @@ type RecoveryCodesPrompt struct {
 func NewRecoveryCodesPrompt(database recoveryCodesPromptDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *RecoveryCodesPrompt {
 	return &RecoveryCodesPrompt{database: database, sessions: sessions, auditLogger: auditLogger}
+}
+
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (p *RecoveryCodesPrompt) WithNow(now func() time.Time) *RecoveryCodesPrompt {
+	p.now = now
+	return p
 }
 
 // RecoveryCodesPromptResult is what RecoveryCodesPrompt.Run prepared. When NextStep is non-empty
@@ -93,11 +101,12 @@ type RecoveryCodesPromptResult struct {
 // Run prepares the page. In order:
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
-//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age), or
-//     any ceremony whose user's authentication generation moved on, restarts from the password
+//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
+//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
 //     (clearing the held recovery codes with AuthContext.Restart) without taking or showing any
 //     codes; a disabled account audits user_disabled, clears the ceremony and answers access_denied
-//     (#945 decisions 1 and 2).
+//     (#945 decisions 1, 2 and 5).
 //  2. Loads the client block (loadClientDisplay); a failure is returned as an error, and the set
 //     stays on the ceremony for the next render.
 //  3. A ceremony its request loaded holding no set: the page that says the codes were already
@@ -110,7 +119,8 @@ func (p *RecoveryCodesPrompt) Run(ctx context.Context, browser recoveryCodesProm
 	settings *record.Settings, authContext *ceremony.AuthContext,
 	sessionIdentifier string) (RecoveryCodesPromptResult, error) {
 
-	proof, err := checkStepProof(ctx, p.database, p.sessions, p.auditLogger, browser, settings, authContext, sessionIdentifier)
+	proof, err := checkStepProof(ctx, p.database, p.sessions, p.auditLogger, browser, settings, authContext,
+		sessionIdentifier, nowUTC(p.now))
 	if err != nil {
 		return RecoveryCodesPromptResult{}, err
 	}
@@ -151,6 +161,7 @@ type RecoveryCodesContinuation struct {
 	database    stepProofDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	now         func() time.Time
 }
 
 // NewRecoveryCodesContinuation builds the operation over the database it reads, the session
@@ -158,6 +169,12 @@ type RecoveryCodesContinuation struct {
 func NewRecoveryCodesContinuation(database stepProofDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *RecoveryCodesContinuation {
 	return &RecoveryCodesContinuation{database: database, sessions: sessions, auditLogger: auditLogger}
+}
+
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (c *RecoveryCodesContinuation) WithNow(now func() time.Time) *RecoveryCodesContinuation {
+	c.now = now
+	return c
 }
 
 // RecoveryCodesContinuationResult is what RecoveryCodesContinuation.Run did. Exactly one of
@@ -185,7 +202,8 @@ func (c *RecoveryCodesContinuation) Run(ctx context.Context, browser stepProofBr
 	settings *record.Settings, authContext *ceremony.AuthContext,
 	sessionIdentifier string) (RecoveryCodesContinuationResult, error) {
 
-	proof, err := checkStepProof(ctx, c.database, c.sessions, c.auditLogger, browser, settings, authContext, sessionIdentifier)
+	proof, err := checkStepProof(ctx, c.database, c.sessions, c.auditLogger, browser, settings, authContext,
+		sessionIdentifier, nowUTC(c.now))
 	if err != nil {
 		return RecoveryCodesContinuationResult{}, err
 	}

@@ -1295,3 +1295,76 @@ func TestRecordRecoveryCodeVerified(t *testing.T) {
 	assert.Empty(t, ac.OTPKeyURL)
 	assert.Equal(t, int64(42), ac.UserID)
 }
+
+func TestAuthContext_PasswordProofExpired(t *testing.T) {
+	base := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	zero := time.Time{}
+
+	cases := []struct {
+		name               string
+		level1Completed    bool
+		passwordVerifiedAt *time.Time
+		now                time.Time
+		want               bool
+	}{
+		{
+			name:               "session-backed ceremony is never capped even with nil password time",
+			level1Completed:    false,
+			passwordVerifiedAt: nil,
+			now:                base.Add(2 * time.Hour),
+			want:               false,
+		},
+		{
+			name:               "password-backed ceremony with nil password time fails closed",
+			level1Completed:    true,
+			passwordVerifiedAt: nil,
+			now:                base,
+			want:               true,
+		},
+		{
+			name:               "password-backed ceremony with zero password time fails closed",
+			level1Completed:    true,
+			passwordVerifiedAt: &zero,
+			now:                base,
+			want:               true,
+		},
+		{
+			name:               "under 30 minutes stands",
+			level1Completed:    true,
+			passwordVerifiedAt: &base,
+			now:                base.Add(29*time.Minute + 59*time.Second),
+			want:               false,
+		},
+		{
+			name:               "exactly 30 minutes stands",
+			level1Completed:    true,
+			passwordVerifiedAt: &base,
+			now:                base.Add(30 * time.Minute),
+			want:               false,
+		},
+		{
+			name:               "a moment past 30 minutes is expired",
+			level1Completed:    true,
+			passwordVerifiedAt: &base,
+			now:                base.Add(30*time.Minute + time.Nanosecond),
+			want:               true,
+		},
+		{
+			name:               "a non-UTC clock compares in UTC",
+			level1Completed:    true,
+			passwordVerifiedAt: &base,
+			now:                base.Add(30 * time.Minute).In(time.FixedZone("UTC-3", -3*60*60)),
+			want:               false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := &AuthContext{
+				Level1AuthCompleted: tc.level1Completed,
+				PasswordVerifiedAt:  tc.passwordVerifiedAt,
+			}
+			assert.Equal(t, tc.want, ac.PasswordProofExpired(tc.now))
+		})
+	}
+}

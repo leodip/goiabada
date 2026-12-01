@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
@@ -21,6 +22,13 @@ import (
 // data cipher always testDataCipher. The route boundary, the client-error responder and the authflow
 // operations are built from the same doubles the handler takes, as the route table builds them from
 // the same ports.
+
+// recentPasswordVerifiedAt returns a fresh password verification timestamp within the 30-minute
+// cap (#945 decision 5) for fixtures constructing a password-backed AuthContext directly.
+func recentPasswordVerifiedAt() *time.Time {
+	t := time.Now().UTC().Add(-time.Minute)
+	return &t
+}
 
 // testCeremonyBoundary is the route boundary the route table would build from these doubles.
 func testCeremonyBoundary(pageRenderer PageRenderer, ceremonyStore CeremonyStore, auditLogger AuditLogger) *CeremonyBoundary {
@@ -87,12 +95,14 @@ type authLevel1CompletedGetDeps struct {
 	database           *datamocks.Database
 	templateFS         fs.FS
 	auditLogger        AuditLogger
+	now                func() time.Time
 }
 
 func buildAuthLevel1CompletedGet(d authLevel1CompletedGetDeps) http.HandlerFunc {
 	return HandleAuthLevel1CompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger))
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
 type authPwdGetDeps struct {
@@ -129,12 +139,14 @@ type authLevel2GetDeps struct {
 	database           *datamocks.Database
 	templateFS         fs.FS
 	auditLogger        AuditLogger
+	now                func() time.Time
 }
 
 func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
 	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger))
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
 type authOTPGetDeps struct {
@@ -145,13 +157,14 @@ type authOTPGetDeps struct {
 	templateFS         fs.FS
 	otpSecretGenerator OTPSecretGenerator
 	auditLogger        AuditLogger
+	now                func() time.Time
 }
 
 func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
 	return HandleAuthOTPGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore,
-		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator))
+		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator).WithNow(d.now))
 }
 
 // authOTPPostDeps.credentialFailures left out records nothing (noCredentialFailures), and
@@ -165,13 +178,14 @@ type authOTPPostDeps struct {
 	auditLogger        AuditLogger
 	credentialFailures CredentialFailureRecorder
 	notifier           AccountNotifier
+	now                func() time.Time
 }
 
 func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
 	return HandleAuthOTPPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher),
+		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher).WithNow(d.now),
 		notifierOrNone(d.notifier))
 }
 
@@ -182,12 +196,14 @@ type authRecoveryCodesGetDeps struct {
 	database           *datamocks.Database
 	templateFS         fs.FS
 	auditLogger        AuditLogger
+	now                func() time.Time
 }
 
 func buildAuthRecoveryCodesGet(d authRecoveryCodesGetDeps) http.HandlerFunc {
 	return HandleAuthRecoveryCodesGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodesPrompt(d.database, d.userSessionManager, d.auditLogger))
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewRecoveryCodesPrompt(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
 type authRecoveryCodesPostDeps struct {
@@ -197,12 +213,14 @@ type authRecoveryCodesPostDeps struct {
 	database           *datamocks.Database
 	templateFS         fs.FS
 	auditLogger        AuditLogger
+	now                func() time.Time
 }
 
 func buildAuthRecoveryCodesPost(d authRecoveryCodesPostDeps) http.HandlerFunc {
 	return HandleAuthRecoveryCodesPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodesContinuation(d.database, d.userSessionManager, d.auditLogger))
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewRecoveryCodesContinuation(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
 type authCompletedGetDeps struct {
@@ -217,6 +235,7 @@ type authCompletedGetDeps struct {
 	legalDocuments legalDocumentsPort
 	// logoutTokens left out keeps what it is handed and sends nothing.
 	logoutTokens *recordingLogoutTokens
+	now          func() time.Time
 }
 
 // recordingLogoutTokens keeps every set of logout tokens a handover hands to the sender.
@@ -236,7 +255,7 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false),
 		authflow.NewCompletion(d.database, d.userSessionManager, d.auditLogger, d.permissionChecker,
-			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens))
+			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens).WithNow(d.now))
 }
 
 type consentGetDeps struct {

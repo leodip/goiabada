@@ -100,6 +100,7 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 		CeremonyID:               testCeremonyID,
 		AuthState:                ceremony.AuthStateLevel1PasswordCompleted,
 		Level1AuthCompleted:      true,
+		PasswordVerifiedAt:       recentPasswordVerifiedAt(),
 		UserID:                   1,
 		ClientID:                 "test-client",
 		RedirectURI:              "https://legit.example/cb",
@@ -333,6 +334,7 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 		ClientID:            "test-client",
 		OTPKeyURL:           otpTestKeyURL(otpSecret),
 		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
