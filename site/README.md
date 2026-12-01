@@ -100,9 +100,15 @@ site/checks/docs-image.sh goiabada-docs
 ```
 
 `checks/docs-image.sh` starts the image and asserts nginx's answers: 200 for a page, 404 with the
-site's 404 page, with its search and sidebar, for any other path, a 301 to the relative path with the slash for a page asked
-without it, `charset=utf-8` on text, and `X-Frame-Options` and `X-Content-Type-Options` on every answer, static
-assets included. The 404 page's text is `src/content/docs/404.md`.
+site's 404 page, with its search and sidebar, for any other path, a 301 to the relative path with
+the slash for a page asked without it (with conditional requests to a 404 or 301 keeping that
+status), `charset=utf-8` on text, `X-Frame-Options` and `X-Content-Type-Options` on every answer,
+and `Cache-Control` on every answer — one `public, max-age=31536000, immutable` line on 200, 206
+and 304 for content-hashed files under `/_astro/` (stylesheet, script and `.webp` image) and
+Pagefind's hash-named index pieces (fragment, index chunk and metadata file), and `no-cache` with
+no `Expires` on every other answer (pages, fixed-address search files including a 304 revalidation
+of the search loader, the favicon, text files, 404s including missing paths under `/_astro/` and
+`/pagefind/`, and redirects). The 404 page's text is `src/content/docs/404.md`.
 
 ## The site in a browser
 
