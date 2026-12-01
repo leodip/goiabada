@@ -363,7 +363,7 @@
     color: var(--color-danger-ink);
   }
 
-  /* Fields: a label, a control, an optional hint and an optional error, in that order. */
+  /* Fields: a label, a control, an optional error and an optional hint, in that order. */
 
   /* One column no wider than the field, so a control whose content is wider, such as a select
      whose longest option is, shrinks to it rather than widening the page. */
@@ -2195,9 +2195,12 @@
      or scrollIntoView, the skip link's target. A focused field is never hidden under the header
      (WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum)). The gap is 1.25rem because WebKit lines up a
      text field's caret, not its box, with this edge, which puts the field's top about 0.7rem higher.
+     At the bottom, 8rem keeps a strip free so Safari, which scrolls a focused field only just into
+     view, shows a refused one-line field's message under it too (#845 decision 5).
      The auth server draws no header, so the rule never matches there. */
   html:has(.app-header) {
     scroll-padding-top: calc(var(--app-header-height) + 1.25rem);
+    scroll-padding-bottom: 8rem;
   }
 
   /* The header and the sidebar's head are one height, so their lower borders meet where the

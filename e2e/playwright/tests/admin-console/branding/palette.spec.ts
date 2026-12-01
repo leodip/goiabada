@@ -13,7 +13,7 @@
 //
 // The brands are the test's own, given to clients of the test's own, so no other page changes, and
 // this is an ordinary parallel spec. The console drawn in a custom palette is brands.system.ts's.
-import { expectRefusal, setClientBrand } from "../../../lib/admin-console";
+import { expectFieldRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandIdFromList,
   brandingUrl,
@@ -146,17 +146,20 @@ for (const refusal of [
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(message).toHaveText(notAColor);
 
-    // The save is refused at the field, which takes the focus and keeps what was typed.
+    // The save is refused at the field, which takes the focus, keeps what was typed, and shows the
+    // server's sentence alone until the person edits it (#845 decision 6).
+    const fieldId = `palette-${refusal.column}-${refusal.token}`;
     await page.locator("#btnCreate").click();
-    await expect(page.locator("#brand-error")).toContainText(`${refusal.column} ${refusal.token} color must be # and six hexadecimal digits`);
     await expect(page).toHaveURL(newBrandUrl);
-    await expect(field).toBeFocused();
+    await expectFieldRefusal(page, fieldId, new RegExp(`${refusal.column} ${refusal.token} color must be # and six hexadecimal digits`));
     await expect(field).toHaveValue(refusal.value);
-    await expect(field).toHaveAttribute("aria-invalid", "true");
-    await expect(field).toHaveAttribute("aria-describedby", `brand-error palette-${refusal.column}-${refusal.token}-error`);
-    await expect(message).toBeVisible();
+    await expect(field).toHaveAttribute("aria-describedby", `${fieldId}-error`);
 
-    // A color typed in its place clears the mark.
+    // Editing to another non-color hands over to the live check's sentence; a color clears it.
+    await field.fill("#12");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(message).toHaveText(notAColor);
+
     await field.fill("#2456C4");
     await expect(field).not.toHaveAttribute("aria-invalid", "true");
     await expect(message).toBeHidden();
@@ -190,11 +193,10 @@ test("a column the appearance hides comes back while it holds a value that is no
 
   // Saved like that, the refusal is at the field, in the column drawn again for it.
   await page.locator("#btnCreate").click();
-  await expect(page.locator("#brand-error")).toContainText("dark brand color");
+  await expectFieldRefusal(page, "palette-dark-brand", /dark brand color/);
   await expect(page.locator("#appearance-light")).toBeChecked();
   await expect(paletteColumnHead(page, "dark")).toBeVisible();
   await expect(paletteNote(page, "invalid", "dark")).toHaveText(mustBeValid);
-  await expect(paletteField(page, "dark", "brand")).toBeFocused();
   await expect(paletteField(page, "dark", "brand")).toHaveValue("#12");
 
   // Once it is a color the column stays until the next change of appearance, and hides then.
@@ -343,7 +345,7 @@ test("a save refused for its name lists the failing pairs of the colors the form
 
     await page.locator("#name").fill("");
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "brand-error", "name", "Name is required.");
+    await expectFieldRefusal(page, "name", "Name is required.");
     await expect(paletteWarnings(page)).toBeVisible();
     await expect(paletteWarningsCount(page)).toHaveText(
       "6 pairs are below their minimum. Text and boundaries drawn in them do not meet WCAG 2.2 level AA contrast.",
@@ -368,7 +370,7 @@ test("a basic form refused after an edit the check could not reach lists the pai
     // Refused for its name, the form is checked as the save works it out, from its four colors.
     await page.locator("#name").fill("");
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "brand-error", "name", "Name is required.");
+    await expectFieldRefusal(page, "name", "Name is required.");
     await expect(paletteField(page, "light", "ink-muted")).toHaveValue("#777777");
     await expect(paletteWarningItems(page).first()).toBeVisible();
     const count = await paletteWarningsCount(page).innerText();

@@ -72,7 +72,6 @@ var pendingFieldErrorTemplates = []string{
 	"admin_resources_permissions.html",
 	"admin_resources_settings.html",
 	"admin_settings_audit_logs.html",
-	"admin_settings_branding_brand.html",
 	"admin_settings_branding_delete.html",
 	"admin_settings_email.html",
 	"admin_settings_email_sendtest.html",

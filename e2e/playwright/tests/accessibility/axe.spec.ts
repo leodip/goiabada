@@ -1311,7 +1311,7 @@ test("the settings pages and the audit log", async ({ page }) => {
         await page.locator("#logoRemove").click();
         await page.locator("#name").fill(uniqueIdentifier("brand"));
         await page.locator("#btnCreate").click();
-        await expect(page.locator("#brand-error")).toHaveText("Upload a logo to use a dark logo.");
+        await expect(page.locator("#logo-error")).toHaveText("Upload a logo to use a dark logo.");
         await expect(page.locator("#logoUpload")).toBeFocused();
         await expectPreviewDrawn(page);
       },
@@ -1331,7 +1331,7 @@ test("the settings pages and the audit log", async ({ page }) => {
       await page.locator("#name").fill(uniqueIdentifier("brand"));
       await fillBrandFooter(page, { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy", labels: { "pt-BR": "<b>Privacidade</b>" } }] });
       await page.locator("#btnCreate").click();
-      await expect(page.locator("#brand-error")).toHaveText("The pt-BR label of link 1 cannot contain the characters < or >.");
+      await expect(page.locator("#footerLinks-0-labels-pt-BR-error")).toHaveText("The pt-BR label of link 1 cannot contain the characters < or >.");
       await expect(footerLanguageLabels(page, 0)).toHaveAttribute("open", "");
     }),
     refused(page, "branding, a new brand, the support phone number refused at its input", "supportPhone", async () => {
@@ -1341,7 +1341,7 @@ test("the settings pages and the audit log", async ({ page }) => {
       await page.locator("#btnCreate").click();
       await expect(page.locator("#supportPhone")).toBeFocused();
     }),
-    // The Custom CSS field (#816): filled, and an @import refused at it, the notice naming its line.
+    // The Custom CSS field (#816): filled, and an @import refused at it, the message naming its line.
     // Nothing is saved.
     {
       name: "branding, a new brand, its custom CSS filled",
@@ -1356,7 +1356,7 @@ test("the settings pages and the audit log", async ({ page }) => {
       await page.locator("#name").fill(uniqueIdentifier("brand"));
       await customCssField(page).fill('.auth-card {\n  color: red;\n}\n@import "https://cdn.example.com/theme.css";\n');
       await page.locator("#btnCreate").click();
-      await expect(page.locator("#brand-error")).toHaveText("Line 4 of the custom CSS has an @import. Custom CSS cannot load another stylesheet.");
+      await expect(page.locator("#customCss-error")).toHaveText("Line 4 of the custom CSS has an @import. Custom CSS cannot load another stylesheet.");
       await expect(customCssField(page)).toBeFocused();
     }),
     // The Colors section (#815 decisions 7 and 8): Custom picked, in Basic and in Advanced, and a value
@@ -1391,7 +1391,7 @@ test("the settings pages and the audit log", async ({ page }) => {
       await paletteField(page, "dark", "brand").fill("navy");
       await fillBrandForm(page, { appearance: "light" });
       await page.locator("#btnCreate").click();
-      await expect(page.locator("#brand-error")).toBeVisible();
+      await expect(page.locator("#palette-dark-brand-error")).toContainText("dark brand color");
       await expect(paletteField(page, "dark", "brand")).toBeFocused();
     }),
     withBrandPreview(page, at(page, "branding, the default brand", brandUrl(seededBrand.id, "edit"))),

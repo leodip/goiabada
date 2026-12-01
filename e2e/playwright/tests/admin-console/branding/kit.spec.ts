@@ -9,7 +9,7 @@
 // The brand is the test's own, given to a client of the test's own, so no other page changes, and
 // this is an ordinary parallel spec.
 import type { Browser, Page } from "@playwright/test";
-import { setClientBrand, signInAsAdmin } from "../../../lib/admin-console";
+import { expectGroupRefusal, setClientBrand, signInAsAdmin } from "../../../lib/admin-console";
 import {
   animatedWebpFile,
   brandFaviconIcons,
@@ -237,8 +237,7 @@ test("a bold font without a regular one is refused at the regular font's field, 
   await page.locator("#btnCreate").click();
 
   await expect(page).toHaveURL(newBrandUrl);
-  await expect(page.locator("#brand-error")).toHaveText("Upload a regular font file to use a bold one.");
-  await expect(page.locator("#regularFontUpload")).toBeFocused();
+  await expectGroupRefusal(page, "regularFont-error", "regularFontUpload", "Upload a regular font file to use a bold one.", { invalid: false });
   expect((await slotHolds(page, "boldFont")).url).toBe(urls.boldFont);
   await expect(page.locator("#font")).toHaveValue("serif");
 
@@ -256,9 +255,7 @@ test("a dark logo without a logo is refused at the logo's field, and the form ke
   await page.locator("#btnCreate").click();
 
   await expect(page).toHaveURL(newBrandUrl);
-  await expect(page.locator("#brand-error")).toHaveText("Upload a logo to use a dark logo.");
-  await expect(page.locator("#logoUpload")).toBeFocused();
-  await expect(page.locator("#logoLabel").locator("xpath=..")).toHaveAttribute("aria-describedby", /^brand-error /);
+  await expectGroupRefusal(page, "logo-error", "logoUpload", "Upload a logo to use a dark logo.", { invalid: false });
   expect((await slotHolds(page, "darkLogo")).url).toBe(urls.darkLogo);
   expect((await slotHolds(page, "favicon")).url).toBe(urls.favicon);
   await expect(page.locator("#faviconRemove")).toBeVisible();

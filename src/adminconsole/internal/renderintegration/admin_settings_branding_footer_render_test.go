@@ -142,18 +142,23 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	assert.Contains(t, form, `<p class="field-hint" id="supportPhoneHint">Com o código do país, como &#43;55 11 91234 5678. Espaços, hífens, pontos e parênteses são removidos ao salvar.</p>`)
 }
 
-// A refusal about a link is marked at the exact input its error_field points at, described by the
-// notice and focused; one about a language label draws that row's disclosure open; the contact's are
-// marked at their fields. Nothing else is marked.
+// A refusal about a link is drawn directly under the exact input its error_field points at, named
+// first in its description and focused, with no top notice; one about a language label draws that
+// row's disclosure open; the contact's are drawn under their fields, before their help. Nothing
+// else is marked.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T) {
 	marked := func(t *testing.T, form, id string) {
 		t.Helper()
+		assert.NotContains(t, form, `id="brand-error"`, id)
+		assert.NotContains(t, form, `notice-danger`, id)
 		tag := inputTag(t, form, id)
 		assert.Contains(t, tag, ` aria-invalid="true"`, id)
 		assert.Contains(t, tag, ` autofocus`, id)
-		assert.Regexp(t, `aria-describedby="brand-error( [^"]*)?"`, tag, id)
+		assert.Regexp(t, `aria-describedby="`+regexp.QuoteMeta(id)+`-error( [^"]*)?"`, tag, id)
+		assert.Regexp(t, regexp.QuoteMeta(tag)+`\s*<p class="field-error" id="`+regexp.QuoteMeta(id)+`-error">Não\.</p>`, form, id)
 		assert.Equal(t, 1, strings.Count(form, `aria-invalid="true"`), "only %s is marked", id)
 		assert.Equal(t, 1, strings.Count(form, "autofocus"), "only %s takes the focus", id)
+		assert.Equal(t, 1, strings.Count(form, `class="field-error`), "only %s draws a message", id)
 	}
 
 	for _, id := range []string{"footerLinks-0-label", "footerLinks-1-url", "footerLinks-2-label", "supportEmail", "supportUrl", "supportPhone"} {
@@ -164,10 +169,20 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 		})
 	}
 
+	t.Run("support contact hints follow their message", func(t *testing.T) {
+		urlForm := renderFooterForm(t, "supportUrl")
+		assert.Regexp(t, `<p class="field-error" id="supportUrl-error">Não\.</p>\s*<p class="field-hint" id="supportUrlHint">`, urlForm)
+		assert.Contains(t, inputTag(t, urlForm, "supportUrl"), `aria-describedby="supportUrl-error supportUrlHint"`)
+
+		phoneForm := renderFooterForm(t, "supportPhone")
+		assert.Regexp(t, `<p class="field-error" id="supportPhone-error">Não\.</p>\s*<p class="field-hint" id="supportPhoneHint">`, phoneForm)
+		assert.Contains(t, inputTag(t, phoneForm, "supportPhone"), `aria-describedby="supportPhone-error supportPhoneHint"`)
+	})
+
 	t.Run("a language label", func(t *testing.T) {
 		form := renderFooterForm(t, "footerLinks-1-labels-pt-BR")
 		marked(t, form, "footerLinks-1-labels-pt-BR")
-		assert.Equal(t, `<input class="control" id="footerLinks-1-labels-pt-BR" type="text" name="footerLinks-1-labels-pt-BR" value="" lang="pt-BR" dir="ltr" autocomplete="off" aria-describedby="brand-error footerLinks-1-labelsHint" aria-invalid="true" autofocus>`,
+		assert.Equal(t, `<input class="control" id="footerLinks-1-labels-pt-BR" type="text" name="footerLinks-1-labels-pt-BR" value="" lang="pt-BR" dir="ltr" autocomplete="off" aria-describedby="footerLinks-1-labels-pt-BR-error footerLinks-1-labelsHint" aria-invalid="true" autofocus>`,
 			inputTag(t, form, "footerLinks-1-labels-pt-BR"))
 		assert.Contains(t, footerRow(t, form, 1), `<details class="disclosure" open>`, "the refused label is on view")
 		assert.Contains(t, footerRow(t, form, 0), `<details class="disclosure">`)
@@ -177,15 +192,16 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 
 	t.Run("the URL with its whole tag", func(t *testing.T) {
 		form := renderFooterForm(t, "footerLinks-1-url")
-		assert.Equal(t, `<input class="control" id="footerLinks-1-url" type="url" dir="ltr" name="footerLinks-1-url" value="https://status.autumn.example" autocomplete="off" aria-describedby="brand-error" aria-invalid="true" autofocus>`,
+		assert.Equal(t, `<input class="control" id="footerLinks-1-url" type="url" dir="ltr" name="footerLinks-1-url" value="https://status.autumn.example" autocomplete="off" aria-describedby="footerLinks-1-url-error" aria-invalid="true" autofocus>`,
 			inputTag(t, form, "footerLinks-1-url"))
 		assert.Equal(t, `<input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="&#43;15550100199" autocomplete="off" aria-describedby="supportPhoneHint">`,
 			inputTag(t, form, "supportPhone"), "another field is drawn as without a refusal")
 	})
 
-	// A refusal about no footer input leaves the focus on the name, as before.
+	// With no refusal, nothing is marked and no message is drawn.
 	form := renderFooterForm(t, "")
 	assert.NotContains(t, form, `aria-invalid="true"`)
 	assert.NotContains(t, form, "autofocus", "a stored brand's form takes no focus")
 	assert.NotContains(t, form, "brand-error")
+	assert.NotContains(t, form, `class="field-error`)
 }

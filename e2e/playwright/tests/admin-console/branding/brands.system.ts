@@ -14,7 +14,7 @@
 // wherever the console offers it.
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "../../../lib/fixtures";
-import { clientBrandChoice, clientIdFromList, confirmDialog, expectRefusal, setClientBrand } from "../../../lib/admin-console";
+import { clientBrandChoice, clientIdFromList, confirmDialog, expectFieldRefusal, expectGroupRefusal, expectRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandClientCounts,
   brandUrl,
@@ -98,7 +98,7 @@ test("a brand is created, edited and deleted, and each refusal is shown on its f
       { typed: "<b>Brand</b>", message: "The name cannot contain the characters < or >." },
     ]) {
       await submitNewBrand(page, { name: typed, appearance: "dark", theme: "plum" });
-      await expectRefusal(page, "brand-error", "name", message);
+      await expectFieldRefusal(page, "name", message);
       await expect(page.locator("#appearance-dark")).toBeChecked();
       await expect(page.locator("#theme-plum")).toBeChecked();
     }
@@ -112,11 +112,11 @@ test("a brand is created, edited and deleted, and each refusal is shown on its f
     // Another brand's name is refused, on create and on rename.
     const seeded = await defaultBrand(page);
     await submitNewBrand(page, { name, appearance: "auto", theme: "blueberry" });
-    await expectRefusal(page, "brand-error", "name", "Another brand already uses this name.");
+    await expectFieldRefusal(page, "name", "Another brand already uses this name.");
     await page.goto(brandUrl(id, "edit"));
     await fillBrandForm(page, { name: seeded.name });
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "brand-error", "name", "Another brand already uses this name.");
+    await expectFieldRefusal(page, "name", "Another brand already uses this name.");
 
     // An appearance or a theme the auth server does not know, as a page older than its list could
     // send, is refused at its choice, the first card focused.
@@ -128,7 +128,7 @@ test("a brand is created, edited and deleted, and each refusal is shown on its f
       await page.locator(`input[name="${group}"]:checked`).evaluate((radio) => ((radio as HTMLInputElement).value = "sepia"));
       await page.locator("#btnSave").click();
       const first = group === "appearance" ? "appearance-auto" : "theme-blueberry";
-      await expectRefusal(page, "brand-error", first, message);
+      await expectGroupRefusal(page, `${group}-error`, first, message);
     }
     expect(await readBrand(page, id), "nothing refused was stored").toEqual({ name, appearance: "dark", theme: "plum" });
 

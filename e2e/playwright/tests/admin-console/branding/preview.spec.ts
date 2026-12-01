@@ -28,6 +28,7 @@
 // file runs in Chromium, Firefox and WebKit (playwright.config.ts, #811 decision 5): the sample, and on
 // a custom brand the list of failing pairs (#815 decisions 8 and 9), follow the form as it was restored.
 import type { Page } from "@playwright/test";
+import { expectFieldRefusal } from "../../../lib/admin-console";
 import {
   appearanceSwatchFills,
   brandIdFromList,
@@ -645,11 +646,7 @@ test("the uploaded font without a regular font file is refused at the font field
   await page.locator("#btnCreate").click();
 
   await expect(page).toHaveURL(newBrandUrl);
-  await expect(page.locator("#brand-error")).toHaveText("Upload a regular font file to use the uploaded font.");
-  const font = page.locator("#font");
-  await expect(font).toHaveAttribute("aria-invalid", "true");
-  await expect(font).toBeFocused();
-  await expect(font).toHaveAccessibleDescription(/^Upload a regular font file to use the uploaded font\./);
+  await expectFieldRefusal(page, "font", "Upload a regular font file to use the uploaded font.");
   await expect(page.locator("#name")).not.toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#corners-pill")).not.toHaveAttribute("aria-invalid", "true");
   expect(await readBrandKitChoices(page)).toEqual({ corners: "pill", font: "uploaded", backgroundFit: "contain", hideAppName: true });

@@ -10,8 +10,8 @@ import (
 
 // ErrorField answers the form field a refusal from the admin API is about, read off its error code
 // in fields, which maps each code the form can meet to the field's name; empty for any other error,
-// and for a code that names no one field. A form redrawn beside the refusal marks that field
-// invalid, names the notice from it and focuses it (#617).
+// and for a code that names no one field. A form redrawn with a refusal about a field draws the
+// message under that field, marks it invalid, names the message from it and focuses it (#617, #845).
 func ErrorField(err error, fields map[string]string) string {
 	var apiErr *apiclient.APIError
 	if !errors.As(err, &apiErr) {

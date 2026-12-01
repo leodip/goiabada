@@ -38,6 +38,10 @@ func declarations(block, property string) []string {
 // honours: Tab and Shift+Tab, focus() and scrollIntoView, the skip link and in-page links. The
 // header's height is one custom property, which the header and the offset both read, so the two
 // cannot drift apart (#722 decision 1).
+//
+// The same rule reserves an 8rem strip at the bottom as scroll-padding-bottom so that Safari, which
+// scrolls a focused field only just into view, keeps a refused one-line field's message in view too
+// (#845 decision 5).
 func TestUICSS_ScrollPaddingKeepsTheFocusClearOfTheHeader(t *testing.T) {
 	served, err := fs.ReadFile(staticFS, "static/main.css")
 	if err != nil {
@@ -65,6 +69,9 @@ func TestUICSS_ScrollPaddingKeepsTheFocusClearOfTheHeader(t *testing.T) {
 			page := cssRule(t, file.name, file.css, "html:has(.app-header)")
 			if got := declarations(page, "scroll-padding-top"); len(got) != 1 || got[0] != "calc(var(--app-header-height) + 1.25rem)" {
 				t.Errorf("%s: html:has(.app-header)'s scroll-padding-top is %q, want only calc(var(--app-header-height) + 1.25rem)", file.name, got)
+			}
+			if got := declarations(page, "scroll-padding-bottom"); len(got) != 1 || got[0] != "8rem" {
+				t.Errorf("%s: html:has(.app-header)'s scroll-padding-bottom is %q, want only 8rem", file.name, got)
 			}
 		})
 	}

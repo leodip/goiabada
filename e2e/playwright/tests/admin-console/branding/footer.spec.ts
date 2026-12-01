@@ -8,7 +8,7 @@
 // this is an ordinary parallel spec. The console's own pages, which every console page shares, are
 // footer.system.ts's.
 import type { Browser, Page } from "@playwright/test";
-import { setClientBrand } from "../../../lib/admin-console";
+import { expectFieldRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandIdFromList,
   brandUrl,
@@ -229,11 +229,7 @@ test("each footer refusal is said at its input, which takes the focus, and the f
       await page.locator("#btnCreate").click();
 
       await expect(page).toHaveURL(newBrandUrl);
-      await expect(page.locator("#brand-error")).toHaveText(refusal.says);
-      const input = page.locator(`#${refusal.input}`);
-      await expect(input).toBeFocused();
-      await expect(input).toHaveAttribute("aria-invalid", "true");
-      await expect(input).toHaveAttribute("aria-describedby", /^brand-error\b/);
+      await expectFieldRefusal(page, refusal.input, refusal.says);
       // Only the refused input is marked: the preview's samples draw an inert invalid field of
       // their own, so the count is of the form's fields alone.
       await expect(page.locator('.brand-editor > form [aria-invalid="true"]')).toHaveCount(1);

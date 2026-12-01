@@ -198,54 +198,82 @@ func TestRender_AdminSettingsBrandingColorsSectionHidesTheColumnTheAppearanceDoe
 }
 
 // A refusal at a field of the column the appearance hides draws that column, with a line saying its
-// colors are not drawn but must be valid, and the field marked, described by the notice and its own
-// message, and focused, holding what was typed (decision 8's exception).
+// colors are not drawn but must be valid, and the field marked, focused, holding what was typed,
+// and described by its own message carrying the server's sentence alone, with no top notice
+// (#815 decision 8's exception, #845 decision 6).
 func TestRender_AdminSettingsBrandingARefusedFieldInAHiddenColumnIsShown(t *testing.T) {
 	palette := basicPalette()
 	palette.Dark["brand"] = "#12345"
 
 	out := renderPaletteForm(t, "en", "custom", "light", palette, "palette-dark-brand")
+	formStart := strings.Index(out, `<div class="brand-editor"`)
+	require.GreaterOrEqual(t, formStart, 0)
+	form := out[formStart:]
+	formEnd := strings.Index(form, "</form>")
+	require.Positive(t, formEnd)
+	form = form[:formEnd]
 
-	assert.False(t, isHidden(tagWith(t, out, `id="palette-head-dark"`)))
-	assert.False(t, isHidden(tagWith(t, out, `data-palette-note="invalid-dark"`)))
-	assert.Contains(t, out, "The dark colors are not drawn while the appearance is Light, but each must be a color for the brand to be saved.")
-	assert.True(t, isHidden(tagWith(t, out, `data-palette-note="unused-dark"`)))
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.False(t, isHidden(tagWith(t, form, `id="palette-head-dark"`)))
+	assert.False(t, isHidden(tagWith(t, form, `data-palette-note="invalid-dark"`)))
+	assert.Contains(t, form, "The dark colors are not drawn while the appearance is Light, but each must be a color for the brand to be saved.")
+	assert.True(t, isHidden(tagWith(t, form, `data-palette-note="unused-dark"`)))
+	assert.Contains(t, tagWith(t, form, `id="brand-palette"`), `data-palette-invalid-message="Enter # and six hexadecimal digits, such as #2456c4."`)
 
-	field := tagWith(t, out, `id="palette-dark-brand"`)
+	field := tagWith(t, form, `id="palette-dark-brand"`)
 	assert.Contains(t, field, `value="#12345"`)
-	assert.Contains(t, field, `aria-describedby="brand-error palette-dark-brand-error"`)
+	assert.Contains(t, field, `aria-describedby="palette-dark-brand-error"`)
 	assert.Contains(t, field, `aria-invalid="true"`)
 	assert.Contains(t, field, "autofocus")
-	assert.NotContains(t, tagWith(t, out, `id="name"`), "autofocus")
-	assert.Regexp(t, `<p class="field-error" id="palette-dark-brand-error">Enter # and six hexadecimal digits, such as #2456c4.</p>`, out)
-	assert.True(t, isHidden(tagWith(t, out, `id="palette-dark-canvas-error"`)), "a color has no message")
+	assert.NotContains(t, tagWith(t, form, `id="name"`), "autofocus")
+	assert.Contains(t, form, `<p class="field-error" id="palette-dark-brand-error" data-server-error>Não.</p>`)
+	assert.True(t, isHidden(tagWith(t, form, `id="palette-dark-canvas-error"`)), "a color has no message")
 }
 
-// A value that is not a color is marked at its field with its message whether or not the save was
-// refused there; the notice describes only the refused field.
+// A value that is not a color is marked at its field with its own message whether or not the save
+// was refused there; the server's sentence is drawn only at the refused field.
 func TestRender_AdminSettingsBrandingAValueThatIsNoColorIsMarked(t *testing.T) {
 	palette := basicPalette()
 	palette.Light["ink"] = "navy"
 
 	out := renderPaletteForm(t, "en", "custom", "auto", palette, "name")
+	formStart := strings.Index(out, `<div class="brand-editor"`)
+	require.GreaterOrEqual(t, formStart, 0)
+	form := out[formStart:]
+	formEnd := strings.Index(form, "</form>")
+	require.Positive(t, formEnd)
+	form = form[:formEnd]
 
-	field := tagWith(t, out, `id="palette-light-ink"`)
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Contains(t, form, `<p class="field-error" id="name-error">Não.</p>`)
+	field := tagWith(t, form, `id="palette-light-ink"`)
 	assert.Contains(t, field, `aria-describedby="palette-light-ink-error"`)
 	assert.Contains(t, field, `aria-invalid="true"`)
 	assert.NotContains(t, field, "autofocus")
-	assert.False(t, isHidden(tagWith(t, out, `id="palette-light-ink-error"`)))
+	assert.Contains(t, form, `<p class="field-error" id="palette-light-ink-error">Enter # and six hexadecimal digits, such as #2456c4.</p>`)
 }
 
-// The mode's refusal is at the Basic and Advanced choice.
+// The mode's refusal is drawn directly under the Basic and Advanced choice, before its help, with
+// no top notice (#845 decision 15).
 func TestRender_AdminSettingsBrandingTheModesRefusalIsAtItsChoice(t *testing.T) {
 	palette := basicPalette()
 	palette.Mode = "expert"
 
 	out := renderPaletteForm(t, "en", "custom", "auto", palette, "paletteMode")
+	formStart := strings.Index(out, `<div class="brand-editor"`)
+	require.GreaterOrEqual(t, formStart, 0)
+	form := out[formStart:]
+	formEnd := strings.Index(form, "</form>")
+	require.Positive(t, formEnd)
+	form = form[:formEnd]
 
-	assert.Contains(t, radioTag(t, out, "paletteMode-basic"), ` aria-invalid="true" autofocus`)
-	assert.Contains(t, radioTag(t, out, "paletteMode-advanced"), ` aria-invalid="true"`)
-	assert.NotContains(t, radioTag(t, out, "paletteMode-basic"), " checked")
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.Regexp(t, `<fieldset class="mt-4" aria-describedby="paletteMode-error paletteModeHint">[\s\S]*?id="paletteMode-advanced"[\s\S]*?</div>\s*<p class="field-error mt-2" id="paletteMode-error">Não\.</p>\s*<p class="field-hint mt-2" id="paletteModeHint">`, form)
+	assert.Contains(t, radioTag(t, form, "paletteMode-basic"), ` aria-invalid="true" autofocus`)
+	assert.Contains(t, radioTag(t, form, "paletteMode-advanced"), ` aria-invalid="true"`)
+	assert.NotContains(t, radioTag(t, form, "paletteMode-basic"), " checked")
 }
 
 // Copy colors from lists the built-in themes by name.

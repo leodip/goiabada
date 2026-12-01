@@ -65,6 +65,7 @@
   const modes = ["light", "dark"];
   const colorPattern = /^#[0-9a-fA-F]{6}$/;
   const freshField = section.querySelector('input[name="paletteFresh"]');
+  const invalidMessage = section.dataset.paletteInvalidMessage || "";
 
   // The built-in theme checked before Custom, and whether Advanced was shown since the page loaded.
   let previousTheme = "";
@@ -157,9 +158,38 @@
     }
   }
 
+  // hasServerError reports whether field's error message still holds a server refusal drawn with the
+  // page (#845 decision 6).
+  function hasServerError(field) {
+    const message = document.getElementById(field.id + "-error");
+    return Boolean(message && message.hasAttribute("data-server-error"));
+  }
+
+  // clearServerError hands field's error message back to the live check once the person edits it.
+  function clearServerError(field) {
+    const message = document.getElementById(field.id + "-error");
+    if (message && message.hasAttribute("data-server-error")) {
+      message.removeAttribute("data-server-error");
+      message.textContent = invalidMessage;
+    }
+  }
+
   // markField marks a text field invalid while its value is not a color, and sets its well to it while
-  // it is one.
+  // it is one. A field still holding a server refusal from page load keeps that sentence alone until
+  // edited (#845 decision 6).
   function markField(field) {
+    if (hasServerError(field)) {
+      if (field.value === field.defaultValue) {
+        field.setAttribute("aria-invalid", "true");
+        const message = document.getElementById(field.id + "-error");
+        if (message) {
+          message.hidden = false;
+        }
+        describedBy(field, field.id + "-error", true);
+        return;
+      }
+      clearServerError(field);
+    }
     const valid = isColor(field.value);
     const message = document.getElementById(field.id + "-error");
     if (valid) {
@@ -189,12 +219,12 @@
   }
 
   // holdsNoColor reports whether a field of mode in a row the mode shows holds a value that is not a
-  // color.
+  // color, or a server refusal still shown on load.
   function holdsNoColor(mode) {
     for (const field of textFields()) {
       const row = field.closest("[data-palette-row]");
       const cell = field.closest("[data-palette-column]");
-      if (cell && cell.dataset.paletteColumn === mode && !(row && row.hidden) && !isColor(field.value)) {
+      if (cell && cell.dataset.paletteColumn === mode && !(row && row.hidden) && (!isColor(field.value) || hasServerError(field))) {
         return true;
       }
     }
@@ -251,6 +281,7 @@
         const field = document.getElementById("palette-" + mode + "-" + token);
         if (field) {
           field.value = colors[token];
+          clearServerError(field);
           markField(field);
         }
       }
@@ -349,6 +380,7 @@
           const field = document.getElementById("palette-" + mode + "-" + token);
           if (field && four.indexOf(token) < 0 && isColor(String(answer[mode][token]))) {
             field.value = String(answer[mode][token]);
+            clearServerError(field);
             markField(field);
           }
         }
@@ -489,9 +521,11 @@
     }
   });
 
-  // edited follows a field's edit: one of the 19 rows edited in Advanced takes them in hand, so they
-  // are no longer worked out; then the palette is asked after the pause.
+  // edited follows a field's edit: clears any server refusal so the live check takes over (#845
+  // decision 6), one of the 19 rows edited in Advanced takes them in hand, so they are no longer
+  // worked out; then the palette is asked after the pause.
   function edited(field) {
+    clearServerError(field);
     markField(field);
     endFresh();
     if (!basicMode() && rowTokens(true).indexOf(field.id.replace(/^palette-(light|dark)-/, "")) < 0) {

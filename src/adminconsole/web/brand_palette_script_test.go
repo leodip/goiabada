@@ -63,26 +63,33 @@ function build(request) {
   const rowShown = function (token) { return !basic || basicTokens.indexOf(token) >= 0; };
   const drawn = { light: request.appearance !== "dark", dark: request.appearance !== "light" };
   const values = { light: request.light, dark: request.dark };
+  const invalidColorLine = "Enter # and six hexadecimal digits, such as #2456c4.";
   const shown = {};
   for (const mode of ["light", "dark"]) {
     shown[mode] = drawn[mode] || request.tokens.some(function (token) {
-      return rowShown(token) && !colorPattern.test(values[mode][token]);
+      const id = "palette-" + mode + "-" + token;
+      return rowShown(token) && (!colorPattern.test(values[mode][token]) || request.refused === id);
     });
   }
   const cell = function (mode, token) {
     const id = "palette-" + mode + "-" + token;
     const value = values[mode][token];
     const invalid = !colorPattern.test(value);
+    const refused = request.refused === id;
     const text = { class: "control palette-value", type: "text", id: id, name: id, value: value,
       "aria-labelledby": "palette-label-" + token + " palette-head-" + mode, "data-palette-value": "" };
-    if (invalid) { text["aria-invalid"] = "true"; text["aria-describedby"] = id + "-error"; }
+    if (refused || invalid) { text["aria-invalid"] = "true"; text["aria-describedby"] = id + "-error"; }
+    const errAttrs = hiddenIf({ class: "field-error", id: id + "-error" }, !refused && !invalid);
+    if (refused) { errAttrs["data-server-error"] = ""; }
+    const errEl = el("p", errAttrs);
+    errEl.textContent = refused ? (request.refusedMessage || "") : invalidColorLine;
     return el("div", hiddenIf({ class: "palette-cell", "data-palette-column": mode }, !shown[mode]), [
       el("div", { class: "palette-control" }, [
         el("input", { type: "color", class: "palette-well", id: id + "-well", value: invalid ? "#000000" : value.toLowerCase(),
           "data-palette-well": "", hidden: "" }),
         el("input", text),
       ]),
-      el("p", hiddenIf({ class: "field-error", id: id + "-error" }, !invalid)),
+      errEl,
     ]);
   };
   const rows = request.tokens.map(function (token) {
@@ -120,7 +127,8 @@ function build(request) {
   }
   const region = el("div", hiddenIf({ class: "palette-warnings", id: "palette-warnings", "data-unchecked": uncheckedLine }, !saved), regionChildren);
   const section = el("fieldset", hiddenIf({ class: "palette-editor", id: "brand-palette", "data-palette-stored-mode": request.storedMode || "",
-    "data-palette-check-url": "/admin/settings/branding/palette-check" }, request.theme !== "custom"), [
+    "data-palette-check-url": "/admin/settings/branding/palette-check",
+    "data-palette-invalid-message": invalidColorLine }, request.theme !== "custom"), [
     el("input", { type: "hidden", name: "paletteFresh", value: request.fresh ? "true" : "" }),
     el("fieldset", {}, [radio("paletteMode", "basic", request.mode === "basic"), radio("paletteMode", "advanced", request.mode === "advanced")]),
     el("div", hiddenIf({ class: "notice notice-note", "data-palette-basic-note": "" }, !(basic && request.storedMode === "advanced"))),
@@ -215,16 +223,21 @@ function look(doc) {
   const notes = {};
   for (const n of doc.querySelectorAll("[data-palette-note]")) { notes[n.getAttribute("data-palette-note")] = n.hidden; }
   const fields = {};
+  const errorTexts = {};
+  const serverErrors = {};
   for (const f of doc.querySelectorAll("[data-palette-value]")) {
     const well = doc.getElementById(f.id + "-well");
+    const err = doc.getElementById(f.id + "-error");
     fields[f.id] = {
       value: f.value,
       invalid: f.getAttribute("aria-invalid") === "true",
       describedBy: f.getAttribute("aria-describedby") || "",
-      errorHidden: doc.getElementById(f.id + "-error").hidden,
+      errorHidden: err.hidden,
       well: well.value,
       wellHidden: well.hidden,
     };
+    errorTexts[f.id] = err.textContent;
+    serverErrors[f.id] = err.hasAttribute("data-server-error");
   }
   const marks = doc.querySelectorAll("[data-palette-advanced]").filter(function (m) { return !m.hasAttribute("data-palette-row"); });
   const region = doc.getElementById("palette-warnings");
@@ -259,6 +272,8 @@ function look(doc) {
     copyHidden: doc.querySelector("[data-palette-copy]").hidden,
     status: doc.getElementById("paletteCopyStatus").textContent,
     fields: fields,
+    errorTexts: errorTexts,
+    serverErrors: serverErrors,
   };
 }
 
@@ -395,6 +410,8 @@ type paletteLook struct {
 	CopyHidden         bool                     `json:"copyHidden"`
 	Status             string                   `json:"status"`
 	Fields             map[string]paletteField  `json:"fields"`
+	ErrorTexts         map[string]string        `json:"errorTexts"`
+	ServerErrors       map[string]bool          `json:"serverErrors"`
 }
 
 // paletteSaved is a saved brand's list the page is drawn with: its count line and its items.
@@ -406,16 +423,19 @@ type paletteSaved struct {
 // palettePage is the editor the stand-in draws: a saved brand's warnings, nil for none, the theme
 // checked, "custom" for the Custom card, the
 // appearance, the mode checked, the mode of the palette stored, whether the fields hold untouched
-// theme colors, and each field's value, by mode and token.
+// theme colors, the refused color field and its server sentence when refused, and each field's
+// value, by mode and token.
 type palettePage struct {
-	warnings   *paletteSaved
-	theme      string
-	appearance string
-	mode       string
-	storedMode string
-	fresh      bool
-	light      map[string]string
-	dark       map[string]string
+	warnings       *paletteSaved
+	theme          string
+	appearance     string
+	mode           string
+	storedMode     string
+	fresh          bool
+	refused        string
+	refusedMessage string
+	light          map[string]string
+	dark           map[string]string
 }
 
 func choose(id, value string) previewStep { return previewStep{Do: "choose", Name: id, Value: value} }
@@ -440,19 +460,21 @@ func runBrandPalette(t *testing.T, page palettePage, steps ...previewStep) []pal
 		t.Fatalf("writing the program: %v", writeErr)
 	}
 	input, err := json.Marshal(map[string]any{
-		"script":     string(script),
-		"palettes":   previewThemes,
-		"themeCards": []string{"blueberry", "plum"},
-		"tokens":     brandTokens,
-		"theme":      page.theme,
-		"appearance": page.appearance,
-		"mode":       page.mode,
-		"storedMode": page.storedMode,
-		"fresh":      page.fresh,
-		"light":      page.light,
-		"dark":       page.dark,
-		"warnings":   page.warnings,
-		"steps":      steps,
+		"script":         string(script),
+		"palettes":       previewThemes,
+		"themeCards":     []string{"blueberry", "plum"},
+		"tokens":         brandTokens,
+		"theme":          page.theme,
+		"appearance":     page.appearance,
+		"mode":           page.mode,
+		"storedMode":     page.storedMode,
+		"fresh":          page.fresh,
+		"refused":        page.refused,
+		"refusedMessage": page.refusedMessage,
+		"light":          page.light,
+		"dark":           page.dark,
+		"warnings":       page.warnings,
+		"steps":          steps,
 	})
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), node, program)
@@ -1162,4 +1184,70 @@ func TestBrandPaletteJS_APageshowDropsTheAnswerForTheFormBeforeIt(t *testing.T) 
 	require.Len(t, looks[1].Requests, 2)
 	assert.Equal(t, "light", looks[1].Requests[1].Body["appearance"])
 	assert.Equal(t, twoPairsSay, looks[1].Warnings.Count)
+}
+
+// A refused palette color field shows the server's refusal alone when the page comes back, while
+// another color field holding a value that is not a color keeps its own message; once the person
+// edits the refused field (typing, picking a well, or copying a theme), the live check takes over
+// with its own sentence while the value is not a color and none once it is (#845 decision 6).
+func TestBrandPaletteJS_ARefusedColorShowsTheServerMessageUntilEdited(t *testing.T) {
+	const (
+		serverSay = "The dark brand color must be # and six hexadecimal digits, such as #2456c4."
+		liveSay   = "Enter # and six hexadecimal digits, such as #2456c4."
+	)
+	page := customPage()
+	page.appearance = "light"
+	page.dark = withColor(previewPalette("e1d0"), "brand", "navy")
+	page.light = withColor(previewPalette("e1e0"), "ink", "red")
+	page.refused = "palette-dark-brand"
+	page.refusedMessage = serverSay
+
+	looks := runBrandPalette(t, page,
+		load(), lookAt(),
+		previewStep{Do: "pageshow"}, lookAt(),
+		typeIn("palette-dark-brand", "#12"), lookAt(),
+		typeIn("palette-dark-brand", "#2456C4"), lookAt())
+
+	// On load, the refused field keeps the server's sentence alone and the other invalid field keeps its own.
+	assert.Equal(t, paletteField{Value: "navy", Invalid: true, DescribedBy: "palette-dark-brand-error", Well: "#000000"},
+		looks[0].Fields["palette-dark-brand"])
+	assert.Equal(t, serverSay, looks[0].ErrorTexts["palette-dark-brand"])
+	assert.True(t, looks[0].ServerErrors["palette-dark-brand"])
+	assert.Equal(t, paletteColumn{Shown: 23}, looks[0].Columns["dark"], "the hidden column stays shown for the refused field")
+
+	assert.Equal(t, paletteField{Value: "red", Invalid: true, DescribedBy: "palette-light-ink-error", Well: "#000000"},
+		looks[0].Fields["palette-light-ink"])
+	assert.Equal(t, liveSay, looks[0].ErrorTexts["palette-light-ink"])
+	assert.False(t, looks[0].ServerErrors["palette-light-ink"])
+
+	// A pageshow with the field untouched keeps the server's sentence.
+	assert.Equal(t, serverSay, looks[1].ErrorTexts["palette-dark-brand"])
+	assert.True(t, looks[1].ServerErrors["palette-dark-brand"])
+
+	// Editing the refused field to another non-color hands over to the live check's sentence.
+	assert.Equal(t, paletteField{Value: "#12", Invalid: true, DescribedBy: "palette-dark-brand-error", Well: "#000000"},
+		looks[2].Fields["palette-dark-brand"])
+	assert.Equal(t, liveSay, looks[2].ErrorTexts["palette-dark-brand"])
+	assert.False(t, looks[2].ServerErrors["palette-dark-brand"])
+
+	// Editing it to a valid color clears the error and updates the well.
+	assert.Equal(t, paletteField{Value: "#2456C4", ErrorHidden: true, Well: "#2456c4"},
+		looks[3].Fields["palette-dark-brand"])
+	assert.Equal(t, liveSay, looks[3].ErrorTexts["palette-dark-brand"])
+
+	// Picking a color in the well or copying a theme also clears a server refusal at once.
+	wellLooks := runBrandPalette(t, page, load(), pickWell("palette-dark-brand", "#00aa00"), lookAt())
+	assert.Equal(t, paletteField{Value: "#00aa00", ErrorHidden: true, Well: "#00aa00"}, wellLooks[0].Fields["palette-dark-brand"])
+	assert.False(t, wellLooks[0].ServerErrors["palette-dark-brand"])
+	assert.Equal(t, liveSay, wellLooks[0].ErrorTexts["palette-dark-brand"])
+
+	copyLooks := runBrandPalette(t, page, load(), choose("paletteCopyFrom", "plum"), click("paletteCopy"), lookAt())
+	assert.Equal(t, paletteField{Value: "#c2d007", ErrorHidden: true, Well: "#c2d007"}, copyLooks[0].Fields["palette-dark-brand"])
+	assert.False(t, copyLooks[0].ServerErrors["palette-dark-brand"])
+	assert.Equal(t, liveSay, copyLooks[0].ErrorTexts["palette-dark-brand"])
+
+	// An edit firing input with the same value as drawn still hands over to the live check.
+	sameLooks := runBrandPalette(t, page, load(), typeIn("palette-dark-brand", "navy"), lookAt())
+	assert.False(t, sameLooks[0].ServerErrors["palette-dark-brand"])
+	assert.Equal(t, liveSay, sameLooks[0].ErrorTexts["palette-dark-brand"])
 }

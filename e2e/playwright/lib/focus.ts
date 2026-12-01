@@ -75,3 +75,30 @@ export async function expectWhollyBelowHeader(element: Locator) {
     )
     .toBe("");
 }
+
+// The element itself (with no focus ring, such as a refused field's message) lies wholly below the
+// console's header and within the window, and is not obscured: what scroll-padding-bottom gives a
+// one-line field's message when the browser scrolls to the focused field (#845 decision 5).
+export async function expectWhollyInView(element: Locator) {
+  await expect
+    .poll(
+      () =>
+        element.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const headerBottom = document.querySelector(".app-header")!.getBoundingClientRect().bottom;
+          if (box.height <= 0 || box.width <= 0) {
+            return "it has an empty box";
+          }
+          if (box.top < headerBottom) {
+            return `its top is at ${Math.round(box.top)}, above the header's end at ${Math.round(headerBottom)}`;
+          }
+          if (box.bottom > window.innerHeight) {
+            return `its bottom is at ${Math.round(box.bottom)}, below the window's ${window.innerHeight}`;
+          }
+          return "";
+        }),
+      { message: `${element} lies wholly in view` },
+    )
+    .toBe("");
+  await expectNotObscured(element);
+}
