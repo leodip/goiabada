@@ -436,6 +436,11 @@ get_npm_settled() {
     [ -n "$response" ] && echo "$response" | npm_settled_release "$(date -u +%s)" 2>/dev/null
 }
 
+# The Go modules deps upgrades and update writes the Go version into, from src/. core
+# comes first: the three others build against the copy in this repository, so the
+# versions core settles on are the least each of them can select.
+GO_MODULES=(core authserver adminconsole cmd/goiabada-setup)
+
 # The npm projects deps upgrades and check reports on, from the repository root.
 NPM_PROJECTS=(site e2e/playwright e2e/testapp)
 
@@ -1293,10 +1298,9 @@ cmd_update() {
     # -------------------------------------------------------------------------
     echo -e "\n${BOLD}Go Module Files${NC}"
 
-    for gomod in "$BASE_DIR/src/core/go.mod" \
-                 "$BASE_DIR/src/authserver/go.mod" \
-                 "$BASE_DIR/src/adminconsole/go.mod" \
-                 "$BASE_DIR/src/cmd/goiabada-setup/go.mod"; do
+    local module gomod
+    for module in "${GO_MODULES[@]}"; do
+        gomod="$BASE_DIR/src/$module/go.mod"
         if [ -f "$gomod" ]; then
             # Go version directive: go X.Y.Z
             if update_file "$gomod" \
@@ -1372,11 +1376,14 @@ settled_go_version() {
 # the file of "PATH VERSION" lines go list -m printed before it. A module the
 # upgrade moved to a version younger than CUTOFF goes back to its newest
 # release between the two that is old enough, or to where it was: go get -u
-# takes the newest release whatever its age.
+# takes the newest release whatever its age. Fails when the modules cannot be
+# listed, which would otherwise read as none of them being young, or when go get
+# cannot set a held-back version.
 # Usage: hold_young_go_modules BEFORE CUTOFF
 hold_young_go_modules() {
-    local before="$1" cutoff="$2" path version time old target
+    local before="$1" cutoff="$2" listing path version time old target
     local -a held=()
+    listing=$(go list -m -f '{{.Path}} {{.Version}} {{if .Time}}{{.Time.UTC.Format "2006-01-02T15:04:05Z"}}{{end}}' all 2>/dev/null) || return 1
     while read -r path version time; do
         [ -n "$version" ] || continue
         [ -n "$time" ] && [[ "$time" > "$cutoff" ]] || continue
@@ -1392,8 +1399,19 @@ hold_young_go_modules() {
         [ "$target" = "$version" ] && continue
         held+=("$path@$target")
         print_info "Held back: $path $version is under $RELEASE_MIN_AGE_DAYS days old; $target instead"
-    done < <(go list -m -f '{{.Path}} {{.Version}} {{if .Time}}{{.Time.UTC.Format "2006-01-02T15:04:05Z"}}{{end}}' all 2>/dev/null)
+    done <<< "$listing"
     [ ${#held[@]} -eq 0 ] || go get "${held[@]}"
+}
+
+# keep_core_requirement runs in a Go module's directory. A module that replaces
+# github.com/leodip/goiabada/core with the copy in this repository requires it at
+# v0.0.0, and go get can drop or move that requirement, so this writes it back.
+# In any other module, core itself among them, it does nothing: a module that
+# requires itself cannot be listed.
+# Usage: keep_core_requirement
+keep_core_requirement() {
+    grep -q '^replace github.com/leodip/goiabada/core ' go.mod || return 0
+    go mod edit -require=github.com/leodip/goiabada/core@v0.0.0
 }
 
 # modernc.org/sqlite is SQLite transpiled to Go, running on modernc.org/libc, and asks to be built
@@ -1454,76 +1472,36 @@ cmd_deps() {
     # -------------------------------------------------------------------------
     echo -e "\n${BOLD}Go Modules${NC}"
 
-    # Modules that depend on core (need special handling to preserve local reference)
-    local modules_with_core=(
-        "$BASE_DIR/src/core"
-        "$BASE_DIR/src/authserver"
-        "$BASE_DIR/src/adminconsole"
-    )
+    local module module_dir
+    for module in "${GO_MODULES[@]}"; do
+        module_dir="$BASE_DIR/src/$module"
+        [ -d "$module_dir" ] || continue
+        echo -e "\n${BOLD}Updating ${module_dir}${NC}"
+        pushd "$module_dir" > /dev/null 2>&1
 
-    # Standalone modules
-    local modules_standalone=(
-        "$BASE_DIR/src/cmd/goiabada-setup"
-    )
-
-    # Update modules with core dependency
-    for module_dir in "${modules_with_core[@]}"; do
-        if [ -d "$module_dir" ]; then
-            echo -e "\n${BOLD}Updating ${module_dir}${NC}"
-            pushd "$module_dir" > /dev/null 2>&1
-
-            go list -m -f '{{.Path}} {{.Version}}' all > "$before" 2>/dev/null
-            if go get -u ./... 2>&1; then
-                # Reset core module back to v0.0.0 (local pseudo-version)
-                # This is needed because go get -u tries to fetch from remote
-                go mod edit -require=github.com/leodip/goiabada/core@v0.0.0 2>/dev/null || true
-                print_success "go get -u ./..."
-                if ! hold_young_go_modules "$before" "$cutoff"; then
-                    print_error "go get of the held-back versions failed"
-                elif ! pin_sqlite_libc; then
-                    print_error "pinning modernc.org/libc to modernc.org/sqlite's version failed"
-                fi
-                go mod edit -require=github.com/leodip/goiabada/core@v0.0.0 2>/dev/null || true
-            else
-                print_error "go get -u ./... failed"
+        go list -m -f '{{.Path}} {{.Version}}' all > "$before" 2>/dev/null
+        if go get -u ./... 2>&1; then
+            print_success "go get -u ./..."
+            if ! keep_core_requirement; then
+                print_error "restoring the requirement on core failed"
+            elif ! hold_young_go_modules "$before" "$cutoff"; then
+                print_error "holding back the releases under $RELEASE_MIN_AGE_DAYS days old failed"
+            elif ! pin_sqlite_libc; then
+                print_error "pinning modernc.org/libc to modernc.org/sqlite's version failed"
+            elif ! keep_core_requirement; then
+                print_error "restoring the requirement on core failed"
             fi
-
-            if go mod tidy 2>&1; then
-                print_success "go mod tidy"
-            else
-                print_error "go mod tidy failed"
-            fi
-
-            popd > /dev/null 2>&1
+        else
+            print_error "go get -u ./... failed"
         fi
-    done
 
-    # Update standalone modules
-    for module_dir in "${modules_standalone[@]}"; do
-        if [ -d "$module_dir" ]; then
-            echo -e "\n${BOLD}Updating ${module_dir}${NC}"
-            pushd "$module_dir" > /dev/null 2>&1
-
-            go list -m -f '{{.Path}} {{.Version}}' all > "$before" 2>/dev/null
-            if go get -u ./... 2>&1; then
-                print_success "go get -u ./..."
-                if ! hold_young_go_modules "$before" "$cutoff"; then
-                    print_error "go get of the held-back versions failed"
-                elif ! pin_sqlite_libc; then
-                    print_error "pinning modernc.org/libc to modernc.org/sqlite's version failed"
-                fi
-            else
-                print_error "go get -u ./... failed"
-            fi
-
-            if go mod tidy 2>&1; then
-                print_success "go mod tidy"
-            else
-                print_error "go mod tidy failed"
-            fi
-
-            popd > /dev/null 2>&1
+        if go mod tidy 2>&1; then
+            print_success "go mod tidy"
+        else
+            print_error "go mod tidy failed"
         fi
+
+        popd > /dev/null 2>&1
     done
 
     # -------------------------------------------------------------------------

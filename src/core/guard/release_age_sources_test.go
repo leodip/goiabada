@@ -62,6 +62,56 @@ func TestSettledGoVersion_ACandidateWithoutATimeIsPassedOver(t *testing.T) {
 	assert.Equal(t, "v5.11.2", out)
 }
 
+// goModule writes gomod as the go.mod of a new directory, which it returns.
+func goModule(t *testing.T, gomod string) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o600))
+	return dir
+}
+
+const (
+	// usesCore is a module that builds against the repository's copy of core, after go get dropped
+	// its requirement on it.
+	usesCore = "module example.test/app\n\ngo 1.21\n\nreplace github.com/leodip/goiabada/core => ../core\n"
+	// isCore is core's own go.mod, which replaces nothing.
+	isCore = "module github.com/leodip/goiabada/core\n\ngo 1.21\n"
+)
+
+// A module that requires itself cannot be listed, and deps once wrote that requirement into core:
+// the listing failed unseen, nothing was held back, and core took a release at any age, which the
+// modules that build against core then selected too.
+func TestHoldYoungGoModules_AModuleThatCannotBeListedFails(t *testing.T) {
+	dir := goModule(t, isCore+"\nrequire github.com/leodip/goiabada/core v0.0.0\n")
+	out := versionManager(t, `cd "$1" && GOPROXY=off GOFLAGS=-mod=readonly hold_young_go_modules /dev/null "$2"; echo "status=$?"`,
+		dir, "2026-11-01T00:00:00Z")
+	assert.Equal(t, "status=1", out)
+}
+
+// With nothing upgraded there is nothing to hold back, and that is a success.
+func TestHoldYoungGoModules_AModuleWithNoRequirementsHoldsNothing(t *testing.T) {
+	dir := goModule(t, isCore)
+	out := versionManager(t, `cd "$1" && GOPROXY=off GOFLAGS=-mod=readonly hold_young_go_modules /dev/null "$2"; echo "status=$?"`,
+		dir, "2026-11-01T00:00:00Z")
+	assert.Equal(t, "status=0", out)
+}
+
+func TestKeepCoreRequirement_AModuleThatReplacesCoreRequiresItAgain(t *testing.T) {
+	dir := goModule(t, usesCore)
+	versionManager(t, `cd "$1" && keep_core_requirement`, dir)
+	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	require.NoError(t, err)
+	assert.Contains(t, string(gomod), "require github.com/leodip/goiabada/core v0.0.0\n")
+}
+
+func TestKeepCoreRequirement_CoreIsLeftAlone(t *testing.T) {
+	dir := goModule(t, isCore)
+	versionManager(t, `cd "$1" && keep_core_requirement`, dir)
+	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	require.NoError(t, err)
+	assert.Equal(t, isCore, string(gomod))
+}
+
 // nodeIndex is nodejs.org's index.json cut to what node_settled_lts reads, newest first: a Current
 // release, which carries false for lts, an LTS one dated 2026-10-28, an older LTS one, and a
 // prerelease.
