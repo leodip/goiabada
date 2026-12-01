@@ -120,23 +120,28 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 	assert.Contains(t, string(script), "disabled", "the script disables the field it hides, so it is not posted")
 }
 
-// A refusal is drawn at the top of the form and marks the field it is about.
+// A refusal about a field is drawn under that field, marking and focusing it; a form-level refusal
+// stays in #delete-error at the top and focuses #password (#845 decision 10).
 func TestRender_AccountDelete_ARefusalMarksItsField(t *testing.T) {
 	for _, field := range []string{"password", "otp", "recoveryCode"} {
 		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": field == "recoveryCode",
 			"error": "That isn't right.", "errorField": field})
 
-		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="delete-error">`)
-		assert.Contains(t, out, "That isn't right.")
-		invalid := regexp.MustCompile(`<input [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true" aria-describedby="delete-error"`).FindAllStringSubmatch(out, -1)
-		require.Len(t, invalid, 1, "exactly one field is marked for %s", field)
+		assert.NotContains(t, out, `id="delete-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Contains(t, out, `<p class="field-error" id="`+field+`-error">That isn't right.</p>`)
+		invalid := regexp.MustCompile(`<input [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true" aria-describedby="`+field+`-error" autofocus`).FindAllStringSubmatch(out, -1)
+		require.Len(t, invalid, 1, "exactly one field is marked and focused for %s", field)
 		assert.Equal(t, field, invalid[0][1])
 	}
 
 	formLevel := renderDeletePage(t, map[string]interface{}{"otpEnabled": false, "useRecoveryCode": false,
 		"error": "You're the last administrator.", "errorField": ""})
+	assert.Contains(t, formLevel, `<div class="notice notice-danger" role="alert" id="delete-error">`)
 	assert.Contains(t, formLevel, "You're the last administrator.")
+	assert.NotContains(t, formLevel, `class="field-error"`)
 	assert.NotContains(t, formLevel, `aria-invalid="true"`)
+	assert.Contains(t, inputRe("password").FindString(formLevel), `autofocus`)
 }
 
 // /account/deleted, on the layout without a menu, in decision 9's words.

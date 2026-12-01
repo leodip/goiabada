@@ -1,6 +1,6 @@
 // The user's recovery codes: the set of ten that comes with every new authenticator, each of which
 // signs in once in place of an authenticator code, through "Use a recovery code instead".
-import { cancelDialog, confirmDialog } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { enterRecoveryCode, recoveryCodeRefused, signInToConsole, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -109,8 +109,7 @@ test("the count, and a new set behind the password and a confirmation, after whi
   await section.getByLabel("Password", { exact: true }).fill("not-the-password");
   await section.getByRole("button", { name: "Get new recovery codes" }).click();
   await confirmDialog(page, "Get new recovery codes?");
-  await expect(page.locator("#recovery-codes-error")).toHaveText("That password isn't right. Try again.");
-  await expect(page.locator("#recovery-codes-password")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "recovery-codes-password", "That password isn't right. Try again.");
   await expect(page.getByText("9 of your 10 recovery codes are unused.")).toBeVisible();
 
   // With the password, the page shows the ten new codes once, and all ten are unused.

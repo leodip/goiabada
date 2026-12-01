@@ -291,15 +291,16 @@ func TestRender_AccountOTP_TheRecoveryCodesSection(t *testing.T) {
 	assert.Contains(t, out, `data-confirm-dialog="confirmRecoveryCodes"`)
 	assert.Contains(t, out, `data-confirm-always="Your current recovery codes stop working as soon as you get new ones, including any you saved or printed."`)
 	assert.Contains(t, out, `id="confirmRecoveryCodes_modalDialog"`)
-	assert.NotContains(t, out, `id="recovery-codes-error"`)
+	assert.NotContains(t, out, `id="recovery-codes-password-error"`)
 
 	refused := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
 		"otpEnabled":             true,
 		"recoveryCodesRemaining": 4,
 		"recoveryCodesError":     "That password isn't right. Try again.",
 	}, "en", true)
-	assert.Contains(t, refused, `id="recovery-codes-error"`)
-	assert.Contains(t, refused, `id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off" aria-invalid="true" aria-describedby="recovery-codes-error" autofocus`)
+	assert.NotContains(t, refused, `notice-danger`)
+	assert.Contains(t, refused, `<p class="field-error" id="recovery-codes-password-error">That password isn&#39;t right. Try again.</p>`)
+	assert.Contains(t, refused, `id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off" aria-invalid="true" aria-describedby="recovery-codes-password-error" autofocus`)
 	assert.NotContains(t, refused, `id="otp-error"`, "the disable form was not the one refused")
 
 	disabled := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{"otpEnabled": false}, "en", true)

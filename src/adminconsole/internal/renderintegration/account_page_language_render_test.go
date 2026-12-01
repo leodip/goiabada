@@ -184,8 +184,8 @@ func TestRender_AccountProfile_ThePageLanguageSelect(t *testing.T) {
 		`ou o seu navegador pede e, nos e-mails, o seu idioma e região.</p>`)
 }
 
-// A page language the auth server refuses marks the select, which names the notice beside its hint;
-// the choice is drawn again as Automatic, the refused value naming no option.
+// A page language the auth server refuses marks the select, which names its field-error beside its
+// hint, with no top notice; the choice is drawn again as Automatic, the refused value naming no option.
 func TestRender_AccountProfile_ARefusedPageLanguageIsTheFieldMarked(t *testing.T) {
 	profiles := &storedProfileAPI{refusal: &apiclient.APIError{Code: i18n.ErrCodeProfilePageLanguageInvalid,
 		Message: "Escolha um idioma da lista.", StatusCode: http.StatusBadRequest}}
@@ -197,8 +197,9 @@ func TestRender_AccountProfile_ARefusedPageLanguageIsTheFieldMarked(t *testing.T
 	m := pageLanguageSelectRe.FindStringSubmatch(out)
 	require.NotNil(t, m, "the Page language select is drawn")
 	assert.Contains(t, m[1], `aria-invalid="true"`)
-	assert.Contains(t, m[1], `aria-describedby="profile-error pageLanguageHint"`)
+	assert.Contains(t, m[1], `aria-describedby="pageLanguage-error pageLanguageHint"`)
 	assert.Contains(t, m[2], `<option value="" selected>Automático</option>`)
-	assert.Contains(t, out, "Escolha um idioma da lista.")
+	assert.Contains(t, out, `<p class="field-error" id="pageLanguage-error">Escolha um idioma da lista.</p>`)
+	assert.NotContains(t, out, `id="profile-error"`)
 	assert.NotContains(t, inputRe("username").FindString(out), "aria-invalid")
 }

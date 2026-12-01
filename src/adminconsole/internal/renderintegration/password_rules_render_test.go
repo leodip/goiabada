@@ -129,8 +129,9 @@ func describedBy(t *testing.T, out, id string) string {
 
 func TestRender_PasswordPages_ShowTheNistHintUnderTheField(t *testing.T) {
 	hint := `<p class="field-hint" id="password-rules">` + html.EscapeString(nistPasswordHint) + `</p>`
-	// Refused user forms draw the field's error directly under the input row, before the rules (#845).
+	// Refused password forms draw the field's error directly under the input row, before the rules (#845).
 	fieldErrorBeforeHint := map[string]string{
+		"change password refused":    `<p class="field-error" id="newPassword-error">Choose another.</p>\s*`,
 		"new user refused":           `<p class="field-error" id="password-error">Choose another.</p>\s*`,
 		"authentication tab refused": `<p class="field-error" id="newPassword-error">Choose another.</p>\s*`,
 	}
@@ -151,9 +152,9 @@ func TestRender_PasswordPages_ShowTheNistHintUnderTheField(t *testing.T) {
 }
 
 // A refused draw marks the field invalid and names its error first, then the hint.
-func TestRender_PasswordPages_ARefusalNamesTheNoticeBesideTheHint(t *testing.T) {
+func TestRender_PasswordPages_ARefusalNamesTheErrorBesideTheHint(t *testing.T) {
 	errors := map[string]string{
-		"change password refused":    "password-error",
+		"change password refused":    "newPassword-error",
 		"new user refused":           "password-error",
 		"authentication tab refused": "newPassword-error",
 	}

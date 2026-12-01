@@ -37,35 +37,18 @@ func TestTemplates_NewTabLinksSaySo(t *testing.T) {
 	guard.AssertTemplatesNewTabLinksSaySo(t, templateFS, "template")
 }
 
-// pendingFieldErrorTemplates lists the console templates not yet converted to the field-error
-// pattern (#845): the 45 forms still drawing a field's refusal in a top notice and the six pickers
-// still drawing a script's message after their help (decision 4). Each entry must still break a
-// field-error rule, so the list shrinks with each slice until it is removed.
-var pendingFieldErrorTemplates = []string{
-	"account_address.html",
-	"account_change_password.html",
-	"account_delete.html",
-	"account_email.html",
-	"account_email_verification.html",
-	"account_otp.html",
-	"account_phone.html",
-	"account_profile.html",
-}
-
 // TestTemplates_AreWellFormed holds this server's pages to well-formed HTML and to the
 // accessibility rules a template can be held to unrendered, through
 // core/guard.AssertWellFormedTemplates, which carries each rule and its reasoning (#617). Each page
 // is read as served, in the layouts the handlers under ../internal render it in.
 // Its direction rules read what is monospace from the served main.css (#936), and its field-error
-// rules hold every converted console template (#845 decision 8).
+// rules hold every console template (#845 decision 8).
 func TestTemplates_AreWellFormed(t *testing.T) {
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css, &guard.FieldErrorRules{
-		Pending: pendingFieldErrorTemplates,
-	})
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css, true)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the

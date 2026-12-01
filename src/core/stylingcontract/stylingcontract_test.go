@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The contract's three lists are the sizes #816 decision 7 published: 28 variables, 44 data-page
-// values (23 on the auth server, 14 Account pages and 7 console cards) and 45 hook classes, with
-// no entry twice.
+// The contract's three lists are the sizes #816 decision 7 and #845 decision 7 publish: 28
+// variables, 44 data-page values (23 on the auth server, 14 Account pages and 7 console cards) and
+// 46 hook classes, with no entry twice.
 func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 	assert.Len(t, Variables(), 28)
 	assert.Len(t, distinct(Variables()), 28, "a variable is listed twice")
@@ -34,8 +34,8 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 			assert.NotEmptyf(t, c.Servers, "%s is promised on no server", c.Name)
 		}
 	}
-	assert.Len(t, classes, 45)
-	assert.Len(t, distinct(classes), 45, "a hook class is listed twice")
+	assert.Len(t, classes, 46)
+	assert.Len(t, distinct(classes), 46, "a hook class is listed twice")
 }
 
 // The 23 color tokens, the two radii, the font family and the two shadows; neither --radius-box
@@ -69,6 +69,8 @@ func TestStylingContract_ClassesOnAServerAreThosePromisedThere(t *testing.T) {
 	assert.NotContains(t, console, "auth-client")
 	assert.Contains(t, console, "app-shell")
 	assert.NotContains(t, auth, "app-shell")
+	assert.Contains(t, console, "field-error")
+	assert.NotContains(t, auth, "field-error")
 	assert.Contains(t, auth, "button")
 	assert.Contains(t, console, "button")
 }

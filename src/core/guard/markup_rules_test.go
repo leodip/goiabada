@@ -660,12 +660,12 @@ func TestWellFormedTemplates_ConditionsFollowIntoNamedTemplatesCalledWithThePage
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, goodFS, "template", handlerSource("reordered.html"), []byte(monospaceSheet), &FieldErrorRules{})
+		assertWellFormedTemplates(r, goodFS, "template", handlerSource("reordered.html"), []byte(monospaceSheet), true)
 	})
 	assert.False(t, report.Failed(), "named templates called with the page's data should pass: %s", report.Text())
 
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, badFS, "template", handlerSource("other_data.html"), []byte(monospaceSheet), &FieldErrorRules{})
+		assertWellFormedTemplates(r, badFS, "template", handlerSource("other_data.html"), []byte(monospaceSheet), true)
 	})
 	require.True(t, report.Failed(), "a named template called with other data must be refused")
 	assert.Contains(t, report.Text(), `aria-describedby names id "p-error", which is not declared wherever the reference renders`)
@@ -798,7 +798,7 @@ func TestWellFormedTemplates_AMonospaceSelectorTheGuardCannotReadIsReported(t *t
 
 	report := Run(func(r Reporter) {
 		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"),
-			[]byte(monospaceSheet+".key:hover { font-family: var(--font-mono); }"), nil)
+			[]byte(monospaceSheet+".key:hover { font-family: var(--font-mono); }"), false)
 	})
 
 	require.True(t, report.Failed(), "a monospace rule the guard cannot read passed")
@@ -813,13 +813,13 @@ func TestWellFormedTemplates_AStylesheetDrawingNothingInMonospaceIsFatal(t *test
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: var(--font-sans); }`), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: var(--font-sans); }`), false)
 	})
 	require.True(t, report.Stopped, "a stylesheet drawing nothing in a monospace font leaves the rule checking nothing")
 	assert.Contains(t, report.Fatal, "main.css draws nothing in a monospace font")
 
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: monospace;`), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(`.a { font-family: monospace;`), false)
 	})
 	require.True(t, report.Stopped, "a stylesheet the guard cannot read must be fatal")
 	assert.Contains(t, report.Fatal, "reading main.css for what it draws in a monospace font")
@@ -842,7 +842,7 @@ func TestWellFormedTemplates_TheGuardFailsOnATreeThatBreaksARule(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), false)
 	})
 
 	require.True(t, report.Failed(), "an unlabelled control passed the guard")
@@ -857,17 +857,15 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 	}
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlerSource("page.html"), []byte(monospaceSheet), false)
 	})
 
 	assert.False(t, report.Failed(), "a clean tree failed the guard: %s", report.Text())
 }
 
 // The auth server's cards keep their top notice and stay outside the field-error rules by passing
-// nil; enabling FieldErrorRules holds the same markup to them. Pending lists templates not yet
-// converted, and fails if a listed entry does not exist, is listed twice, or breaks no field-error
-// rule.
-func TestWellFormedTemplates_FieldErrorRulesScopeAndPendingList(t *testing.T) {
+// false; enabling fieldErrors holds every template in the tree to them.
+func TestWellFormedTemplates_FieldErrorRulesScope(t *testing.T) {
 	authCard := `{{define "title"}}Sign in{{end}}` +
 		`{{define "body"}}<main><h1>Sign in</h1><form>` +
 		`{{if .error}}<div class="notice notice-danger" role="alert" id="pwd-error"><p>{{.error}}</p></div>{{end}}` +
@@ -885,44 +883,29 @@ func TestWellFormedTemplates_FieldErrorRulesScopeAndPendingList(t *testing.T) {
 	handlers := handlerSource("card.html", "clean.html")
 
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), nil)
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), false)
 	})
 	assert.False(t, report.Failed(), "the auth server's card should pass when field-error rules are off: %s", report.Text())
 
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{})
+		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), true)
 	})
 	require.True(t, report.Failed(), "a console template on the old notice pattern must fail when field-error rules are on")
 	assert.Contains(t, report.Text(), `template/card.html: line 1: <input> is described by refusal notice "pwd-error"`)
 	assert.NotContains(t, report.Text(), "template/clean.html")
-
-	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{Pending: []string{"card.html"}})
-	})
-	assert.False(t, report.Failed(), "a pending template still on the old pattern should pass while listed: %s", report.Text())
-
-	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, fsys, "template", handlers, []byte(monospaceSheet), &FieldErrorRules{
-			Pending: []string{"card.html", "card.html", "clean.html", "gone.html"},
-		})
-	})
-	require.True(t, report.Failed(), "duplicate, already-clean and missing pending entries must fail")
-	assert.Contains(t, report.Text(), "template/card.html: listed twice as pending field-error conversion")
-	assert.Contains(t, report.Text(), "template/clean.html: listed as pending field-error conversion, and breaks no field-error rule; remove it from the list")
-	assert.Contains(t, report.Text(), "template/gone.html: listed as pending field-error conversion, and no such template exists; remove it from the list")
 }
 
 func TestWellFormedTemplates_AWalkThatReachesNothingIsFatal(t *testing.T) {
 	empty := fstest.MapFS{"template/readme.txt": {Data: []byte("no pages here")}}
 	report := Run(func(r Reporter) {
-		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), []byte(monospaceSheet), nil)
+		assertWellFormedTemplates(r, empty, "template", handlerSource("page.html"), []byte(monospaceSheet), false)
 	})
 	require.True(t, report.Stopped, "an empty walk must be fatal rather than a pass")
 	assert.Contains(t, report.Fatal, "walked no .html files under template")
 
 	unserved := fstest.MapFS{"template/emails/a.html": {Data: []byte(`<p>x</p>`)}}
 	report = Run(func(r Reporter) {
-		assertWellFormedTemplates(r, unserved, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, []byte(monospaceSheet), nil)
+		assertWellFormedTemplates(r, unserved, "template", fstest.MapFS{"x.go": {Data: []byte("package x\n")}}, []byte(monospaceSheet), false)
 	})
 	require.True(t, report.Stopped, "handlers naming no page leave every page unread as served, and must be fatal")
 	assert.Contains(t, report.Fatal, "found no RenderTemplate call naming a layout and a page")

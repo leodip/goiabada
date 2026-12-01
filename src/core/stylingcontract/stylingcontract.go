@@ -122,6 +122,7 @@ var classGroups = []classGroup{
 		{"panel", bothServers}, {"button", bothServers}, {"button-primary", bothServers},
 		{"button-danger", adminConsole}, {"button-quiet", adminConsole},
 		{"field", bothServers}, {"field-label", bothServers}, {"field-hint", bothServers},
+		{"field-error", adminConsole},
 		{"control", bothServers}, {"input-row", bothServers},
 		{"notice", bothServers}, {"notice-danger", bothServers}, {"notice-positive", adminConsole},
 		{"notice-caution", bothServers}, {"notice-note", authServer},

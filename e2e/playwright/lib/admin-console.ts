@@ -62,9 +62,8 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// A refusal a form is drawn again with: the message in the form's notice (#<noticeId>), and the field
-// it is about marked invalid and focused. A form whose refusal leaves every password to be typed again
-// focuses the first password field instead, so its caller says focused: false.
+// A refusal an auth server card is drawn again with: the message in the card's top notice
+// (#<noticeId>), and the field it is about marked invalid and focused.
 export async function expectRefusal(
   page: Page,
   noticeId: string,

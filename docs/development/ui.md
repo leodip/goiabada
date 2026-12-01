@@ -216,7 +216,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   so a crop needs neither a pointer nor a drag.
 - **Styling contract**: what CSS written for the pages can rely on from release to release (#816),
   published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
-  lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 45 hook classes,
+  lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,
   each promised on the server whose pages draw it. Every auth server page and every console
   end-user page (the Account pages, and the cards: home, the error pages and sign-out) defines `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever
   state it is drawn in, a console one beginning `account-` or `console-`. The renderers read it
@@ -622,7 +622,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   refusal about one member of a list item carries the admin API's `error_field` (see the
   conventions guide), which `render.ErrorPointer` reads into reference tokens and the handler maps
   to the input's id, such as `footerLinks-1-url`.
-  `core/guard.AssertWellFormedTemplates` holds console templates (through `FieldErrorRules`, leaving
+  `core/guard.AssertWellFormedTemplates` holds every console template (with `fieldErrors` enabled, leaving
   the auth server's cards and inert `aria-hidden="true"` illustrations such as the brand preview
   outside them; see the [guards guide](guards.md#template-markup-guard)) to three rules (#845
   decision 8): no interactive control or group is described by a `notice-danger` that can render

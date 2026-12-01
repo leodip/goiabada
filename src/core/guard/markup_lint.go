@@ -72,9 +72,9 @@ import (
 //     text only inside elements that do, as a cell holding its value in a <bdi dir="ltr"> stays
 //     aligned with the page. A monospace selector the guard cannot read is reported.
 //
-// Field errors (#845 decisions 8, 11, 12 and 15), when fieldErrors is non-nil (console templates;
-// the auth server's cards pass nil, and inert aria-hidden illustrations such as the brand preview
-// stay outside them):
+// Field errors (#845 decisions 8, 11, 12 and 15), when fieldErrors is true (every console
+// template; the auth server's cards pass false, and inert aria-hidden illustrations such as the
+// brand preview stay outside them):
 //   - no control or group is described by a refusal's notice (notice-danger); a caution about
 //     stored data (notice-caution) may describe one;
 //   - nothing is marked aria-invalid="true" without a visible field-error (or, for a stored-data
@@ -84,7 +84,7 @@ import (
 //     group with nothing marked invalid;
 //   - no field-hint sitting under a control (or under a group's controls) comes before its
 //     field-error; help above a control and instructions shared by several fields are allowed.
-func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte, fieldErrors *FieldErrorRules) {
+func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, css []byte, fieldErrors bool) {
 	t.Helper()
 
 	assertWellFormedTemplates(t, fsys, root, os.DirFS(handlers), css, fieldErrors)
@@ -92,7 +92,7 @@ func AssertWellFormedTemplates(t *testing.T, fsys fs.FS, root, handlers string, 
 
 // assertWellFormedTemplates is the reporting half, failing through a Reporter so a rule test can
 // drive it against fixture trees. See Reporter in guard.go.
-func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte, fieldErrors *FieldErrorRules) {
+func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte, fieldErrors bool) {
 	r.Helper()
 
 	mono, unread, err := monospaceOf(css)
@@ -131,41 +131,12 @@ func assertWellFormedTemplates(r Reporter, fsys fs.FS, root string, handlers fs.
 
 	set := newTemplateSet(root, files, bindings)
 	set.monospace = mono
-	var pendingOrder []string
-	if fieldErrors != nil {
-		set.fieldErrors = true
-		set.pending = map[string]bool{}
-		set.pendingBroken = map[string]bool{}
-		for _, entry := range fieldErrors.Pending {
-			if set.pending[entry] {
-				r.Errorf("%s: listed twice as pending field-error conversion", fullTemplatePath(root, entry))
-				continue
-			}
-			set.pending[entry] = true
-			pendingOrder = append(pendingOrder, entry)
-		}
-	}
+	set.fieldErrors = fieldErrors
 	for _, path := range set.order {
 		for _, f := range set.problems(path) {
 			r.Errorf("%s: %s", f.path, f.detail)
 		}
 	}
-	for _, entry := range pendingOrder {
-		full := fullTemplatePath(root, entry)
-		switch {
-		case set.files[full] == nil:
-			r.Errorf("%s: listed as pending field-error conversion, and no such template exists; remove it from the list", full)
-		case !set.pendingBroken[entry]:
-			r.Errorf("%s: listed as pending field-error conversion, and breaks no field-error rule; remove it from the list", full)
-		}
-	}
-}
-
-func fullTemplatePath(root, rel string) string {
-	if root == "" {
-		return rel
-	}
-	return root + "/" + rel
 }
 
 // renderMethods are the renderer's two methods and where each takes its layout; the page follows.
@@ -393,12 +364,8 @@ type templateSet struct {
 	bindings map[string][]string
 	// monospace is what the stylesheet draws in a monospace font, which the direction rules read.
 	monospace monospace
-	// fieldErrors enables the console's three field-error rules (#845 decision 8); pending names
-	// page paths under root still exempted from them, and pendingBroken records each one that
-	// still breaks a field-error rule.
-	fieldErrors   bool
-	pending       map[string]bool
-	pendingBroken map[string]bool
+	// fieldErrors enables the console's three field-error rules (#845 decision 8).
+	fieldErrors bool
 }
 
 func newTemplateSet(root string, contents map[string]string, bindings map[string][]string) *templateSet {

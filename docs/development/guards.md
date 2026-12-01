@@ -96,9 +96,9 @@ reassigned between them) on the same data — including inside a named template 
 `$`, while refusing a reference in one called with other data (#932) — as one branch, and reads
 conflicting tests on one field (such as `not .errorField`, `eq .errorField ""` and
 `eq .errorField "email"`) as mutually exclusive, so a field can name a message drawn under the
-same test and a notice and a field's message sharing an id in exclusive branches do not collide. When a caller passes a non-nil
-`FieldErrorRules` (the admin console does; the auth server's cards pass `nil` and stay outside
-them), three rules hold console templates, leaving inert `aria-hidden="true"` illustrations such
+same test and a notice and a field's message sharing an id in exclusive branches do not collide. When a caller enables
+`fieldErrors` (the admin console passes `true`; the auth server's cards pass `false` and stay outside
+them), three rules hold every console template, leaving inert `aria-hidden="true"` illustrations such
 as the brand preview outside them (#845 decisions 8, 11, 12 and 15): no interactive control or
 group (`<fieldset>`, `role="group"`, `role="radiogroup"`) is described by a `notice-danger` that
 can render with it (a `notice-caution` about stored data may describe one); nothing is marked
@@ -109,12 +109,10 @@ unconditionally visible `field-error` has an id named by some control or group's
 in the same branch, which checks an upload slot's group with nothing marked invalid; and no
 `field-hint` drawn under a control (or under a group's controls before the message) comes before
 its `field-error`, while help above a control and shared instructions before several fields are
-allowed. Templates listed in `FieldErrorRules.Pending` are exempted from those three rules while
-the forms convert; each entry must name an existing template that still breaks a field-error rule,
-so the list only shrinks.
+allowed.
 
 Its rule tests cover a template refused for each rule, one admitted, the stylesheet read for what
-it draws in a monospace font, the field-error rules' scope and pending list, and the walks that
+it draws in a monospace font, the field-error rules' scope, and the walks that
 reach nothing.
 
 ## Physical-side guard

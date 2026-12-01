@@ -1,6 +1,6 @@
 // The user's own profile, email, phone and address pages, which the administrator sees the same way.
 import type { Locator } from "@playwright/test";
-import { expectRefusal, userUrl } from "../../../lib/admin-console";
+import { expectFieldRefusal, userUrl } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
@@ -19,7 +19,7 @@ test("the user edits their own profile, and the administrator sees it", async ({
   // Refused like on the admin's page.
   await own.page.locator("#givenName").fill("K4therine");
   await save.click();
-  await expectRefusal(own.page, "profile-error", "givenName", "Please enter a valid given name.");
+  await expectFieldRefusal(own.page, "givenName", "Please enter a valid given name.");
   await own.context.close();
 
   await page.goto(userUrl(user.id, "profile"));
@@ -38,7 +38,7 @@ test("the user's refused date of birth is kept as typed, and their stored one st
 
   await dateOfBirth.fill("17/05/1991");
   await save.click();
-  await expectRefusal(own.page, "profile-error", "dateOfBirth", "The date of birth is invalid. Please use the format YYYY-MM-DD.");
+  await expectFieldRefusal(own.page, "dateOfBirth", "The date of birth is invalid. Please use the format YYYY-MM-DD.");
   await expect(dateOfBirth).toHaveValue("17/05/1991");
   await own.page.goto(`${env.adminUrl}/account/profile`);
   await expect(dateOfBirth).toHaveValue("1990-05-17");
@@ -125,14 +125,15 @@ test("the user changes their email with their password, which must be right and 
   };
 
   await submit(newEmail, `x${newEmail}`, user.password);
-  await expectRefusal(own.page, "email-error", "emailConfirmation", "The email addresses don't match.");
+  await expectFieldRefusal(own.page, "emailConfirmation", "The email addresses don't match.");
   await submit(newEmail, newEmail, "");
-  await expectRefusal(own.page, "email-error", "currentPassword", "Current password is required.");
+  await expectFieldRefusal(own.page, "currentPassword", "Current password is required.");
   await submit(newEmail, newEmail, "not-the-password");
-  await expectRefusal(own.page, "email-error", "currentPassword", "That password isn't right. Try again.");
+  await expectFieldRefusal(own.page, "currentPassword", "That password isn't right. Try again.");
   // Whether another account has the address is said only once the password is right.
   await submit(other.email, other.email, user.password);
-  await expectRefusal(own.page, "email-error", "email", "Apologies, but this email address is already registered.");
+  await expectFieldRefusal(own.page, "email", "Apologies, but this email address is already registered.");
+  await expect(own.page.locator("#email-error")).toHaveClass(/\bfield-error\b/);
   await submit(newEmail, newEmail, user.password);
   await expect(own.page.getByText("Email changed.", { exact: true })).toBeVisible();
 
@@ -148,9 +149,12 @@ test("the user changes their email with their password, which must be right and 
   // The sixth is refused with the right password and a free address, on the form, not the error page.
   const freeEmail = `${uniqueIdentifier("u")}@example.com`;
   await submit(freeEmail, freeEmail, user.password);
+  await expect(own.page.locator("#email-error")).toHaveCount(1);
+  await expect(own.page.locator("#email-error")).toHaveClass(/\bnotice-danger\b/);
   await expect(own.page.locator("#email-error")).toContainText(tooManyAttempts);
   await expect(own.page.locator("#email")).toHaveValue(freeEmail);
   await expect(currentPassword).toHaveValue("");
+  await expect(currentPassword).toBeFocused();
   await expect(own.page.getByRole("heading", { name: "Something went wrong" })).toHaveCount(0);
   await expect(own.page.getByRole("button", { name: "Change email" })).toBeVisible();
 
@@ -220,7 +224,7 @@ test("the user saves their phone, and the administrator sees it", async ({ page,
   // A refused number draws the page again, country list and all, with the refusal on it.
   await own.page.locator("#phoneNumber").fill("91x 345 678");
   await save.click();
-  await expectRefusal(own.page, "phone-error", "phoneNumber", "Please enter a valid number.");
+  await expectFieldRefusal(own.page, "phoneNumber", "Please enter a valid number.");
   await expect(countrySelect).toHaveValue(portugal);
   await expect(country).toHaveValue(/Portugal \(\+351\)/);
   await own.page.locator("#phoneNumber").fill("912 345 678");

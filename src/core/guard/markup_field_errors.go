@@ -7,16 +7,6 @@ import (
 	"strings"
 )
 
-// FieldErrorRules enables the console's three field-error rules (#845 decisions 8, 11, 12 and 15)
-// on AssertWellFormedTemplates. Pass nil when the server's forms stay on a top notice, as the auth
-// server's cards do.
-type FieldErrorRules struct {
-	// Pending names the page templates, as paths under root, not yet converted to the pattern.
-	// Each entry must name an existing template that still breaks a field-error rule, so the list
-	// only shrinks as forms convert.
-	Pending []string
-}
-
 // fieldErrorWalk collects the elements and references a page reading needs to hold the console's
 // three field-error rules:
 //
@@ -425,12 +415,6 @@ func (w *markupWalk) checkFieldErrors() {
 		}
 	}
 
-	if w.kind == pageReading && w.set.pending[w.set.rel(w.pageFile)] {
-		if len(findings) > 0 {
-			w.set.pendingBroken[w.set.rel(w.pageFile)] = true
-		}
-		return
-	}
 	w.found = append(w.found, findings...)
 }
 

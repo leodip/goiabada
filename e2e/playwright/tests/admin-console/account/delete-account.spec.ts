@@ -3,7 +3,7 @@
 // landing on /account/deleted, sending "Your account was deleted", and leaving nothing to sign in
 // with. A wrong password is refused on the form, with nothing deleted.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
-import { cancelDialog, confirmDialog } from "../../../lib/admin-console";
+import { cancelDialog, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { signInToConsole, turnOnTwoFactor, type ConsoleUser } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -76,8 +76,8 @@ test("a wrong password is refused on the form, with nothing deleted", async ({ b
   await own.page.getByLabel("Password", { exact: true }).fill("not-the-password");
   await deleteMyAccount(own.page);
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/delete`);
-  await expect(own.page.locator("#delete-error")).toHaveText("That password isn't right. Try again.");
-  await expect(own.page.locator("#password")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(own.page, "password", "That password isn't right. Try again.");
+  await expect(own.page.locator("#password")).toHaveValue("");
   await own.context.close();
 
   const again = await signInToConsole(browser, user);
@@ -142,8 +142,8 @@ test("with two-factor authentication on, a deletion with a recovery code instead
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.getByLabel("Recovery code").fill("0000-0000-0000-0000-0000-0000");
   await deleteMyAccount(page);
-  await expect(page.locator("#delete-error")).toHaveText("That recovery code isn't right, or it was already used.");
-  await expect(page.getByLabel("Recovery code")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "recoveryCode", "That recovery code isn't right, or it was already used.");
+  await expect(page.locator("#password")).toHaveValue("");
 
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.getByLabel("Recovery code").fill(recoveryCodes[0]);

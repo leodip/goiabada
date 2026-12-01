@@ -330,8 +330,7 @@ test("a wrong verification code is refused at its field", async ({ browser, requ
   await waitForMail(request, user.email);
   await own.page.locator("#verificationCode").fill("WRONG1");
   await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expect(own.page.locator("#verification-error")).toHaveText("That code isn't right, or it has expired. Send a new one if you need to.");
-  await expect(own.page.locator("#verificationCode")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(own.page, "verificationCode", "That code isn't right, or it has expired. Send a new one if you need to.");
   await expect(own.page.getByText("Email address verified.")).toHaveCount(0);
   await own.context.close();
 });

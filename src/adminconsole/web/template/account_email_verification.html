@@ -18,13 +18,15 @@
 <form class="panel" method="post" action="/account/email-verification" novalidate>
   <div class="panel-body stacked">
     {{/* A refusal is drawn whatever email's state: email switched off since the page was drawn is
-         refused with a sentence of its own, and the page had nothing else to show (#562). */}}
-    {{ if .error }}
+         refused with a sentence of its own, and the page had nothing else to show (#562). A refusal
+         about the verification code is drawn as a field-error directly under #verificationCode; a
+         refusal naming no field stays in #verification-error at the top (#845). */}}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="verification-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -57,7 +59,8 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="verificationCode">{{ T $.ctx "adminconsole.account.email_verification.field.code" }}</label>
-        <input class="control control-mono" id="verificationCode" type="text" dir="ltr" name="verificationCode" value="{{ .verificationCode }}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"{{ if .error }}{{ if eq .errorField "verificationCode" }} aria-invalid="true" aria-describedby="verification-error"{{ end }} autofocus{{ end }}>
+        <input class="control control-mono" id="verificationCode" type="text" dir="ltr" name="verificationCode" value="{{ .verificationCode }}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"{{ if .error }}{{ if eq .errorField "verificationCode" }} aria-invalid="true" aria-describedby="verificationCode-error"{{ end }} autofocus{{ end }}>
+        {{ if .error }}{{ if eq .errorField "verificationCode" }}<p class="field-error" id="verificationCode-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
     </div>
     {{ else if and .email (not .emailVerified) }}
