@@ -113,12 +113,16 @@ func Park(ctx context.Context, db Parking, endpoint Endpoint, form url.Values) (
 //
 // It is a one-winner claim. The row is read for endpoint, compared with the endpoint and the
 // handle's digest in Go, and then deleted by id, and only the call whose DELETE removed the row
-// returns what it held; a second consumer that read the row before the first deleted it finds
-// nothing to delete and reports false. Without that, two overlapping GETs of one link could both
-// run the endpoint.
+// returns what it held. Where a competing consumer waits depends on the engine: on SQL Server the
+// read takes the row with WITH (UPDLOCK, ROWLOCK) for the transaction, so losers wait at the read
+// and find nothing once the winner commits (#890); on MySQL and PostgreSQL both consumers may read
+// the row and the loser waits at the DELETE, finding nothing to remove and reporting false; on
+// SQLite the single connection queues transactions sequentially. Without that, two overlapping
+// GETs of one link could both run the endpoint.
 //
-// The read and the delete run in one RunInTransaction, so a deadlock victim's body is rerun from
-// the read and starts from what the database holds now.
+// The read and the delete run in one RunInTransaction, so SQL Server's read lock lasts through the
+// delete and any deadlock victim's body is rerun from the read, starting from what the database
+// holds now.
 func Consume(ctx context.Context, db Consuming, endpoint Endpoint, handle string) (url.Values, bool, error) {
 	if endpoint == "" {
 		return nil, false, errs.New("unable to consume a parked request without an endpoint")
