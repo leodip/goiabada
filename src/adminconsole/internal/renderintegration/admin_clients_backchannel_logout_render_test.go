@@ -327,15 +327,102 @@ func TestRender_AdminClientBackchannelLogout_SaysWhoSetsTheURI(t *testing.T) {
 	assert.False(t, hasAttr(uri, "readonly"), "the URI stays editable: %s", uri)
 }
 
-// A save drawn back from its redirect says it was saved.
+// A save drawn back from its redirect says it was saved in whichever state the tab then renders:
+// on the form, in the clearing state, or above the note when the client lost its sign-in flows
+// meanwhile, and reloading returns to the note alone (#793).
 func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
-	client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}
+	t.Run("form state shows saved notice", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}
 
-	out := renderBackchannelLogout(t, map[string]interface{}{"client": client, "savedSuccessfully": true})
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client, "savedSuccessfully": true})
 
-	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
-	assert.Contains(t, out, `Back-channel logout settings saved.`)
-	assert.NotContains(t, out, `Back-channel logout URI cleared.`)
+		assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
+		assert.Contains(t, out, `Back-channel logout settings saved.`)
+		assert.NotContains(t, out, `Back-channel logout URI cleared.`)
+	})
+
+	t.Run("note state shows saved notice above the note and reload returns to the note alone", func(t *testing.T) {
+		apiClient := &backchannelLogoutPostAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "a-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+		}
+		h := render.New(web.TemplateFS(), web.StaticFS())
+		sess := newRenderSessionStore(t)
+		postHandler := adminclienthandlers.HandleBackchannelLogoutPost(h, sess, apiClient, "https://console.example")
+		getHandler := adminclienthandlers.HandleBackchannelLogoutGet(h, sess, apiClient)
+
+		postReq := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{"backchannelLogoutUri": {""}}))
+		postReq = postReq.WithContext(i18n.WithLocale(postReq.Context(), true, "en"))
+		postRec := httptest.NewRecorder()
+		postHandler.ServeHTTP(postRec, postReq)
+		require.Equal(t, http.StatusFound, postRec.Code)
+		assert.Empty(t, apiClient.client.BackchannelLogoutURI)
+
+		getTab := func(cookies []*http.Cookie) (string, []*http.Cookie) {
+			t.Helper()
+			req := handlertest.Request(http.MethodGet, "/admin/clients/7/backchannel-logout",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
+			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+			for _, c := range cookies {
+				req.AddCookie(c)
+			}
+			rec := httptest.NewRecorder()
+			getHandler.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			nextCookies := rec.Result().Cookies()
+			if len(nextCookies) == 0 {
+				nextCookies = cookies
+			}
+			return rec.Body.String(), nextCookies
+		}
+
+		firstOut, cookies := getTab(postRec.Result().Cookies())
+		savedIdx := strings.Index(firstOut, `Back-channel logout settings saved.`)
+		noteIdx := strings.Index(firstOut, `A back-channel logout URI is for the authorization code flow and the implicit flow.`)
+		require.NotEqual(t, -1, savedIdx, "the ordinary saved notice is shown")
+		require.NotEqual(t, -1, noteIdx, "the no-flow note is shown")
+		assert.Less(t, savedIdx, noteIdx, "the saved notice sits above the note")
+		assert.Equal(t, 1, strings.Count(firstOut, `<div class="notice notice-positive" role="status">`))
+		assert.NotContains(t, firstOut, `Back-channel logout URI cleared.`)
+		assert.NotContains(t, firstOut, `id="btnSave"`)
+		assert.NotContains(t, firstOut, `id="btnClearUri"`)
+
+		reloadOut, _ := getTab(cookies)
+		assert.NotContains(t, reloadOut, `Back-channel logout settings saved.`)
+		assert.NotContains(t, reloadOut, `Back-channel logout URI cleared.`)
+		assert.NotContains(t, reloadOut, `role="status"`)
+		assert.Contains(t, reloadOut, `A back-channel logout URI is for the authorization code flow and the implicit flow.`)
+		assert.NotContains(t, reloadOut, `id="btnSave"`)
+		assert.NotContains(t, reloadOut, `id="btnClearUri"`)
+	})
+
+	t.Run("clearing state shows saved notice above the caution notice", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{
+			ClientID:                  7,
+			ClientIdentifier:          "a-service",
+			CanClearBackchannelLogout: true,
+			BackchannelLogoutURI:      "https://app.example.com/bcl",
+		}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client, "savedSuccessfully": true})
+
+		body := pageBodyAfterNoscript(t, out)
+		savedIdx := strings.Index(body, `Back-channel logout settings saved.`)
+		cautionIdx := strings.Index(body, `notice notice-caution`)
+		require.NotEqual(t, -1, savedIdx, "the ordinary saved notice is shown")
+		require.NotEqual(t, -1, cautionIdx, "the clearing caution notice is shown")
+		assert.Less(t, savedIdx, cautionIdx, "the saved notice sits above the caution notice")
+		assert.Equal(t, 1, strings.Count(body, `<div class="notice notice-positive" role="status">`))
+		assert.NotContains(t, body, `Back-channel logout URI cleared.`)
+	})
 }
 
 // After a clearing, the tab says "Back-channel logout URI cleared." in whichever state it then
@@ -384,8 +471,19 @@ func (s *backchannelLogoutPostAPI) GetSettingsGeneral(context.Context, string) (
 	return &api.SettingsGeneralResponse{}, nil
 }
 
-func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(context.Context, string, int64, *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {
-	return nil, s.updateErr
+func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(_ context.Context, _ string, _ int64, req *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {
+	if s.updateErr != nil {
+		return nil, s.updateErr
+	}
+	if req != nil {
+		if req.BackchannelLogoutURI != nil {
+			s.client.BackchannelLogoutURI = *req.BackchannelLogoutURI
+		}
+		if req.BackchannelLogoutSessionRequired != nil {
+			s.client.BackchannelLogoutSessionRequired = *req.BackchannelLogoutSessionRequired
+		}
+	}
+	return s.client, nil
 }
 
 // postBackchannelLogoutRender runs the real Back-channel logout POST handler with the real renderer

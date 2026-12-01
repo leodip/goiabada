@@ -57,8 +57,9 @@ func resolveBackchannelLogoutURI(rawURI, stored string) (uri string, unchanged b
 // must also be valid RFC 3986 absolute-URI syntax (#712 decision 9): a save sending the stored URI
 // back verbatim skips the RFC 3986 check and keeps the value byte for byte, judged again against
 // the row read under the lock and against the value as sent before trimming (#712 decisions 9 and
-// 20). A URI is refused for a client with neither the authorization code nor the implicit flow, as
-// the sign-out redirect URIs are: such a client signs nobody in, so no session it is on can end.
+// 20). A non-empty URI is refused for a client with neither the authorization code nor the implicit
+// flow, including a stored URI sent back unchanged; turning both flows off leaves a stored URI in
+// place, and an empty URI can still clear it whatever the client's flows.
 //
 // Only an authserver:manage token sets a URI or changes the stored one, since an administrator's URI
 // reaches any address the auth server can (#784 decision 15); clearing it, or changing the flag

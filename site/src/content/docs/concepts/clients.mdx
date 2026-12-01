@@ -150,7 +150,7 @@ A client can also require the session identifier, `sid`, in every logout token i
 
 In the admin console, for a client with a sign-in flow, open its **Back-channel logout** tab, enter the URI, such as `https://app.example.com/backchannel-logout`, tick **Require the session identifier** if your app needs `sid`, then click **Save**. Empty the field and save to send nothing. For a client with neither flow that still has a URI, the tab shows the URI and a **Clear URI** button instead.
 
-Through the Admin API, set both with [`PUT /api/v1/admin/clients/{id}/backchannel-logout`](/reference/api/admin/operations/updateclientbackchannellogout/): `backchannelLogoutUri`, empty for none, and `backchannelLogoutSessionRequired`. Setting or changing the URI takes `authserver:manage`, because the auth server sends requests to whatever address it names, inside your network included. `authserver:manage-clients` can still clear it and change `backchannelLogoutSessionRequired`. Each save leaves an `updated_client_backchannel_logout` entry in the [audit log](/concepts/audit-log/).
+Through the Admin API, set both with [`PUT /api/v1/admin/clients/{id}/backchannel-logout`](/reference/api/admin/operations/updateclientbackchannellogout/): `backchannelLogoutUri`, empty for none, and `backchannelLogoutSessionRequired`. Setting or changing the URI takes `authserver:manage`, because the auth server sends requests to whatever address it names, inside your network included. On a client that isn't an [administrator client](/reference/api/administrators/), `authserver:manage-clients` can still clear it and change `backchannelLogoutSessionRequired`. Each save leaves an `updated_client_backchannel_logout` entry in the [audit log](/concepts/audit-log/).
 
 ## Web origins
 
