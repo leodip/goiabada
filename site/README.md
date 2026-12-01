@@ -108,7 +108,8 @@ and 304 for content-hashed files under `/_astro/` (stylesheet, script and `.webp
 Pagefind's hash-named index pieces (fragment, index chunk and metadata file), and `no-cache` with
 no `Expires` on every other answer (pages, fixed-address search files including a 304 revalidation
 of the search loader, the favicon, text files, 404s including missing paths under `/_astro/` and
-`/pagefind/`, and redirects). The 404 page's text is `src/content/docs/404.md`.
+`/pagefind/`, and redirects), and that the About page's photo is a content-hashed `.webp` under
+`/_astro/` with no unhashed images outside `/_astro/`. The 404 page's text is `src/content/docs/404.md`.
 
 ## The site in a browser
 

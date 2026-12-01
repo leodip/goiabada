@@ -180,6 +180,30 @@ for path in "$astro_css" "$astro_js" "$astro_webp" "$pf_fragment" "$pf_index" "$
 	expect "GET $path status" "$status" 200
 done
 
+# The About page's photo is built as a content-hashed .webp under /_astro/,
+# keeping its alternative text and served with the year-long immutable header.
+# Every image in the built site goes through Astro into /_astro/; only the
+# favicon stays at a fixed address.
+request /about/
+expect "GET /about/ status" "$status" 200
+expect "GET /about/ Content-Type" "$content_type" "text/html; charset=utf-8"
+about_img=$(grep -o '<img [^>]*alt="A block of goiabada, the Brazilian guava sweet"[^>]*>' "$tmp/body" | head -n 1 || true)
+[ -n "$about_img" ] || fail "GET /about/: missing photo with expected alt text"
+about_img_src=$(printf '%s\n' "$about_img" | sed -n 's/.*src="\([^"]*\)".*/\1/p')
+case "$about_img_src" in
+/_astro/*.webp)
+	request "$about_img_src"
+	expect "GET $about_img_src status" "$status" 200
+	expect "GET $about_img_src Content-Type" "$content_type" "image/webp"
+	;;
+*)
+	fail "GET /about/ photo src: got '$about_img_src', want '/_astro/*.webp'"
+	;;
+esac
+
+unhashed_images=$(docker exec "$container" sh -c 'cd /usr/share/nginx/html && find . -path ./_astro -prune -o -type f \( -name "*.png" -o -name "*.jpg" -o -name "*.jpeg" -o -name "*.gif" -o -name "*.webp" -o -name "*.svg" -o -name "*.avif" \) -print' | sort)
+expect "unhashed images outside /_astro/" "$unhashed_images" ""
+
 if [ -n "$astro_js" ]; then
 	request "$astro_js"
 	expect "GET $astro_js status" "$status" 200
