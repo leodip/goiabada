@@ -412,10 +412,18 @@ func TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner(t *testing.T)
 
 	first, err := database.BeginTransaction(context.Background())
 	require.NoError(t, err, "opening the first consumer's transaction")
-	defer func() { _ = database.RollbackTransaction(context.Background(), first) }()
-	second, err := other.BeginTransaction(context.Background())
+	var second *sql.Tx
+	defer func() {
+		// Release first before rolling back second: when a fatal assertion fires while second's
+		// query is blocked behind first, RollbackTransaction on second waits for that in-flight
+		// query, so rolling back second first would hang before first ever released its lock.
+		_ = database.RollbackTransaction(context.Background(), first)
+		if second != nil {
+			_ = other.RollbackTransaction(context.Background(), second)
+		}
+	}()
+	second, err = other.BeginTransaction(context.Background())
 	require.NoError(t, err, "opening the second consumer's transaction")
-	defer func() { _ = other.RollbackTransaction(context.Background(), second) }()
 
 	readByFirst, err := database.GetParkedRequestByEndpointAndHandleHash(context.Background(), first, pr.Endpoint, pr.HandleHash, now)
 	require.NoError(t, err)
@@ -488,7 +496,7 @@ func TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner(t *testing.T)
 // countingParkedRequestConsuming wraps a data.Database at the parkedrequest.Consuming seam and
 // counts how many times RunInTransaction invokes its body for one Consume call. Each call gets its
 // own wrapper, so a deadlock rerun that resolved (err == nil, attempts > 1) stays separate from a
-// call that lost all three attempts (err != nil).
+// failed call (err != nil).
 type countingParkedRequestConsuming struct {
 	data.Database
 	attempts atomic.Int64
@@ -594,10 +602,10 @@ func runConcurrentParkedRequestConsumers(t *testing.T, db data.Database) {
 			}
 
 			assert.Zero(t, failedCalls,
-				"no consumer may fail (calls that lost all attempts=%d, reruns that resolved=%d, first error=%v)",
+				"no consumer may fail (failed calls=%d, reruns that resolved=%d, first error=%v)",
 				failedCalls, resolvedReruns, firstErr)
 			assert.Zero(t, resolvedReruns,
-				"no consumer's transaction body may rerun (reruns that resolved=%d, calls that lost all attempts=%d)",
+				"no consumer's transaction body may rerun (reruns that resolved=%d, failed calls=%d)",
 				resolvedReruns, failedCalls)
 		})
 	}
