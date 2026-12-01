@@ -282,6 +282,15 @@ migrated database against the file for the engine it is running on. A migration 
 more step: `cd src/authserver && go run ./cmd/schemadump` inside the dev container, which
 regenerates all four files at once, and commit them. Skip it and CI goes red on every database job.
 
+## Index names
+
+A new index over one column is named `idx_<table>_<column>` on every engine. Existing indexes
+keep their names, such as `idx_email` and `idx_state`. MySQL's initial schema declares an inline
+`fk_*` key for each foreign key, since InnoDB requires an index over a foreign key's columns. A
+migration that adds that index on the other three engines renames MySQL's key to the same `idx_`
+name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as `000044` and
+`000098` do. The migration then lands on all four engines and carries no `-- parity:` line.
+
 ## Migration source rules
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
@@ -291,4 +300,6 @@ MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` a
 `NULL` or `NOT NULL` on every `ALTER COLUMN`, and each `schema.golden`'s recorded version. A
 migration landing on fewer than four engines therefore owes a `-- parity: <engines> only. <why>`
 line in every up.sql carrying it, and a `.down.sql` with no statement in it owes `-- Migration
-NNNNNN down: intentional no-op.`
+NNNNNN down: intentional no-op.` A migration that SQLite carries also extends the version chain
+spelled out in `TestMigrateTo_StepsDownUnderALoweredFloor`
+(`src/authserver/cmd/goiabada-authserver/migrate_test.go`).
