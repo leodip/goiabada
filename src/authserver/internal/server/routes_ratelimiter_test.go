@@ -692,7 +692,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
 		// Past the password the change says whether an address is taken, so every request
-		// counts, not only a wrong password. A blank password is refused before it is checked
+		// counts, not only a wrong password. An empty password is refused before it is checked
 		// and spends nothing on the shared bucket, which keeps the case about this tier: the
 		// password route still reaches its handler once the email change's budget is gone.
 		server := newRoutesTestServer(t)
@@ -710,7 +710,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 
 	t.Run("the password, two-factor and recovery-code changes share one budget of every request", func(t *testing.T) {
 		// Each of the three sends the user a notice, so every request counts, on the three
-		// together (#724 decision 3). A blank password is refused before it is checked and
+		// together (#724 decision 3). An empty password is refused before it is checked and
 		// spends nothing on account_password, which keeps the case about this tier. Taking turns
 		// over the routes, then refusing each of them, is what says all three are wrapped and
 		// share the one counter: an unwrapped route would reach its handler, and a route given a

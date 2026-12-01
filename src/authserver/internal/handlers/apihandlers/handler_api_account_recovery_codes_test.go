@@ -137,13 +137,18 @@ func TestHandleAccountRecoveryCodesPost_ReplacesTheSetAndAnswersItOnce(t *testin
 	assert.Zero(t, credentials.failures, "a right password spends nothing")
 }
 
-// A wrong password is AUTHENTICATION_FAILED and spends the budget shared with the account's other
-// password checks; nothing is written or audited.
+// A wrong password is AUTHENTICATION_FAILED, spends the budget shared with the account's other
+// password checks, writes nothing, and audits auth_failed_pwd once with exactly user_id and
+// logged_in_user (#719).
 func TestHandleAccountRecoveryCodesPost_WrongPasswordIsRefusedAndCharged(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	user := recoveryCodesUser(t)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+		"user_id":        user.ID,
+		"logged_in_user": recoveryCodesSubject,
+	}).Return().Once()
 
 	credentials := &countingCredentials{}
 	rr := httptest.NewRecorder()
@@ -155,21 +160,121 @@ func TestHandleAccountRecoveryCodesPost_WrongPasswordIsRefusedAndCharged(t *test
 	assert.Equal(t, 1, credentials.failures, "a wrong password is a guess at it")
 }
 
-// A blank password compares nothing, so it is refused as wrong without spending the budget (#219).
-func TestHandleAccountRecoveryCodesPost_BlankPasswordIsRefusedUncharged(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	user := recoveryCodesUser(t)
-	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+// An empty or omitted password compares nothing, so it is refused as wrong without spending the
+// budget (#219, #719).
+func TestHandleAccountRecoveryCodesPost_EmptyPasswordIsRefusedUncharged(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body map[string]string
+	}{
+		{"absent", map[string]string{}},
+		{"empty", map[string]string{"password": ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			user := recoveryCodesUser(t)
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 
-	credentials := &countingCredentials{}
-	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-		ServeHTTP(rr, recoveryCodesPostRequest(t, "  "))
+			encoded, err := json.Marshal(tc.body)
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", bytes.NewReader(encoded))
+			req.Header.Set("Content-Type", "application/json")
+			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-	assert.Zero(t, credentials.failures)
+			credentials := &countingCredentials{}
+			rr := httptest.NewRecorder()
+			HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
+				ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+			assert.Zero(t, credentials.failures)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// A whitespace-only password is compared against the stored hash: the right one replaces the
+// recovery codes and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as
+// one credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
+func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.T) {
+	const fifteenSpaces = "               "
+	const fourteenSpaces = "              "
+
+	t.Run("right whitespace-only password is accepted", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			password string
+		}{
+			{"15 spaces", fifteenSpaces},
+			{"tab", "\t"},
+			{"carriage return and line feed", "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				hash, err := passwordhash.Hash(tc.password)
+				require.NoError(t, err)
+				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+
+				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+				database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": recoveryCodesSubject,
+				}).Return().Once()
+
+				credentials := &countingCredentials{}
+				rr := httptest.NewRecorder()
+				HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
+					ServeHTTP(rr, recoveryCodesPostRequest(t, tc.password))
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				var body api.CreateAccountRecoveryCodesResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+				assert.Len(t, body.RecoveryCodes, 10)
+				assert.Zero(t, credentials.failures)
+			})
+		}
+	})
+
+	t.Run("wrong whitespace-only password is refused and charged", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			stored    string
+			submitted string
+		}{
+			{"spaces against a non-whitespace password", recoveryCodesPassword, "  "},
+			{"14 spaces against 15 spaces", fifteenSpaces, fourteenSpaces},
+			{"tab against 15 spaces", fifteenSpaces, "\t"},
+			{"CRLF against 15 spaces", fifteenSpaces, "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				hash, err := passwordhash.Hash(tc.stored)
+				require.NoError(t, err)
+				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": recoveryCodesSubject,
+				}).Return().Once()
+
+				credentials := &countingCredentials{}
+				rr := httptest.NewRecorder()
+				HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
+					ServeHTTP(rr, recoveryCodesPostRequest(t, tc.submitted))
+
+				assert.Equal(t, http.StatusBadRequest, rr.Code)
+				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
+			})
+		}
+	})
 }
 
 // A user without an authenticator has no set to replace: OTP_NOT_ENABLED, nothing written.
@@ -209,6 +314,7 @@ func TestHandleAccountRecoveryCodesPost_AnAuthenticatorRemovedMeanwhileStoresNot
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "OTP_NOT_ENABLED", errorCodeOf(t, rr))
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestHandleAccountRecoveryCodesPost_InvalidBodyIsRefused(t *testing.T) {

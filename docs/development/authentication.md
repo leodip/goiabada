@@ -1028,7 +1028,7 @@ two-factor change and new set of recovery codes, mounted ahead of `account_passw
 refused requests too. Without it nothing bounds how often one account succeeds at those changes,
 and each sends a security notice (#724 decision 3). Account deletion is on `account_password`
 alone, without `account_credential_change`: a wrong password, authenticator code or recovery code
-each spends it, a blank password or a missing code spends nothing, and the last administrator is
+each spends it, an empty password or a missing code spends nothing of the password-failure budget, and the last administrator is
 refused before any credential is checked (#783 decision 4). The account's own data download counts
 every request on `account_export`, mounted after its client and step-up guards (#782 decision 5).
 The limits counted by a user or by an

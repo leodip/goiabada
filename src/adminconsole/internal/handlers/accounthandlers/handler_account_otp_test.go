@@ -701,3 +701,49 @@ func TestHandleOTPPost_ADisableRefusalStillDrawsTheCount(t *testing.T) {
 	assert.Equal(t, 4, bind["recoveryCodesRemaining"])
 	assert.NotContains(t, bind, "recoveryCodesError")
 }
+
+// A whitespace-only password reaches the Account API unchanged on enable, disable and new recovery
+// codes (#719).
+func TestHandleOTPPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing.T) {
+	for _, password := range []string{"               ", "\t"} {
+		t.Run("enable "+password, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			client := newStubAPIClient(false)
+			rr := httptest.NewRecorder()
+
+			HandleOTPPost(httpHelper, client, consoleBaseURL).ServeHTTP(rr,
+				otpPostRequest(url.Values{"otpAction": {"enable"}, "password": {password}, "otp": {"123456"}}))
+
+			assert.Equal(t, http.StatusFound, rr.Code)
+			require.NotNil(t, client.updateReq)
+			assert.Equal(t, password, client.updateReq.Password)
+		})
+
+		t.Run("disable "+password, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			client := newStubAPIClient(true)
+			rr := httptest.NewRecorder()
+
+			HandleOTPPost(httpHelper, client, consoleBaseURL).ServeHTTP(rr,
+				otpPostRequest(url.Values{"otpAction": {"disable"}, "password": {password}}))
+
+			assert.Equal(t, http.StatusFound, rr.Code)
+			require.NotNil(t, client.updateReq)
+			assert.Equal(t, password, client.updateReq.Password)
+		})
+
+		t.Run("recovery-codes "+password, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
+			client := newStubAPIClient(true)
+			client.newSet = testRecoveryCodes
+
+			HandleOTPPost(httpHelper, client, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+				otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {password}}))
+
+			require.NotNil(t, client.newSetReq)
+			assert.Equal(t, password, client.newSetReq.Password)
+		})
+	}
+}

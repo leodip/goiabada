@@ -87,15 +87,19 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	email := func(body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		return serveAccount(http.MethodPut, "/api/v1/account/email", body, smtpOn, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 				return HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-					handlersmocks.NewAuditLogger(t), unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
+					auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
 			})
 	}
 	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		body := api.UpdateAccountPasswordRequest{CurrentPassword: current, NewPassword: next}
 		return serveAccount(http.MethodPut, "/api/v1/account/password", body, &record.Settings{PasswordPolicy: record.PasswordPolicyLow}, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
-				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), handlersmocks.NewAuditLogger(t), unlimitedCredentials{},
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
 					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 			})
 	}
@@ -123,7 +127,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	assertRefusalLanguages(t, []refusalCase{
 		{
 			name:       "an email change with no current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: " "}, nil),
+			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "Current password is required.",
@@ -161,7 +165,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name:       "a password change with no new password",
-			serve:      passwordChange(password, " ", nil),
+			serve:      passwordChange(password, "", nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "New password is required.",
@@ -257,7 +261,9 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			}
 			return serveAccount(http.MethodPut, "/api/v1/account/otp", body, settings, expect,
 				func(t *testing.T, database *datamocks.Database) http.Handler {
-					return HandleAccountOTPPut(database, handlersmocks.NewAuditLogger(t), unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)
+					auditLogger := handlersmocks.NewAuditLogger(t)
+					auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+					return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)
 				})(t, acceptLanguage)
 		}
 	}
@@ -310,7 +316,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "a change with no password",
-			serve:      put(map[string]interface{}{"enabled": false, "password": " "}, noEnrollment),
+			serve:      put(map[string]interface{}{"enabled": false, "password": ""}, noEnrollment),
 			status:     http.StatusBadRequest,
 			code:       "AUTHENTICATION_FAILED",
 			english:    "That password isn't right. Try again.",

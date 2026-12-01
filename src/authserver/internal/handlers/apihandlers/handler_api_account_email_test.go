@@ -39,7 +39,7 @@ import (
 // and which #414 named only as the racing party. The fixture and requireEmailTaken are
 // handler_api_users_email_test.go's.
 
-// accountEmailTestPassword is the caller's current password in every case here.
+// accountEmailTestPassword is the default fixture password for the caller's account.
 const accountEmailTestPassword = "C0rrect!Pass"
 
 func accountEmailTestPasswordHash(t *testing.T) string {
@@ -220,18 +220,17 @@ func TestHandleAccountEmailPut_AnyOtherWriteFailureAnswers500(t *testing.T) {
 	assert.Empty(t, jobs.jobs, "a change that was not saved tells nobody it happened")
 }
 
-// TestHandleAccountEmailPut_ABlankCurrentPasswordIsRefusedAndChargesNothing is #404 decision
-// 3: a request carrying no password is refused 400 VALIDATION_ERROR before the account is read,
-// and spends nothing of the budget, since no password was compared (#219). The mock database has
-// no expectations, so a read or a write fails the case.
-func TestHandleAccountEmailPut_ABlankCurrentPasswordIsRefusedAndChargesNothing(t *testing.T) {
+// TestHandleAccountEmailPut_AnEmptyCurrentPasswordIsRefusedAndChargesNothing is #404 decision
+// 3: a request carrying an empty or absent password is refused 400 VALIDATION_ERROR before the
+// account is read, and spends nothing of the budget, since no password was compared (#219, #719).
+// The mock database has no expectations, so a read or a write fails the case.
+func TestHandleAccountEmailPut_AnEmptyCurrentPasswordIsRefusedAndChargesNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		body any
 	}{
 		{"absent", map[string]string{"email": "new@example.com"}},
 		{"empty", api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}},
-		{"whitespace", api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "   "}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -254,10 +253,109 @@ func TestHandleAccountEmailPut_ABlankCurrentPasswordIsRefusedAndChargesNothing(t
 	}
 }
 
+// A whitespace-only current password is compared against the stored hash: the right one updates
+// the email and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
+// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
+func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T) {
+	const fifteenSpaces = "               "
+	const fourteenSpaces = "              "
+
+	t.Run("right whitespace-only password is accepted", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			password string
+		}{
+			{"15 spaces", fifteenSpaces},
+			{"tab", "\t"},
+			{"carriage return and line feed", "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				jobs := &heldJobs{}
+				credentials := &countingCredentials{}
+
+				hash, err := passwordhash.Hash(tc.password)
+				require.NoError(t, err)
+				user := &record.User{
+					ID:           emailTestUserID,
+					Subject:      emailTestSubject,
+					Enabled:      true,
+					Email:        "old@example.com",
+					PasswordHash: hash,
+				}
+				database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).Return(user, nil).Twice()
+				database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
+				database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), emailTestUserID, "old@example.com", false, "new@example.com").
+					Return(true, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, map[string]interface{}{
+					"user_id":        emailTestUserID,
+					"logged_in_user": emailTestSubject,
+				}).Return().Once()
+
+				rr := httptest.NewRecorder()
+				accountEmailHandler(t, database, auditLogger, credentials, jobs).
+					ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+						Email: "new@example.com", CurrentPassword: tc.password}))
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				assert.Zero(t, credentials.failures)
+			})
+		}
+	})
+
+	t.Run("wrong whitespace-only password is refused and charged", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			stored    string
+			submitted string
+		}{
+			{"spaces against a non-whitespace password", accountEmailTestPassword, "   "},
+			{"14 spaces against 15 spaces", fifteenSpaces, fourteenSpaces},
+			{"tab against 15 spaces", fifteenSpaces, "\t"},
+			{"CRLF against 15 spaces", fifteenSpaces, "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				jobs := &heldJobs{}
+				credentials := &countingCredentials{}
+
+				hash, err := passwordhash.Hash(tc.stored)
+				require.NoError(t, err)
+				database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
+					Return(&record.User{
+						ID:           emailTestUserID,
+						Subject:      emailTestSubject,
+						Email:        "old@example.com",
+						PasswordHash: hash,
+					}, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        emailTestUserID,
+					"logged_in_user": emailTestSubject,
+				}).Return().Once()
+
+				rr := httptest.NewRecorder()
+				accountEmailHandler(t, database, auditLogger, credentials, jobs).
+					ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+						Email: "new@example.com", CurrentPassword: tc.submitted}))
+
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+				assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
+				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
+				database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				assert.Empty(t, jobs.jobs)
+			})
+		}
+	})
+}
+
 // TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt is #404
-// decision 3: a wrong password is refused 400 AUTHENTICATION_FAILED and charged exactly once,
-// and it is checked before the address, so a caller without the password learns nothing about
-// the address: whether another account holds it, whether it is well formed, or whether it is the
+// decision 3 and #719 decision 6: a wrong password is refused 400 AUTHENTICATION_FAILED, charged
+// exactly once, and audited once as auth_failed_pwd with exactly user_id and logged_in_user. It
+// is checked before the address, so a caller without the password learns nothing about the
+// address: whether another account holds it, whether it is well formed, or whether it is the
 // account's own. Nothing beyond the caller's own row is read (GetUserByEmail has no expectation),
 // and nothing is written.
 func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt(t *testing.T) {
@@ -277,6 +375,10 @@ func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt
 			database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
 				Return(&record.User{ID: emailTestUserID, Subject: emailTestSubject, Email: "old@example.com",
 					PasswordHash: accountEmailTestPasswordHash(t)}, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        emailTestUserID,
+				"logged_in_user": emailTestSubject,
+			}).Return().Once()
 			credentials := &countingCredentials{}
 
 			rr := httptest.NewRecorder()
@@ -289,7 +391,6 @@ func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt
 			assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 			assert.Equal(t, 1, credentials.failures, "a wrong password is charged exactly once")
 			database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			assert.Empty(t, jobs.jobs, "a refused change sends no notice")
 		})
 	}

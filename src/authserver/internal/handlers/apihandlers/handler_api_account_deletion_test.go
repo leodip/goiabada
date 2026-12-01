@@ -34,7 +34,7 @@ import (
 // recovery code. The refusals come in decision 3's order: the setting off, the last administrator,
 // checked before any credential and again under the administrators' lock, the password, then the
 // second factor. A wrong password, authenticator code or recovery code spends the account_password
-// budget; a blank one spends nothing, and a refused deletion spends no recovery code. The deletion
+// budget; an empty one spends nothing, and a refused deletion spends no recovery code. The deletion
 // is DeleteUser in a transaction whose first statement takes the administrators' lock, which reads the
 // apps that knew the user before the delete; after the commit it writes deleted_own_account, sends
 // those apps their logout tokens and hands off the "Your account was deleted" notice.
@@ -442,8 +442,17 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 			status: http.StatusConflict, code: "LAST_ADMINISTRATOR", description: lastAdministrator,
 		},
 		{
-			name: "a blank password spends nothing",
-			body: func(*testing.T) map[string]string { return map[string]string{"password": "  "} },
+			name: "an empty password spends nothing",
+			body: func(*testing.T) map[string]string { return map[string]string{"password": ""} },
+			arrange: func(t *testing.T, f *deletionFixture) {
+				f.expectCaller(deletionUser(t))
+				f.expectEarlyCheck(false, 0)
+			},
+			status: http.StatusBadRequest, code: "AUTHENTICATION_FAILED", description: wrongPassword,
+		},
+		{
+			name: "an omitted password spends nothing",
+			body: func(*testing.T) map[string]string { return map[string]string{} },
 			arrange: func(t *testing.T, f *deletionFixture) {
 				f.expectCaller(deletionUser(t))
 				f.expectEarlyCheck(false, 0)
@@ -458,6 +467,10 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 			arrange: func(t *testing.T, f *deletionFixture) {
 				f.expectCaller(enrolledDeletionUser(t))
 				f.expectEarlyCheck(false, 0)
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        deletionUserID,
+					"logged_in_user": deletionSubject,
+				}).Return().Once()
 			},
 			status: http.StatusBadRequest, code: "AUTHENTICATION_FAILED", description: wrongPassword, failures: 1,
 		},
@@ -819,7 +832,7 @@ func TestHandleAccountDeletionPost_TheReplayThatDisablesTheAuthenticatorIsTold(t
 
 // A password changed after the request checked it, committed before the deletion locks the row: the
 // password the deletion was asked with is no longer the account's, so it is refused as a wrong one
-// and rolled back. It was right when checked, so it spends nothing.
+// and rolled back. It was right when checked, so it spends and audits nothing.
 func TestHandleAccountDeletionPost_APasswordReplacedMeanwhileIsRefused(t *testing.T) {
 	f := newDeletionFixture(t)
 	user := deletionUser(t)
@@ -838,6 +851,7 @@ func TestHandleAccountDeletionPost_APasswordReplacedMeanwhileIsRefused(t *testin
 	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 	require.Error(t, stub.BodyErr, "nothing is deleted")
 	f.database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+	f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	assert.Zero(t, f.credentials.failures)
 	assert.Empty(t, f.jobs.jobs)
 }
@@ -889,4 +903,77 @@ func TestHandleAccountDeletionPost_TwoFactorRemovedMeanwhileStillDeletes(t *test
 		"password": deletionPassword, "otpCode": currentOTPCode(t)}))
 
 	f.assertDeleted(t, rr, stub)
+}
+
+// A whitespace-only password is compared against the stored hash: the right one deletes the
+// account and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
+// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
+func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
+	const fifteenSpaces = "               "
+	const fourteenSpaces = "              "
+
+	t.Run("right whitespace-only password deletes the account", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			password string
+		}{
+			{"15 spaces", fifteenSpaces},
+			{"tab", "\t"},
+			{"carriage return and line feed", "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newDeletionFixture(t)
+				user := deletionUser(t)
+				hash, err := passwordhash.Hash(tc.password)
+				require.NoError(t, err)
+				user.PasswordHash = hash
+
+				f.expectCaller(user)
+				f.expectEarlyCheck(false, 0)
+				stub := f.expectDeletionOpened(user)
+				f.expectDeletionCompleted()
+
+				rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": tc.password}))
+
+				f.assertDeleted(t, rr, stub)
+				assert.Zero(t, f.credentials.failures)
+			})
+		}
+	})
+
+	t.Run("wrong whitespace-only password is refused and charged", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			stored    string
+			submitted string
+		}{
+			{"spaces against a non-whitespace password", deletionPassword, "  "},
+			{"14 spaces against 15 spaces", fifteenSpaces, fourteenSpaces},
+			{"tab against 15 spaces", fifteenSpaces, "\t"},
+			{"CRLF against 15 spaces", fifteenSpaces, "\r\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newDeletionFixture(t)
+				user := deletionUser(t)
+				hash, err := passwordhash.Hash(tc.stored)
+				require.NoError(t, err)
+				user.PasswordHash = hash
+
+				f.expectCaller(user)
+				f.expectEarlyCheck(false, 0)
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+					"user_id":        deletionUserID,
+					"logged_in_user": deletionSubject,
+				}).Return().Once()
+
+				rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": tc.submitted}))
+
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+				assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
+				assert.Equal(t, 1, f.credentials.failures, "a wrong whitespace-only password is charged once")
+				f.database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
 }

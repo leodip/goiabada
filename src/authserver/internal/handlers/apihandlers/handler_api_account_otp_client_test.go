@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
@@ -144,6 +145,10 @@ func TestHandleAccountOTPPut_AnotherClientsDisableReachesThePasswordCheck(t *tes
 	user := otpTestUser(t, "P4ss!word")
 	user.OTPEnabled = true
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").Return(user, nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+		"user_id":        user.ID,
+		"logged_in_user": "the-subject",
+	}).Return().Once()
 
 	rr := httptest.NewRecorder()
 	HandleAccountOTPPut(database, auditLogger, failures, testDataCipher, heldNotifier(t, &heldJobs{}),

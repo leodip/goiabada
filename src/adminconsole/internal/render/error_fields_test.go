@@ -38,8 +38,9 @@ func TestErrorField(t *testing.T) {
 	assert.Empty(t, ErrorField(nil, ProfileErrorFields))
 }
 
-// A VALIDATION_ERROR, which names no field, is about the first required field sent blank, in the
+// A VALIDATION_ERROR, which names no field, is about the first required field sent empty, in the
 // order given; a code the map holds still wins, and any other refusal names a field only through it.
+// Whitespace alone is not empty, matching how the API reads password fields (#719).
 func TestErrorFieldOrBlank(t *testing.T) {
 	refusal := func(code string) error {
 		return &apiclient.APIError{Code: code, Message: "refused", StatusCode: http.StatusBadRequest}
@@ -49,13 +50,19 @@ func TestErrorFieldOrBlank(t *testing.T) {
 	next := func(value string) RequiredField { return RequiredField{Name: "newPassword", Value: value} }
 
 	assert.Equal(t, "currentPassword", ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current(""), next("")),
-		"both blank: the first the API checks")
-	assert.Equal(t, "newPassword", ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current("old"), next(" ")),
-		"blank as the API reads it, spaces alone")
+		"both empty: the first the API checks")
+	assert.Equal(t, "newPassword", ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current("old"), next("")),
+		"second field empty")
+	assert.Equal(t, "newPassword", ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current(" "), next("")),
+		"spaces alone are not empty, so the empty second field is marked")
+	assert.Empty(t, ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current("old"), next(" ")),
+		"spaces alone are not empty, as the API reads it")
+	assert.Empty(t, ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current("\t"), next("   ")),
+		"tabs and spaces are not empty")
 	assert.Equal(t, "currentPassword", ErrorFieldOrBlank(refusal("AUTHENTICATION_FAILED"), fields, current("old"), next("new")),
 		"a code the map holds")
 	assert.Empty(t, ErrorFieldOrBlank(refusal("VALIDATION_ERROR"), fields, current("old"), next("new")),
-		"nothing sent blank: the refusal is about something else")
+		"nothing sent empty: the refusal is about something else")
 	assert.Empty(t, ErrorFieldOrBlank(refusal("NOT_FOUND"), fields, current("")),
 		"another code names no field however the form was sent")
 	assert.Empty(t, ErrorFieldOrBlank(errors.New("connection refused"), fields, current("")),

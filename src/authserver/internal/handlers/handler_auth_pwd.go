@@ -93,14 +93,15 @@ func HandleAuthPwdPost(
 				i18n.NewLocalizedError(code, nil), field, email, ticked)
 		}
 
-		// Refused before any lookup, and never charged to the rate limiter: a form that verifies
-		// nothing must not spend an account's failure budget (#219). A space can be part of a
-		// password, so only one made of nothing else counts as missing.
+		// Empty inputs skip the user lookup and password comparison and spend no credential-failure
+		// budget: a form that verifies nothing must not spend an account's failure budget (#219).
+		// A password made only of whitespace is still a password, so only an empty one counts as
+		// missing (#719).
 		if len(email) == 0 {
 			renderRefusal(i18n.ErrCodeLoginEmailRequired, "email")
 			return
 		}
-		if len(strings.TrimSpace(password)) == 0 {
+		if len(password) == 0 {
 			renderRefusal(i18n.ErrCodeLoginPasswordRequired, "password")
 			return
 		}

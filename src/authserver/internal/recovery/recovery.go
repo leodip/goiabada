@@ -150,14 +150,6 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	// (#550 names the rule this follows).
 	var passwordHash string
 	if req.Password != "" {
-		// A password of spaces and tabs alone is refused before the policy, which counts them like
-		// any other character: the sign-in form refuses one as blank before any lookup, so stored,
-		// it would replace the forgotten password with one nobody can sign in with. It is not
-		// trimmed, so spaces around a real password are kept as typed.
-		if strings.TrimSpace(req.Password) == "" {
-			return Outcome{}, refused("the password is blank: it holds only whitespace, which " +
-				"sign-in refuses")
-		}
 		if settings == nil {
 			return Outcome{}, refused("the database holds no settings row, so there is no " +
 				"password policy to hold the new password to")

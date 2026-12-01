@@ -277,11 +277,13 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 		{"set up with a wrong password", true, http.StatusBadRequest,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
 			}, "wrong-password"},
 		{"turned off with a wrong password", false, http.StatusBadRequest,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.OTPEnabled = true
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
 			}, "wrong-password"},
 		{"set up losing its compare-and-set", true, http.StatusBadRequest,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {

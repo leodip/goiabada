@@ -42,8 +42,7 @@ flag, applied only as asked, and at least one is required with --email:
                          and the process list see it
   --remove-otp           remove the user's OTP authenticator
 
-A new password is held to the stored password policy, and one that is empty, or holds only
-whitespace, is refused.
+A new password is held to the stored password policy, and one that is empty is refused.
 
 Whatever is asked for the user, their sessions end and their authentication generation advances,
 so nothing signed in before the recovery survives it. Once it has committed, each app that knew

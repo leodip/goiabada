@@ -112,6 +112,34 @@ test("a password of bcrypt's whole bound, 72 bytes, is set and signs in, and not
   await again.context.close();
 });
 
+test("a password made only of 15 spaces is set and signs in, and 14 spaces are refused as wrong", async ({ browser, users }) => {
+  const user = await users.create();
+  const fifteenSpaces = " ".repeat(15);
+  const fourteenSpaces = " ".repeat(14);
+
+  const own = await signInToConsole(browser, user, "/account/change-password");
+  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.locator("#newPassword").fill(fifteenSpaces);
+  await own.page.locator("#newPasswordConfirmation").fill(fifteenSpaces);
+  await own.page.getByRole("button", { name: "Change password" }).click();
+  await expect(own.page.getByText("Password changed.")).toBeVisible();
+  await own.context.close();
+
+  // Fourteen spaces are compared rather than treated as missing: answered "Authentication failed.",
+  // not "Password is required." (#719).
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const signIn = await context.newPage();
+  await signIn.goto(`${env.adminUrl}/account/profile`);
+  await submitPassword(signIn, user.email, fourteenSpaces);
+  await expect(signIn).toHaveURL(new RegExp(`^${env.authUrl}/auth/pwd\\?`));
+  await expect(signIn.locator("#pwd-error")).toHaveText("Authentication failed.");
+  await context.close();
+
+  const again = await signInToConsole(browser, { ...user, password: fifteenSpaces });
+  await expect(again.page).toHaveURL(`${env.adminUrl}/account/profile`);
+  await again.context.close();
+});
+
 // The authenticator apps the Account pages' two-factor setup page links, each opening its site in a new tab and saying
 // so in its name (#814 decision 13).
 const authenticatorApps = [

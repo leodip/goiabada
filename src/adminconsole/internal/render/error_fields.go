@@ -20,15 +20,16 @@ func ErrorField(err error, fields map[string]string) string {
 	return fields[apiErr.Code]
 }
 
-// RequiredField is a field a form must not send blank, and the value it sent.
+// RequiredField is a field a form must not send empty, and the value it sent.
 type RequiredField struct {
 	Name  string
 	Value string
 }
 
 // ErrorFieldOrBlank is ErrorField, and for the admin API's VALIDATION_ERROR, the one code it
-// answers a required value left out with, which names no field, the first of required sent blank,
-// listed in the order the API checks them.
+// answers a required value left out with, which names no field, the first of required sent empty,
+// listed in the order the API checks them. Whitespace alone is not empty, matching how the API
+// checks password fields (#719).
 func ErrorFieldOrBlank(err error, fields map[string]string, required ...RequiredField) string {
 	if field := ErrorField(err, fields); field != "" {
 		return field
@@ -38,7 +39,7 @@ func ErrorFieldOrBlank(err error, fields map[string]string, required ...Required
 		return ""
 	}
 	for _, field := range required {
-		if strings.TrimSpace(field.Value) == "" {
+		if field.Value == "" {
 			return field.Name
 		}
 	}

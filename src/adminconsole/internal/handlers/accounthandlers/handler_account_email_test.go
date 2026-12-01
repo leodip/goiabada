@@ -95,7 +95,7 @@ func TestHandleEmailPost_SendsTheCurrentPasswordAsTyped(t *testing.T) {
 
 // TestHandleEmailPost_IgnoresACurrentPasswordInTheQuery is the credential rule (#202): a
 // password in a request target reaches browser history, Referers and proxy logs, so one there is
-// never read. The API then refuses the blank password itself, which is why it is still called.
+// never read. The API then refuses the empty password itself, which is why it is still called.
 func TestHandleEmailPost_IgnoresACurrentPasswordInTheQuery(t *testing.T) {
 	apiClient := &emailRecordingAPIClient{refusal: &apiclient.APIError{
 		StatusCode: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "Current password is required."}}
@@ -177,4 +177,53 @@ func TestHandleEmailPost_AConfirmationMismatchReRendersWithoutThePassword(t *tes
 
 	assert.Empty(t, apiClient.sent, "a mismatch is refused before the API is called")
 	requireNoPasswordInBind(t, httpHelper)
+}
+
+// TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged verifies that a whitespace-only
+// current password reaches the Account API client intact, and is not marked as an empty required
+// field on a VALIDATION_ERROR (#719).
+func TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		password string
+	}{
+		{"15 spaces", "               "},
+		{"tab", "\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &emailRecordingAPIClient{}
+			form := url.Values{
+				"email":             {"new@example.com"},
+				"emailConfirmation": {"new@example.com"},
+				"currentPassword":   {tc.password},
+			}
+			req := handlertest.Request(http.MethodPost, "/account/email",
+				handlertest.WithAccessToken(), handlertest.WithForm(form))
+			rr := httptest.NewRecorder()
+
+			HandleEmailPost(handlersmocks.NewHTTPHelper(t), newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusFound, rr.Code)
+			require.Len(t, apiClient.sent, 1)
+			assert.Equal(t, tc.password, apiClient.sent[0].CurrentPassword)
+		})
+	}
+
+	t.Run("VALIDATION_ERROR does not mark a whitespace currentPassword as empty", func(t *testing.T) {
+		apiClient := &emailRecordingAPIClient{refusal: &apiclient.APIError{
+			StatusCode: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "Validation failed."}}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
+		form := url.Values{
+			"email":             {"new@example.com"},
+			"emailConfirmation": {"new@example.com"},
+			"currentPassword":   {"               "},
+		}
+		req := handlertest.Request(http.MethodPost, "/account/email",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+
+		HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Empty(t, handlertest.Bind(t, httpHelper)["errorField"])
+	})
 }

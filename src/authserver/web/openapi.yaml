@@ -5189,7 +5189,7 @@ paths:
       summary: Update own email
       description: |
         Update the authenticated user's email (marks as unverified). Requires the current
-        password, checked before the address: a blank one is a 400 with error_code
+        password, checked before the address: an empty one is a 400 with error_code
         VALIDATION_ERROR, a wrong one a 400 with error_code AUTHENTICATION_FAILED that counts
         against the `account_password` failure limit, shared with the password, two-factor and
         recovery-code changes and the account's deletion. Submitting the
@@ -5470,7 +5470,7 @@ paths:
         Enables or disables TOTP for the authenticated user. Requires password verification, and
         when enabling, a current code from the authenticator.
 
-        A wrong or blank password is refused with 400 (`AUTHENTICATION_FAILED`). A wrong password
+        A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). A wrong password
         counts against the `account_password` rate limit, shared with the account's password,
         email and recovery-code changes and its deletion. Every request counts against the
         `account_credential_change` rate limit, 10 per hour per account, shared with the account's
@@ -5583,7 +5583,7 @@ paths:
         This response is the only time the new codes are returned, since the server stores only
         their hashes, so show them to the user now.
 
-        A wrong or blank password is refused with 400 (`AUTHENTICATION_FAILED`), and a user without
+        A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`), and a user without
         an authenticator with 400 (`OTP_NOT_ENABLED`). A wrong password counts against the
         `account_password` rate limit, shared with the account's password, two-factor and email
         changes and its deletion. Every request counts against the `account_credential_change` rate limit, 10 per
@@ -5639,7 +5639,7 @@ paths:
         The last enabled user holding `authserver:manage` can't delete their account: the request is
         refused with 409 (`LAST_ADMINISTRATOR`).
 
-        A wrong or blank password is refused with 400 (`AUTHENTICATION_FAILED`). With two-factor
+        A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). With two-factor
         authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong or already
         used authenticator code with 400 (`INVALID_OTP_CODE`), the authenticator's next code, which
         only a device whose clock runs ahead shows, with 400 (`OTP_CLOCK_AHEAD`), and a wrong or

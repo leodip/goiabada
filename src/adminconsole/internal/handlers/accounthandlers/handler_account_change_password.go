@@ -52,7 +52,7 @@ func HandleChangePasswordGet(
 
 // changePasswordErrorFields maps the refusals a password change can meet to the field each is about:
 // the current password the auth server found wrong, and the new one the policy refused. A missing
-// password answers VALIDATION_ERROR, which names no field, so the field is the one sent blank.
+// password answers VALIDATION_ERROR, which names no field, so the field is the one sent empty.
 var changePasswordErrorFields = map[string]string{
 	"AUTHENTICATION_FAILED":                 "currentPassword",
 	i18n.ErrCodePasswordTooShort:            "newPassword",

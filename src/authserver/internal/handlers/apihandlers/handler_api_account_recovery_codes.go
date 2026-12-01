@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 
@@ -100,13 +99,17 @@ func HandleAccountRecoveryCodesPost(
 			return
 		}
 
-		// A blank password compares nothing, so it is refused without spending the budget (#219).
-		if strings.TrimSpace(req.Password) == "" {
+		// An empty password compares nothing, so it is refused without spending the budget (#219, #719).
+		if req.Password == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return
 		}
 		if !passwordhash.Verify(user.PasswordHash, req.Password) {
 			credentialFailures.RecordCredentialFailure(r)
+			auditLogger.Log(r.Context(), audit.EventAuthFailedPwd, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": subject,
+			})
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
 			return
 		}

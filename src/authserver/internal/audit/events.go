@@ -26,6 +26,10 @@ package audit
 import "slices"
 
 const (
+	// EventAuthFailedPwd records a password that failed verification: on the sign-in page (with
+	// email_digest, and user_id when an account matched) and on the five Account API operations
+	// that check the password (password change, email change, two-factor on or off, new recovery
+	// codes and account deletion, each with user_id and logged_in_user, #719 decision 6).
 	EventAuthFailedPwd         = "auth_failed_pwd" //nolint:gosec // G101: an audit event name, not a credential
 	EventAuthFailedOTP         = "auth_failed_otp"
 	EventAuthSuccessPwd        = "auth_success_pwd" //nolint:gosec // G101: an audit event name, not a credential
