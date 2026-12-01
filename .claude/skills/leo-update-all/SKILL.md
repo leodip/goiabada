@@ -11,7 +11,7 @@ Arguments: `$ARGUMENTS`
 - `--dry-run`: run the check, show what would change, then stop. No file is touched.
 - `--now`: pass `--now` to `check` and `deps`, which then take releases younger than the script's 3-day settle window. Use it only for an urgent fix.
 
-Scope: every pin and dependency `version-manager.sh` manages, and every generator in the tree. The docs site (`site/`) goes further than `deps` does: each of its packages moves to its latest settled release, a new major version or a 0.x minor included. A package the site cannot take is held back alone. Out of scope: GitHub Actions versions (Dependabot updates those), the database and Mailpit images in the dev compose file, and the product version (the git tag).
+Scope: every pin and dependency `version-manager.sh` manages, and every generator in the tree. The docs site (`site/`) goes further than `deps` does: each of its packages moves to its latest settled release, a new major version or a 0.x minor included. A package the site cannot take is held back alone. Out of scope: GitHub Actions versions (Dependabot updates those), the database images in the dev compose file, and the product version (the git tag).
 
 Where things run:
 - **Host**: `check`, `update` and `deps`, the script's own workflow. They edit files and fetch releases, and `deps` installs Playwright's browsers for the host, where the e2e suites run from. The npm projects' checks also run on the host (step 9).
@@ -35,7 +35,7 @@ cd "$ROOT/src/authserver" && ./version-manager.sh check [--now] 2>&1 | sed 's/\x
 ```
 
 Read every section of the output:
-- **Updates Available**: pins in `versions.yaml`. The name maps to its key: Go → `tools.go`, Tailwind CSS → `tools.tailwind`, Node.js → `tools.node`, Trivy → `tools.trivy`, Grype → `tools.grype`, cropperjs and acorn → `vendored.*`, and golangci-lint, mockery, staticcheck, unparam, govulncheck and npm-check-updates → `tools.<name>`. A name not in this list means the script has gained a dependency, so find its key in `versions.yaml`.
+- **Updates Available**: pins in `versions.yaml`. The name maps to its key: Go → `tools.go`, Tailwind CSS → `tools.tailwind`, Node.js → `tools.node`, Trivy → `tools.trivy`, Grype → `tools.grype`, Mailpit → `tools.mailpit`, cropperjs and acorn → `vendored.*`, and golangci-lint, mockery, oapi-codegen, oapi-codegen-runtime, staticcheck, unparam, govulncheck and npm-check-updates → `tools.<name>`. A name not in this list means the script has gained a dependency, so find its key in `versions.yaml`.
 - **npm Package Updates**: what `deps` will apply, within each package's major version.
 - **New Major Versions**: npm majors, which `deps` leaves alone. A row marked `(site)` is not a question: step 5 takes it.
 - **Data Source Updates**: generator pins to move in step 7.
@@ -73,10 +73,12 @@ The summary must show no `Failed updates`. Check that `git diff --stat` touched 
 - Node.js: the dev container Dockerfile, `site/Dockerfile` and `e2e/testapp/Dockerfile`.
 - Tailwind, golangci-lint, staticcheck, unparam and govulncheck: the dev container Dockerfile.
 - mockery: the dev container Dockerfile and `src/mockery-header.txt`.
+- Mailpit: the dev container's Compose file, `e2e/infra/lib.sh` and `e2e/screenshots.yml`.
 - cropperjs and acorn: the vendored files and their digests in `versions.yaml`.
 - Trivy, Grype and npm-check-updates: `versions.yaml` alone, which CI reads them from.
+- oapi-codegen and oapi-codegen-runtime: `versions.yaml` alone, which `check-openapi-client.sh` reads them from, in the lint tier and in CI's Lint job.
 
-For each bumped key, `git grep -nF '<old version>' -- ':!*go.sum' ':!*package-lock.json'` finds anything else that still states the old pin. Fix a hit that states the current pin, such as a doc saying "requires Go X". Leave test fixtures and historical statements alone.
+For each bumped key, `git grep -nF '<old version>' -- ':!*go.sum' ':!*package-lock.json'` finds anything else that still states the old pin. Fix a hit that states the current pin, such as a doc saying "requires Go X". Leave test fixtures and historical statements alone, a comment citing the version whose documentation it quotes among them. After a mockery bump the mocks' headers still name the old version: step 8 rewrites them.
 
 ## 4. Start the stack (background)
 
@@ -107,6 +109,9 @@ If the site's update crosses an Astro major or a Starlight minor (Starlight is 0
 The script exits 0 even when a step fails, so read its output. Any `✗` line is a failure: find the cause and fix it before going on. A warning that Playwright's browsers lack system libraries is not a failure. Report the command it prints, which needs sudo, so it is the user's to run. Then check:
 - `grep -nE '^(go|toolchain) ' "$ROOT"/src/{core,authserver,adminconsole,cmd/goiabada-setup}/go.mod`: every `go` line must equal `tools.go`, with no `toolchain` line, because CI's versions gate rewrites them. If a dependency raised the line, find which one (its `go.mod` asks for the newer Go). If that Go release is settled, bump `tools.go` as a routine pin and go back to step 3. Otherwise hold the module back to its newest version whose `go` line fits, with `go get <module>@<version>` and `go mod tidy` in every module that requires it.
 - The three modules that use core (authserver, adminconsole, cmd/goiabada-setup) must still require `github.com/leodip/goiabada/core v0.0.0` beside their `replace`.
+- Every `Held back` line must hold in the files: `git diff -U0 -- 'src/**/go.mod'` shows no module at the version a line names as too young, in any of the four modules. The three modules that use core select at least the versions core's `go.mod` requires, so a young release left in core reaches them whatever was held back in their own. If one is there, find why `deps` did not hold it back in that module and fix the script, in a commit of its own with a guard test in `src/core/guard`.
+
+To run `deps` again after a fix, first restore the eight Go module files with `git checkout HEAD -- 'src/**/go.mod' 'src/**/go.sum'`. `deps` holds back only what its own `go get -u` moved, so a young version already in `go.mod` when it starts stays.
 
 Collect the upgrades for the report: `git diff -U0 -- 'src/**/go.mod'` per Go module (`go get -u` never crosses a major version), `git diff -U0 -- '*/package.json'` per npm project, and the `Held back` lines `deps` printed.
 
@@ -156,7 +161,7 @@ Then check `git status --porcelain` against what the update explains: CSS after 
 
 Run the quick checks, each a few minutes at most. Give each call a 10-minute timeout. `run-tests.sh` stops at the first failing tier, and it prints its log directory and a failure summary.
 
-1. `$X src/authserver ./run-tests.sh --type lint` runs `build.sh`, golangci-lint and unparam over the four modules, and checks that the CSS, the mocks and `OWNERSHIP.md` are what their generators produce.
+1. `$X src/authserver ./run-tests.sh --type lint` runs `build.sh`, golangci-lint and unparam over the four modules, checks that the CSS, the mocks and `OWNERSHIP.md` are what their generators produce, and generates a Go client from the OpenAPI document with the pinned oapi-codegen, which must build and vet.
 2. `$X src/authserver ./run-tests.sh --type modules --no-build`, then `--type setup --no-build`.
 3. `$X src sh -c 'for m in core authserver adminconsole cmd/goiabada-setup; do echo "== $m"; (cd $m && govulncheck ./...) || exit 1; done'`.
 4. Each e2e project whose `package.json` or lock file changed, on the host, because the dev container installs Node's binary alone, without npm. `npm ci` first in each, so the check runs on exactly what the committed lock file installs: `cd "$ROOT/e2e/playwright" && npm ci && npm run typecheck`, and `cd "$ROOT/e2e/testapp" && npm ci && npm test && npm run build`. Never run the e2e suites; they run against the maintainer's VPS.
@@ -216,6 +221,8 @@ A PR's title is the first commit's subject. Its body is the report, ending with 
 
 ## 13. Watch CI
 
-After a push, find the `check.yml` run for the pushed commit: `gh run list --workflow check.yml --commit <sha> --json databaseId,status`. It can take a few seconds to appear. Watch it with `run_in_background` and `gh run watch <id> --exit-status`; a run takes roughly 10 minutes. Tell the user what is pending, then report the result per job.
+After a push, find the `check.yml` run for the pushed commit: `gh run list --workflow check.yml --commit <sha> --json databaseId,status`, with the full 40-character SHA, since a short one matches nothing. It can take a few seconds to appear. Watch it with `run_in_background` and `gh run watch <id> --exit-status`; a run takes roughly 10 minutes. Tell the user what is pending, then report the result per job.
 
-Treat a failed job like a step 9 failure: read `gh run view <id> --log-failed`, then fix the cause, commit and push the fix the same way the update went, and watch the new run. A job that failed for a reason outside the update, such as a runner or network error, gets one `gh run rerun <id> --failed`. If it fails again, report it.
+When the update moved a pin CI's image mirror follows (`tools.go`, `tools.node` or `tools.mailpit`, the tags in `.github/mirror/images`), the run fails within seconds in its Versions job, "The mirror holds every tag", and skips every other job: the Mirror workflow copies the new tag on the same push and finishes after Versions has looked. That is not a failure of the update. Tell the user so before they see the red run, watch the Mirror run for the same commit (`gh run list --workflow mirror.yml --commit <sha>`) until it succeeds, then `gh run rerun <id>` the Check run and watch that. If the Mirror run fails, read its log: its Public job names a package that is not public yet, which is the maintainer's to change.
+
+Treat any other failed job like a step 9 failure: read `gh run view <id> --log-failed`, then fix the cause, commit and push the fix the same way the update went, and watch the new run. A job that failed for a reason outside the update, such as a runner or network error, gets one `gh run rerun <id> --failed`. If it fails again, report it.
