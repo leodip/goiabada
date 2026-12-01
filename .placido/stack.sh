@@ -217,7 +217,7 @@ case "${1:-}" in
         ;;
     vet)
         in_container "$REPO_IN_CONTAINER/src" bash -lc \
-            'for m in core authserver adminconsole cmd/goiabada-setup; do (cd "$m" && echo "go vet $m" && go vet ./...) || exit 1; done'
+            'for m in core authserver adminconsole cmd/goiabada-setup; do (cd "$m" && echo "go vet $m" && go vet ./...) || exit 1; done; echo "gofmt (TestGoSourcesAreGofmted)"; cd core && go test -count=1 -run "^TestGoSourcesAreGofmted$" ./guard/'
         ;;
     exec)
         shift

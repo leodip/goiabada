@@ -11,7 +11,7 @@ teardown = "$PLACIDO_REPO/.placido/stack.sh down"   # `placido close`: removes i
 
 [commands.vet]
 run   = "$PLACIDO_REPO/.placido/stack.sh vet"
-about = "go vet in all four modules (core, authserver, adminconsole, setup); about 30 seconds."
+about = "go vet in all four modules (core, authserver, adminconsole, setup), then the repository's gofmt check (fix with gofmt -w); under a minute."
 
 [commands.unit]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type modules --no-build"

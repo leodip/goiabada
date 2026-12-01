@@ -18,7 +18,14 @@
   (`data mysql`, and so on) before you write your result: CI runs all four.
 - **Before you write your result, regenerate what your change affects,** and leave
   the regenerated files in the worktree. Each one turns CI red when forgotten:
-  - a migration added or changed: `schema` (the four `schema.golden` files);
+  - a migration added or changed: `schema` (the four `schema.golden` files), and the
+    step-down chain in `TestMigrateTo_StepsDownUnderALoweredFloor`
+    (`src/authserver/cmd/goiabada-authserver/migrate_test.go`), which lists every
+    SQLite version by hand; check it with
+    `.placido/stack.sh run --type internal --no-build --run 'TestMigrate'`.
+    Number a new migration one past the highest on `main`. Another run may take the
+    same number at the same time: that is found when the pull request takes `main`
+    in before its merge, and the one that merges second takes the next number then;
   - a core symbol added or moved: `ownership`;
   - an interface changed: `mocks` (never mockery by hand);
   - Tailwind classes added: the CSS, which `lint` checks.

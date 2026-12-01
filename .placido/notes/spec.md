@@ -36,8 +36,12 @@
   outputs.
 - **Documentation:** decide whether a change to reader-facing behavior, configuration,
   an API, deployment, or the admin console needs an update under
-  `site/src/content/docs/`. Name the affected pages in the agreement and include
-  the updates in a slice. API operation descriptions live in
+  `site/src/content/docs/`. Before you name the pages, search
+  `site/src/content/docs/`, `docs/development/` and the tests for the behavior being
+  changed: the setting, switch, endpoint or error the issue names, and the words that
+  state the old rule. Every page that states the old rule, and every test whose
+  fixture relies on it, goes into a slice. Name the affected pages in the agreement
+  and include the updates in a slice. API operation descriptions live in
   `src/authserver/web/openapi.yaml`. Use `site/STYLE.md` and its linked glossary
   for wording; breaking changes and migration steps belong in release notes.
   When the agreement words a docs sentence, word it as narrowly as the code: name
