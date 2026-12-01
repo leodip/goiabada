@@ -81,8 +81,8 @@ func TestAuthOTPSetup_SessionEndedWhileWaitingRestartsAndEnrolsNothing(t *testin
 		require.NoError(t, err)
 		require.False(t, beforeUser.OTPEnabled)
 		require.Empty(t, beforeUser.OTPSecretEncrypted)
-		beforeRecoveryCodes := unusedRecoveryCodesForTest(t, user.ID)
-		require.Equal(t, 0, beforeRecoveryCodes)
+		beforeRecoveryCodes := storedRecoveryCodesForTest(t, user.ID)
+		require.Empty(t, beforeRecoveryCodes)
 
 		resp := authenticateWithOTP(t, httpClient, otpURL, setupPage, code)
 		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
@@ -98,7 +98,7 @@ func TestAuthOTPSetup_SessionEndedWhileWaitingRestartsAndEnrolsNothing(t *testin
 		assert.False(t, afterUser.OTPEnabled, "no authenticator may be enabled")
 		assert.Empty(t, afterUser.OTPSecretEncrypted, "no authenticator secret may be stored")
 		assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
-		assert.Equal(t, beforeRecoveryCodes, unusedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
+		assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
 
 		sessionsAfter, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
 		require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestAuthOTPSetup_SessionEndedWhileWaitingRestartsAndEnrolsNothing(t *testin
 		afterUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 		require.NoError(t, err)
 		assert.False(t, afterUser.OTPEnabled)
-		assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
+		assert.Empty(t, storedRecoveryCodesForTest(t, user.ID))
 	})
 }
 
@@ -158,8 +158,8 @@ func TestAuthOTPSetup_PasswordChangedWhileWaitingRestartsAndEnrolsNothing(t *tes
 	require.NoError(t, err)
 	require.False(t, beforeUser.OTPEnabled)
 	require.Empty(t, beforeUser.OTPSecretEncrypted)
-	beforeRecoveryCodes := unusedRecoveryCodesForTest(t, user.ID)
-	require.Equal(t, 0, beforeRecoveryCodes)
+	beforeRecoveryCodes := storedRecoveryCodesForTest(t, user.ID)
+	require.Empty(t, beforeRecoveryCodes)
 
 	resp := authenticateWithOTP(t, httpClient, otpURL, setupPage, code)
 	defer func() { _ = resp.Body.Close() }()
@@ -175,7 +175,7 @@ func TestAuthOTPSetup_PasswordChangedWhileWaitingRestartsAndEnrolsNothing(t *tes
 	assert.False(t, afterUser.OTPEnabled, "no authenticator may be enabled after password change")
 	assert.Empty(t, afterUser.OTPSecretEncrypted, "no authenticator secret may be stored")
 	assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
-	assert.Equal(t, beforeRecoveryCodes, unusedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
+	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
 }
 
 // A session ended while a step-up waits on the code page leaves the submission unused: submitting a
@@ -274,5 +274,5 @@ func TestAuthOTPSetup_AccountDisabledWhileWaitingAnswersAccessDenied(t *testing.
 	afterUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.False(t, afterUser.OTPEnabled, "no authenticator may be enabled for a disabled account")
-	assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Empty(t, storedRecoveryCodesForTest(t, user.ID))
 }

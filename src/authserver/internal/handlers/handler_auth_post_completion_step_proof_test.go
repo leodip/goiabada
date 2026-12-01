@@ -33,6 +33,7 @@ type postCompletionProofFixture struct {
 	auditLogger        *handlersmocks.AuditLogger
 	permissionChecker  *handlersmocks.PermissionChecker
 	legalDocuments     *owedRead
+	authContext        *ceremony.AuthContext
 	settings           *record.Settings
 }
 
@@ -73,6 +74,7 @@ func newPostCompletionProofFixture(t *testing.T, state ceremony.AuthState, level
 		auditLogger:        handlersmocks.NewAuditLogger(t),
 		permissionChecker:  handlersmocks.NewPermissionChecker(t),
 		legalDocuments:     owed,
+		authContext:        ac,
 		settings: &record.Settings{
 			AppName:                         "TestApp",
 			UserSessionIdleTimeoutInSeconds: 3600,
@@ -349,12 +351,11 @@ func TestPostCompletionSteps_SessionProofFailureRestartsFromPassword(t *testing.
 				t.Run(step.name+"/"+mode.name+"/"+tc.name, func(t *testing.T) {
 					logs := logtest.CaptureSlog(t)
 					f := newPostCompletionProofFixture(t, step.state, mode.level1AuthCompleted)
+					// Narrow Scope so the save-time assertion proves Restart restores it from RequestedScope.
+					f.authContext.Scope = "openid"
 					tc.setup(f)
 
-					var saved *ceremony.AuthContext
-					f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-						Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-						Return(nil).Once()
+					expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 					req := step.request(f, tc.sessionID)
 					rr := httptest.NewRecorder()
@@ -362,7 +363,6 @@ func TestPostCompletionSteps_SessionProofFailureRestartsFromPassword(t *testing.
 
 					assert.Equal(t, step.expectedStatus, rr.Code)
 					assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-					assertRestartedAuthContext(t, saved)
 					assertProofRestartWarning(t, logs, tc.wantReason, 1)
 					f.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 					f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
@@ -393,6 +393,8 @@ func TestPostCompletionSteps_GenerationMovedRestartsFromPassword(t *testing.T) {
 			t.Run(step.name+"/"+mode.name, func(t *testing.T) {
 				logs := logtest.CaptureSlog(t)
 				f := newPostCompletionProofFixture(t, step.state, mode.level1AuthCompleted)
+				// Narrow Scope so the save-time assertion proves Restart restores it from RequestedScope.
+				f.authContext.Scope = "openid"
 				f.armValidSessionWithoutMaxAge(1)
 				f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 					ID:                  1,
@@ -401,10 +403,7 @@ func TestPostCompletionSteps_GenerationMovedRestartsFromPassword(t *testing.T) {
 					AuthStateGeneration: postCompletionGeneration + 1,
 				}, nil).Once()
 
-				var saved *ceremony.AuthContext
-				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-					Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-					Return(nil).Once()
+				expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 				req := step.request(f, postCompletionSessionID)
 				rr := httptest.NewRecorder()
@@ -412,7 +411,6 @@ func TestPostCompletionSteps_GenerationMovedRestartsFromPassword(t *testing.T) {
 
 				assert.Equal(t, step.expectedStatus, rr.Code)
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-				assertRestartedAuthContext(t, saved)
 				assertProofRestartWarning(t, logs, "generation_moved", 1)
 				f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 				f.ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)

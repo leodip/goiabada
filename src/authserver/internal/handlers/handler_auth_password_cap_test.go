@@ -98,10 +98,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 				}
 				f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-				var saved *ceremony.AuthContext
-				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-					Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-					Return(nil).Once()
+				expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 				logs := logtest.CaptureSlog(t)
 				rr := httptest.NewRecorder()
@@ -109,8 +106,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 				require.Equal(t, step.expectedStatus, rr.Code)
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-				assertRestartedAuthContext(t, saved)
-				assert.Nil(t, saved.PasswordVerifiedAt)
 				assertProofRestartWarning(t, logs, "password_expired", 1)
 				f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 				step.assertClean(t, f)
@@ -125,10 +120,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -136,8 +128,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.assertNothingVerifiedOrWritten(t)
@@ -150,10 +140,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -161,8 +148,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 		require.Equal(t, http.StatusSeeOther, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.assertNothingVerifiedOrWritten(t)
@@ -175,10 +160,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -186,8 +168,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 		require.Equal(t, http.StatusSeeOther, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.assertNothingVerifiedOrWritten(t)
@@ -223,10 +203,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, (*int64)(nil)).Return(false).Once()
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -234,8 +211,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
@@ -283,10 +258,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, (*int64)(nil)).Return(true).Once()
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -294,7 +266,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.userSessionManager.AssertNotCalled(t, "BindUserSession",
@@ -326,10 +297,7 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 				OTPEnabled:          true,
 			}, nil).Once()
 
-			var saved *ceremony.AuthContext
-			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-				Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-				Return(nil).Once()
+			expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 			logs := logtest.CaptureSlog(t)
 			rr := httptest.NewRecorder()
@@ -337,7 +305,6 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 
 			require.Equal(t, http.StatusFound, rr.Code)
 			assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-			assertRestartedAuthContext(t, saved)
 			assertProofRestartWarning(t, logs, "password_expired", 1)
 			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			f.assertNothingVerifiedOrWritten(t)
@@ -378,10 +345,7 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 				AuthStateGeneration: otpProofGeneration,
 			}, nil).Once()
 
-			var saved *ceremony.AuthContext
-			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-				Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-				Return(nil).Once()
+			expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 			logs := logtest.CaptureSlog(t)
 			rr := httptest.NewRecorder()
@@ -389,7 +353,6 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 
 			require.Equal(t, http.StatusFound, rr.Code)
 			assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-			assertRestartedAuthContext(t, saved)
 			assertProofRestartWarning(t, logs, "password_expired", 1)
 			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			f.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
@@ -451,10 +414,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 			AuthStateGeneration: otpProofGeneration,
 			OTPEnabled:          true,
 		}, nil).Once()
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		h := buildAuthOTPGet(authOTPGetDeps{
 			pageRenderer:       f.pageRenderer,
@@ -471,7 +431,6 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.assertNothingVerifiedOrWritten(t)
 	})
@@ -569,10 +528,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 			Enabled:             true,
 			AuthStateGeneration: otpProofGeneration,
 		}, nil).Once()
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()
@@ -580,7 +536,6 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
@@ -621,9 +576,16 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 	f.auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, map[string]interface{}{"user_id": int64(1)}).Once()
 	f.ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
 
-	var saved *ceremony.AuthContext
+	var saved ceremony.AuthContext
 	f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-		Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
+		Run(func(args mock.Arguments) {
+			ac := args.Get(2).(*ceremony.AuthContext)
+			require.NotNil(t, ac.PasswordVerifiedAt)
+			assert.True(t, passwordAt.Equal(*ac.PasswordVerifiedAt), "accepted code must not move PasswordVerifiedAt")
+			require.NotNil(t, ac.AuthenticatedAt)
+			assert.True(t, otpAt.Equal(*ac.AuthenticatedAt), "AuthenticatedAt moves to the code's instant")
+			saved = *ac
+		}).
 		Return(nil).Once()
 
 	postHandler := buildAuthOTPPost(authOTPPostDeps{
@@ -641,14 +603,9 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 
 	require.Equal(t, http.StatusSeeOther, rr.Code)
 	assert.Equal(t, testBaseURL+"/auth/completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-	require.NotNil(t, saved)
-	require.NotNil(t, saved.PasswordVerifiedAt)
-	assert.True(t, passwordAt.Equal(*saved.PasswordVerifiedAt), "accepted code must not move PasswordVerifiedAt")
-	require.NotNil(t, saved.AuthenticatedAt)
-	assert.True(t, otpAt.Equal(*saved.AuthenticatedAt), "AuthenticatedAt moves to the code's instant")
 
 	// Reaching /auth/completed 10m1s after the code (30m1s after the password) still restarts.
-	cf := newCompletedCapFixture(t, saved)
+	cf := newCompletedCapFixture(t, &saved)
 	cf.now = func() time.Time { return completedAt }
 	cf.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
 	cf.database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
@@ -661,10 +618,7 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 	cf.userSessionManager.On("HasValidUserSession", (*record.UserSession)(nil),
 		testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, (*int64)(nil)).Return(false).Once()
 	cf.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-	var restarted *ceremony.AuthContext
-	cf.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-		Run(func(args mock.Arguments) { restarted = args.Get(2).(*ceremony.AuthContext) }).
-		Return(nil).Once()
+	expectSaveRestartedAuthContext(t, cf.ceremonyStore)
 
 	logs := logtest.CaptureSlog(t)
 	rrCompleted := httptest.NewRecorder()
@@ -672,7 +626,6 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 
 	require.Equal(t, http.StatusFound, rrCompleted.Code)
 	assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rrCompleted.Header().Get("Location"))
-	assertRestartedAuthContext(t, restarted)
 	assertProofRestartWarning(t, logs, "password_expired", 1)
 	cf.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	cf.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
@@ -710,8 +663,7 @@ func TestPasswordCap_PrecedenceInRule(t *testing.T) {
 			Enabled:             true,
 			AuthStateGeneration: otpProofGeneration + 1,
 		}, nil).Once()
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		logs := logtest.CaptureSlog(t)
 		rr := httptest.NewRecorder()

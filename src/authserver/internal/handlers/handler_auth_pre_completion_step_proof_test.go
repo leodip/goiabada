@@ -295,10 +295,9 @@ func TestPreCompletionSteps_SessionBackedProofFailureRestartsFromPassword(t *tes
 				f.authContext.MaxAge = tc.maxAge
 				tc.setup(f)
 
-				var saved *ceremony.AuthContext
-				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-					Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-					Return(nil).Once()
+				expectSaveRestartedAuthContext(t, f.ceremonyStore, func(t *testing.T, ac *ceremony.AuthContext) {
+					assert.Empty(t, ac.RecoveryCodes, "restarting clears any held recovery codes")
+				})
 
 				req := step.request(f, tc.sessionID)
 				rr := httptest.NewRecorder()
@@ -306,8 +305,6 @@ func TestPreCompletionSteps_SessionBackedProofFailureRestartsFromPassword(t *tes
 
 				assert.Equal(t, step.expectedStatus, rr.Code)
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-				assertRestartedAuthContext(t, saved)
-				assert.Empty(t, saved.RecoveryCodes, "restarting clears any held recovery codes")
 				assertProofRestartWarning(t, logs, tc.wantReason, 1)
 				f.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
@@ -347,10 +344,9 @@ func TestPreCompletionSteps_GenerationMovedRestartsFromPassword(t *testing.T) {
 					AuthStateGeneration: preCompletionGeneration + 1,
 				}, nil).Once()
 
-				var saved *ceremony.AuthContext
-				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-					Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-					Return(nil).Once()
+				expectSaveRestartedAuthContext(t, f.ceremonyStore, func(t *testing.T, ac *ceremony.AuthContext) {
+					assert.Empty(t, ac.RecoveryCodes)
+				})
 
 				req := step.request(f, mode.sessionID)
 				rr := httptest.NewRecorder()
@@ -358,8 +354,6 @@ func TestPreCompletionSteps_GenerationMovedRestartsFromPassword(t *testing.T) {
 
 				assert.Equal(t, step.expectedStatus, rr.Code)
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-				assertRestartedAuthContext(t, saved)
-				assert.Empty(t, saved.RecoveryCodes)
 				assertProofRestartWarning(t, logs, "generation_moved", 1)
 				if mode.level1AuthCompleted {
 					f.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
@@ -512,10 +506,9 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 			AuthStateGeneration: preCompletionGeneration + 1,
 		}, nil).Once()
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore, func(t *testing.T, ac *ceremony.AuthContext) {
+			assert.Equal(t, "invalid_scope", ac.DeferredErrorCode, "parked error is a request field and stays parked")
+		})
 
 		req := f.getRequest("/auth/level1completed", "")
 		rr := httptest.NewRecorder()
@@ -523,8 +516,6 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Equal(t, "invalid_scope", saved.DeferredErrorCode, "parked error is a request field and stays parked")
 		assertProofRestartWarning(t, logs, "generation_moved", 1)
 		f.ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)
 		f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
@@ -558,10 +549,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1ExistingSession, false)
 		armParked(f)
 
-		var saved *ceremony.AuthContext
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 		req := f.getRequest("/auth/level1completed", "")
 		rr := httptest.NewRecorder()
@@ -569,7 +557,6 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
 		assertProofRestartWarning(t, logs, "session_gone", 1)
 		f.ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)
 		f.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
@@ -583,10 +570,7 @@ func TestHandleAuthLevel1CompletedGet_SSOWithNoSessionStartsOverInsteadOfLevel2(
 	f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1ExistingSession, false)
 	f.authContext.TargetACRLevel = record.ACRLevel2Mandatory.String()
 
-	var saved *ceremony.AuthContext
-	f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-		Return(nil).Once()
+	expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 	req := f.getRequest("/auth/level1completed", "")
 	rr := httptest.NewRecorder()
@@ -594,7 +578,6 @@ func TestHandleAuthLevel1CompletedGet_SSOWithNoSessionStartsOverInsteadOfLevel2(
 
 	assert.Equal(t, http.StatusFound, rr.Code)
 	assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-	assertRestartedAuthContext(t, saved)
 	assertProofRestartWarning(t, logs, "session_gone", 1)
 	f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 }

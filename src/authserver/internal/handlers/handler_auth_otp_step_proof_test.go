@@ -190,8 +190,27 @@ func assertRestartedAuthContext(t *testing.T, ac *ceremony.AuthContext) {
 	assert.False(t, ac.Level1AuthCompleted)
 	assert.Equal(t, int64(0), ac.AuthStateGeneration)
 	assert.Empty(t, ac.OTPKeyURL)
+	assert.Nil(t, ac.PasswordVerifiedAt)
+	assert.Equal(t, "openid profile", ac.RequestedScope, "RequestedScope stays intact")
 	assert.Equal(t, "openid profile", ac.Scope, "Scope is restored from RequestedScope")
 	assert.Equal(t, "test-client", ac.ClientID, "request fields stay intact")
+}
+
+// expectSaveRestartedAuthContext expects SaveAuthContext once and asserts the restarted fields at
+// the moment the store receives the AuthContext rather than after ServeHTTP returns, matching the
+// real store's value copy at save time.
+func expectSaveRestartedAuthContext(t *testing.T, store *handlersmocks.CeremonyStore,
+	extra ...func(t *testing.T, ac *ceremony.AuthContext)) {
+	t.Helper()
+	store.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
+		Run(func(args mock.Arguments) {
+			ac := args.Get(2).(*ceremony.AuthContext)
+			assertRestartedAuthContext(t, ac)
+			for _, fn := range extra {
+				fn(t, ac)
+			}
+		}).
+		Return(nil).Once()
 }
 
 func assertProofRestartWarning(t *testing.T, logs *logtest.SlogCapture, wantReason string, wantUserID int64) {
@@ -277,10 +296,7 @@ func TestHandleAuthOTPGet_SessionBackedProofFailureRestartsFromPassword(t *testi
 			f.authContext.MaxAge = tc.maxAge
 			tc.setup(f)
 
-			var saved *ceremony.AuthContext
-			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-				Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-				Return(nil).Once()
+			expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 			req := f.getRequest(tc.sessionID)
 			rr := httptest.NewRecorder()
@@ -288,7 +304,6 @@ func TestHandleAuthOTPGet_SessionBackedProofFailureRestartsFromPassword(t *testi
 
 			assert.Equal(t, http.StatusFound, rr.Code)
 			assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-			assertRestartedAuthContext(t, saved)
 			assertProofRestartWarning(t, logs, tc.wantReason, 1)
 			f.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
@@ -339,10 +354,7 @@ func TestHandleAuthOTPGet_GenerationMovedRestartsFromPassword(t *testing.T) {
 				AuthStateGeneration: otpProofGeneration + 1,
 			}, nil).Once()
 
-			var saved *ceremony.AuthContext
-			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-				Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-				Return(nil).Once()
+			expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 			req := f.getRequest(tc.sessionID)
 			rr := httptest.NewRecorder()
@@ -350,7 +362,6 @@ func TestHandleAuthOTPGet_GenerationMovedRestartsFromPassword(t *testing.T) {
 
 			assert.Equal(t, http.StatusFound, rr.Code)
 			assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-			assertRestartedAuthContext(t, saved)
 			assertProofRestartWarning(t, logs, "generation_moved", 1)
 			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -583,10 +594,7 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 				f := newOTPProofFixture(t, fail.level1AuthCompleted, sub.keyURL)
 				fail.setup(f)
 
-				var saved *ceremony.AuthContext
-				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).
-					Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-					Return(nil).Once()
+				expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
 				req := sub.reqFn(f, fail.sessionID)
 				rr := httptest.NewRecorder()
@@ -595,7 +603,6 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 				assert.Equal(t, http.StatusSeeOther, rr.Code, "a form restart redirects with 303")
 				assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 				assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted before proof stands")
-				assertRestartedAuthContext(t, saved)
 				assertProofRestartWarning(t, logs, fail.wantReason, 1)
 				f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 				f.assertNothingVerifiedOrWritten(t)

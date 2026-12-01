@@ -178,21 +178,30 @@ type twelveStepRow struct {
 }
 
 const (
-	twelveStepSessionID  = "twelve-step-session-id"
-	twelveStepGeneration = int64(11)
-	twelveStepMaxAgeSec  = int64(60)
+	twelveStepSessionID   = "twelve-step-session-id"
+	twelveStepGeneration  = int64(11)
+	twelveStepMaxAgeSec   = int64(60)
+	twelveStepPasswordCap = 30 * time.Minute
 )
 
-func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool, cond twelveStepCondition) (*twelveStepFixture, *record.User, *record.UserSession) {
+func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool, cond twelveStepCondition, want twelveStepOutcome) (*twelveStepFixture, *record.User, *record.UserSession) {
 	t.Helper()
 
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	freshAt := now.Add(-10 * time.Minute)
-	expiredAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+	expiredAt := now.Add(-twelveStepPasswordCap - time.Second)
 
 	state := row.sessionState
 	if proofIsPassword {
 		state = row.passwordState
+	}
+
+	// Narrow Scope in restart cases so the save-time assertion distinguishes a Scope restored
+	// from RequestedScope from an unchanged Scope; keep both scopes available in proceed cases
+	// where POST /auth/consent submits two checkboxes.
+	workingScope := "openid profile"
+	if want == outcomeRestart302 || want == outcomeRestart303 {
+		workingScope = "openid"
 	}
 
 	ac := &ceremony.AuthContext{
@@ -205,7 +214,7 @@ func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool,
 		ResponseMode:        "query",
 		State:               otpProofState,
 		RequestedScope:      "openid profile",
-		Scope:               "openid profile",
+		Scope:               workingScope,
 		MaxAge:              "60",
 		ACRLevel:            record.ACRLevel1,
 		AuthMethods:         "pwd",
@@ -1157,7 +1166,7 @@ func TestTwelveSteps_ProofTable(t *testing.T) {
 func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, cond twelveStepCondition, want twelveStepOutcome) {
 	t.Helper()
 
-	f, user, sess := newTwelveStepFixture(t, step, proofIsPassword, cond)
+	f, user, sess := newTwelveStepFixture(t, step, proofIsPassword, cond, want)
 
 	sessionID := twelveStepSessionID
 	if cond == condSessionGone {
@@ -1229,12 +1238,9 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 	}
 
-	var saved *ceremony.AuthContext
 	switch want {
 	case outcomeRestart302, outcomeRestart303:
-		f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
-			Run(func(args mock.Arguments) { saved = args.Get(2).(*ceremony.AuthContext) }).
-			Return(nil).Once()
+		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 		if step.auditsExpiredSession && cond == condSessionExpired {
 			f.auditLogger.On("Log", mock.Anything, audit.EventIssuanceRefusedSessionInvalid, mock.Anything).Return().Once()
 		}
@@ -1278,8 +1284,6 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 	case outcomeRestart302:
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		step.assertClean(t, f)
 		if !step.auditsExpiredSession || cond != condSessionExpired {
 			f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
@@ -1288,8 +1292,6 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 	case outcomeRestart303:
 		require.Equal(t, http.StatusSeeOther, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertRestartedAuthContext(t, saved)
-		assert.Nil(t, saved.PasswordVerifiedAt)
 		step.assertClean(t, f)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 

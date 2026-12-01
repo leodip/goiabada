@@ -49,7 +49,7 @@ func (s fakeSessionValidity) HasValidUserSession(*record.UserSession, int, int, 
 func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	recentPwd := now.Add(-5 * time.Minute)
-	expiredPwd := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+	expiredPwd := now.Add(-30*time.Minute - time.Second)
 	settings := &record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
