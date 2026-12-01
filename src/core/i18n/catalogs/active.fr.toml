@@ -1100,6 +1100,11 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Chaque jeton envoyé à ce client nomme la session (sid). Activez-le quand votre app retrouve ses sessions par sid seulement."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Paramètres de déconnexion back-channel enregistrés."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Seul un administrateur disposant de authserver:manage peut définir ou modifier l’URI de déconnexion back-channel. Vous pouvez toujours la vider, ou changer si l’identifiant de session est exigé."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Une URI de déconnexion back-channel concerne le flux de code d’autorisation et le flux implicite, et ce client n’a ni l’un ni l’autre. Il conserve l’URI ci-dessous, et le serveur d’authentification peut encore lui envoyer des jetons de déconnexion back-channel lorsqu’une session sur laquelle était ce client se termine. Videz l’URI et aucun jeton de déconnexion back-channel n’est envoyé pour une session qui se termine après cela. Pour la modifier plutôt, activez l’un des flux dans l’onglet Flux OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "Vider l’URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Vider l’URI de déconnexion back-channel ?"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "L’URI sera supprimée et aucun jeton de déconnexion back-channel ne sera envoyé à ce client pour une session qui se termine après cela. Pour définir de nouveau une URI, le client a besoin du flux de code d’autorisation ou du flux implicite."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI de déconnexion back-channel vidée."
 
 # --- Client web origins ----------------------------------------------------
 

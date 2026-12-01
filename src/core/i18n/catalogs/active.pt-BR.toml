@@ -1051,6 +1051,11 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Cada token enviado a este cliente nomeia a sessão (sid). Ative quando o seu app encontra as sessões dele apenas pelo sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Configurações de logout back-channel salvas."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Somente um administrador com authserver:manage pode definir ou alterar a URI de logout back-channel. Você ainda pode limpá-la, ou alterar se o identificador de sessão é exigido."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Uma URI de logout back-channel serve ao fluxo authorization code e ao fluxo implícito, e este cliente não tem nenhum deles. Ele ainda tem a URI abaixo, e o servidor de autenticação ainda pode enviar tokens de logout back-channel para ela quando termina uma sessão em que este cliente estava. Limpe a URI e nenhum token de logout back-channel é enviado para uma sessão que terminar depois disso. Para alterá-la em vez disso, ative um dos fluxos na aba Fluxos OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "Limpar URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Limpar a URI de logout back-channel?"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "A URI será removida e nenhum token de logout back-channel será enviado a este cliente para uma sessão que terminar depois disso. Para definir uma URI novamente, o cliente precisa do fluxo authorization code ou do fluxo implícito."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI de logout back-channel limpa."
 
 "adminconsole.admin_clients.web_origins.lead" = "Se este cliente roda em um navegador e chama {{.token_endpoint}}, {{.revocation_endpoint}}, {{.end_session_endpoint}} ou {{.userinfo_endpoint}}, registre aqui a origem dele: um esquema, um host e uma porta opcional, sem nada depois, como https://www.example.com ou https://myapp:8080."
 "adminconsole.admin_clients.web_origins.field.origin" = "Origem web"

@@ -621,8 +621,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   closed `disclosure` drawn open while it holds the refused field. An empty row is no item, the
   items keep the rows' order with the empty ones skipped, and a refused form is drawn again in
   that order. It needs no script or focus handling, and is restored by
-  the browser on Back; use Add and Remove only for a list too long to draw whole. A new shape gets its reference page and a line here when its
-  first page is built.
+  the browser on Back; use Add and Remove only for a list too long to draw whole. A gated tab whose
+  editing form is off while a stored value remains (`admin_clients_backchannel_logout.html`): one
+  `panel` holding a `notice-caution`, the stored value as read-only text in a `detail-list`, and one
+  removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A new
+  shape gets its reference page and a line here when its first page is built.
 - **Wording**: the glossary's terms (`site/src/content/docs/concepts/glossary.mdx`): sign in and
   sign out, client, one-time code, two-factor authentication, auth server. Client and application
   are one thing with a name per reader. Wherever an administrator or a developer reads, the

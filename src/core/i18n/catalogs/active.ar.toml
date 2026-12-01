@@ -1175,6 +1175,11 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "يحدد كل token مرسل إلى هذا الـ client الجلسة (sid). يرجى تفعيله عندما يعثر تطبيقك على جلساته بالـ sid وحده."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "تم حفظ إعدادات back-channel logout."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "لا يمكن تعيين الـ back-channel logout URI أو تغييره إلا لمسؤول لديه authserver:manage. لا يزال بإمكانك مسحه، أو تغيير اشتراط معرف الجلسة."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "يستخدم الـ back-channel logout URI في تدفق authorization code وفي الـ implicit flow، وليس لدى هذا الـ client أي منهما. لا يزال لديه الـ URI أدناه، ويمكن لخادم المصادقة الاستمرار في إرسال back-channel logout token إليه عند انتهاء جلسة كان هذا الـ client جزءًا منها. يرجى مسح الـ URI ولن يرسل أي back-channel logout token لأي جلسة تنتهي بعد ذلك. لتغييره بدلًا من ذلك، يرجى تفعيل أحد التدفقين في علامة التبويب \"تدفقات OAuth2\"."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "مسح الـ URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "مسح الـ back-channel logout URI؟"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "ستتم إزالة الـ URI، ولن يرسل أي back-channel logout token إلى هذا الـ client لأي جلسة تنتهي بعد ذلك. لتعيين URI مرة أخرى، يحتاج الـ client إلى تدفق authorization code أو الـ implicit flow."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "تم مسح الـ back-channel logout URI."
 
 # --- Client web origins ----------------------------------------------------
 

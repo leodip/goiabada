@@ -83,7 +83,8 @@ func TestRender_AdminClientBackchannelLogout_AClientThatSignsUsersIn(t *testing.
 // A stored back-channel logout URI that the admin API reports problems on is marked with a caution
 // notice beside the URI field, linked by aria-describedby, with HTML escaped and Arabic prose
 // aligned right-to-left outside monospace (#712 decision 10). A client without a sign-in flow
-// shows only its no-sign-in-flow notice and no problem marker.
+// that still has a stored URI shows its clearing-state caution notice and the URI, and no problem
+// marker (#793 decision 1).
 func TestRender_AdminClientBackchannelLogout_MarksStoredURIProblems(t *testing.T) {
 	const syntaxMsg = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
 
@@ -157,14 +158,97 @@ func TestRender_AdminClientBackchannelLogout_MarksStoredURIProblems(t *testing.T
 
 		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
 		body := pageBodyAfterNoscript(t, out)
+		assert.Contains(t, body, `notice notice-caution`, "the clearing state shows its own caution notice")
+		assert.Contains(t, body, `<bdi dir="ltr">https://app.example.com/bcl[bad]</bdi>`)
 		assert.NotContains(t, body, syntaxMsg)
 		assert.NotContains(t, body, `backchannel-logout-uri-problems`)
-		assert.NotContains(t, body, `notice-caution`)
 	})
 }
 
-// A client with neither the authorization code flow nor the implicit flow signs nobody in: the tab
-// shows the note its neighbour shows instead of the form.
+// A client with neither the authorization code flow nor the implicit flow that still has a stored
+// URI gets the clearing state: the caution notice, the URI as read-only left-to-right text, and
+// one confirmed "Clear URI" button; no URI input, no checkbox, no Save (#793 decision 1).
+func TestRender_AdminClientBackchannelLogout_AClientWithoutASignInFlowAndAStoredURI(t *testing.T) {
+	const (
+		storedURI   = "https://app.example.com/backchannel-logout?tenant=a&x=1"
+		clearNotice = "A back-channel logout URI is for the authorization code flow and the implicit flow, and this client has neither. It still has the URI below, and the auth server can still send back-channel logout tokens to it when a session this client was on ends. Clear the URI and no back-channel logout token is sent for a session that ends after that. To change it instead, turn one of the flows on, on the OAuth2 flows tab."
+		dialogTitle = "Clear the back-channel logout URI?"
+		dialogBody  = "The URI will be removed, and no back-channel logout token will be sent to this client for a session that ends after that. To set a URI again, the client needs the authorization code flow or the implicit flow."
+	)
+
+	t.Run("shows caution notice, read-only URI and confirmed Clear URI button", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                       7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			BackchannelLogoutURI:     storedURI,
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+
+		assert.Contains(t, out, `notice notice-caution`)
+		assert.Contains(t, out, clearNotice)
+		assert.Contains(t, out, `<bdi dir="ltr">https://app.example.com/backchannel-logout?tenant=a&amp;x=1</bdi>`)
+		assert.Contains(t, out, `<input type="hidden" name="action" value="clear">`)
+		assert.Contains(t, out, `id="btnClearUri"`)
+		assert.Contains(t, out, `>Clear URI</button>`)
+		assert.Contains(t, out, `data-confirm-dialog="confirmClear"`)
+		assert.Contains(t, out, `data-confirm-title="`+dialogTitle+`"`)
+		assert.Contains(t, out, `data-confirm-always="`+dialogBody+`"`)
+		assert.Contains(t, out, `id="confirmClear_modalDialog"`)
+		assert.Contains(t, out, `>Cancel</button>`)
+		assert.NotContains(t, out, `id="backchannelLogoutUri"`)
+		assert.NotContains(t, out, `id="backchannelLogoutSessionRequired"`)
+		assert.NotContains(t, out, `id="btnSave"`)
+		assert.NotContains(t, out, `id="backchannel-logout-uri-problems"`)
+	})
+
+	t.Run("confirmation dialog is the same on a system-level client", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                   7,
+			ClientIdentifier:     "admin-console-client",
+			IsSystemLevelClient:  true,
+			BackchannelLogoutURI: "https://app.example.com/bcl",
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+
+		assert.Contains(t, out, `data-confirm-always="`+dialogBody+`"`)
+		assert.NotContains(t, out, `a wrong change can stop administrators from signing in`)
+	})
+
+	t.Run("escapes HTML in the stored URI", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                       7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			BackchannelLogoutURI:     "https://app.example.com/bcl?<script>alert(1)</script>",
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "en")
+
+		assert.NotContains(t, out, `<script>alert(1)</script>`)
+		assert.Contains(t, out, `<bdi dir="ltr">https://app.example.com/bcl?&lt;script&gt;alert(1)&lt;/script&gt;</bdi>`)
+	})
+
+	t.Run("in Arabic the page is right-to-left and the stored URI stays left-to-right", func(t *testing.T) {
+		pages := &clientPagesAPI{client: &api.ClientResponse{
+			ID:                       7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			BackchannelLogoutURI:     "https://app.example.com/backchannel-logout",
+		}}
+
+		out := serveClientTab(t, clientTabs(t, pages)["backchannel-logout"], "backchannel-logout", "ar")
+
+		assert.Contains(t, out, `dir="rtl"`)
+		assert.Contains(t, out, `<bdi dir="ltr">https://app.example.com/backchannel-logout</bdi>`)
+		assert.NotContains(t, out, clearNotice)
+	})
+}
+
+// A client with neither the authorization code flow nor the implicit flow and no stored URI: the
+// tab shows the note its neighbour shows instead of the form.
 func TestRender_AdminClientBackchannelLogout_AClientWithoutASignInFlow(t *testing.T) {
 	pages := &clientPagesAPI{client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-service", ClientCredentialsEnabled: true}}
 
@@ -243,6 +327,39 @@ func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
 
 	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
 	assert.Contains(t, out, `Back-channel logout settings saved.`)
+	assert.NotContains(t, out, `Back-channel logout URI cleared.`)
+}
+
+// After a clearing, the tab says "Back-channel logout URI cleared." in whichever state it then
+// shows: above the note for a client still without a sign-in flow, and on the form for one that
+// got a flow back meanwhile (#793 decision 1).
+func TestRender_AdminClientBackchannelLogout_Cleared(t *testing.T) {
+	t.Run("note state shows cleared notice above the note", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client, "uriCleared": true})
+
+		clearedIdx := strings.Index(out, `Back-channel logout URI cleared.`)
+		noteIdx := strings.Index(out, `A back-channel logout URI is for the authorization code flow and the implicit flow.`)
+		require.NotEqual(t, -1, clearedIdx, "the cleared notice is shown")
+		require.NotEqual(t, -1, noteIdx, "the usual note is shown")
+		assert.Less(t, clearedIdx, noteIdx, "the cleared notice sits above the note")
+		assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
+		assert.NotContains(t, out, `Back-channel logout settings saved.`)
+	})
+
+	t.Run("form state shows cleared notice with empty URI", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client, "uriCleared": true})
+
+		assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
+		assert.Contains(t, out, `Back-channel logout URI cleared.`)
+		assert.NotContains(t, out, `Back-channel logout settings saved.`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `value=""`)
+	})
 }
 
 // The tab's strings are in every built-in catalog: a missing key leaks its own name into the page,
@@ -252,6 +369,7 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 	for _, locale := range i18n.CatalogTags() {
 		for _, client := range []*api.ClientResponse{
 			{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example.com/bcl"},
+			{ID: 7, ClientIdentifier: "a-service", ClientCredentialsEnabled: true, BackchannelLogoutURI: "https://app.example.com/bcl"},
 			{ID: 7, ClientIdentifier: "a-service", ClientCredentialsEnabled: true},
 		} {
 			out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client})["backchannel-logout"], "backchannel-logout", locale)
@@ -260,24 +378,35 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 			if locale != "en" {
 				// The field's label is the protocol's name, which a language may keep in English, as
 				// Polish does, so the sentences around it show the translation.
-				for _, english := range []string{"An https address, or plain http on a confidential client an administrator created",
-					"Require the session identifier", "auth server POSTs", "for the authorization code flow and the implicit flow"} {
+				for _, english := range []string{
+					"An https address, or plain http on a confidential client an administrator created",
+					"Require the session identifier",
+					"auth server POSTs",
+					"for the authorization code flow and the implicit flow",
+					"and this client has neither",
+					"Clear URI",
+					"Clear the back-channel logout URI?",
+					"The URI will be removed",
+				} {
 					assert.NotContains(t, visible, english, "%s: the tab is translated", locale)
 				}
 			}
 		}
 		for _, bind := range []map[string]interface{}{
-			{"savedSuccessfully": true},
-			{"isAdmin": false},
+			{"savedSuccessfully": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}},
+			{"isAdmin": false, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}},
+			{"uriCleared": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}},
 		} {
-			bind["client"] = adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}
 			if _, ok := bind["isAdmin"]; !ok {
 				bind["isAdmin"] = true
 			}
 			out := renderMenuPageIn(t, "/admin_clients_backchannel_logout.html", bind, locale, true)
+			visible := regexp.MustCompile(`(?s)<script.*?</script>`).ReplaceAllString(out, "")
+			assert.Empty(t, leakedKey.FindString(visible), "%s: a catalog key leaked into the page", locale)
 			if locale != "en" {
 				assert.NotContains(t, out, "settings saved", "%s: the saved notice is translated", locale)
 				assert.NotContains(t, out, "can set or change it", "%s: the manage line is translated", locale)
+				assert.NotContains(t, out, "URI cleared.", "%s: the cleared notice is translated", locale)
 			}
 		}
 	}
