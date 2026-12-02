@@ -377,7 +377,7 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 	})
 
 	t.Run("create arm", func(t *testing.T) {
-		passwordAt := time.Date(2026, 10, 14, 8, 30, 0, 0, time.UTC)
+		passwordAt := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 		authContext := &ceremony.AuthContext{
 			CeremonyID:          testCeremonyID,
 			AuthState:           ceremony.AuthStateAuthenticationCompleted,

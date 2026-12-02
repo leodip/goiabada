@@ -136,10 +136,12 @@ func TestHandleAuthLevel2Get_AStepResumingAfterANewerAuthorize(t *testing.T) {
 			seed := httptest.NewRecorder()
 			require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
 				&ceremony.AuthContext{
-					CeremonyID: testCeremonyID,
-					AuthState:  ceremony.AuthStateRequiresLevel2,
-					ClientID:   "test-client",
-					UserID:     1,
+					CeremonyID:          testCeremonyID,
+					AuthState:           ceremony.AuthStateRequiresLevel2,
+					ClientID:            "test-client",
+					UserID:              1,
+					Level1AuthCompleted: true,
+					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 				}))
 			cookies := seed.Result().Cookies()
 			require.Len(t, cookies, 1)
@@ -294,9 +296,10 @@ func TestHandleAuthLevel1CompletedGet_AReplacedCeremonyAnswersNoLongerActive(t *
 				ClientID:            "test-client",
 				UserID:              1,
 				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}, nil)
-			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
-			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
+				&record.User{ID: 1, Enabled: true}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 				&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: tc.clientLevel}, nil)
 			expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)
@@ -324,15 +327,17 @@ func TestHandleAuthLevel2Get_AReplacedCeremonyAnswersNoLongerActive(t *testing.T
 	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
 	rr := httptest.NewRecorder()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		CeremonyID: testCeremonyID,
-		AuthState:  ceremony.AuthStateRequiresLevel2,
-		ClientID:   "test-client",
-		UserID:     1,
+		CeremonyID:          testCeremonyID,
+		AuthState:           ceremony.AuthStateRequiresLevel2,
+		ClientID:            "test-client",
+		UserID:              1,
+		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}, nil)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
+		&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 		&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Optional}, nil)
-	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
-		&record.User{ID: 1, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
 	expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)
 
 	handler.ServeHTTP(rr, req)
@@ -368,15 +373,17 @@ func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
 				&record.Settings{AppName: "TestApp"})
 			rr := httptest.NewRecorder()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-				CeremonyID: testCeremonyID,
-				AuthState:  ceremony.AuthStateLevel2OTP,
-				ClientID:   "test-client",
-				UserID:     1,
+				CeremonyID:          testCeremonyID,
+				AuthState:           ceremony.AuthStateLevel2OTP,
+				ClientID:            "test-client",
+				UserID:              1,
+				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 				// A key this ceremony already generated, so the enrolment arm draws no new one.
 				OTPKeyURL: otpTestKeyURL("JBSWY3DPEHPK3PXP"),
 			}, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
-				&record.User{ID: 1, Email: "test@example.com", OTPEnabled: tc.otpEnabled}, nil)
+				&record.User{ID: 1, Enabled: true, Email: "test@example.com", OTPEnabled: tc.otpEnabled}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
 				&record.Client{ClientIdentifier: "test-client"}, nil)
 			expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)

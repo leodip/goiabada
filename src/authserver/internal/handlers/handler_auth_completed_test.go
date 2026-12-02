@@ -1388,10 +1388,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// Level1AuthCompleted the #129 gate restarts level 1 rather than starting a
 		// session, so this subtest is also the positive control for that gate.
 		//
-		// Deliberately 90 minutes old, so the StartNewUserSession expectation below pins that
-		// the handler forwards the captured credential instant rather than reading the clock:
-		// with "now" the assertion would pass against either behaviour (#252 decision 8).
-		pwdAuthTime := time.Now().UTC().Add(-90 * time.Minute)
+		// Deliberately 10 minutes old (within the 30-minute password cap), so the
+		// StartNewUserSession expectation below pins that the handler forwards the captured
+		// credential instant rather than reading the clock: with "now" the assertion would pass
+		// against either behaviour (#252 decision 8).
+		pwdAuthTime := time.Now().UTC().Add(-10 * time.Minute)
 		authContext := &ceremony.AuthContext{
 			CeremonyID:  testCeremonyID,
 			AuthState:   ceremony.AuthStateAuthenticationCompleted,

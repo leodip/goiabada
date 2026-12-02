@@ -15,6 +15,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
 
 // Every redirect the sign-in ceremony sends in answer to a POST is a 303, and every one answering a
@@ -122,16 +123,18 @@ func TestRedirectStatus_TheDeclinedConsent(t *testing.T) {
 		t.Run(tc.responseMode, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 			stubRegisteredRedirectURI(database, "https://example.com/callback")
 			stubClientProvenanceLookup(database)
 
 			handler := buildConsentPost(consentPostDeps{
-				pageRenderer:      pageRenderer,
-				ceremonyStore:     ceremonyStore,
-				database:          database,
-				auditLogger:       handlersmocks.NewAuditLogger(t),
-				permissionChecker: handlersmocks.NewPermissionChecker(t),
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				auditLogger:        handlersmocks.NewAuditLogger(t),
+				permissionChecker:  handlersmocks.NewPermissionChecker(t),
 			})
 
 			form := url.Values{}
@@ -139,18 +142,27 @@ func TestRedirectStatus_TheDeclinedConsent(t *testing.T) {
 			form.Add(ceremony.IDField, testCeremonyID)
 			req := httptest.NewRequest(http.MethodPost, "/auth/consent", strings.NewReader(form.Encode()))
 			req = withSettings(req, &record.Settings{Issuer: "https://auth.example.com"})
+			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
 				AuthState:    ceremony.AuthStateRequiresConsent,
 				CeremonyID:   testCeremonyID,
+				UserID:       1,
 				ClientID:     "test-client",
 				ResponseType: "code",
 				ResponseMode: tc.responseMode,
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
 			}, nil)
+			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
+				Return(sess, nil).Once()
+			userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+				Return(true).Once()
+			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+				Return(&record.User{ID: 1, Enabled: true}, nil).Once()
 			ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
 
 			handler.ServeHTTP(rr, req)

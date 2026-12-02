@@ -5,29 +5,42 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
 
 // HandleConsentGet is GET /auth/consent, which accepts requires_consent and runs
-// authflow.ConsentPrompt, then renders the consent screen it returns, or sends the browser to
-// /auth/issue when the scope is already consented.
+// authflow.ConsentPrompt (checking first that the sign-in's bound session and credential still
+// stand, #945 decisions 1 and 2), then renders the consent screen it returns, answers access_denied
+// for a disabled account, restarts at /auth/level1 (302), or sends the browser to /auth/issue when
+// the scope is already consented.
 func HandleConsentGet(
 	boundary *CeremonyBoundary,
+	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
 	prompt *authflow.ConsentPrompt,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresConsent)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresConsent)
 		if !ok {
 			return
 		}
 
-		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), authContext)
+		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
+		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings,
+			authContext, sessionIdentifier)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
 
+		if result.ClientError != nil {
+			answerClientAfterStepClear(w, r, boundary, responder,
+				redirectErrorFromAuthContext(authContext, result.ClientError.Client,
+					result.ClientError.Code, result.ClientError.Description),
+				result.ClearErr)
+			return
+		}
 		if result.Screen == nil {
 			boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
 			return
@@ -60,8 +73,10 @@ func HandleConsentGet(
 }
 
 // HandleConsentPost is POST /auth/consent, which accepts requires_consent and runs
-// authflow.ConsentSubmission, then answers what it did: access_denied to the client for a refused
-// submission, or the redirect to /auth/issue for a recorded consent.
+// authflow.ConsentSubmission (checking first that the sign-in's bound session and credential still
+// stand before using the submission, Cancel included, #945 decisions 1 and 2), then answers what it
+// did: a restart at /auth/level1 (303), access_denied to the client for a disabled account or a
+// refused submission, or the redirect to /auth/issue for a recorded consent.
 //
 // The boundary refuses a submission naming another ceremony before the state gate and before the
 // submission is read, so a form left open in another tab gets the "no longer active" page, and its
@@ -74,7 +89,7 @@ func HandleConsentPost(
 	submission *authflow.ConsentSubmission,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresConsent)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresConsent)
 		if !ok {
 			return
 		}
@@ -85,7 +100,9 @@ func HandleConsentPost(
 		// would not parse named no ceremony and was refused above, and a malformed query is no part
 		// of the submission.
 		_ = r.ParseForm()
-		result, err := submission.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), authContext, r.PostForm)
+		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
+		result, err := submission.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings,
+			authContext, sessionIdentifier, r.PostForm)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return

@@ -80,17 +80,18 @@ A user who has been disabled can't use a session. Disabling them ends their sess
 
 ## At the end of a sign-in
 
-Once the user has signed in, the auth server checks them again before it records anything:
+At each step after the password or session, and again before recording the sign-in in a session, the auth server checks that the proof still stands:
 
-- **A disabled user** is refused with `access_denied`, and no session is written.
-- **A user whose credentials changed** while they were signing in, because their password was changed or reset, signs in again from the password, with nothing written.
+- **A disabled user** is refused with `access_denied` (or sent back to the password step when the sign-in needs a session, since disabling ends every session of theirs), and nothing is written.
+- **A user whose credentials changed** while they were signing in, because their password was changed or reset, signs in again from the password at the next step, with nothing written.
+- **A sign-in that entered its password more than 30 minutes ago** and isn't recorded in a session yet signs in again from the password if the browser still holds the sign-in, as [Sign-ins in progress](#sign-ins-in-progress) describes.
 
 Then it records the sign-in in a session:
 
 - **The browser's session is valid and the user's own.** It's reused: its last activity moves forward, and its ACR level goes up when this sign-in reached a higher one. Reusing it never lowers its level. When the user entered a credential in this sign-in, its `auth_time` is updated to then. A sign-in that asked for the password again, such as one with `prompt=login`, replaces the session's level and methods with its own, as described in [A session that's already there](/concepts/acr-and-amr/#a-session-thats-already-there).
 - **Otherwise, a new session starts.** It replaces the user's own session the browser had, if that one had expired or was older than the request's `max_age`, and the user's other sessions from the same browser, recognized by its [device cookie](#how-the-auth-server-recognizes-a-browser). Their sessions in other browsers stay, unless the user would then hold more than [the cap](#how-many-sessions-a-user-can-hold). Nothing those sessions handed out is revoked, though their normal refresh tokens stop working with them, and the apps on each one still within its idle timeout and maximum lifetime are [told it ended](/concepts/ending-sessions/#telling-your-apps). A session the browser had for **another** user is ended, as [Ending sessions](/concepts/ending-sessions/#a-different-user-signs-in-on-the-same-browser) describes.
 
-A new session needs a password entered in this sign-in. A sign-in that was relying on a session that ended partway through goes back to the password step rather than starting one from nothing.
+A new session needs a password entered in this sign-in. When a sign-in needs a session and the browser no longer holds a valid session for that user, it goes back to the password step at its next step rather than starting one from nothing. See [A sign-in under way](/concepts/ending-sessions/#a-sign-in-under-way).
 
 The cookie's identifier changes whenever a session starts and whenever its ACR level goes up, so an identifier copied before the sign-in names nothing afterwards.
 
@@ -99,6 +100,8 @@ The cookie's identifier changes whenever a session starts and whenever its ACR l
 A browser can have up to five sign-ins in progress at once, each started by its own authorization request, and each finishes on its own. A user signing in to two clients from two tabs finishes both. A link or redirect to `/auth/authorize` from another site starts a sign-in of its own, or gets its own error, and leaves the others alone.
 
 When a sixth starts, the one that moved least recently is pushed out. A sign-in moves whenever the user goes on to its next step, so one the user is working through outlives the tabs they abandoned. The next page of a pushed-out sign-in says "This request is no longer active", and the user starts again from your app. Signing out ends every sign-in in progress in that browser. When a password or one-time code is accepted in a browser, any sign-in in progress there for a different user stops, so one abandoned after its password was entered doesn't carry on into the next person's session.
+
+A sign-in that entered its password and hasn't been recorded in a session yet has 30 minutes from when the password was accepted. Loading its pages or entering a one-time code doesn't extend that time. Past 30 minutes, if the browser still holds the sign-in, the next step sends the user back to the password page while keeping your app's request. Once the sign-in is recorded in a session—including while it waits on legal acceptance or consent—the session's own lifetimes apply instead, as they do for a sign-in relying on an existing session.
 
 A page that keeps sending a window it opened to sign in can push the user's sign-in out by starting five of its own. That costs the user a retry and nothing more: nothing is issued for a pushed-out sign-in.
 

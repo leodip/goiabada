@@ -120,7 +120,13 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	logged := logtest.CaptureSlog(t)
 	m := newOTPStepMocks(t)
 	authContext := m.armOTPCeremony("")
+	authContext.Level1AuthCompleted = false
 	authContext.AuthMethods = "pwd"
+	sess := &record.UserSession{ID: 7, SessionIdentifier: otpProofSessionID, UserID: 1}
+	m.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, otpProofSessionID).
+		Return(sess, nil).Once()
+	m.userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, mock.Anything).
+		Return(true).Once()
 	m.armUser(enrolledUserForRecovery(t))
 
 	expectOTPWriteTransactions(m.database)
@@ -134,6 +140,7 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	}).Return().Once()
 
 	req := recoveryCodePostRequest(recoveryCodeTyped)
+	req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), otpProofSessionID))
 	rr := httptest.NewRecorder()
 
 	saved := false
@@ -327,28 +334,38 @@ func TestHandleAuthOTPPost_ARecoveryCodeForAUserWithNoAuthenticatorIsRefused(t *
 	m.assertRefusalSavedNothing(t)
 }
 
-// A disabled account is answered on the recovery-code form as on the code form, before any code is
-// looked at.
+// A disabled account ends the sign-in with access_denied through the client-error responder, as at
+// /auth/completed and /auth/issue, before any recovery code is looked at (#945 decision 2).
 func TestHandleAuthOTPPost_ARecoveryCodeForADisabledAccount(t *testing.T) {
 	m := newOTPStepMocks(t)
-	m.armOTPCeremony("")
+	ac := m.armOTPCeremony("")
+	ac.RedirectURI = otpProofRedirect
+	ac.ResponseType = "code"
+	ac.ResponseMode = "query"
+	ac.State = otpProofState
+	ac.Level1AuthCompleted = true
 	user := enrolledUserForRecovery(t)
 	user.Enabled = false
 	m.armUser(user)
-	m.armClient()
-	m.auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, mock.Anything).Return().Once()
+	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+		Return(&record.Client{ID: 10, ClientIdentifier: "test-client"}, nil).Once()
+	m.database.On("GetRedirectURIsByClientID", mock.Anything, mock.Anything, int64(10)).
+		Return([]record.RedirectURI{{URI: otpProofRedirect}}, nil).Once()
+	m.auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{
+		"user_id": int64(1),
+	}).Return().Once()
 
 	req := recoveryCodePostRequest(recoveryCodeTyped)
 	rr := httptest.NewRecorder()
-	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
-		mock.MatchedBy(func(bind map[string]interface{}) bool {
-			return bind["error"] == "Your account is disabled."
-		})).Return(nil).Once()
+	m.ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
 
 	m.post().ServeHTTP(rr, req)
 
+	assertAccessDeniedDisabledRedirect(t, rr, http.StatusSeeOther)
 	m.database.AssertNotCalled(t, "TryUseUserRecoveryCode", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	m.pageRenderer.AssertExpectations(t)
+	m.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	m.ceremonyStore.AssertExpectations(t)
+	m.auditLogger.AssertExpectations(t)
 }
 
 // Wrong and used recovery codes spend the otp tier's budget, the one authenticator codes spend, so
@@ -365,10 +382,12 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testi
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel2OTP,
-			CeremonyID: testCeremonyID,
-			UserID:     1,
-			ClientID:   "test-client",
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			CeremonyID:          testCeremonyID,
+			UserID:              1,
+			ClientID:            "test-client",
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()

@@ -38,40 +38,54 @@ var setupRecoveryCodes = []string{
 }
 
 type recoveryCodesStepMocks struct {
-	pageRenderer  *handlersmocks.PageRenderer
-	ceremonyStore *handlersmocks.CeremonyStore
-	database      *datamocks.Database
-	auditLogger   *handlersmocks.AuditLogger
+	pageRenderer       *handlersmocks.PageRenderer
+	ceremonyStore      *handlersmocks.CeremonyStore
+	userSessionManager *handlersmocks.UserSessionManager
+	database           *datamocks.Database
+	auditLogger        *handlersmocks.AuditLogger
 }
 
 func newRecoveryCodesStepMocks(t *testing.T) recoveryCodesStepMocks {
 	return recoveryCodesStepMocks{
-		pageRenderer:  handlersmocks.NewPageRenderer(t),
-		ceremonyStore: handlersmocks.NewCeremonyStore(t),
-		database:      datamocks.NewDatabase(t),
-		auditLogger:   handlersmocks.NewAuditLogger(t),
+		pageRenderer:       handlersmocks.NewPageRenderer(t),
+		ceremonyStore:      handlersmocks.NewCeremonyStore(t),
+		userSessionManager: handlersmocks.NewUserSessionManager(t),
+		database:           datamocks.NewDatabase(t),
+		auditLogger:        handlersmocks.NewAuditLogger(t),
 	}
 }
 
 func (m recoveryCodesStepMocks) get() http.HandlerFunc {
-	return buildAuthRecoveryCodesGet(authRecoveryCodesGetDeps{pageRenderer: m.pageRenderer,
-		ceremonyStore: m.ceremonyStore, database: m.database, auditLogger: m.auditLogger})
+	return buildAuthRecoveryCodesGet(authRecoveryCodesGetDeps{
+		pageRenderer:       m.pageRenderer,
+		ceremonyStore:      m.ceremonyStore,
+		userSessionManager: m.userSessionManager,
+		database:           m.database,
+		auditLogger:        m.auditLogger,
+	})
 }
 
 func (m recoveryCodesStepMocks) post() http.HandlerFunc {
-	return buildAuthRecoveryCodesPost(authRecoveryCodesPostDeps{pageRenderer: m.pageRenderer,
-		ceremonyStore: m.ceremonyStore, auditLogger: m.auditLogger})
+	return buildAuthRecoveryCodesPost(authRecoveryCodesPostDeps{
+		pageRenderer:       m.pageRenderer,
+		ceremonyStore:      m.ceremonyStore,
+		userSessionManager: m.userSessionManager,
+		database:           m.database,
+		auditLogger:        m.auditLogger,
+	})
 }
 
-// armRecoveryCodesCeremony stores a ceremony in level2_recovery_codes for user 1 at "test-client",
-// which set up an authenticator and verified its code, holding codes (nil for none).
+// armRecoveryCodesCeremony stores a password-backed ceremony in level2_recovery_codes for user 1
+// at "test-client", which set up an authenticator and verified its code, holding codes (nil for none).
 func (m recoveryCodesStepMocks) armRecoveryCodesCeremony(codes []string) *ceremony.AuthContext {
 	authContext := &ceremony.AuthContext{
-		AuthState:   ceremony.AuthStateLevel2RecoveryCodes,
-		CeremonyID:  testCeremonyID,
-		UserID:      1,
-		ClientID:    "test-client",
-		AuthMethods: "pwd otp",
+		AuthState:           ceremony.AuthStateLevel2RecoveryCodes,
+		CeremonyID:          testCeremonyID,
+		UserID:              1,
+		ClientID:            "test-client",
+		AuthMethods:         "pwd otp",
+		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 	if codes != nil {
 		authContext.RecoveryCodes = append([]string(nil), codes...)
@@ -80,7 +94,13 @@ func (m recoveryCodesStepMocks) armRecoveryCodesCeremony(codes []string) *ceremo
 	return authContext
 }
 
+func (m recoveryCodesStepMocks) armEnabledUser() {
+	m.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+		Return(&record.User{ID: 1, Enabled: true}, nil).Once()
+}
+
 func (m recoveryCodesStepMocks) armClient() {
+	m.armEnabledUser()
 	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(&record.Client{ClientIdentifier: "test-client", ShowDisplayName: true, DisplayName: "Test Client"}, nil).Once()
 }
@@ -223,6 +243,7 @@ func TestHandleAuthRecoveryCodesGet_AFailedSaveShowsNoCodes(t *testing.T) {
 func TestHandleAuthRecoveryCodesGet_AFailedClientReadKeepsTheCodes(t *testing.T) {
 	m := newRecoveryCodesStepMocks(t)
 	authContext := m.armRecoveryCodesCeremony(setupRecoveryCodes)
+	m.armEnabledUser()
 	readErr := errors.New("database down")
 	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(nil, readErr).Once()
@@ -243,6 +264,7 @@ func TestHandleAuthRecoveryCodesGet_AFailedClientReadKeepsTheCodes(t *testing.T)
 func TestHandleAuthRecoveryCodesPost_ContinueGoesOnToCompleted(t *testing.T) {
 	m := newRecoveryCodesStepMocks(t)
 	m.armRecoveryCodesCeremony(setupRecoveryCodes)
+	m.armEnabledUser()
 
 	req := recoveryCodesContinueRequest()
 	rr := httptest.NewRecorder()
@@ -262,6 +284,7 @@ func TestHandleAuthRecoveryCodesPost_ContinueGoesOnToCompleted(t *testing.T) {
 func TestHandleAuthRecoveryCodesPost_AReplacedCeremonyGoesNowhere(t *testing.T) {
 	m := newRecoveryCodesStepMocks(t)
 	m.armRecoveryCodesCeremony(nil)
+	m.armEnabledUser()
 
 	req := recoveryCodesContinueRequest()
 	rr := httptest.NewRecorder()
@@ -315,7 +338,7 @@ func TestHandleAuthRecoveryCodesGet_OverlappingLoadsShowTheSetOnce(t *testing.T)
 	require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
 		&ceremony.AuthContext{CeremonyID: testCeremonyID, ClientID: "test-client", UserID: 1,
 			AuthState: ceremony.AuthStateLevel2RecoveryCodes, AuthMethods: "pwd otp",
-			RecoveryCodes: setupRecoveryCodes}))
+			Level1AuthCompleted: true, PasswordVerifiedAt: recentPasswordVerifiedAt(), RecoveryCodes: setupRecoveryCodes}))
 	cookies := seed.Result().Cookies()
 	require.NotEmpty(t, cookies)
 
@@ -323,6 +346,8 @@ func TestHandleAuthRecoveryCodesGet_OverlappingLoadsShowTheSetOnce(t *testing.T)
 	arrived := make(chan struct{}, loads)
 	release := make(chan struct{})
 	database := datamocks.NewDatabase(t)
+	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+		Return(&record.User{ID: 1, Enabled: true}, nil).Times(loads)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return(&record.Client{ClientIdentifier: "test-client"}, nil).Times(loads).
 		Run(func(mock.Arguments) { arrived <- struct{}{}; <-release })

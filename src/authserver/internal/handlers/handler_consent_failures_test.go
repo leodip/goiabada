@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -36,7 +37,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 		{
 			name: "the client read fails",
 			stub: func(database *datamocks.Database, _ *handlersmocks.PageRenderer, _ *handlersmocks.CeremonyStore) {
-				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, boom)
 			},
 			wantErr: "boom",
@@ -44,7 +45,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 		{
 			name: "the consent read fails",
 			stub: func(database *datamocks.Database, _ *handlersmocks.PageRenderer, _ *handlersmocks.CeremonyStore) {
-				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 					Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
 				database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).Return(nil, boom)
@@ -54,7 +55,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 		{
 			name: "the render fails",
 			stub: func(database *datamocks.Database, pageRenderer *handlersmocks.PageRenderer, _ *handlersmocks.CeremonyStore) {
-				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 					Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
 				database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).Return(nil, nil)
@@ -66,7 +67,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 		{
 			name: "the save before issuance fails",
 			stub: func(database *datamocks.Database, _ *handlersmocks.PageRenderer, ceremonyStore *handlersmocks.CeremonyStore) {
-				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1}, nil)
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 					Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil)
 				database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).
@@ -81,18 +82,21 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			handler := buildConsentGet(consentGetDeps{
-				pageRenderer:  pageRenderer,
-				ceremonyStore: ceremonyStore,
-				database:      database,
-				auditLogger:   auditLogger,
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				auditLogger:        auditLogger,
 			})
 
 			req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
 			req = withSettings(req, &record.Settings{})
+			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
@@ -102,6 +106,11 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 				ClientID:   "test-client",
 				Scope:      "openid",
 			}, nil)
+			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
+				Return(sess, nil).Once()
+			userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+				Return(true).Once()
 			tc.stub(database, pageRenderer, ceremonyStore)
 			pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
 				return err.Error() == tc.wantErr
@@ -112,6 +121,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 			pageRenderer.AssertExpectations(t)
 			ceremonyStore.AssertExpectations(t)
 			database.AssertExpectations(t)
+			userSessionManager.AssertExpectations(t)
 		})
 	}
 }
@@ -123,7 +133,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 func TestHandleConsentPost_GrantFailures(t *testing.T) {
 	boom := errors.New("boom")
 	client := &record.Client{ID: 1, ClientIdentifier: "test-client"}
-	user := &record.User{ID: 1}
+	user := &record.User{ID: 1, Enabled: true}
 
 	testCases := []struct {
 		name    string
@@ -131,23 +141,8 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "the client read fails",
-			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, boom)
-			},
-			wantErr: "boom",
-		},
-		{
-			name: "the client is gone",
-			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, nil)
-			},
-			wantErr: "client not found",
-		},
-		{
 			name: "the user read fails",
 			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, boom)
 			},
 			wantErr: "boom",
@@ -155,16 +150,31 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		{
 			name: "the user is gone",
 			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil)
 			},
 			wantErr: "user not found",
 		},
 		{
+			name: "the client read fails",
+			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, boom)
+			},
+			wantErr: "boom",
+		},
+		{
+			name: "the client is gone",
+			stub: func(database *datamocks.Database, _ *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, nil)
+			},
+			wantErr: "client not found",
+		},
+		{
 			name: "the consent read fails",
 			stub: func(database *datamocks.Database, permissionChecker *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				stubUserHoldsEveryScope(permissionChecker)
 				datamocks.ExpectRunInTransaction(database, consentSaveTx)
 				database.On("GetConsentByUserIDAndClientID", mock.Anything, consentSaveTx, int64(1), int64(1)).Return(nil, boom)
@@ -174,8 +184,8 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		{
 			name: "the consent write fails",
 			stub: func(database *datamocks.Database, permissionChecker *handlersmocks.PermissionChecker, _ *handlersmocks.CeremonyStore) {
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 				stubUserHoldsEveryScope(permissionChecker)
 				datamocks.ExpectRunInTransaction(database, consentSaveTx)
 				database.On("GetConsentByUserIDAndClientID", mock.Anything, consentSaveTx, int64(1), int64(1)).Return(nil, nil)
@@ -189,16 +199,18 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 			handler := buildConsentPost(consentPostDeps{
-				pageRenderer:      pageRenderer,
-				ceremonyStore:     ceremonyStore,
-				database:          database,
-				auditLogger:       auditLogger,
-				permissionChecker: permissionChecker,
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				auditLogger:        auditLogger,
+				permissionChecker:  permissionChecker,
 			})
 
 			form := url.Values{}
@@ -207,6 +219,7 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 			form.Add("consent0", "on")
 			req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 			req = withSettings(req, &record.Settings{})
+			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
@@ -217,6 +230,11 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 				ClientID:   "test-client",
 				Scope:      "openid profile",
 			}, nil)
+			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
+				Return(sess, nil).Once()
+			userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+				Return(true).Once()
 			tc.stub(database, permissionChecker, ceremonyStore)
 			pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
 				return err.Error() == tc.wantErr
@@ -229,6 +247,7 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 			permissionChecker.AssertExpectations(t)
+			userSessionManager.AssertExpectations(t)
 		})
 	}
 
@@ -237,16 +256,18 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 	t.Run("the save before issuance fails", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 
 		handler := buildConsentPost(consentPostDeps{
-			pageRenderer:      pageRenderer,
-			ceremonyStore:     ceremonyStore,
-			database:          database,
-			auditLogger:       auditLogger,
-			permissionChecker: permissionChecker,
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
 		})
 
 		form := url.Values{}
@@ -255,6 +276,7 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		form.Add("consent0", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
 		req = withSettings(req, &record.Settings{})
+		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -265,8 +287,13 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 			ClientID:   "test-client",
 			Scope:      "openid profile",
 		}, nil)
-		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
+		sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
+			Return(sess, nil).Once()
+		userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+			Return(true).Once()
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 		stubUserHoldsEveryScope(permissionChecker)
 		datamocks.ExpectRunInTransaction(database, consentSaveTx)
 		database.On("GetConsentByUserIDAndClientID", mock.Anything, consentSaveTx, int64(1), int64(1)).Return(nil, nil)
@@ -281,5 +308,6 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		ceremonyStore.AssertExpectations(t)
 		database.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)
+		userSessionManager.AssertExpectations(t)
 	})
 }

@@ -94,7 +94,9 @@ Removing the authenticator also lowers each of the user's sessions to what a pas
 
 ## Setting up two-factor authentication during a sign-in
 
-At `urn:goiabada:level2_mandatory`, a user with no authenticator sets one up before they enter a code. The new authenticator is stored only while the account still has none. If it gains one meanwhile, because the same user finished setting one up in another tab or on their account page, nothing is stored, and the sign-in ends on a page saying "Your two-factor authentication settings changed". That sign-in can't go on: the user goes back to the app and signs in again, which starts from the account's current settings.
+At `urn:goiabada:level2_mandatory`, a user with no authenticator sets one up before they enter a code. Both showing the setup page and saving the authenticator need the sign-in's proof to still stand: when the sign-in needs a session, the browser must still hold a valid session for that user; the user's password must be unchanged; and a password entered for this sign-in must still be within the time limit in [Sign-ins in progress](/concepts/sessions/#sign-ins-in-progress). Otherwise nothing is shown or stored; see [A sign-in under way](/concepts/ending-sessions/#a-sign-in-under-way).
+
+The new authenticator is stored only while the account still has none. If it gains one meanwhile, because the same user finished setting one up in another tab or on their account page, nothing is stored, and the sign-in ends on a page saying "Your two-factor authentication settings changed". That sign-in can't go on: the user goes back to the app and signs in again, which starts from the account's current settings.
 
 ## Next steps
 

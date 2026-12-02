@@ -27,7 +27,9 @@ func HandleAuthLevel1Get(
 
 // HandleAuthLevel1CompletedGet is GET /auth/level1completed, which accepts
 // level1_password_completed and level1_existing_session and runs authflow.Level1Completion. It
-// answers a parked error to the client, or sends the browser to /auth/level2 or /auth/completed.
+// checks first that the sign-in's level 1 proof still stands (restarting at /auth/level1 or
+// answering access_denied for a disabled account, #945 decisions 1 and 2), then answers a parked
+// error to the client, or sends the browser to /auth/level2 or /auth/completed.
 func HandleAuthLevel1CompletedGet(
 	boundary *CeremonyBoundary,
 	responder *ClientErrorResponder,
@@ -50,10 +52,10 @@ func HandleAuthLevel1CompletedGet(
 			return
 		}
 
-		if result.DeferredError != nil {
+		if result.ClientError != nil {
 			answerClientAfterStepClear(w, r, boundary, responder,
-				redirectErrorFromAuthContext(authContext, result.DeferredError.Client,
-					result.DeferredError.Code, result.DeferredError.Description),
+				redirectErrorFromAuthContext(authContext, result.ClientError.Client,
+					result.ClientError.Code, result.ClientError.Description),
 				result.ClearErr)
 			return
 		}
