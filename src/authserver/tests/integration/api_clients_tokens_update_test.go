@@ -296,11 +296,7 @@ func TestAPIClientTokensPut_OfflineIdleTimeoutWithInheritedMaxLifetime(t *testin
 	})
 
 	t.Run("next save follows a lowered global maximum", func(t *testing.T) {
-		t.Cleanup(func() {
-			restore := makeAPIRequest(t, "PUT", settingsURL, accessToken, api.UpdateSettingsTokensRequest(global))
-			defer func() { _ = restore.Body.Close() }()
-			assert.Equal(t, http.StatusOK, restore.StatusCode)
-		})
+		restoreSettings(t)
 
 		loweredResp := makeAPIRequest(t, "PUT", settingsURL, accessToken, api.UpdateSettingsTokensRequest{
 			TokenExpirationInSeconds:                global.TokenExpirationInSeconds,

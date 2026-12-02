@@ -100,7 +100,6 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 	}
 	claims["scope"] = scope
 
-	// save 1st refresh token
 	refreshTokenEntity := &record.RefreshToken{
 		RefreshTokenJTI:  jti,
 		IssuedAt:         sql.NullTime{Time: now, Valid: true},

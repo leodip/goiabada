@@ -26,14 +26,14 @@ import (
 
 // serveClientTokens sends req to PUT /api/v1/admin/clients/58/tokens with settings and
 // Accept-Language (empty for English). When expectWrite is true, it registers the transaction and
-// response loads and returns a pointer to the client record written to UpdateClient.
+// response loads and returns the client record written to UpdateClient (nil if none was written).
 func serveClientTokens(
 	t *testing.T,
 	req api.UpdateClientTokensRequest,
 	settings *record.Settings,
 	acceptLanguage string,
 	expectWrite bool,
-) (*httptest.ResponseRecorder, **record.Client) {
+) (*httptest.ResponseRecorder, *record.Client) {
 	t.Helper()
 
 	database := datamocks.NewDatabase(t)
@@ -80,7 +80,7 @@ func serveClientTokens(
 		database.AssertNotCalled(t, "UpdateClient", mock.Anything, mock.Anything, mock.Anything)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	}
-	return rr, &written
+	return rr, written
 }
 
 func TestClientTokensPut_OfflineLifetimesAccepted(t *testing.T) {
@@ -183,9 +183,9 @@ func TestClientTokensPut_OfflineLifetimesAccepted(t *testing.T) {
 			assert.Equal(t, tc.wantIdle, resp.Client.RefreshTokenOfflineIdleTimeoutInSeconds)
 			assert.Equal(t, tc.wantMaxLife, resp.Client.RefreshTokenOfflineMaxLifetimeInSeconds)
 
-			require.NotNil(t, *written, "UpdateClient must be called on an accepted save")
-			assert.Equal(t, tc.wantIdle, (*written).RefreshTokenOfflineIdleTimeoutInSeconds)
-			assert.Equal(t, tc.wantMaxLife, (*written).RefreshTokenOfflineMaxLifetimeInSeconds)
+			require.NotNil(t, written, "UpdateClient must be called on an accepted save")
+			assert.Equal(t, tc.wantIdle, written.RefreshTokenOfflineIdleTimeoutInSeconds)
+			assert.Equal(t, tc.wantMaxLife, written.RefreshTokenOfflineMaxLifetimeInSeconds)
 		})
 	}
 }
@@ -249,7 +249,7 @@ func TestClientTokensPut_OfflineLifetimesRefused(t *testing.T) {
 			}, globalSettings, tc.acceptLanguage, false)
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-			assert.Nil(t, *written, "a refused save must not write to the database")
+			assert.Nil(t, written, "a refused save must not write to the database")
 
 			// Error envelope keeps its existing members only (no extra field for max).
 			var raw map[string]any
