@@ -255,11 +255,11 @@ func scriptCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// runScriptAnyExit runs authserverDir's run-tests.sh with args from workDir, with heldLock, when it
-// is not empty, held by this process as another run would hold it, and returns the exit status
-// (including 0) and the standard error. A run that has not ended within a minute is killed, with
-// everything it started, and fails the test.
-func runScriptAnyExit(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string) {
+// runScriptWithOutput runs authserverDir's run-tests.sh with args from workDir, with heldLock,
+// when it is not empty, held by this process as another run would hold it, and returns the exit
+// status (including 0), standard output, and standard error. A run that has not ended within a
+// minute is killed, with everything it started, and fails the test.
+func runScriptWithOutput(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string, string) {
 	t.Helper()
 	if heldLock != "" {
 		holdLock(t, heldLock)
@@ -269,17 +269,28 @@ func runScriptAnyExit(t *testing.T, workDir string, env []string, heldLock strin
 	cmd := scriptCommand(ctx, authserverDir(t), args...)
 	cmd.Dir = workDir
 	cmd.Env = env
-	var stderr strings.Builder
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	require.NoError(t, ctx.Err(), "run-tests.sh %v did not end", args)
 	if err == nil {
-		return 0, stderr.String()
+		return 0, stdout.String(), stderr.String()
 	}
 
 	var exit *exec.ExitError
 	require.ErrorAs(t, err, &exit, "run-tests.sh did not exit with a status")
-	return exit.ExitCode(), stderr.String()
+	return exit.ExitCode(), stdout.String(), stderr.String()
+}
+
+// runScriptAnyExit runs authserverDir's run-tests.sh with args from workDir, with heldLock, when it
+// is not empty, held by this process as another run would hold it, and returns the exit status
+// (including 0) and the standard error. A run that has not ended within a minute is killed, with
+// everything it started, and fails the test.
+func runScriptAnyExit(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string) {
+	t.Helper()
+	status, _, stderr := runScriptWithOutput(t, workDir, env, heldLock, args...)
+	return status, stderr
 }
 
 // runScriptInDir runs authserverDir's run-tests.sh with args from workDir, requiring a non-zero
@@ -1626,4 +1637,80 @@ func TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory(t *testing.T
 			assert.NotContainsf(t, rmTargets(call), preExisting, "rm call %d must not target uncreated staging path: %v", i, call)
 		}
 	})
+}
+
+// TestRunTests_IntegrationStartupDoesNotPrintCredentials: integration startup keeps its progress
+// messages and reaches readiness without printing stack credentials or GH_TOKEN to stdout or
+// stderr. Runs against MySQL with a stubbed reset so GOIABADA_DB_PASSWORD is populated with a
+// nonempty credential value when the server starts.
+func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
+	markers := t.TempDir()
+	lockDir := t.TempDir()
+	workDir := t.TempDir()
+
+	serverDir := filepath.Join(workDir, "tmp")
+	require.NoError(t, os.MkdirAll(serverDir, 0o700))
+	serverPidFile := filepath.Join(markers, "server.pid")
+	serverReadyFile := filepath.Join(markers, "server.ready")
+	serverDBPasswordFile := filepath.Join(markers, "server.db-password")
+	writeStub(t, serverDir, "goiabada-authserver", "#!/bin/sh\n"+
+		"printf '%s' \"$$\" > \""+serverPidFile+"\"\n"+
+		"printf '%s' \"$GOIABADA_DB_PASSWORD\" > \""+serverDBPasswordFile+"\"\n"+
+		"touch \""+serverReadyFile+"\"\n"+
+		"while [ ! -e \""+markers+"/go\" ]; do /bin/sleep 0.02; done\n"+
+		"exit 0\n")
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "curl", "#!/bin/sh\n"+
+		"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+		"printf '200'\nexit 0\n")
+	writeStub(t, bin, "tee", "#!/bin/sh\ncat\n")
+	writeStub(t, bin, "go", "#!/bin/sh\n"+
+		"if [ \"$1\" = \"run\" ]; then\n"+
+		"  touch \""+markers+"/droptestdb\"\n"+
+		"  exit 0\n"+
+		"fi\n"+
+		"touch \""+markers+"/go\"\n"+
+		"if [ -f \""+serverPidFile+"\" ]; then\n"+
+		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+		"  while kill -0 \"$spid\" 2>/dev/null; do /bin/sleep 0.02; done\n"+
+		"fi\n"+
+		"exit 0\n")
+
+	credentialMarkers := map[string]string{
+		"GH_TOKEN":                    "synthetic-gh-token-marker-1",
+		"GOIABADA_AES_ENCRYPTION_KEY": "synthetic-aes-key-marker-2",
+		"GOIABADA_DB_PASSWORD":        "synthetic-inherited-db-password-marker-3",
+		"MYSQL_ROOT_PASSWORD":         "synthetic-mysql-root-password-marker-4",
+		"POSTGRES_PASSWORD":           "synthetic-postgres-password-marker-5",
+		"MSSQL_SA_PASSWORD":           "synthetic-mssql-sa-password-marker-6",
+	}
+	overrides := []string{
+		"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+	}
+	for name, val := range credentialMarkers {
+		overrides = append(overrides, name+"="+val)
+	}
+	env := withEnv(scriptEnv(bin, lockDir), overrides...)
+
+	status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "mysql", "--no-build")
+
+	assert.Equal(t, 0, status, stderr)
+	assert.Contains(t, toolsRun(t, markers), "go")
+	_, err := os.Stat(filepath.Join(markers, "droptestdb"))
+	require.NoError(t, err, "stubbed droptestdb reset should have run before server startup")
+
+	serverDBPassword, err := os.ReadFile(serverDBPasswordFile)
+	require.NoError(t, err, "stub auth server should have started and recorded GOIABADA_DB_PASSWORD")
+	assert.Equal(t, credentialMarkers["MYSQL_ROOT_PASSWORD"], string(serverDBPassword),
+		"integration auth server must start with a nonempty effective GOIABADA_DB_PASSWORD")
+
+	assert.Contains(t, stdout, "Started server with PID:")
+	assert.Contains(t, stdout, "Waiting for the server to start...")
+	assert.Contains(t, stdout, "Server is up and running")
+
+	for name, marker := range credentialMarkers {
+		assert.NotContainsf(t, stdout, marker, "stdout must not leak %s", name)
+		assert.NotContainsf(t, stderr, marker, "stderr must not leak %s", name)
+	}
 }

@@ -738,7 +738,6 @@ start_server_and_wait() {
     echo "Started server with PID: $server_pid"
 
     echo "Waiting for the server to start..."
-    env -0 | sort -z | tr '\0' '\n'
     counter=0
     while true; do
         # Check if the server process is still running
