@@ -372,8 +372,8 @@ func run() int {
 	// nonces under keys derived from the current session authentication key and, while a rotation
 	// is under way, the previous one: minted under the current key and accepted under either, so
 	// instances on opposite sides of a rotation's swap accept each other's nonces (#42 decisions 6
-	// and 7, #893). Each proof is recorded in the database, so it is accepted once by every
-	// instance sharing it (decision 9).
+	// and 7, #893). Each proof is recorded in the database, so it can be accepted at most once
+	// across all instances sharing the database (decision 9).
 	proofChecker, err := dpop.NewChecker(cfg.AuthServer.BaseURL)
 	if err != nil {
 		slog.Error("the auth server base URL cannot be used to check DPoP proofs", "error", err)

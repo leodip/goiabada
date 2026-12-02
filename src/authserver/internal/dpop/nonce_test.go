@@ -30,6 +30,16 @@ func TestNonces_MintAValueAProofCanCarry(t *testing.T) {
 	assert.True(t, dpop.NewNonces(sessionKey, nil).Accepts(nonce, now))
 }
 
+// The nonce format and HKDF derivation stay compatible across a rolling upgrade (#893): this
+// literal is the nonce the previous release minted for 64 ASCII "k" bytes at Unix second
+// 1800000000, pinned for both minting under that current key and accepting under that previous key.
+func TestNonces_KeepThePublishedNonceFormat(t *testing.T) {
+	const previousReleaseNonce = "AAAAAGtJ0gA8--93FJinbfFH4U5iU48hKWfa2DoYq9oAqpgSKNEDFA"
+
+	assert.Equal(t, previousReleaseNonce, dpop.NewNonces(sessionKey, nil).Mint(now))
+	assert.True(t, dpop.NewNonces(otherSessionKey, sessionKey).Accepts(previousReleaseNonce, now))
+}
+
 // A nonce is good for ten minutes from the moment it was minted, at any instance sharing the key
 // (#42 decision 7), and no longer.
 func TestNonces_AreGoodForTenMinutes(t *testing.T) {
