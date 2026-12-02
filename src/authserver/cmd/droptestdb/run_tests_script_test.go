@@ -1173,7 +1173,8 @@ func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
 		require.NoError(t, err, "run 1 should leave the stale runner-created database behind")
 
 		// Run 2: run with real rm and verify the stale database is reclaimed before go starts and
-		// testsParent is removed on exit.
+		// per-test files and directories are removed on exit while retaining testsParent and its
+		// ownership marker.
 		markers2 := t.TempDir()
 		bin2 := stubBin(t, markers2)
 		require.NoError(t, os.Remove(filepath.Join(bin2, "rm")))

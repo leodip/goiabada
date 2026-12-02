@@ -113,8 +113,10 @@ databases in the in-memory `/sqlite-tmp` mount — both each tier's shared datab
 SQLite data tier's test binary, the `/sqlite-tmp/tests` parent directory where per-test temporary
 directories sit (leaving Go's build on disk) — and falls back to `/tmp` and Go's inherited
 temporary directory where `/sqlite-tmp` is absent (CI or a container not rebuilt since #672).
-`run-tests.sh` removes the shared SQLite files with their WAL/SHM sidecars (and `/sqlite-tmp/tests`
-when in memory) before a run and on exit, and on mysql, postgres and mssql it drops
+`run-tests.sh` removes the shared SQLite files with their WAL/SHM/journal sidecars (and, when in
+memory, the per-test files and directories inside `/sqlite-tmp/tests` while retaining
+`/sqlite-tmp/tests` and its ownership marker) before a run and on exit, and on mysql, postgres and
+mssql it drops
 `goiabada_data` or `goiabada_integration` through `cmd/droptestdb`, which refuses every other name,
 so the server or the data tier recreates and migrates it and the integration server seeds it. The
 drop itself is each engine package's `DropDatabase`, the one spelling `schemadump` and the data
