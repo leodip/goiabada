@@ -50,9 +50,6 @@ func TestIssueImplicitTx_AccessTokenOnly(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 
 	input := &ImplicitGrantInput{
 		Client:            client,
@@ -134,9 +131,6 @@ func TestIssueImplicitTx_IDTokenOnly(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
 	input := &ImplicitGrantInput{
@@ -225,9 +219,6 @@ func TestIssueImplicitTx_BothTokens(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
 	input := &ImplicitGrantInput{
@@ -306,9 +297,6 @@ func TestIssueImplicitTx_NoRefreshToken(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 
 	// Request with offline_access scope - should NOT result in refresh token for implicit flow
 	input := &ImplicitGrantInput{
@@ -366,9 +354,6 @@ func TestIssueImplicitTx_ClientOverrideExpiration(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 
 	input := &ImplicitGrantInput{
 		Client:            client,

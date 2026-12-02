@@ -415,14 +415,17 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   ASCII ones too, for a recovery code and a verification code. Each check keeps its own trimming
   and refusals around it (#662 decision 9)
 - `internal/userclaims/` - The one stored-user-to-OIDC-claims conversion, serving `/userinfo` and
-  issuance from the same mapper, with the two places those two disagree — the base URLs, the auth
-  server's that `picture` is built on and the admin console's that `profile` is (#527), and which
-  include flag filters groups and attributes — as inputs rather than merged away. `updated_at` was a
-  third until it turned out to be a defect: it rides with the `profile` scope at every site now,
-  which is what OIDC Core 5.4 and this repository's own docs site both say it is, where issuance
-  used to emit it for any scope beyond a lone `openid` and, in an access token, for a lone `openid`
-  too, because the audience loop extends the scope slice before the claim block reads it (#387,
-  #422)
+  issuance from the same mapper, and the one loader (`LoadGroupsAndAttributes`) deciding which group
+  and attribute rows a granted scope reads so the read half and the write half share their scope
+  tests (`groups` reads memberships, `attributes` reads memberships, the groups' attributes and the
+  user's attributes, and a scope with neither reads none; #912). The two places `/userinfo` and
+  issuance disagree — the base URLs, the auth server's that `picture` is built on and the admin
+  console's that `profile` is (#527), and which include flag filters groups and attributes — stay as
+  inputs rather than merged away. `updated_at` was a third until it turned out to be a defect: it
+  rides with the `profile` scope at every site now, which is what OIDC Core 5.4 and this
+  repository's own docs site both say it is, where issuance used to emit it for any scope beyond a
+  lone `openid` and, in an access token, for a lone `openid` too, because the audience loop extends
+  the scope slice before the claim block reads it (#387, #422)
 - `internal/userconsent/` - The stored consent a user gives a client: `Record` reads the row and
   creates or rewrites it with the scope the consent screen granted, replacing it whole. The handler
   parses, decides and answers (#437)

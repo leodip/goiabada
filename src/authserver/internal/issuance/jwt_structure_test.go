@@ -31,7 +31,7 @@ func TestIssuedTokensPassTheStructuralCheckAndTheParser(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	codeTokens, err := tokenIssuer.mintAuthorizationCodeTokens(context.Background(), rfc9068Settings(), code, "")

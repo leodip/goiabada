@@ -43,9 +43,6 @@ func newROPCGrantFixture(t *testing.T) ropcGrantFixture {
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 		PublicKeyPEM:  getTestPublicKey(t),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil)
 	var written *record.RefreshToken
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).
 		Run(func(args mock.Arguments) { written = args.Get(2).(*record.RefreshToken) }).

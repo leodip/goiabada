@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -89,17 +90,8 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 		return nil, err
 	}
 
-	err = t.database.UserLoadGroups(ctx, nil, &code.User)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.GroupsLoadAttributes(ctx, nil, code.User.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.UserLoadAttributes(ctx, nil, &code.User)
+	scopes := strings.Split(code.Scope, " ")
+	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, nil, &code.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +110,6 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 
 	// id_token ---------------------------------------------------------------------------
 
-	scopes := strings.Split(code.Scope, " ")
 	if slices.Contains(scopes, "openid") {
 		idTokenStr, idTokenErr := t.generateIDToken(ctx, nil, settings, code, code.Scope, now, privKey, keyIdentifier, nil)
 		if idTokenErr != nil {
