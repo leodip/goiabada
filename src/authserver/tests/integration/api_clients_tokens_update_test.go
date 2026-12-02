@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -222,4 +223,123 @@ func TestAPIClientTokensPut_InsufficientScope(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestAPIClientTokensPut_OfflineIdleTimeoutWithInheritedMaxLifetime(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+
+	settingsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/tokens"
+	getSettingsResp := makeAPIRequest(t, "GET", settingsURL, accessToken, nil)
+	defer func() { _ = getSettingsResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, getSettingsResp.StatusCode)
+	var global api.SettingsTokensResponse
+	require.NoError(t, json.NewDecoder(getSettingsResp.Body).Decode(&global))
+	require.Greater(t, global.RefreshTokenOfflineMaxLifetimeInSeconds, 1)
+	require.Less(t, global.RefreshTokenOfflineMaxLifetimeInSeconds, 160000000)
+
+	client := createTestClientUnique(t, true)
+	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
+	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/tokens"
+
+	t.Run("mixed pair under global maximum is saved with maximum kept at 0", func(t *testing.T) {
+		idle := global.RefreshTokenOfflineMaxLifetimeInSeconds - 1
+		if idle > 604800 {
+			idle = 604800
+		}
+		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: idle,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var updateResp api.UpdateClientResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&updateResp))
+		assert.Equal(t, idle, updateResp.Client.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, updateResp.Client.RefreshTokenOfflineMaxLifetimeInSeconds)
+
+		stored, err := database.GetClientByID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.Equal(t, idle, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+	})
+
+	t.Run("idle timeout above inherited global maximum is refused naming global maximum", func(t *testing.T) {
+		before, err := database.GetClientByID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+
+		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: global.RefreshTokenOfflineMaxLifetimeInSeconds + 1,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		assert.Equal(t, "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", body["error_code"])
+		assert.Equal(t,
+			fmt.Sprintf("The offline idle timeout can't be longer than the global offline maximum lifetime of %d seconds, which this client uses.", global.RefreshTokenOfflineMaxLifetimeInSeconds),
+			body["error_description"])
+
+		after, err := database.GetClientByID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		assert.Equal(t, before.RefreshTokenOfflineIdleTimeoutInSeconds, after.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, before.RefreshTokenOfflineMaxLifetimeInSeconds, after.RefreshTokenOfflineMaxLifetimeInSeconds)
+	})
+
+	t.Run("next save follows a lowered global maximum", func(t *testing.T) {
+		t.Cleanup(func() {
+			restore := makeAPIRequest(t, "PUT", settingsURL, accessToken, api.UpdateSettingsTokensRequest(global))
+			defer func() { _ = restore.Body.Close() }()
+			assert.Equal(t, http.StatusOK, restore.StatusCode)
+		})
+
+		loweredResp := makeAPIRequest(t, "PUT", settingsURL, accessToken, api.UpdateSettingsTokensRequest{
+			TokenExpirationInSeconds:                global.TokenExpirationInSeconds,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: global.IncludeOpenIDConnectClaimsInAccessToken,
+			IncludeOpenIDConnectClaimsInIDToken:     global.IncludeOpenIDConnectClaimsInIDToken,
+		})
+		defer func() { _ = loweredResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, loweredResp.StatusCode)
+
+		refused := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 7201,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		})
+		defer func() { _ = refused.Body.Close() }()
+		require.Equal(t, http.StatusBadRequest, refused.StatusCode)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(refused.Body).Decode(&body))
+		assert.Equal(t, "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", body["error_code"])
+		assert.Equal(t,
+			"The offline idle timeout can't be longer than the global offline maximum lifetime of 7200 seconds, which this client uses.",
+			body["error_description"])
+
+		accepted := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 7200,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		})
+		defer func() { _ = accepted.Body.Close() }()
+		require.Equal(t, http.StatusOK, accepted.StatusCode)
+		stored, err := database.GetClientByID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		assert.Equal(t, 7200, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+	})
 }
