@@ -703,6 +703,11 @@ type Database interface {
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
 	// GetLegalDocumentVersionsByLegalDocumentID answers a document's versions, the first first.
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
+	// GetCurrentLegalDocumentVersionsByLegalDocumentIDs answers the latest published version of each
+	// named document without its Markdown (Markdown is left empty). Documents never published and
+	// ids naming no document produce no row; a retired document's current version is answered like
+	// any other; an empty list issues no statement.
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
 	// GetLegalDocumentVersion answers one version of a document by its number, or nil.
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	// UpdateLegalDocumentAppliesToAllApps writes a document's Applies to, which UpdateLegalDocument

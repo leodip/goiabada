@@ -111,6 +111,15 @@ var legalDocumentVersionColumns = columnList{
 	mssql:    "id, published_at, legal_document_id, version_number, title, markdown",
 }
 
+// legalDocumentVersionSummaryColumns is the legal_document_versions table as
+// scanLegalDocumentVersionSummary reads it: every column but markdown (#747 decision 2).
+var legalDocumentVersionSummaryColumns = columnList{
+	sqlite:   "id, published_at, legal_document_id, version_number, title",
+	mysql:    "id, published_at, legal_document_id, version_number, title",
+	postgres: "id, published_at, legal_document_id, version_number, title",
+	mssql:    "id, published_at, legal_document_id, version_number, title",
+}
+
 // scanLegalDocumentVersion reads one row selected with legalDocumentVersionColumns.
 func scanLegalDocumentVersion(row rowScanner, version *record.LegalDocumentVersion) error {
 	return row.Scan(
@@ -120,6 +129,18 @@ func scanLegalDocumentVersion(row rowScanner, version *record.LegalDocumentVersi
 		&version.VersionNumber,
 		&version.Title,
 		&version.Markdown,
+	)
+}
+
+// scanLegalDocumentVersionSummary reads one row selected with legalDocumentVersionSummaryColumns,
+// leaving Markdown empty.
+func scanLegalDocumentVersionSummary(row rowScanner, version *record.LegalDocumentVersion) error {
+	return row.Scan(
+		&version.ID,
+		&version.PublishedAt,
+		&version.LegalDocumentID,
+		&version.VersionNumber,
+		&version.Title,
 	)
 }
 
@@ -145,6 +166,27 @@ var selectLegalDocumentVersionsByLegalDocumentID = statement{
 		"WHERE legal_document_id = $1 ORDER BY version_number",
 	mssql: "SELECT " + legalDocumentVersionColumns.mssql + " FROM legal_document_versions " +
 		"WHERE legal_document_id = @p1 ORDER BY version_number",
+}
+
+// selectCurrentLegalDocumentVersionsPrefix and selectCurrentLegalDocumentVersionsSuffix surround
+// the IN list of legal_document_id values to read the latest published version of each named
+// document without its Markdown (#747).
+var selectCurrentLegalDocumentVersionsPrefix = statement{
+	sqlite:   "SELECT " + legalDocumentVersionSummaryColumns.sqlite + " FROM legal_document_versions WHERE ",
+	mysql:    "SELECT " + legalDocumentVersionSummaryColumns.mysql + " FROM legal_document_versions WHERE ",
+	postgres: "SELECT " + legalDocumentVersionSummaryColumns.postgres + " FROM legal_document_versions WHERE ",
+	mssql:    "SELECT " + legalDocumentVersionSummaryColumns.mssql + " FROM legal_document_versions WHERE ",
+}
+
+var selectCurrentLegalDocumentVersionsSuffix = statement{
+	sqlite: " AND version_number = (SELECT MAX(latest.version_number) FROM legal_document_versions latest " +
+		"WHERE latest.legal_document_id = legal_document_versions.legal_document_id)",
+	mysql: " AND version_number = (SELECT MAX(latest.version_number) FROM legal_document_versions latest " +
+		"WHERE latest.legal_document_id = legal_document_versions.legal_document_id)",
+	postgres: " AND version_number = (SELECT MAX(latest.version_number) FROM legal_document_versions latest " +
+		"WHERE latest.legal_document_id = legal_document_versions.legal_document_id)",
+	mssql: " AND version_number = (SELECT MAX(latest.version_number) FROM legal_document_versions latest " +
+		"WHERE latest.legal_document_id = legal_document_versions.legal_document_id)",
 }
 
 var selectLegalDocumentVersion = statement{
@@ -304,6 +346,31 @@ func (d *Database) GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context
 	legalDocumentID int64) ([]record.LegalDocumentVersion, error) {
 	return queryAll(ctx, d, tx, nil, selectLegalDocumentVersionsByLegalDocumentID.text(d.Dialect),
 		[]any{legalDocumentID}, scanLegalDocumentVersion, "legal document version")
+}
+
+func (d *Database) GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx,
+	legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error) {
+
+	if len(legalDocumentIDs) == 0 {
+		return nil, nil
+	}
+
+	var versions []record.LegalDocumentVersion
+
+	err := forEachIDBatch(legalDocumentIDs, func(batch []int64) error {
+		query := selectCurrentLegalDocumentVersionsPrefix.text(d.Dialect) +
+			inList(d.Dialect, "legal_document_id", 1, len(batch)) +
+			selectCurrentLegalDocumentVersionsSuffix.text(d.Dialect)
+		var err error
+		versions, err = queryAll(ctx, d, tx, versions, query, int64Args(batch),
+			scanLegalDocumentVersionSummary, "legal document version")
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return versions, nil
 }
 
 func (d *Database) GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64,
