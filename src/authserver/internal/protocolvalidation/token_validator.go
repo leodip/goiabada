@@ -46,8 +46,6 @@ type tokenValidatorDatabase interface {
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
-	UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.User) error
-	UserLoadPermissions(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
 
 type TokenValidator struct {

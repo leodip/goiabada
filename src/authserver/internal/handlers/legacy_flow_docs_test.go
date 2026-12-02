@@ -198,8 +198,6 @@ func passwordGrantErrors(t *testing.T) map[string]string {
 			Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Maybe()
 		database.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, mock.Anything).
 			Return([]record.LegalDocumentAcceptance{}, nil).Maybe()
-		database.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-		database.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		database.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "product-api").
 			Return(&record.Resource{ID: 3, ResourceIdentifier: "product-api"}, nil).Maybe()
 		database.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(3)).
