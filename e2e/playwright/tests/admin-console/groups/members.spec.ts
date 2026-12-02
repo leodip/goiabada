@@ -11,6 +11,8 @@ test("a user is added from the search, shows as a member everywhere, and is remo
   await page.goto(groupUrl(group.id, "members"));
   await expect(page.getByText(empty)).toBeVisible();
   await page.getByRole("link", { name: "Add members", exact: true }).click();
+  await expect(page).toHaveURL(`${env.adminUrl}/admin/groups/${group.id}/members/add`);
+  await page.waitForLoadState();
   await expect(page.getByText("Type to search for users to add.")).toBeVisible();
   await page.locator("#search").pressSequentially(user.email.split("@")[0]);
   // Add to group acts at once: the row says so, and so does the page.

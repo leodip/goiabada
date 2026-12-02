@@ -164,6 +164,7 @@ for (const { value, message } of [
     await page.locator("#tokenExpirationInSeconds").fill(value);
     await page.locator("#btnSave").click();
     await expectFieldRefusal(page, "tokenExpirationInSeconds", message);
+    await page.waitForLoadState();
     if (value === "abc") {
       // The readout stays silent about an invalid number on the refused field until edited, when
       // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).

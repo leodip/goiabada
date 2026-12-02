@@ -143,6 +143,7 @@ test("with two-factor authentication on, a deletion with a recovery code instead
   await page.getByLabel("Recovery code").fill("0000-0000-0000-0000-0000-0000");
   await deleteMyAccount(page);
   await expectFieldRefusal(page, "recoveryCode", "That recovery code isn't right, or it was already used.");
+  await page.waitForLoadState();
   await expect(page.locator("#password")).toHaveValue("");
 
   await page.getByLabel("Password", { exact: true }).fill(user.password);

@@ -70,6 +70,7 @@ test("a saved draft is published as version 1, the next one as version 2, and ea
   await expect(page.locator("#btnPublish")).toHaveCount(0);
 
   await saveLegalDocumentDraft(page, doc.id, { title: `${doc.title} (revised)`, markdown: "Second text." });
+  await page.waitForLoadState();
   await expect(page.locator(".page-header .tag")).toHaveText(["For information", "Version 1", "Draft"]);
   await page.locator("#btnPublish").click();
   await confirmDialog(page, "The saved draft will become version 2");

@@ -51,6 +51,7 @@ test("a change to a group shows in the next token: switches, rename, removal", a
   await page.locator('input[name="includeInAccessToken"]').uncheck();
   await page.locator("#btnSave").click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
+  await page.waitForLoadState();
   let tokens = await userTokens(request, client.identifier, secret, user, "openid groups");
   expect(tokens.access.groups).toBeUndefined();
   expect(tokens.id.groups).toEqual([group.identifier]);

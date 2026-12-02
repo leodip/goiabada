@@ -216,6 +216,8 @@ test("an invalid identifier is refused on save, and nothing changes", async ({ p
 test("the system client warns that it is the admin console's own, and keeps its identifier and allowance", async ({ page }) => {
   await page.goto(`${env.adminUrl}/admin/clients`);
   await clientRow(page, "admin-console-client").getByRole("link", { name: "admin-console-client", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/clients\/\d+\/settings$/);
+  await page.waitForLoadState();
   await expect(
     page.getByText("This is the admin console's own client. A wrong change here can stop administrators from signing in to the admin console."),
   ).toBeVisible();

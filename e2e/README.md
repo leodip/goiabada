@@ -201,6 +201,17 @@ suite run again and again without a reset:
   Pages of the test app and Mailpit are not watched. `tests/csp-violations.spec.ts` checks the watcher
   against pages of its own and needs no environment:
   `npx playwright test tests/csp-violations.spec.ts --project chromium --no-deps`.
+- **It waits for the page after a link or a form before using a control its scripts drive.** Both
+  servers load their scripts with `defer`, so the browser runs them only once the whole HTML page
+  has arrived. A button, menu or link can be drawn before the page's last bytes arrive; acting on a
+  script-driven control (a confirmation dialog, a row action, a save that asks first, a menu button,
+  a suggested short name, or a `data-history-back` link) before those scripts run lands with nothing
+  listening: doing nothing, submitting a form unasked, or following a fallback `href`. After
+  following a link or submitting a form, wait until the browser is on the new page (its URL, or a
+  message or heading only the new response shows when a form reloads the same URL) and then call
+  `page.waitForLoadState()`; calling it before the navigation starts can return at once for the page
+  being left. A page opened by its address (`page.goto`) or reloaded (`page.reload`) already waits
+  for `load` by default, so what follows one needs nothing.
 
 ### Right to left
 

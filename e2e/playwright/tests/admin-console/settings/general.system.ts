@@ -94,6 +94,7 @@ test("a refused save keeps comparing against the stored issuer, so saving it aga
     await page.locator("#btnSave").click();
     await confirmDialog(page, issuerChange);
     await expectFieldRefusal(page, "appName", "App name is too long. The maximum length is 30 characters.");
+    await page.waitForLoadState();
     // The inputs keep what was submitted; the issuer they are compared against is the stored one.
     await expect(page.locator("#issuer")).toHaveValue(changed);
 
@@ -261,6 +262,7 @@ test("self-registration that requires email verification warns while email is no
     await withSettingsRestored(page, general, async () => {
       await fillSettingsForm(page, { selfRegistrationEnabled: true, selfRegistrationRequiresEmailVerification: true });
       await saveSettings(page);
+      await page.waitForLoadState();
       const warning = page.locator("#selfRegistrationEmailWarning");
       await expect(warning).toBeVisible();
       await expect(warning).toContainText("Email isn't set up, so nobody can register: set it up, or stop requiring email verification.");

@@ -115,6 +115,7 @@ test("Save waits while a secret is on its way, and comes back when the secret ca
   await page.locator("#btnSave").click();
   await confirmDialog(page, "You're making the client public");
   await expect(page.getByText(saved)).toBeVisible();
+  await page.waitForLoadState();
 
   // The secret held behind a gate until the test opens it, failing the first time and answered the
   // second. Each gate is made before its request, so opening it first lets the request straight on.

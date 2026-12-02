@@ -152,6 +152,7 @@ for (const refusal of [
     await page.locator("#btnCreate").click();
     await expect(page).toHaveURL(newBrandUrl);
     await expectFieldRefusal(page, fieldId, new RegExp(`${refusal.column} ${refusal.token} color must be # and six hexadecimal digits`));
+    await page.waitForLoadState();
     await expect(field).toHaveValue(refusal.value);
     await expect(field).toHaveAttribute("aria-describedby", `${fieldId}-error`);
 
@@ -194,6 +195,7 @@ test("a column the appearance hides comes back while it holds a value that is no
   // Saved like that, the refusal is at the field, in the column drawn again for it.
   await page.locator("#btnCreate").click();
   await expectFieldRefusal(page, "palette-dark-brand", /dark brand color/);
+  await page.waitForLoadState();
   await expect(page.locator("#appearance-light")).toBeChecked();
   await expect(paletteColumnHead(page, "dark")).toBeVisible();
   await expect(paletteNote(page, "invalid", "dark")).toHaveText(mustBeValid);

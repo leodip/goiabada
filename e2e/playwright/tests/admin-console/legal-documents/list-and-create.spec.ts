@@ -23,6 +23,7 @@ test("a legal document is created with its kind, a title and the short name sugg
   await expect(page.getByRole("link", { name: "Legal documents", exact: true })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "New legal document", exact: true }).click();
   await expect(page).toHaveURL(`${list}/new`);
+  await page.waitForLoadState();
   await expect(page.getByRole("heading", { level: 1, name: "New legal document", exact: true })).toBeVisible();
   // Which kind a document is can't change later, so the form chooses neither.
   await expect(page.locator("#kindMustAccept")).not.toBeChecked();

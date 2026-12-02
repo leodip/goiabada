@@ -62,6 +62,7 @@ test("declining the sign-out goes back to the app, and the session survives", as
 
   await app.getByRole("button", { name: "Sign out with no id_token_hint" }).click();
   await expect(app.getByRole("heading", { name: "Sign out", exact: true })).toBeVisible();
+  await app.waitForLoadState();
   await app.getByRole("link", { name: "Stay signed in", exact: true }).click();
   await app.waitForURL(testapp.web.url);
 

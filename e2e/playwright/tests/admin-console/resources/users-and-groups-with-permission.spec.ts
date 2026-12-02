@@ -14,12 +14,15 @@ async function showPermission(page: Page, permission: string) {
   const value = await choice.inputValue();
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`[?&]permission=${value}(&|$)`));
+  await page.waitForLoadState();
 }
 
 // Opens the Grant to a user page for the permission the Users with permission tab shows, and finds
 // the user there.
 async function searchToGrant(page: Page, email: string) {
   await page.getByRole("link", { name: "Grant to a user", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/resources\/\d+\/users-with-permission\/add\/\d+/);
+  await page.waitForLoadState();
   await page.locator("#search").pressSequentially(email.split("@")[0]);
   return rowWithCell(page, email);
 }
@@ -41,6 +44,8 @@ test("a permission is granted to a user found by search, listed, and removed", a
   await showPermission(page, "write");
 
   await page.getByRole("link", { name: "Grant to a user", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/resources/${resource.id}/users-with-permission/add/\\d+`));
+  await page.waitForLoadState();
   await expect(page.locator("dl.detail-list dd")).toHaveText(`${resource.identifier}:write`);
   await expect(page.getByText("Type to search for users to grant the permission to.")).toBeVisible();
   await page.locator("#search").pressSequentially(user.email.split("@")[0]);
@@ -74,6 +79,8 @@ test("removing a user's permission can be cancelled", async ({ page, resources, 
   await expect(found.getByText("Granted", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Back to users with permission", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/resources/${resource.id}/users-with-permission(\\?|$)`));
+  await page.waitForLoadState();
   const remove = rowWithCell(page, user.email).getByRole("button", { name: `Remove ${user.email}`, exact: true });
   await remove.click();
   await cancelDialog(page, `Remove ${resource.identifier}:read from ${user.email}?`);
@@ -120,6 +127,8 @@ test("a search that matches nobody says so", async ({ page, resources }) => {
   const resource = await resources.create({ permissions: ["read"] });
   await page.goto(resourceUrl(resource.id, "users-with-permission"));
   await page.getByRole("link", { name: "Grant to a user", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/resources/${resource.id}/users-with-permission/add/\\d+`));
+  await page.waitForLoadState();
   await page.locator("#search").pressSequentially("nobody-matches-this-e2e-search");
   await expect(page.getByText("No users found.", { exact: true })).toBeVisible();
   await expect(page.locator("#usersTable")).toBeHidden();

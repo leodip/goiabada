@@ -49,6 +49,7 @@ test("the admin console client lists the administrator's own session on this dev
   await clientRow(page, "admin-console-client").getByRole("link", { name: "admin-console-client", exact: true }).click();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Sessions", exact: true }).click();
   await expect(page).toHaveURL(/\/user-sessions$/);
+  await page.waitForLoadState();
   const current = page.getByRole("row").filter({ has: page.getByText("This device", { exact: true }) });
   await expect(current).toHaveCount(1);
   await expect(current.getByRole("link", { name: env.adminEmail, exact: true })).toBeVisible();
