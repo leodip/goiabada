@@ -588,7 +588,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   a client's back-channel logout URI or a user's two-factor caution) keep their look and
   descriptions (#845 decision 11). A form that hides a refused field opens or shows it (such as a
   footer link's refused language row or an unused palette column), and the message stays until
-  the next save.
+  the next save, except that removing a refused language row takes its message, its invalid mark
+  and the message's name in `aria-describedby` with it, leaving the shared hint (#956).
   For any console field, nothing of the field sits between its control and its message, whether
   drawn by the server or shown by a script: a field with help under its control reads label,
   control, message (`field-error`), help (`field-hint`); help that sits above a control (the Custom
@@ -677,13 +678,20 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the list beside the list as drawn; where a row's Edit loads it into those fields
   (`admin_resources_permissions.html`), the row is marked `data-editing` while the edit lasts, its
   Edit giving way to a `tag` saying so. A short list of items with several fields each, saved
-  with its form (the brand editor's footer links, #814 decision 11): as many fixed rows as the
-  list's cap, each a `footer-link` fieldset whose legend numbers it, its fields named
-  `<list>-<index>-<field>`, and what most rows leave empty, such as a label per language, in a
-  closed `disclosure` drawn open while it holds the refused field. An empty row is no item, the
-  items keep the rows' order with the empty ones skipped, and a refused form is drawn again in
-  that order. It needs no script or focus handling, and is restored by
-  the browser on Back; use Add and Remove only for a list too long to draw whole. A gated tab whose
+  with its form (the brand editor's footer links, #814 decision 11, #956): as many fixed rows as
+  the list's cap, each a `footer-link` fieldset whose legend numbers it and whose fields are named
+  `<list>-<index>-<field>`. An empty row is no item, the items keep the rows' order with the
+  empty ones skipped, and a refused form is drawn again in that order. Where each item also holds
+  a long set of optional fields that most items leave empty (such as a label per built-in
+  language), the server draws those rows reduced — on view only while a row holds a non-blank
+  value or is the refused field, and hidden otherwise — with a picker of the hidden rows' choices
+  beside Add (kept in the page and hidden while no row is hidden), a refusal under the picker,
+  and a status region. A page script (`static/pages/brand-footer-languages.js`) adds a chosen
+  row and focuses its input, refuses Add with nothing chosen at the picker, removes a row by
+  emptying its input, clearing any refusal, hiding the row, returning its choice in order,
+  firing a bubbling `input` event, moving focus to the next shown Remove, else the previous,
+  else the picker, and announcing the removal, and shows again on `pageshow` any hidden row the
+  browser restored a non-blank value into. A gated tab whose
   editing form is off while a stored value remains (`admin_clients_backchannel_logout.html`): one
   `panel` holding a `notice-caution`, the stored value as read-only text in a `detail-list`, and one
   removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A new

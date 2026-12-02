@@ -132,6 +132,20 @@ func pickerDivTag(t *testing.T, row string) string {
 	return tag
 }
 
+func TestRender_AdminSettingsBrandingFormLinksFooterLanguagesScript(t *testing.T) {
+	bind := map[string]interface{}{
+		"isNew":               false,
+		"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+		"brand":               adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum", Corners: "rounded", Font: "system-ui", BackgroundFit: "cover", FooterLinks: defaultRenderFooterLinks},
+		"brandThemes":         renderThemes,
+		"appearanceTheme":     renderThemes[1],
+		"palette":             adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", ""),
+		"footerLinkLanguages": adminsettingshandlers.NewBrandFooterLanguagesView(defaultRenderFooterLinks, renderFooterLanguages, ""),
+	}
+	out := renderMenuPage(t, "/admin_settings_branding_brand.html", bind)
+	assert.Regexp(t, `<script src="/static/pages/brand-footer-languages\.js\?v=[0-9a-f]+" defer></script>`, out)
+}
+
 func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *testing.T) {
 	form := renderFooterForm(t, "")
 
