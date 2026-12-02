@@ -26,9 +26,20 @@ const ROPCNotAuthorizedErrorMsg = "The client is not authorized to use the resou
 	"The switch in 'Admin > General' enables it only for a client set to inherit the global setting."
 
 // LegalDocumentsOwedErrorMsg is the password grant's refusal for a user who owes the acceptance step
-// a legal document for the client (#622 decision 7).
+// a legal document for a client that has a browser sign-in (#622 decision 7, #909 decision 2).
 const LegalDocumentsOwedErrorMsg = "The user has not accepted a legal document this app requires. " +
 	"Sign in to the app in a browser to accept it, then try again."
+
+// legalDocumentsOwedNoBrowserSignInErrorMsg is the password grant's refusal when the user owes a
+// legal document for a client with no browser sign-in (#909 decision 2). It stays inside the
+// 512-byte bound the server enforces on error_description and within RFC 6749 section 5.2's
+// allowed characters.
+const legalDocumentsOwedNoBrowserSignInErrorMsg = "The user has not accepted a legal document this app requires. " +
+	"This app has no browser sign-in. " +
+	"Have the user sign in to another app the document applies to, accept it, then try again. " +
+	"If needed, add a browser app those users can sign in to alongside the apps already selected on the document's 'Applies to' tab. " +
+	"'All apps' already covers it. " +
+	"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 
 // WrongCredentialsError is the password grant's refusal of a wrong guess: a wrong password, an
 // address with no account, or an account with no password yet. It is the only refusal of this grant
@@ -163,16 +174,23 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 	// The acceptance step is a page, which this grant can never show, so a user who owes it a
 	// legal document for this client is refused until they accept it by signing in through the
-	// browser; left open, the grant would be a way around the step (#622 decision 7). invalid_grant,
-	// as the two-factor refusal above: the grant the user's credentials stand for cannot be issued
-	// as things are. After the password, so the answer says nothing to whoever does not know it.
+	// browser at an app the document applies to; left open, the grant would be a way around the
+	// step (#622 decision 7). A client with a browser sign-in gets the advice to sign in to this
+	// app; one with none gets the advice to accept at another covered app or add a browser flow
+	// (#909 decision 2). invalid_grant, as the two-factor refusal above: the grant the user's
+	// credentials stand for cannot be issued as things are. After the password, so the answer
+	// says nothing to whoever does not know it.
 	owed, err := val.legalDocuments.Owed(ctx, client, user.ID)
 	if err != nil {
 		return nil, err
 	}
 	if len(owed) > 0 {
+		description := legalDocumentsOwedNoBrowserSignInErrorMsg
+		if client.HasBrowserSignIn(settings.ImplicitFlowEnabled) {
+			description = LegalDocumentsOwedErrorMsg
+		}
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			LegalDocumentsOwedErrorMsg, http.StatusBadRequest)
+			description, http.StatusBadRequest)
 	}
 
 	// Validate scopes - follow authorization code flow pattern

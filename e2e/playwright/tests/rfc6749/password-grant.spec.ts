@@ -6,6 +6,7 @@ import {
   clientUrl,
   grantUserPermission,
   publishLegalDocument,
+  readClientSecret,
   retireLegalDocument,
   setLegalDocumentApps,
 } from "../../lib/admin-console";
@@ -120,4 +121,55 @@ test("a user who owes a legal document for the client is refused invalid_grant",
 
   await retireLegalDocument(page, doc.id);
   expectTokenResponse(await grant());
+});
+
+// A client whose authorization code and implicit flows are both off has no browser sign-in (#909):
+// the refusal tells it so and explains how its users can accept, and turning on Authorization code
+// with PKCE switches the refusal back to the browser sign-in description.
+test("a password-only client owing a legal document gets the no-browser-sign-in description until Authorization code with PKCE is turned on", async ({
+  page,
+  clients,
+  users,
+  legalDocuments,
+  request,
+}) => {
+  const user = await users.create();
+  const client = await clients.create({ authorizationCode: false });
+  await page.goto(clientUrl(client.id, "oauth2-flows"));
+  await page.locator('input[name="ropcEnabled"][value="on"]').check();
+  await page.locator('input[name="implicitGrantEnabled"][value="off"]').check();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
+  const secret = await readClientSecret(page, client.id);
+
+  await legalDocuments.create({
+    kind: "must_accept",
+    markdown: "Be nice.",
+    apps: [client.identifier],
+    publish: true,
+  });
+
+  const grant = () =>
+    postToken(
+      request,
+      { grant_type: "password", username: user.email, password: user.password, scope: "openid" },
+      { headers: { Authorization: basicAuth(client.identifier, secret) } },
+    );
+
+  const withoutBrowserSignIn = await grant();
+  expectTokenError(withoutBrowserSignIn, "invalid_grant");
+  expect(withoutBrowserSignIn.body.error_description).toBe(
+    "The user has not accepted a legal document this app requires. This app has no browser sign-in. Have the user sign in to another app the document applies to, accept it, then try again. If needed, add a browser app those users can sign in to alongside the apps already selected on the document's 'Applies to' tab. 'All apps' already covers it. To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in.",
+  );
+
+  await page.goto(clientUrl(client.id, "oauth2-flows"));
+  await page.locator('input[name="authCodeEnabled"]').check();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
+
+  const withBrowserSignIn = await grant();
+  expectTokenError(withBrowserSignIn, "invalid_grant");
+  expect(withBrowserSignIn.body.error_description).toBe(
+    "The user has not accepted a legal document this app requires. Sign in to the app in a browser to accept it, then try again.",
+  );
 });

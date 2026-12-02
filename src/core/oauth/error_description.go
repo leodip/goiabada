@@ -7,18 +7,14 @@ import (
 
 // maxErrorDescriptionBytes bounds what ConformErrorDescription returns.
 //
-// 512 is measured rather than picked. The longest description this server produces with nothing
-// interpolated into it is 214 characters:
-//
-//	grep -ohE '"[A-Z][^"]{40,}"' src/authserver/internal/*validation/*_validator.go \
-//	    src/core/inputvalidation/*_validator.go | awk '{print length($0)-2}' | sort -rn | head -1
-//
-// so the bound is more than double the longest legitimate text and truncates nothing the server says
-// on its own account. What it does bound is the part a caller chose: a description interpolates
-// request text, and an unbounded one ends up both on the wire and, since #213's deferral, inside a
-// parked auth context that every request of that ceremony then carries. This bound is the only one
-// there is. It used to have the session store's 50-chunk cap behind it, and that store is gone
-// (#266).
+// 512 was originally chosen as more than double the longest fixed description then in the tree
+// (214 bytes) so it would truncate nothing the server says on its own account. Later fixed
+// descriptions sit closer to the bound — the password grant's no-browser-sign-in legal refusal is
+// 501 bytes (#909) — while still fitting uncut. What the bound cuts is the part a caller chose: a
+// description interpolates request text, and an unbounded one ends up both on the wire and, since
+// #213's deferral, inside a parked auth context that every request of that ceremony then carries.
+// This bound is the only one there is. It used to have the session store's 50-chunk cap behind it,
+// and that store is gone (#266).
 const maxErrorDescriptionBytes = 512
 
 // conformingErrorDescriptionRune answers whether r is admitted by RFC 6749 Appendix A.8's NQSCHAR.
