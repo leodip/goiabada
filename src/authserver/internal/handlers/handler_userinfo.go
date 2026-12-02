@@ -79,31 +79,18 @@ func HandleUserInfoGetPost(
 			return
 		}
 
-		err = database.UserLoadGroups(r.Context(), nil, user)
-		if err != nil {
-			jsonWriter.JSONError(w, r, err)
-			return
-		}
+		// The same split JWTToken.HasScope performs internally, done once: a missing or
+		// non-string scope claim yields one empty element, which matches nothing, exactly as
+		// HasScope answers false for everything in that case.
+		scopes := strings.Split(jwtToken.StringClaim("scope"), " ")
 
-		err = database.GroupsLoadAttributes(r.Context(), nil, user.Groups)
-		if err != nil {
-			jsonWriter.JSONError(w, r, err)
-			return
-		}
-
-		err = database.UserLoadAttributes(r.Context(), nil, user)
-		if err != nil {
+		if err := userclaims.LoadGroupsAndAttributes(r.Context(), database, nil, user, scopes); err != nil {
 			jsonWriter.JSONError(w, r, err)
 			return
 		}
 
 		claims := make(jwt.MapClaims)
 		claims["sub"] = user.Subject
-
-		// The same split JWTToken.HasScope performs internally, done once: a missing or
-		// non-string scope claim yields one empty element, which matches nothing, exactly as
-		// HasScope answers false for everything in that case.
-		scopes := strings.Split(jwtToken.StringClaim("scope"), " ")
 
 		// The fields after the port are this endpoint's side of the two divergences userclaims
 		// keeps as inputs: the two base URLs are this handler's parameters, which routes.go

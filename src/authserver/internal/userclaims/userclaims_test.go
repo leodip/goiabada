@@ -3,6 +3,7 @@ package userclaims
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -787,4 +788,193 @@ func TestAddOpenIDConnectClaims_ProfileIsTheAdminConsolesProfilePage(t *testing.
 		assert.NotContainsf(t, string(body), "https://auth.example.com/account/profile",
 			"%s shows no profile claim on the auth server", page)
 	}
+}
+
+// TestLoadGroupsAndAttributes_FollowsTheScopeRule holds the one read rule for every caller:
+// groups reads memberships, attributes reads memberships, the groups' attributes (for the
+// memberships just loaded) and the user's attributes, and neither reads none of them.
+// Any read not allowed by a row's scopes is left unstubbed so asking for it fails the test.
+func TestLoadGroupsAndAttributes_FollowsTheScopeRule(t *testing.T) {
+	tests := []struct {
+		name               string
+		scopes             []string
+		wantGroups         bool
+		wantAttributesRead bool
+	}{
+		{name: "openid alone", scopes: []string{"openid"}, wantGroups: false, wantAttributesRead: false},
+		{name: "openid email", scopes: []string{"openid", "email"}, wantGroups: false, wantAttributesRead: false},
+		{name: "profile", scopes: []string{"profile"}, wantGroups: false, wantAttributesRead: false},
+		{name: "resource scope", scopes: []string{"openid", "my-api:read"}, wantGroups: false, wantAttributesRead: false},
+		{name: "no scopes", scopes: []string{}, wantGroups: false, wantAttributesRead: false},
+		{name: "empty element from missing scope claim", scopes: []string{""}, wantGroups: false, wantAttributesRead: false},
+		{name: "groups alone", scopes: []string{"groups"}, wantGroups: true, wantAttributesRead: false},
+		{name: "openid groups", scopes: []string{"openid", "groups"}, wantGroups: true, wantAttributesRead: false},
+		{name: "attributes alone", scopes: []string{"attributes"}, wantGroups: true, wantAttributesRead: true},
+		{name: "openid attributes", scopes: []string{"openid", "attributes"}, wantGroups: true, wantAttributesRead: true},
+		{name: "groups and attributes", scopes: []string{"openid", "groups", "attributes"}, wantGroups: true, wantAttributesRead: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mockDB := datamocks.NewDatabase(t)
+			user := &record.User{ID: 7}
+			loadedGroups := []record.Group{
+				{ID: 10, GroupIdentifier: "engineering", IncludeInIDToken: true},
+			}
+
+			var callOrder []string
+			if tc.wantGroups {
+				mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "UserLoadGroups")
+						u := args.Get(2).(*record.User)
+						u.Groups = loadedGroups
+					}).
+					Return(nil).Once()
+			}
+			if tc.wantAttributesRead {
+				mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "GroupsLoadAttributes")
+					}).
+					Return(nil).Once()
+				mockDB.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "UserLoadAttributes")
+					}).
+					Return(nil).Once()
+			}
+
+			err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, tc.scopes)
+			require.NoError(t, err)
+			mockDB.AssertExpectations(t)
+
+			switch {
+			case tc.wantAttributesRead:
+				assert.Equal(t, []string{"UserLoadGroups", "GroupsLoadAttributes", "UserLoadAttributes"}, callOrder)
+			case tc.wantGroups:
+				assert.Equal(t, []string{"UserLoadGroups"}, callOrder)
+			default:
+				assert.Empty(t, callOrder)
+			}
+		})
+	}
+}
+
+// TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction pins that every read runs
+// under the context and on the transaction the caller handed in (or nil when handed none).
+func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testing.T) {
+	type marker struct{}
+	ctx := context.WithValue(context.Background(), marker{}, "the caller's own")
+	callersContext := mock.MatchedBy(func(got context.Context) bool {
+		return got.Value(marker{}) == "the caller's own"
+	})
+
+	t.Run("attributes on a transaction", func(t *testing.T) {
+		tx := &sql.Tx{}
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 42}
+		loadedGroups := []record.Group{{ID: 11, GroupIdentifier: "ops"}}
+
+		mockDB.On("UserLoadGroups", callersContext, tx, user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		mockDB.On("GroupsLoadAttributes", callersContext, tx, loadedGroups).Return(nil).Once()
+		mockDB.On("UserLoadAttributes", callersContext, tx, user).Return(nil).Once()
+
+		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "attributes"})
+		require.NoError(t, err)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("groups on a transaction", func(t *testing.T) {
+		tx := &sql.Tx{}
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 42}
+
+		mockDB.On("UserLoadGroups", callersContext, tx, user).Return(nil).Once()
+
+		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "groups"})
+		require.NoError(t, err)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("no transaction when handed none", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 42}
+		loadedGroups := []record.Group{{ID: 12, GroupIdentifier: "design"}}
+
+		mockDB.On("UserLoadGroups", callersContext, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		mockDB.On("GroupsLoadAttributes", callersContext, (*sql.Tx)(nil), loadedGroups).Return(nil).Once()
+		mockDB.On("UserLoadAttributes", callersContext, (*sql.Tx)(nil), user).Return(nil).Once()
+
+		err := LoadGroupsAndAttributes(ctx, mockDB, nil, user, []string{"openid", "attributes"})
+		require.NoError(t, err)
+		mockDB.AssertExpectations(t)
+	})
+}
+
+// TestLoadGroupsAndAttributes_ReturnsAFailingRead pins that a failure in any of the three reads
+// stops immediately and returns that error without making subsequent reads.
+func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
+	readErr := errors.New("database read failed")
+
+	t.Run("UserLoadGroups fails under groups", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
+
+		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "groups"})
+		require.ErrorIs(t, err, readErr)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("UserLoadGroups fails under attributes", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
+
+		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		require.ErrorIs(t, err, readErr)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("GroupsLoadAttributes fails under attributes", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		loadedGroups := []record.Group{{ID: 20, GroupIdentifier: "eng"}}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).Return(readErr).Once()
+
+		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		require.ErrorIs(t, err, readErr)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("UserLoadAttributes fails under attributes", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		loadedGroups := []record.Group{{ID: 21, GroupIdentifier: "eng"}}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).Return(nil).Once()
+		mockDB.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
+
+		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		require.ErrorIs(t, err, readErr)
+		mockDB.AssertExpectations(t)
+	})
 }
