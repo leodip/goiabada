@@ -18,6 +18,7 @@ test("a logo is uploaded, shown, and deleted, and a cancelled crop or delete cha
   await page.locator("#cancelCropBtn").click();
   await expect(crop).toBeHidden();
   await expect(logo).toHaveCount(0);
+  await expect(page.locator("#uploadImageBtn")).toBeEnabled();
 
   await page.locator("#imageUploadInput").setInputFiles(logoFile);
   await expect(crop).toBeVisible();

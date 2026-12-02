@@ -36,6 +36,8 @@ test("an attribute is added, edited and removed", async ({ page, users }) => {
   await row.getByRole("link", { name: "employee_id", exact: true }).click();
   await expect(page.locator("#attributeKey")).toHaveValue("employee_id");
   await submitAttribute(page, { key: "employee_number", value: "1001", accessToken: false });
+  await expect(page).toHaveURL(new RegExp(`/admin/users/${user.id}/attributes(\\?|$)`));
+  await page.waitForLoadState();
   row = rowWithCell(page, "employee_number");
   await expect(row.getByRole("cell").nth(1)).toHaveText("1001");
   await expect(row.getByRole("cell").nth(2)).toHaveText("ID token");

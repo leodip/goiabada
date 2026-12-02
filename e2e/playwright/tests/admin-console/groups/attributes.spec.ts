@@ -39,6 +39,7 @@ test("an attribute is added, edited and removed", async ({ page, groups }) => {
   await expect(page.locator('input[name="includeInIdToken"]')).not.toBeChecked();
   await submitGroupAttributeForm(page, { key: "team", value: "Inside sales", includeInAccessToken: false, includeInIdToken: true });
   await expect(page).toHaveURL(groupUrl(group.id, "attributes"));
+  await page.waitForLoadState();
   await expect(rowWithCell(page, "department")).toHaveCount(0);
   row = rowWithCell(page, "team");
   await expect(cells(row).value).toHaveText("Inside sales");
@@ -55,6 +56,7 @@ test("an attribute is added, edited and removed", async ({ page, groups }) => {
 test("removing an attribute can be cancelled", async ({ page, groups }) => {
   const group = await groups.create();
   await addGroupAttribute(page, group.id, { key: "department", value: "Sales" });
+  await page.waitForLoadState();
   const remove = rowWithCell(page, "department").getByRole("button", { name: "Remove department", exact: true });
   await remove.click();
   await cancelDialog(page, "Remove the attribute department?");

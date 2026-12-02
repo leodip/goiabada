@@ -144,6 +144,7 @@ for (const viewport of viewports) {
         await open.click();
         await sidebar.getByRole("link", { name: "Users", exact: true }).click();
         await expect(page).toHaveURL(`${env.adminUrl}/admin/users`);
+        await page.waitForLoadState();
         await expect(sidebar).toBeHidden();
       } else {
         await expect(sidebar).toBeVisible();

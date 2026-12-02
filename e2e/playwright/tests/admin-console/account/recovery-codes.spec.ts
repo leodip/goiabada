@@ -110,6 +110,7 @@ test("the count, and a new set behind the password and a confirmation, after whi
   await section.getByRole("button", { name: "Get new recovery codes" }).click();
   await confirmDialog(page, "Get new recovery codes?");
   await expectFieldRefusal(page, "recovery-codes-password", "That password isn't right. Try again.");
+  await page.waitForLoadState();
   await expect(page.getByText("9 of your 10 recovery codes are unused.")).toBeVisible();
 
   // With the password, the page shows the ten new codes once, and all ten are unused.

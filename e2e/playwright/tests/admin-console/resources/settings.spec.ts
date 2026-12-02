@@ -101,6 +101,7 @@ test("a refused rename is drawn with the stored identifier, and the same rename 
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
   await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+  await page.waitForLoadState();
   await expect(page.getByRole("heading", { level: 1, name: resource.identifier, exact: true })).toBeVisible();
   await expect(page).toHaveTitle(new RegExp(`^Settings – ${resource.identifier} – `));
   await expect(page.locator("#resourceIdentifier")).toHaveValue(renamed);
