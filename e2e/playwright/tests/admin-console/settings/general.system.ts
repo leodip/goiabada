@@ -94,6 +94,7 @@ test("a refused save keeps comparing against the stored issuer, so saving it aga
     await page.locator("#btnSave").click();
     await confirmDialog(page, issuerChange);
     await expectFieldRefusal(page, "appName", "App name is too long. The maximum length is 30 characters.");
+    await page.waitForLoadState();
     // The inputs keep what was submitted; the issuer they are compared against is the stored one.
     await expect(page.locator("#issuer")).toHaveValue(changed);
 
