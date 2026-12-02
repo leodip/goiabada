@@ -83,16 +83,24 @@ function build(request) {
   const field = function (id, attrs) {
     return el("input", Object.assign({ class: "control", id: id, name: id, value: footer[id] || "" }, attrs || {}));
   };
-  // The footer's rows and the support contact, as the editor draws them (#814 decision 11).
+  // The footer's rows and the support contact, as the editor draws them (#814 decision 11, #956).
+  const builtInLangs = ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
   const footerFields = [];
   for (let row = 0; row < 3; row++) {
     const prefix = "footerLinks-" + row + "-";
     footerFields.push(el("fieldset", { class: "footer-link", id: "footerLinks-" + row }, [
       field(prefix + "label", { type: "text" }),
       field(prefix + "url", { type: "url" }),
-      el("details", { class: "disclosure" }, ["en", "pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"].map(function (tag) {
-        return field(prefix + "labels-" + tag, { type: "text", lang: tag });
-      })),
+      el("div", { class: "footer-languages", role: "group", "data-footer-languages": String(row) }, [
+        el("div", { class: "footer-language-rows" }, builtInLangs.map(function (tag) {
+          const id = prefix + "labels-" + tag;
+          const rowAttrs = { class: "footer-language-row", "data-footer-language": tag };
+          if (!/\P{White_Space}/u.test(footer[id] || "")) { rowAttrs.hidden = ""; }
+          return el("div", rowAttrs, [
+            el("div", { class: "footer-language-control" }, [field(id, { type: "text", lang: tag })]),
+          ]);
+        })),
+      ]),
     ]));
   }
   footerFields.push(field("supportEmail", { type: "email" }), field("supportUrl", { type: "url" }), field("supportPhone", { type: "tel" }));

@@ -2,7 +2,8 @@
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}<script src="{{ asset "/static/pages/brand-preview.js" }}" defer></script>
 <script src="{{ asset "/static/pages/brand-assets.js" }}" defer></script>
-<script src="{{ asset "/static/pages/brand-palette.js" }}" defer></script>{{end}}
+<script src="{{ asset "/static/pages/brand-palette.js" }}" defer></script>
+<script src="{{ asset "/static/pages/brand-footer-languages.js" }}" defer></script>{{end}}
 
 {{define "page"}}
 <div class="page-header">
@@ -337,13 +338,15 @@
     </fieldset>
   </div>
 
-  {{/* The footer (#814 decision 11): Link 1, Link 2 and Link 3, each a label and a URL with its
-       label in each built-in language under it, in a disclosure drawn closed, and open while it holds
-       the refused label; then the support contact's three fields. A row left empty is no link, and
-       the links are saved in the rows' order with the empty ones skipped, the order a refused form is
-       drawn again in. errorField names an input by its id, read off the error_field of a link's
-       refusal or the code of a contact value's. No input asks the browser to autofill it: the values
-       are not the administrator's own. */}}
+  {{/* The footer (#814 decision 11, #956): Link 1, Link 2 and Link 3, each a label and a URL, then
+       a row per built-in language drawn on view only while it holds a label or is the refused field,
+       each with Remove, and the picker of hidden rows' languages beside Add (drawn hidden while no
+       language is left to add), a hidden place for the picker's refusal, and a status region; then
+       the support contact's three fields. A row left empty is no link, and the links are saved in
+       the rows' order with the empty ones skipped, the order a refused form is drawn again in.
+       errorField names an input by its id, read off the error_field of a link's refusal or the code
+       of a contact value's. No input asks the browser to autofill it: the values are not the
+       administrator's own. */}}
   <div class="panel-body stacked">
     <div>
       <h2 class="panel-title" id="footerLinksTitle">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.title" }}</h2>
@@ -351,7 +354,6 @@
     </div>
     {{ range $i, $link := .brand.FooterLinks }}
     {{ $prefix := printf "footerLinks-%d-" $i }}
-    {{ $open := false }}{{ range $.footerLanguages }}{{ if eq $errorField (printf "%slabels-%s" $prefix .Tag) }}{{ $open = true }}{{ end }}{{ end }}
     <fieldset class="footer-link" id="footerLinks-{{ $i }}">
       <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.link" "number" (add $i 1) }}</legend>
       <div class="form-grid">
@@ -368,20 +370,41 @@
           {{ if $.error }}{{ if eq $.errorField (printf "%surl" $prefix) }}<p class="field-error" id="footerLinks-{{ $i }}-url-error">{{ $.error }}</p>{{ end }}{{ end }}
         </div>
       </div>
-      <details class="disclosure"{{ if $open }} open{{ end }}>
-        <summary>{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.languages" }}</summary>
-        <p class="field-hint" id="footerLinks-{{ $i }}-labelsHint">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.languages_hint" }}</p>
-        <div class="form-grid">
-          {{ range $.footerLanguages }}
-          <div class="field">
-            <label class="field-label" for="footerLinks-{{ $i }}-labels-{{ .Tag }}">{{ template "language_label" . }}</label>
-            <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}footerLinks-{{ $i }}-labels-{{ .Tag }}-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
-              {{- if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-            {{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}<p class="field-error" id="footerLinks-{{ $i }}-labels-{{ .Tag }}-error">{{ $.error }}</p>{{ end }}{{ end }}
-          </div>
-          {{ end }}
+      {{ with $.footerLinkLanguages }}{{ with index . $i }}
+      <div class="footer-languages" role="group" aria-labelledby="footerLinks-{{ $i }}-labelsTitle" data-footer-languages="{{ $i }}">
+        <div>
+          <h3 class="field-label" id="footerLinks-{{ $i }}-labelsTitle">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.languages" }}</h3>
+          <p class="field-hint mt-1" id="footerLinks-{{ $i }}-labelsHint">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.languages_hint" }}</p>
         </div>
-      </details>
+        <div class="footer-language-rows">
+          {{- range .Rows }}
+          <div class="footer-language-row" data-footer-language="{{ .Tag }}" data-footer-language-label="{{ LocaleLabel .Tag .Name }}"{{ if not .Shown }} hidden{{ end }}>
+            <label class="field-label" for="{{ .ID }}">{{ template "language_label" . }}</label>
+            <div class="footer-language-control">
+              <input class="control" id="{{ .ID }}" type="text" name="{{ .ID }}" value="{{ .Value }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if .Refused }}{{ .ID }}-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
+                {{- if $.error }}{{ if .Refused }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+              {{ if $.error }}{{ if .Refused }}<p class="field-error" id="{{ .ID }}-error">{{ $.error }}</p>{{ end }}{{ end }}
+            </div>
+            <button class="button" type="button" data-footer-language-remove>{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.remove_button" }}<span class="sr-only"> {{ template "language_label" . }}</span></button>
+          </div>
+          {{- end }}
+        </div>
+        <div class="field" data-footer-language-picker{{ if not .Available }} hidden{{ end }}>
+          <label class="field-label" for="footerLinks-{{ $i }}-addLanguage">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.add_language" }}</label>
+          <div class="input-row">
+            <select class="control" id="footerLinks-{{ $i }}-addLanguage" data-footer-language-select>
+              <option value="">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.choose_language" }}</option>
+              {{- range .Available }}
+              <option value="{{ .Tag }}" lang="{{ .Tag }}">{{ LocaleLabel .Tag .Name }}</option>
+              {{- end }}
+            </select>
+            <button class="button" type="button" id="footerLinks-{{ $i }}-addLanguageBtn" data-footer-language-add>{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.add_button" }}</button>
+          </div>
+          <p class="field-error" id="footerLinks-{{ $i }}-addLanguage-error" data-footer-language-error hidden>{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.choose_language_error" }}</p>
+        </div>
+        <p class="sr-only" id="footerLinks-{{ $i }}-labelsStatus" role="status" data-footer-language-status data-removed="{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.label_removed" }}"></p>
+      </div>
+      {{ end }}{{ end }}
     </fieldset>
     {{ end }}
   </div>

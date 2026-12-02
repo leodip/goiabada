@@ -398,11 +398,65 @@
   }
 
   /* A group of fields among several of its kind, such as one of the brand editor's footer link
-     rows: its fields, then what it holds under a disclosure. */
+     rows: its fields, then its per-language labels and picker. The fieldset is the size container
+     its language rows are laid out by, not an element inside it, for the same Chromium reason as
+     .palette-section below. */
   .footer-link {
+    container-type: inline-size;
     display: grid;
     gap: 0.75rem;
     min-width: 0;
+  }
+
+  /* A footer link's per-language labels (#956): one row per shown language — its name, its input
+     (with any refusal directly under it) and its Remove button — followed by the picker and Add.
+     Where the container is narrow, a phone among them, the language name takes its own line above
+     the input and Remove. */
+  .footer-languages {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .footer-language-rows {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .footer-language-rows:not(:has(> .footer-language-row:not([hidden]))) {
+    display: none;
+  }
+
+  .footer-language-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.375rem 0.5rem;
+    align-items: start;
+    min-width: 0;
+  }
+
+  .footer-language-row > .field-label {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+
+  .footer-language-control {
+    display: grid;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+
+  @container (min-width: 32rem) {
+    .footer-language-row {
+      grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) auto;
+      gap: 0.375rem 0.75rem;
+    }
+
+    .footer-language-row > .field-label {
+      grid-column: auto;
+      padding-top: 0.625rem;
+    }
   }
 
   /* The brand editor's Colors section (#815): a row per color, its label beside a Light and a Dark
@@ -573,32 +627,6 @@
   .notice-positive .text-link,
   .notice-positive .text-link:hover {
     color: inherit;
-  }
-
-  /* A disclosure the browser provides: the summary keeps the browser's marker and keyboard
-     handling, reads as a control, is a target of at least 24 pixels, and spaces what it opens from
-     itself. */
-  .disclosure > summary {
-    min-height: 1.5rem;
-    width: fit-content;
-    max-width: 100%;
-    cursor: pointer;
-    color: var(--color-brand);
-    font-size: 0.875rem;
-    line-height: 1.5rem;
-    font-weight: 500;
-  }
-
-  .disclosure > summary:hover {
-    color: var(--color-brand-strong);
-  }
-
-  .disclosure[open] > summary {
-    margin-bottom: 0.5rem;
-  }
-
-  .disclosure > .form-grid {
-    margin-top: 0.75rem;
   }
 
   .control {
