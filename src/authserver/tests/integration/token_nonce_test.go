@@ -52,7 +52,7 @@ func TestToken_Nonce_OnlyInTheIDTokenOfTheCodeExchange(t *testing.T) {
 // The implicit flow's ID token carries the request's nonce, and its access token none (#710
 // decision 6).
 func TestImplicitFlow_NonceOnlyInTheIDToken(t *testing.T) {
-	tokens, _, nonce := implicitTokenResponse(t, "id_token token", "openid")
+	tokens, _, nonce := implicitTokenResponse(t, "id_token token", "openid", nil)
 
 	require.NotEmpty(t, tokens["id_token"], "the implicit flow issues an ID token")
 	assert.Equal(t, nonce, decodeJWTPayload(t, tokens["id_token"])["nonce"], "the ID token carries the request's nonce")
