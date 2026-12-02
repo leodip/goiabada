@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/sessionstore"
 )
 
 // stubBackchannelLogoutAPI implements the Back-channel logout tab's port, and nothing beyond it, so a
@@ -53,23 +54,39 @@ func (s *stubBackchannelLogoutAPI) UpdateClientBackchannelLogout(_ context.Conte
 	return s.client, nil
 }
 
-// backchannelLogoutBind serves the tab for client 7 and returns the "client" value it bound.
-func backchannelLogoutBind(t *testing.T, apiClient *stubBackchannelLogoutAPI) reflect.Value {
+// backchannelLogoutBindWithSession serves the tab for client 7 with sess and cookies, returning
+// the full bind map and any updated session cookies.
+func backchannelLogoutBindWithSession(t *testing.T, apiClient *stubBackchannelLogoutAPI, sess sessionstore.Store, cookies []*http.Cookie) (map[string]interface{}, []*http.Cookie) {
 	t.Helper()
 	httpHelper := &stubHTTPHelper{}
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/backchannel-logout",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
-	HandleBackchannelLogoutGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	HandleBackchannelLogoutGet(httpHelper, sess, apiClient).ServeHTTP(rec, req)
 
 	require.NoError(t, httpHelper.err)
 	require.NotNil(t, httpHelper.bind, "the handler rendered nothing")
-	return reflect.ValueOf(httpHelper.bind["client"])
+	nextCookies := rec.Result().Cookies()
+	if len(nextCookies) == 0 {
+		nextCookies = cookies
+	}
+	return httpHelper.bind, nextCookies
 }
 
-// postBackchannelLogout posts the tab for client 7 with form, and with query on the URL when given,
-// as an administrator granted scope.
-func postBackchannelLogout(t *testing.T, apiClient *stubBackchannelLogoutAPI, httpHelper *stubHTTPHelper,
-	form url.Values, query, scope string) *httptest.ResponseRecorder {
+// backchannelLogoutBind serves the tab for client 7 and returns the "client" value it bound.
+func backchannelLogoutBind(t *testing.T, apiClient *stubBackchannelLogoutAPI) reflect.Value {
+	t.Helper()
+	bind, _ := backchannelLogoutBindWithSession(t, apiClient, newTestSessionStore(), nil)
+	return reflect.ValueOf(bind["client"])
+}
+
+// postBackchannelLogoutWithSession posts the tab for client 7 with sess, form, and query on the URL
+// when given, as an administrator granted scope.
+func postBackchannelLogoutWithSession(t *testing.T, apiClient *stubBackchannelLogoutAPI, httpHelper *stubHTTPHelper,
+	sess sessionstore.Store, form url.Values, query, scope string) *httptest.ResponseRecorder {
 	t.Helper()
 	target := "/admin/clients/7/backchannel-logout"
 	if query != "" {
@@ -79,8 +96,24 @@ func postBackchannelLogout(t *testing.T, apiClient *stubBackchannelLogoutAPI, ht
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: scope}}),
 		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(form))
 	rec := httptest.NewRecorder()
-	HandleBackchannelLogoutPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+	HandleBackchannelLogoutPost(httpHelper, sess, apiClient, consoleBaseURL).ServeHTTP(rec, req)
 	return rec
+}
+
+// postBackchannelLogout posts the tab for client 7 with form, and with query on the URL when given,
+// as an administrator granted scope.
+func postBackchannelLogout(t *testing.T, apiClient *stubBackchannelLogoutAPI, httpHelper *stubHTTPHelper,
+	form url.Values, query, scope string) *httptest.ResponseRecorder {
+	t.Helper()
+	return postBackchannelLogoutWithSession(t, apiClient, httpHelper, newTestSessionStore(), form, query, scope)
+}
+
+// boolField reads a named bool field from a bound view struct, failing clearly if absent.
+func boolField(t *testing.T, v reflect.Value, name string) bool {
+	t.Helper()
+	f := v.FieldByName(name)
+	require.True(t, f.IsValid(), "expected field %s on %s", name, v.Type())
+	return f.Bool()
 }
 
 // The tab shows the client's back-channel logout URI and whether it requires the session identifier,
@@ -240,9 +273,9 @@ func TestHandleBackchannelLogoutPost_ARefusalMarksItsField(t *testing.T) {
 	}
 }
 
-// Setting or changing the URI takes authserver:manage (#784 decision 15). The auth server refuses an
-// administrator without it 403 MANAGE_SCOPE_REQUIRED, and the tab draws that refusal on the URI in
-// the console's own sentence, in the page's language, rather than the API's English one about
+// Setting or changing the URI takes authserver:manage (#784 decision 15). When a save sends a URI
+// and the auth server refuses it 403 MANAGE_SCOPE_REQUIRED, the tab draws that refusal on the URI
+// in the console's own sentence, in the page's language, rather than the API's English one about
 // administrators, or the 500 page another 403 gets.
 func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.T) {
 	apiClient := &stubBackchannelLogoutAPI{
@@ -264,18 +297,132 @@ func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.
 	assert.Equal(t, "http://10.0.0.5/bcl", reflect.ValueOf(httpHelper.bind["client"]).FieldByName("BackchannelLogoutURI").String())
 }
 
-// Any other 403 is not this ceiling, and is a server error as on every other tab.
+// The URI rule never refuses an empty URI, so a save with an empty URI refused 403
+// MANAGE_SCOPE_REQUIRED was refused by the administrator-client rule (#402). The tab answers it in
+// the state the submission came from (the clearing state or the ordinary form) with its own
+// administrator-client sentence, not drawn as a fault of the URI field (#793 decision 2).
+func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) {
+	const (
+		adminClientRefusal = "This is an administrator client. Only an administrator holding authserver:manage can change it."
+		apiRefusal         = "Only a token with the authserver:manage scope may act on administrators or administrative permissions."
+	)
+
+	t.Run("clearing state on a client without sign-in flows", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://stored.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: apiRefusal},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper,
+			url.Values{"action": {"clear"}}, "", "openid authserver:manage-clients")
+
+		require.NoError(t, httpHelper.err, "a manage refusal is no server error")
+		require.NotNil(t, httpHelper.bind, "the tab is drawn again")
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, adminClientRefusal, httpHelper.bind["error"])
+		assert.Empty(t, httpHelper.bind["errorField"], "the clearing state has no URI field to mark")
+		drawn := reflect.ValueOf(httpHelper.bind["client"])
+		assert.False(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+		assert.True(t, boolField(t, drawn, "CanClearBackchannelLogout"))
+		assert.Equal(t, "https://stored.example.com/bcl", drawn.FieldByName("BackchannelLogoutURI").String())
+	})
+
+	t.Run("ordinary form with an emptied URI", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-web-app",
+				AuthorizationCodeEnabled: true,
+				BackchannelLogoutURI:     "https://stored.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: apiRefusal},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper,
+			url.Values{"backchannelLogoutUri": {""}, "backchannelLogoutSessionRequired": {"on"}}, "", "openid authserver:manage-clients")
+
+		require.NoError(t, httpHelper.err, "a manage refusal is no server error")
+		require.NotNil(t, httpHelper.bind, "the tab is drawn again")
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, adminClientRefusal, httpHelper.bind["error"])
+		assert.Empty(t, httpHelper.bind["errorField"], "an administrator-client refusal is not a fault of the URI field")
+		drawn := reflect.ValueOf(httpHelper.bind["client"])
+		assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+		assert.False(t, boolField(t, drawn, "CanClearBackchannelLogout"))
+		assert.Empty(t, drawn.FieldByName("BackchannelLogoutURI").String())
+		assert.True(t, drawn.FieldByName("BackchannelLogoutSessionRequired").Bool())
+	})
+
+	t.Run("ordinary form with a whitespace-only URI", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-web-app",
+				AuthorizationCodeEnabled: true,
+				BackchannelLogoutURI:     "https://stored.example.com/bcl",
+			},
+			updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden, Message: apiRefusal},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper,
+			url.Values{"backchannelLogoutUri": {"   "}}, "", "openid authserver:manage-clients")
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, adminClientRefusal, httpHelper.bind["error"])
+		assert.Empty(t, httpHelper.bind["errorField"])
+		drawn := reflect.ValueOf(httpHelper.bind["client"])
+		assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+		assert.Equal(t, "   ", drawn.FieldByName("BackchannelLogoutURI").String())
+	})
+}
+
+// Any other 403 is not MANAGE_SCOPE_REQUIRED, and is a server error as on every other tab, whether
+// saving a URI or clearing it.
 func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T) {
-	apiClient := &stubBackchannelLogoutAPI{
-		client:    &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true},
-		updateErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", StatusCode: http.StatusForbidden, Message: "Insufficient scope."},
+	for _, tc := range []struct {
+		name   string
+		client *api.ClientResponse
+		form   url.Values
+	}{
+		{
+			name:   "ordinary form with URI",
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true},
+			form:   url.Values{"backchannelLogoutUri": {"https://app.example.com/bcl"}},
+		},
+		{
+			name:   "ordinary form with empty URI",
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true, BackchannelLogoutURI: "https://app.example.com/bcl"},
+			form:   url.Values{"backchannelLogoutUri": {""}},
+		},
+		{
+			name:   "clearing state",
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-service", ClientCredentialsEnabled: true, BackchannelLogoutURI: "https://app.example.com/bcl"},
+			form:   url.Values{"action": {"clear"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubBackchannelLogoutAPI{
+				client:    tc.client,
+				updateErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", StatusCode: http.StatusForbidden, Message: "Insufficient scope."},
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			rec := postBackchannelLogout(t, apiClient, httpHelper, tc.form, "", manageGrant)
+
+			require.Error(t, httpHelper.err)
+			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		})
 	}
-	httpHelper := &stubHTTPHelper{}
-
-	rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{"backchannelLogoutUri": {"https://app.example.com/bcl"}}, "", manageGrant)
-
-	require.Error(t, httpHelper.err)
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 // A refused edit keeps the stored URI's problem warning only when the displayed value still equals
@@ -347,4 +494,260 @@ func TestHandleBackchannelLogoutPost_RefusedEditClearsStaleProblemsWhenURIChange
 		assert.Equal(t, stored, drawn.BackchannelLogoutURI)
 		assert.Equal(t, storedProblems, drawn.BackchannelLogoutURIProblems)
 	})
+}
+
+// Which state the tab is drawn in: a client with a sign-in flow gets the editable form with or
+// without a URI; a client with neither flow and a stored URI gets the clearing state carrying the
+// URI; a client with neither flow and no URI gets the note (#793 decision 1).
+func TestHandleBackchannelLogoutGet_ChoosesTheTabState(t *testing.T) {
+	const stored = "https://app.example.com/backchannel-logout"
+	for _, tc := range []struct {
+		name           string
+		authCode       bool
+		clientImplicit *bool
+		globalImplicit bool
+		storedURI      string
+		wantManage     bool
+		wantClear      bool
+	}{
+		{name: "authorization code flow, no URI", authCode: true, wantManage: true},
+		{name: "authorization code flow, stored URI", authCode: true, storedURI: stored, wantManage: true},
+		{name: "implicit on for client, stored URI", clientImplicit: boolPtr(true), storedURI: stored, wantManage: true},
+		{name: "implicit inherited from global on, stored URI", globalImplicit: true, storedURI: stored, wantManage: true},
+		{name: "neither flow, stored URI", storedURI: stored, wantClear: true},
+		{name: "implicit off over global on, stored URI", clientImplicit: boolPtr(false), globalImplicit: true, storedURI: stored, wantClear: true},
+		{name: "neither flow, no URI"},
+		{name: "implicit off over global on, no URI", clientImplicit: boolPtr(false), globalImplicit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := backchannelLogoutBind(t, &stubBackchannelLogoutAPI{
+				client: &api.ClientResponse{
+					ID:                       7,
+					ClientIdentifier:         "a-client",
+					ClientCredentialsEnabled: true,
+					AuthorizationCodeEnabled: tc.authCode,
+					ImplicitGrantEnabled:     tc.clientImplicit,
+					BackchannelLogoutURI:     tc.storedURI,
+				},
+				settings: &api.SettingsGeneralResponse{ImplicitFlowEnabled: tc.globalImplicit},
+			})
+			assert.Equal(t, tc.wantManage, boolField(t, client, "CanManageBackchannelLogout"))
+			assert.Equal(t, tc.wantClear, boolField(t, client, "CanClearBackchannelLogout"))
+			assert.Equal(t, tc.storedURI, client.FieldByName("BackchannelLogoutURI").String())
+		})
+	}
+}
+
+// A confirmed clearing sends an empty URI together with the checkbox value read from the client
+// during that same request (never from the submission, which carries no checkbox), and sends the
+// browser back to the tab. A query-string action=clear is no submission of clearing (#793 decision 1).
+func TestHandleBackchannelLogoutPost_ClearingSendsEmptyURIAndStoredCheckbox(t *testing.T) {
+	for _, storedSessionRequired := range []bool{true, false} {
+		name := "stored checkbox off"
+		if storedSessionRequired {
+			name = "stored checkbox on"
+		}
+		t.Run(name, func(t *testing.T) {
+			apiClient := &stubBackchannelLogoutAPI{
+				client: &api.ClientResponse{
+					ID:                               7,
+					ClientIdentifier:                 "a-service",
+					ClientCredentialsEnabled:         true,
+					BackchannelLogoutURI:             "https://app.example.com/bcl",
+					BackchannelLogoutSessionRequired: storedSessionRequired,
+				},
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{"action": {"clear"}}, "", manageGrant)
+
+			require.NoError(t, httpHelper.err)
+			require.Equal(t, 1, apiClient.writes, "one save reaches the admin API")
+			assert.Equal(t, int64(7), apiClient.sentClientID)
+			require.NotNil(t, apiClient.sent.BackchannelLogoutURI)
+			require.NotNil(t, apiClient.sent.BackchannelLogoutSessionRequired)
+			assert.Empty(t, *apiClient.sent.BackchannelLogoutURI)
+			assert.Equal(t, storedSessionRequired, *apiClient.sent.BackchannelLogoutSessionRequired)
+			assert.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, consoleBaseURL+"/admin/clients/7/backchannel-logout", rec.Header().Get("Location"))
+		})
+	}
+
+	t.Run("action=clear in the query string alone is not a clearing submission", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                               7,
+				ClientIdentifier:                 "a-service",
+				ClientCredentialsEnabled:         true,
+				BackchannelLogoutURI:             "https://app.example.com/bcl",
+				BackchannelLogoutSessionRequired: true,
+			},
+		}
+		sess := newTestSessionStore()
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogoutWithSession(t, apiClient, httpHelper, sess, url.Values{}, "action=clear", manageGrant)
+
+		require.NoError(t, httpHelper.err)
+		require.Equal(t, 1, apiClient.writes)
+		assert.Empty(t, *apiClient.sent.BackchannelLogoutURI)
+		assert.False(t, *apiClient.sent.BackchannelLogoutSessionRequired, "treated as ordinary form, where unticked checkbox is false")
+		assert.Equal(t, http.StatusFound, rec.Code)
+
+		apiClient.client.BackchannelLogoutURI = ""
+		bind, _ := backchannelLogoutBindWithSession(t, apiClient, sess, rec.Result().Cookies())
+		assert.Equal(t, true, bind["savedSuccessfully"])
+		assert.NotEqual(t, true, bind["uriCleared"])
+	})
+}
+
+// After a clearing, the tab binds uriCleared once in whichever state it then shows (the note state,
+// or the form state if a sign-in flow was turned back on meanwhile). An ordinary form Save with an
+// emptied URI binds savedSuccessfully, not uriCleared (#793 decision 1).
+func TestHandleBackchannelLogoutPost_AfterClearingSaysClearedOnce(t *testing.T) {
+	t.Run("in the note state after clearing", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "a-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+		}
+		sess := newTestSessionStore()
+
+		rec := postBackchannelLogoutWithSession(t, apiClient, &stubHTTPHelper{}, sess, url.Values{"action": {"clear"}}, "", manageGrant)
+		require.Equal(t, http.StatusFound, rec.Code)
+
+		apiClient.client.BackchannelLogoutURI = ""
+		first, cookies := backchannelLogoutBindWithSession(t, apiClient, sess, rec.Result().Cookies())
+		assert.Equal(t, true, first["uriCleared"])
+		assert.Equal(t, false, first["savedSuccessfully"])
+		drawn := reflect.ValueOf(first["client"])
+		assert.False(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+		assert.False(t, boolField(t, drawn, "CanClearBackchannelLogout"))
+
+		second, _ := backchannelLogoutBindWithSession(t, apiClient, sess, cookies)
+		assert.Equal(t, false, second["uriCleared"], "shown once")
+	})
+
+	t.Run("in the form state when a sign-in flow was turned back on meanwhile", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "a-service",
+				ClientCredentialsEnabled: true,
+				BackchannelLogoutURI:     "https://app.example.com/bcl",
+			},
+		}
+		sess := newTestSessionStore()
+
+		rec := postBackchannelLogoutWithSession(t, apiClient, &stubHTTPHelper{}, sess, url.Values{"action": {"clear"}}, "", manageGrant)
+		require.Equal(t, http.StatusFound, rec.Code)
+
+		apiClient.client.BackchannelLogoutURI = ""
+		apiClient.client.AuthorizationCodeEnabled = true
+		first, cookies := backchannelLogoutBindWithSession(t, apiClient, sess, rec.Result().Cookies())
+		assert.Equal(t, true, first["uriCleared"])
+		assert.Equal(t, false, first["savedSuccessfully"])
+		drawn := reflect.ValueOf(first["client"])
+		assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+		assert.Empty(t, drawn.FieldByName("BackchannelLogoutURI").String())
+
+		second, _ := backchannelLogoutBindWithSession(t, apiClient, sess, cookies)
+		assert.Equal(t, false, second["uriCleared"], "shown once")
+	})
+
+	t.Run("ordinary form Save with emptied URI says saved, not cleared", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client: &api.ClientResponse{
+				ID:                               7,
+				ClientIdentifier:                 "a-web-app",
+				AuthorizationCodeEnabled:         true,
+				BackchannelLogoutURI:             "https://app.example.com/bcl",
+				BackchannelLogoutSessionRequired: true,
+			},
+		}
+		sess := newTestSessionStore()
+
+		rec := postBackchannelLogoutWithSession(t, apiClient, &stubHTTPHelper{}, sess,
+			url.Values{"backchannelLogoutUri": {""}, "backchannelLogoutSessionRequired": {"on"}}, "", manageGrant)
+		require.Equal(t, http.StatusFound, rec.Code)
+		assert.Empty(t, *apiClient.sent.BackchannelLogoutURI)
+		assert.True(t, *apiClient.sent.BackchannelLogoutSessionRequired)
+
+		apiClient.client.BackchannelLogoutURI = ""
+		bind, _ := backchannelLogoutBindWithSession(t, apiClient, sess, rec.Result().Cookies())
+		assert.Equal(t, true, bind["savedSuccessfully"])
+		assert.Equal(t, false, bind["uriCleared"])
+	})
+}
+
+// An ordinary form Save with a typed URI, for a client whose read already shows both flows off and
+// a stored URI, refused by the admin API, draws the editable form with the typed URI and the
+// refusal, not the clearing state (#793).
+func TestHandleBackchannelLogoutPost_RefusedOrdinarySaveOnClientWithoutFlowsDrawsEditableForm(t *testing.T) {
+	const refusal = "A back-channel logout URI is used by clients that sign users in."
+	apiClient := &stubBackchannelLogoutAPI{
+		client: &api.ClientResponse{
+			ID:                       7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			BackchannelLogoutURI:     "https://stored.example.com/bcl",
+		},
+		updateErr: &apiclient.APIError{
+			Code:       "handler.client_backchannel_logout.no_sign_in_flow",
+			Message:    refusal,
+			StatusCode: http.StatusBadRequest,
+		},
+	}
+	httpHelper := &stubHTTPHelper{}
+
+	rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{
+		"backchannelLogoutUri":             {"https://typed.example.com/bcl"},
+		"backchannelLogoutSessionRequired": {"on"},
+	}, "", manageGrant)
+
+	require.NoError(t, httpHelper.err)
+	require.NotNil(t, httpHelper.bind)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, refusal, httpHelper.bind["error"])
+	assert.Equal(t, "backchannelLogoutUri", httpHelper.bind["errorField"])
+	drawn := reflect.ValueOf(httpHelper.bind["client"])
+	assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"), "the editable form is drawn, not the clearing state")
+	assert.False(t, boolField(t, drawn, "CanClearBackchannelLogout"))
+	assert.Equal(t, "https://typed.example.com/bcl", drawn.FieldByName("BackchannelLogoutURI").String())
+	assert.True(t, drawn.FieldByName("BackchannelLogoutSessionRequired").Bool())
+}
+
+// A refused clearing is answered in the clearing state, keeping the stored URI and without marking
+// a URI field (#793 decision 1).
+func TestHandleBackchannelLogoutPost_RefusedClearingDrawsClearingState(t *testing.T) {
+	const refusal = "The auth server refused the clear."
+	apiClient := &stubBackchannelLogoutAPI{
+		client: &api.ClientResponse{
+			ID:                       7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			BackchannelLogoutURI:     "https://stored.example.com/bcl",
+		},
+		updateErr: &apiclient.APIError{
+			Code:       "VALIDATION_ERROR",
+			Message:    refusal,
+			StatusCode: http.StatusBadRequest,
+		},
+	}
+	httpHelper := &stubHTTPHelper{}
+
+	rec := postBackchannelLogout(t, apiClient, httpHelper, url.Values{"action": {"clear"}}, "", manageGrant)
+
+	require.NoError(t, httpHelper.err)
+	require.NotNil(t, httpHelper.bind)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, refusal, httpHelper.bind["error"])
+	assert.Empty(t, httpHelper.bind["errorField"])
+	drawn := reflect.ValueOf(httpHelper.bind["client"])
+	assert.False(t, boolField(t, drawn, "CanManageBackchannelLogout"))
+	assert.True(t, boolField(t, drawn, "CanClearBackchannelLogout"))
+	assert.Equal(t, "https://stored.example.com/bcl", drawn.FieldByName("BackchannelLogoutURI").String())
 }

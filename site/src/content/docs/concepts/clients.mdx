@@ -141,16 +141,16 @@ A back-channel logout URI is an address on your app's server where the auth serv
 
 - **It uses `https`.** A confidential client may use plain `http` on any host, such as `http://app:3000/backchannel-logout` on a private network. A public client can't, and neither can a [self-registered client](#self-registered-clients), whoever sets its URI.
 - **It's an absolute URI in valid RFC 3986 syntax that names a host,** at most 2048 bytes, with no user name or password and no fragment. Percent-encode spaces, non-ASCII characters (write an internationalized host in its `xn--` form) and `[` or `]` outside a bracketed IPv6 address, and omit any IPv6 zone. A query is allowed, and kept exactly as you enter it.
-- **The client needs a flow that signs users in,** the authorization code flow or the implicit flow. A client with neither has no session to end.
+- **Setting one needs a flow that signs users in,** the authorization code flow or the implicit flow. Turning both off doesn't clear a URI the client already has, and the auth server can still send logout tokens to it. Clear it, and a session that ends after that sends it nothing.
 - **A self-registered client's URI reaches only public addresses.** See [Self-registered clients](#self-registered-clients).
 
-A stored back-channel logout URI that passes the other rules but breaks the RFC 3986 syntax rule keeps receiving logout tokens. You can save it back unchanged while changing **Require the session identifier**, and the **Back-channel logout** tab marks it with what to fix.
+A stored back-channel logout URI that passes the other rules but breaks the RFC 3986 syntax rule keeps receiving logout tokens. On a client with a sign-in flow, you can save it back unchanged while changing **Require the session identifier**, and the **Back-channel logout** tab marks it with what to fix.
 
 A client can also require the session identifier, `sid`, in every logout token it's sent. Turn that on when your app finds its sessions by `sid` alone. [Telling the apps that knew the user](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user) says which tokens it's sent then.
 
-In the admin console, open the client's **Back-channel logout** tab, enter the URI, such as `https://app.example.com/backchannel-logout`, tick **Require the session identifier** if your app needs `sid`, then click **Save**. Empty the field and save to send nothing.
+In the admin console, for a client with a sign-in flow, open its **Back-channel logout** tab, enter the URI, such as `https://app.example.com/backchannel-logout`, tick **Require the session identifier** if your app needs `sid`, then click **Save**. Empty the field and save to send nothing. For a client with neither flow that still has a URI, the tab shows the URI and a **Clear URI** button instead.
 
-Through the Admin API, set both with [`PUT /api/v1/admin/clients/{id}/backchannel-logout`](/reference/api/admin/operations/updateclientbackchannellogout/): `backchannelLogoutUri`, empty for none, and `backchannelLogoutSessionRequired`. Setting or changing the URI takes `authserver:manage`, because the auth server sends requests to whatever address it names, inside your network included. `authserver:manage-clients` can still clear it and change `backchannelLogoutSessionRequired`. Each save leaves an `updated_client_backchannel_logout` entry in the [audit log](/concepts/audit-log/).
+Through the Admin API, set both with [`PUT /api/v1/admin/clients/{id}/backchannel-logout`](/reference/api/admin/operations/updateclientbackchannellogout/): `backchannelLogoutUri`, empty for none, and `backchannelLogoutSessionRequired`. Setting or changing the URI takes `authserver:manage`, because the auth server sends requests to whatever address it names, inside your network included. On a client that isn't an [administrator client](/reference/api/administrators/), `authserver:manage-clients` can still clear it and change `backchannelLogoutSessionRequired`. Each save leaves an `updated_client_backchannel_logout` entry in the [audit log](/concepts/audit-log/).
 
 ## Web origins
 

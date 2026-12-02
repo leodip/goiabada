@@ -1117,6 +1117,12 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "发送给此 client 的每个 token 都会注明会话（sid）。当您的应用仅凭 sid 查找其会话时，请开启此项。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 设置已保存。"
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "只有拥有 authserver:manage 的管理员才能设置或更改 back-channel logout URI。您仍然可以清除它，或更改是否要求会话标识符。"
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "这是一个管理员 client。只有拥有 authserver:manage 的管理员才能更改它。"
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "back-channel logout URI 用于 authorization code flow 和 implicit flow，但此 client 两者均未开启。它仍保留着下方的 URI，当此 client 所在的会话结束时，认证服务器仍可能向其发送 back-channel logout token。清除该 URI 后，之后结束的会话将不再发送 back-channel logout token。如需改为修改此 URI，请在“OAuth2 流程”标签页中开启其中一个流程。"
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "清除 URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "清除 back-channel logout URI？"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "该 URI 将被移除，之后结束的会话将不再向此 client 发送 back-channel logout token。如需重新设置 URI，此 client 需要开启 authorization code flow 或 implicit flow。"
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "已清除 back-channel logout URI。"
 
 # --- Client web origins ----------------------------------------------------
 
