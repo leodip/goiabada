@@ -369,16 +369,17 @@ func run() int {
 	slog.Info("initialized server-side session store")
 
 	// DPoP proofs at the token endpoint name the public base URL, never the internal one, and carry
-	// nonces under a key derived from the current session authentication key, which every instance
-	// sharing this configuration holds; after a rotation an old nonce costs a client one retry
-	// (#42 decisions 6 and 7). Each proof is recorded in the database, so it is accepted once by
-	// every instance sharing it (decision 9).
+	// nonces under keys derived from the current session authentication key and, while a rotation
+	// is under way, the previous one: minted under the current key and accepted under either, so
+	// instances on opposite sides of a rotation's swap accept each other's nonces (#42 decisions 6
+	// and 7, #893). Each proof is recorded in the database, so it is accepted once by every
+	// instance sharing it (decision 9).
 	proofChecker, err := dpop.NewChecker(cfg.AuthServer.BaseURL)
 	if err != nil {
 		slog.Error("the auth server base URL cannot be used to check DPoP proofs", "error", err)
 		return 1
 	}
-	tokenProofs := handlers.TokenProofs{Checker: proofChecker, Nonces: dpop.NewNonces(currentKeys.AuthenticationKey), Replays: database}
+	tokenProofs := handlers.TokenProofs{Checker: proofChecker, Nonces: newTokenNonces(currentKeys, previousKeys), Replays: database}
 
 	r := routing.New()
 	s := server.NewServer(r, database, sessionStore, dataCipher, trustedProxies, cfg, tokenProofs)
@@ -577,6 +578,18 @@ func newSessionStore(backend sessionstore.ConditionalBackend, keepSignedIn sessi
 		return nil, err
 	}
 	return sessionstore.NewConditionalStore(store, backend)
+}
+
+// newTokenNonces builds the token endpoint's DPoP nonces from the auth server's current session
+// authentication key and, while a session key rotation is under way, its previous one: nonces are
+// minted under the current key and accepted under either (#893). A function of its own so the
+// previous-key wiring is pinned where main builds it, as newSessionStore's lifetime choice is.
+func newTokenNonces(current sessionstore.KeyPair, previous *sessionstore.KeyPair) *dpop.Nonces {
+	var previousAuthKey []byte
+	if previous != nil {
+		previousAuthKey = previous.AuthenticationKey
+	}
+	return dpop.NewNonces(current.AuthenticationKey, previousAuthKey)
 }
 
 // logStoredIssuer writes the record a start carries when the stored issuer is one the issuer rule

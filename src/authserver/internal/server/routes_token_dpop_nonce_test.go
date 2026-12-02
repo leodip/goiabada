@@ -26,7 +26,7 @@ func assertRoutedFreshNonce(t *testing.T, rr *httptest.ResponseRecorder) {
 	t.Helper()
 	values := rr.Header().Values("DPoP-Nonce")
 	require.Len(t, values, 1, "exactly one DPoP-Nonce header")
-	assert.True(t, dpop.NewNonces([]byte("a session authentication key for the tests")).Accepts(values[0], time.Now()))
+	assert.True(t, dpop.NewNonces([]byte("a session authentication key for the tests"), nil).Accepts(values[0], time.Now()))
 	assert.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
 	assert.Equal(t, "no-cache", rr.Header().Get("Pragma"))
 }

@@ -40,45 +40,66 @@ func TestProof_ReplayKeyNamesOneProof(t *testing.T) {
 
 // The replay record of a proof at the token endpoint is kept until its nonce expires there: the
 // last moment Accepts takes it is ExpiresAt itself, ten minutes after the nonce was minted, and
-// a moment later it is refused (#42 decision 8).
+// a moment later it is refused, whether the nonce was minted under the current key or the
+// previous one (#42 decision 8, #893).
 func TestNonces_ExpiresAtIsTheLastMomentTheNonceIsAccepted(t *testing.T) {
-	nonces := dpop.NewNonces(sessionKey)
-	nonce := nonces.Mint(now)
+	wantExpiry := time.Unix(1_800_000_600, 0)
 
-	expiresAt, ok := nonces.ExpiresAt(nonce)
+	t.Run("current key", func(t *testing.T) {
+		nonces := dpop.NewNonces(sessionKey, nil)
+		nonce := nonces.Mint(now)
 
-	assert.True(t, ok)
-	assert.Equal(t, now.Add(10*time.Minute), expiresAt)
-	assert.True(t, nonces.Accepts(nonce, expiresAt), "at its expiry")
-	assert.False(t, nonces.Accepts(nonce, expiresAt.Add(time.Nanosecond)), "a moment after it")
-	assert.False(t, nonces.Accepts(nonce, expiresAt.Add(500*time.Millisecond)), "half a second after it")
+		expiresAt, ok := nonces.ExpiresAt(nonce)
+
+		assert.True(t, ok)
+		assert.Equal(t, wantExpiry, expiresAt)
+		assert.True(t, nonces.Accepts(nonce, expiresAt), "at its expiry")
+		assert.False(t, nonces.Accepts(nonce, expiresAt.Add(time.Nanosecond)), "a moment after it")
+		assert.False(t, nonces.Accepts(nonce, expiresAt.Add(500*time.Millisecond)), "half a second after it")
+	})
+
+	t.Run("previous key", func(t *testing.T) {
+		nonces := dpop.NewNonces(sessionKey, previousSessionKey)
+		nonce := dpop.NewNonces(previousSessionKey, nil).Mint(now)
+
+		expiresAt, ok := nonces.ExpiresAt(nonce)
+
+		assert.True(t, ok)
+		assert.Equal(t, wantExpiry, expiresAt)
+		assert.True(t, nonces.Accepts(nonce, expiresAt), "at its expiry")
+		assert.False(t, nonces.Accepts(nonce, expiresAt.Add(time.Nanosecond)), "a moment after it")
+		assert.False(t, nonces.Accepts(nonce, expiresAt.Add(500*time.Millisecond)), "half a second after it")
+	})
 }
 
 // A nonce minted within a second has the expiry of that second's start: the nonce holds whole
 // seconds, so the moment it was minted is read as that.
 func TestNonces_ExpiresAtReadsTheNoncesWholeSecond(t *testing.T) {
-	nonces := dpop.NewNonces(sessionKey)
+	nonces := dpop.NewNonces(sessionKey, nil)
 	nonce := nonces.Mint(now.Add(900 * time.Millisecond))
 
 	expiresAt, ok := nonces.ExpiresAt(nonce)
 
 	assert.True(t, ok)
-	assert.Equal(t, now.Add(10*time.Minute), expiresAt)
+	assert.Equal(t, time.Unix(1_800_000_600, 0), expiresAt)
 }
 
-// A value the server did not mint under this key has no expiry.
+// A value the server did not mint under its current or previous key has no expiry.
 func TestNonces_ExpiresAtOnlyForTheServersNonces(t *testing.T) {
-	nonces := dpop.NewNonces(sessionKey)
-
-	for name, value := range map[string]string{
-		"empty":               "",
-		"another key's nonce": dpop.NewNonces(otherSessionKey).Mint(now),
-		"not a nonce":         "eyJhbGciOiJub25lIn0",
+	for configName, nonces := range map[string]*dpop.Nonces{
+		"without previous key": dpop.NewNonces(sessionKey, nil),
+		"with previous key":    dpop.NewNonces(sessionKey, previousSessionKey),
 	} {
-		t.Run(name, func(t *testing.T) {
-			_, ok := nonces.ExpiresAt(value)
-			assert.False(t, ok)
-		})
+		for name, value := range map[string]string{
+			"empty":               "",
+			"another key's nonce": dpop.NewNonces(otherSessionKey, nil).Mint(now),
+			"not a nonce":         "eyJhbGciOiJub25lIn0",
+		} {
+			t.Run(configName+"/"+name, func(t *testing.T) {
+				_, ok := nonces.ExpiresAt(value)
+				assert.False(t, ok)
+			})
+		}
 	}
 }
 
