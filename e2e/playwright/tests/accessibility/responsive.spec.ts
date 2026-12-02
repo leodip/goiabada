@@ -169,6 +169,17 @@ for (const viewport of viewports) {
       // A long redirect URI, which its list wraps rather than widen the page with.
       await addRedirectUri(page, client.id, `${env.webtest1Url}/callback/${"a-long-path-segment-".repeat(6)}end?route=${"x".repeat(40)}`);
       await addSignOutRedirectUri(page, client.id, `${env.webtest1Url}/signed-out/${"a-long-path-segment-".repeat(6)}end?state=${"x".repeat(40)}`);
+      // A client with no sign-in flow and a long stored back-channel logout URI, which the clearing
+      // state wraps inside its panel rather than widen the page with (#793).
+      const staleBackchannel = await clients.create();
+      await page.goto(clientUrl(staleBackchannel.id, "backchannel-logout"));
+      await page.locator("#backchannelLogoutUri").fill(`${env.webtest1Url}/backchannel-logout/${"a-long-path-segment-".repeat(6)}end?route=${"x".repeat(40)}`);
+      await page.locator("#btnSave").click();
+      await expect(page.getByText("Back-channel logout settings saved.")).toBeVisible();
+      await page.goto(clientUrl(staleBackchannel.id, "oauth2-flows"));
+      await page.locator("#authCodeEnabled").uncheck();
+      await page.locator("#btnSave").click();
+      await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
       const user = await users.create();
       await page.setViewportSize(size);
 
@@ -179,6 +190,7 @@ for (const viewport of viewports) {
         { url: clientUrl(client.id, "redirect-uris") },
         { url: clientUrl(client.id, "sign-out-redirect-uris") },
         { url: clientUrl(client.id, "backchannel-logout"), form: "#formClientBackchannelLogout" },
+        { url: clientUrl(staleBackchannel.id, "backchannel-logout"), form: "#formClearBackchannelLogout" },
         { url: `${env.adminUrl}/admin/users` },
         { url: userUrl(user.id, "profile"), form: "main form.panel" },
         { url: `${env.adminUrl}/admin/groups` },

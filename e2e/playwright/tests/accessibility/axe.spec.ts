@@ -712,6 +712,17 @@ test("the clients' pages", async ({ page, clients, resources }) => {
   const client = await clients.create();
   // The client credentials flow alone: its permissions tab holds a list, its redirect URIs tab a note.
   const machine = await clients.create({ authorizationCode: false, clientCredentials: true });
+  // A client that had a back-channel logout URI before losing its sign-in flows: its Back-channel
+  // logout tab is in the clearing state (#793 decision 1).
+  const staleBackchannel = await clients.create();
+  await page.goto(clientUrl(staleBackchannel.id, "backchannel-logout"));
+  await page.locator("#backchannelLogoutUri").fill(`${env.webtest1Url}/backchannel-logout`);
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Back-channel logout settings saved.")).toBeVisible();
+  await page.goto(clientUrl(staleBackchannel.id, "oauth2-flows"));
+  await page.locator("#authCodeEnabled").uncheck();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
   const resource = await resources.create({ permissions: ["read"] });
   const system = await clientIdFromList(page, "admin-console-client");
   const tab = (name: ClientTab) => clientUrl(client.id, name);
@@ -826,6 +837,8 @@ test("the clients' pages", async ({ page, clients, resources }) => {
       await page.locator("#btnSave").click();
     }),
     at(page, "the back-channel logout of a client with no flow that signs users in", clientUrl(machine.id, "backchannel-logout")),
+    at(page, "the back-channel logout of a client with no flow that signs users in, with a stored URI", clientUrl(staleBackchannel.id, "backchannel-logout")),
+    asks(page, "clearing a stored back-channel logout URI, asking first", () => page.locator("#btnClearUri").click()),
     at(page, "a client's web origins, none yet", tab("web-origins")),
     saved(page, "a client's web origins saved", async () => {
       await page.locator("#webOrigin").fill(env.webtest1Url);

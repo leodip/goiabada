@@ -23,12 +23,13 @@ import (
 // three immediately before it mints anything (#241).
 //
 // Each one mutates exactly the thing its check is about while the ceremony is held, and asserts
-// what the client did not get. Most mutate between the consent submission and the last hop, which
-// is the window the gate at /auth/issue closes; two mutate before the submission instead, because
-// a Cancel and the consent record are both decided by HandleConsentPost and never reach another
-// hop. TestSessionEndedOnConsentScreen_NoCodeIsIssued in session_deletion_test.go is the sibling
-// these are written to match: it deletes the session row, which is the case #129 already
-// closed, and these are what a row that survives can still be wrong about.
+// what the client did not get. Three mutate between the consent submission and /auth/issue, which
+// is the window the gate at /auth/issue closes; three mutate before the submission instead, because
+// session expiry (#945), a Cancel, and the consent record are all decided by HandleConsentPost and
+// never reach another hop. TestSessionEndedOnConsentScreen_NoCodeIsIssued and
+// TestSessionEndedBeforeIssue_AfterConsentNoCodeIsIssued in session_deletion_test.go are the
+// siblings these are written to match: they delete the session row, and these are what a row that
+// survives can still be wrong about.
 
 // parkedCeremony is a ceremony stopped on its consent screen, with everything a case needs to
 // mutate the world and then let it finish.
@@ -179,13 +180,13 @@ func parkCeremonyOnConsentScreen(t *testing.T, responseType string, requestScope
 	}
 }
 
-// TestSessionExpiredOnConsentScreen_NoCodeIsIssued is the case the liveness check cannot reach.
+// TestSessionExpiredOnConsentScreen_NoCodeIsIssued covers a session that timed out while the user
+// waited on the consent screen (#945 decision 1).
 //
-// TestSessionEndedOnConsentScreen_NoCodeIsIssued deletes the session row, so the identifier is
-// gone from the request context and /auth/issue refuses on a row that does not resolve. Here the
-// row survives and still belongs to this ceremony's user: both of the older checks pass it, and
-// only the idle timeout refuses. Before #241 this yielded a usable code, the access token worked,
-// and the first refresh answered invalid_grant.
+// Unlike TestSessionEndedOnConsentScreen_NoCodeIsIssued, the row survives and still belongs to
+// this ceremony's user; only the clock invalidates it. POST /auth/consent checks the session first
+// (without max_age), stores no consent, and restarts directly at /auth/level1 (303) instead of
+// advancing to /auth/issue.
 func TestSessionExpiredOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	parked := parkOnConsentScreen(t, "openid profile email", fake.LetterN(32), testCodeVerifier, nil)
 	defer func() { _ = parked.consentPage.Body.Close() }()
@@ -194,6 +195,10 @@ func TestSessionExpiredOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, sessions, 1, "the ceremony should have created one session before consent")
 	session := &sessions[0]
+
+	consentBefore, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+	require.NoError(t, err)
+	assert.Nil(t, consentBefore)
 
 	// Backdated rather than deleted, which is the whole point of this case against its sibling:
 	// the row is still there, it still belongs to this user, and the only thing wrong with it is
@@ -208,19 +213,63 @@ func TestSessionExpiredOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1, 2, 3, 4})
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
-	// The consent submission itself succeeds: it reads no session row, so the expiry is
-	// invisible to it. That is what makes the next hop the load-bearing one.
-	redirectLocation := assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, parked.httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1")
+	// POST /auth/consent checks the session first, stores no consent, and restarts directly at
+	// /auth/level1 with 303 rather than advancing to /auth/issue (#945 decision 1).
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
 	assert.NotContains(t, redirectLocation, "code=",
 		"no authorization code may reach the client on a session that has timed out")
 	assert.NotContains(t, redirectLocation, parked.redirectURI.URI,
 		"the refusal is a restart, not a response to the client")
 
 	// And the restart is a real one: the user is asked for a password again.
+	resp = loadPage(t, parked.httpClient, redirectLocation)
+	defer func() { _ = resp.Body.Close() }()
+	assertRedirect(t, resp, "/auth/pwd")
+
+	consentAfter, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+	require.NoError(t, err)
+	assert.Nil(t, consentAfter,
+		"no consent may be recorded once the session backing the ceremony has timed out")
+}
+
+// TestSessionExpiredBeforeIssue_AfterConsentNoCodeIsIssued keeps /auth/issue's own session expiry
+// check under test after a consent form that went through (#241, #945 decision 4).
+//
+// Here the session is valid when consent is submitted, so POST /auth/consent legitimately records
+// the consent and redirects to /auth/issue. The session then expires before /auth/issue is loaded,
+// and /auth/issue's own idle/lifetime check restarts the ceremony at /auth/level1.
+func TestSessionExpiredBeforeIssue_AfterConsentNoCodeIsIssued(t *testing.T) {
+	parked := parkOnConsentScreen(t, "openid profile email", fake.LetterN(32), testCodeVerifier, nil)
+	defer func() { _ = parked.consentPage.Body.Close() }()
+
+	sessions, err := database.GetUserSessionsByUserID(context.Background(), nil, parked.user.ID)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1, "the ceremony should have created one session before consent")
+	session := &sessions[0]
+
+	// Submit consent while the session is still valid: the form goes through to /auth/issue.
+	resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1, 2, 3, 4})
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+	issueURL := assertRedirect(t, resp, "/auth/issue")
+
+	// Now expire the session between the consent POST and GET /auth/issue.
+	longAgo := time.Now().UTC().AddDate(-1, 0, 0)
+	session.Started = longAgo
+	session.LastAccessed = longAgo
+	err = database.UpdateUserSession(context.Background(), nil, session)
+	require.NoError(t, err)
+
+	resp = loadPage(t, parked.httpClient, issueURL)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	assert.Equal(t, http.StatusFound, resp.StatusCode)
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	assert.NotContains(t, redirectLocation, "code=",
+		"no authorization code may reach the client on a session that has timed out")
+	assert.NotContains(t, redirectLocation, parked.redirectURI.URI,
+		"the refusal is a restart, not a response to the client")
+
 	resp = loadPage(t, parked.httpClient, redirectLocation)
 	defer func() { _ = resp.Body.Close() }()
 	assertRedirect(t, resp, "/auth/pwd")

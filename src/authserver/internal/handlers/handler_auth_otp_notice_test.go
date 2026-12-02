@@ -141,11 +141,13 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			rr := httptest.NewRecorder()
 
 			authContext := &ceremony.AuthContext{
-				AuthState:  ceremony.AuthStateLevel2OTP,
-				CeremonyID: testCeremonyID,
-				UserID:     1,
-				ClientID:   "test-client",
-				OTPKeyURL:  otpTestKeyURL(secret),
+				AuthState:           ceremony.AuthStateLevel2OTP,
+				CeremonyID:          testCeremonyID,
+				UserID:              1,
+				ClientID:            "test-client",
+				OTPKeyURL:           otpTestKeyURL(secret),
+				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			user := signInNoticeUser()
@@ -269,10 +271,12 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 			})
 
 			authContext := &ceremony.AuthContext{
-				AuthState:  ceremony.AuthStateLevel2OTP,
-				CeremonyID: testCeremonyID,
-				UserID:     1,
-				ClientID:   "test-client",
+				AuthState:           ceremony.AuthStateLevel2OTP,
+				CeremonyID:          testCeremonyID,
+				UserID:              1,
+				ClientID:            "test-client",
+				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -308,11 +312,13 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 	req := signInNoticeRequest(t, signInNoticeSettings(), otptest.Code(t, secret, time.Now()))
 	rr := httptest.NewRecorder()
 	authContext := &ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel2OTP,
-		CeremonyID: testCeremonyID,
-		UserID:     1,
-		ClientID:   "test-client",
-		OTPKeyURL:  otpTestKeyURL(secret),
+		AuthState:           ceremony.AuthStateLevel2OTP,
+		CeremonyID:          testCeremonyID,
+		UserID:              1,
+		ClientID:            "test-client",
+		OTPKeyURL:           otpTestKeyURL(secret),
+		Level1AuthCompleted: true,
+		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 	}
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	user := signInNoticeUser()

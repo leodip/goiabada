@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
@@ -18,11 +19,11 @@ import (
 )
 
 // userDisabledDescription is the error_description of the access_denied a ceremony is answered with
-// when its user turns out to be disabled. Three steps answer with it, each at the moment it is
-// cheapest to ask: the session shortcut at /auth/authorize, /auth/completed once the credential is
-// accepted (Completion), and /auth/issue before anything is minted (#197). decideSilentAuthentication
-// answers the same condition with its own description, which the silent checks table on the docs'
-// prompt page holds.
+// when its user turns out to be disabled: the session shortcut at /auth/authorize,
+// checkStepProof / checkBoundStepProof (on every step between level 1 and /auth/issue, #945
+// decision 2), /auth/completed once the credential is accepted (Completion),
+// and /auth/issue before anything is minted (#197). decideSilentAuthentication answers the same
+// condition with its own description, which the silent checks table on the docs' prompt page holds.
 const userDisabledDescription = "The user account is disabled."
 
 // hintMismatchDescription is the error_description of the login_required a ceremony is answered
@@ -118,6 +119,7 @@ type Completion struct {
 	scopes         scopeFilter
 	legalDocuments legalDocumentsOwed
 	logoutTokens   logoutTokenSender
+	now            func() time.Time
 }
 
 // NewCompletion builds the operation over the database, the user sessions, the audit log, the
@@ -127,6 +129,12 @@ func NewCompletion(database completionDatabase, sessions completionSessions, aud
 
 	return &Completion{database: database, sessions: sessions, auditLogger: auditLogger, scopes: scopes,
 		legalDocuments: legalDocuments, logoutTokens: logoutTokens}
+}
+
+// WithNow configures the clock the 30-minute password cap reads; nil uses time.Now().UTC().
+func (o *Completion) WithNow(now func() time.Time) *Completion {
+	o.now = now
+	return o
 }
 
 // CompletionResult is what Completion.Run did. Exactly one of NextStep, ClientError, Stale and
@@ -167,7 +175,8 @@ type CompletionResult struct {
 //  3. Unless it restarts, loads the ceremony's user and decides on it before anything is bound
 //     (decideBeforeBinding): a missing user is an error, a user who is not the id_token_hint's is
 //     answered login_required, a disabled one is audited and answered access_denied, each refusal
-//     after the ceremony is cleared, and a moved generation or a removed authenticator restarts. A
+//     after the ceremony is cleared, and a moved generation, a removed authenticator or a password
+//     past the 30-minute cap (#945 decision 6) restarts. A
 //     user who is not the hint's, on a create arm arriving with another user's session, first ends
 //     that session as the create arm would (ConfirmCeremony, terminateForeignSession), and starts
 //     none (#133).
@@ -237,7 +246,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 
 		switch decideBeforeBinding(user, authContext.AuthStateGeneration, otpClaimOf(authContext),
-			authContext.IDTokenHintSub) {
+			authContext.IDTokenHintSub, authContext.PasswordProofExpired(nowUTC(o.now))) {
 		case beforeBindingUserMissing:
 			return CompletionResult{}, errs.New("user not found")
 		case beforeBindingHintMismatch:
@@ -276,6 +285,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		case beforeBindingAuthenticatorRemoved:
 			slog.WarnContext(ctx, "this ceremony names a one-time code from an authenticator the user no longer has, restarting level 1 instead of binding a session",
 				"ceremony_user_id", authContext.UserID)
+			plan = restartAtLevel1()
+		case beforeBindingPasswordExpired:
+			slog.WarnContext(ctx, "the password entered in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
+				"reason", "password_expired",
+				"user_id", authContext.UserID)
 			plan = restartAtLevel1()
 		}
 	}
@@ -377,8 +391,8 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //
 // The auth time handed to the bind is the instant the credential step captured, never the clock read
 // here: auth_time is what max_age is measured against, "the last time the End-User was actively
-// authenticated by the OP" (OIDC Core 1.0 section 3.1.2.1), and a tab paused after the password and
-// resumed hours later must not be told it signed in just now (#252 decision 8).
+// authenticated by the OP" (OIDC Core 1.0 section 3.1.2.1), and a tab paused after entering a
+// credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
 	targetACRLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {

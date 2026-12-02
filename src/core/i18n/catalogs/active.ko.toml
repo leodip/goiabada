@@ -1132,6 +1132,12 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "이 client로 보내는 모든 token에 세션(sid)이 담깁니다. 애플리케이션이 sid만으로 세션을 찾는 경우 켜세요."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 설정을 저장했습니다."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "authserver:manage 권한이 있는 관리자만 back-channel logout URI를 설정하거나 변경할 수 있습니다. URI를 비우거나 세션 식별자 필수 여부를 변경하는 것은 가능합니다."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "이 client는 관리자 client입니다. authserver:manage 권한이 있는 관리자만 변경할 수 있습니다."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI는 authorization code 플로와 implicit flow에 사용되지만, 이 client에는 둘 다 꺼져 있습니다. 아래 URI가 그대로 남아 있어 이 client가 사용된 세션이 종료될 때 인증 서버가 계속 back-channel logout token을 보낼 수 있습니다. URI를 비우면 그 이후에 종료되는 세션에는 back-channel logout token을 보내지 않습니다. 대신 변경하려면 ‘OAuth2 플로’ 탭에서 둘 중 하나를 켜세요."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "URI 비우기"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI를 비우시겠습니까?"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI가 삭제되며, 그 이후에 종료되는 세션에는 이 client로 back-channel logout token을 보내지 않습니다. URI를 다시 설정하려면 client에 authorization code 플로 또는 implicit flow가 필요합니다."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI를 비웠습니다."
 
 # --- Client web origins ----------------------------------------------------
 
@@ -2223,7 +2229,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "계정이 사용 중지되었습니다."
 "handler.otp.clock_ahead" = "기기의 시계가 빠른 것 같습니다. 날짜와 시간이 자동으로 설정되어 있는지 확인한 후 인증 앱에 표시된 코드를 입력하세요."
 "handler.otp.code_required" = "인증 앱에 표시된 6자리 코드를 입력하세요."
 "handler.otp.incorrect_code" = "코드가 올바르지 않습니다. 코드는 30초마다 바뀌므로 지금 인증 앱에 표시된 코드를 입력하세요."

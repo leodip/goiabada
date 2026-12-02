@@ -97,12 +97,19 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
+			ID:      1,
+			Enabled: true,
+		}, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, nil)
 
 		pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
@@ -134,10 +141,12 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -150,6 +159,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 
 		user := &record.User{
 			ID:                  1,
+			Enabled:             true,
 			OTPEnabled:          true,
 			OTPConfigGeneration: 4,
 		}
@@ -188,10 +198,12 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -204,6 +216,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 
 		user := &record.User{
 			ID:                  1,
+			Enabled:             true,
 			OTPEnabled:          false,
 			OTPConfigGeneration: 4,
 		}
@@ -247,10 +260,12 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -263,6 +278,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 
 		user := &record.User{
 			ID:                  1,
+			Enabled:             true,
 			OTPConfigGeneration: 4,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
@@ -305,19 +321,14 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-
-		client := &record.Client{
-			ID:               1,
-			ClientIdentifier: "test-client",
-			DefaultACRLevel:  record.ACRLevel2Mandatory,
-		}
-		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil)
 
@@ -355,10 +366,12 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		authContext := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresLevel2,
-			ClientID:   "test-client",
-			UserID:     1,
+			CeremonyID:          testCeremonyID,
+			AuthState:           ceremony.AuthStateRequiresLevel2,
+			ClientID:            "test-client",
+			UserID:              1,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 		}
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -370,7 +383,8 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		user := &record.User{
-			ID: 1,
+			ID:      1,
+			Enabled: true,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
@@ -386,8 +400,8 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 	})
 }
 
-// A failed read of the client or of the user answers 500 carrying the read's own error, and the
-// ceremony is not saved: the user is not read after a failed client read, and nothing is redirected.
+// A failed read of the user or of the client answers 500 carrying the read's own error, and the
+// ceremony is not saved: the client is not read after a failed user read, and nothing is redirected.
 func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) {
 	readFailure := errors.New("read failed")
 
@@ -395,13 +409,13 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 		name string
 		arm  func(database *datamocks.Database)
 	}{
-		{"the client", func(database *datamocks.Database) {
-			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(nil, readFailure).Once()
-		}},
 		{"the user", func(database *datamocks.Database) {
-			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(
-				&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Optional}, nil).Once()
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, readFailure).Once()
+		}},
+		{"the client", func(database *datamocks.Database) {
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(
+				&record.User{ID: 1, Enabled: true}, nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(nil, readFailure).Once()
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,10 +432,12 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 			req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
 			rr := httptest.NewRecorder()
 			authContext := &ceremony.AuthContext{
-				CeremonyID: testCeremonyID,
-				AuthState:  ceremony.AuthStateRequiresLevel2,
-				ClientID:   "test-client",
-				UserID:     1,
+				CeremonyID:          testCeremonyID,
+				AuthState:           ceremony.AuthStateRequiresLevel2,
+				ClientID:            "test-client",
+				UserID:              1,
+				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 			}
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 			tc.arm(database)

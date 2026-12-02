@@ -1,9 +1,11 @@
 // The auth server's own pages a user of the test app meets beyond the steps the other files drive:
-// the two-factor setup page's links to authenticator apps, and its key, for an authenticator app that
-// cannot scan the QR code, and its Copy key; the page after it showing the new authenticator's recovery codes once, and its Copy
+// the two-factor setup page's links to authenticator apps, its key, for an authenticator app that
+// cannot scan the QR code, its Copy key, and ending the session it relied on while it waits; the
+// page after it showing the new authenticator's recovery codes once, and its Copy
 // codes, and the notice the setup sends; two tabs signing in side by side, and the page a sign-in
 // pushed out meets; and the not found page.
 import type { Browser, BrowserContextOptions } from "@playwright/test";
+import { confirmDialog, userUrl } from "../../lib/admin-console";
 import { submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, type TestUser, test } from "../../lib/fixtures";
@@ -120,6 +122,43 @@ test("two-factor setup during a sign-in sends the user a notice that mentions th
   expect(notice.html).toContain("It came with a new set of recovery codes");
   expect(linksIn(notice)).toEqual([]);
   for (const code of shown) expect(notice.text + notice.html).not.toContain(code);
+});
+
+// A sign-in relying on a session that was ended while it waited on the two-factor setup page
+// restarts from the password when submitted, without setting up the authenticator (#945).
+test("ending the session behind a waiting two-factor setup restarts at the password without enrolling an authenticator", async ({
+  page,
+  browser,
+  users,
+}) => {
+  const user = await users.create();
+  const { context, page: app } = await userBrowser(browser);
+  await signInToWebApp(app, testapp.web, user);
+  await expectResult(app, "Signed in");
+
+  // Start a level 3 step-up on the strength of that session, landing straight on the setup page.
+  await app.goto(`${testapp.web.url}/login?${new URLSearchParams({ acr_values: "urn:goiabada:level2_mandatory" })}`);
+  await expect(app).toHaveURL(/\/auth\/otp/);
+  await expect(app.getByRole("heading", { name: "Set up two-factor authentication" })).toBeVisible();
+  const key = (await app.locator("#otp-secret").innerText()).trim();
+  expect(key, "a base32 key").toMatch(/^[A-Z2-7]+=*$/);
+
+  // The administrator ends the user's session while the setup page sits open.
+  await page.goto(userUrl(user.id, "sessions"));
+  await page.locator("#sessionsTable tbody tr").first().getByRole("button", { name: /^End session/ }).click();
+  await confirmDialog(page, "Clients the user signed in to from it");
+  await expect(page.locator("#sessions-status")).toContainText("Session ended.");
+
+  // Submitting a right code for the shown key sends the browser back to the password page, and
+  // leaves the account with no authenticator set up.
+  await app.locator('input[name="otp"]').fill(await freshTotp(key));
+  await app.getByRole("button", { name: "Verify" }).click();
+  await expect(app).toHaveURL(/\/auth\/pwd/);
+
+  await page.goto(userUrl(user.id, "authentication"));
+  await expect(page.getByText("The user hasn't set up two-factor authentication. Only they can, from their account.")).toBeVisible();
+  await expect(page.locator("#otpEnabled")).toHaveCount(0);
+  await context.close();
 });
 
 // A browser holds up to five sign-ins side by side, each finishing on its own, so a user signing in

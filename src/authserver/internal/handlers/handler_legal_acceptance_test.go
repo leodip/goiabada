@@ -16,6 +16,7 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -53,16 +54,18 @@ func TestHandleLegalAcceptance_AFailureAnswers500AndMovesNothingOn(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			deps := legalAcceptanceDeps{
-				pageRenderer:      pageRenderer,
-				ceremonyStore:     ceremonyStore,
-				database:          database,
-				templateFS:        fstest.MapFS{},
-				auditLogger:       auditLogger,
-				permissionChecker: handlersmocks.NewPermissionChecker(t),
-				legalDocuments:    tc.owed,
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				templateFS:         fstest.MapFS{},
+				auditLogger:        auditLogger,
+				permissionChecker:  handlersmocks.NewPermissionChecker(t),
+				legalDocuments:     tc.owed,
 			}
 
 			var req *http.Request
@@ -76,6 +79,7 @@ func TestHandleLegalAcceptance_AFailureAnswers500AndMovesNothingOn(t *testing.T)
 				handler = buildLegalAcceptancePost(deps)
 			}
 			req = withSessionSettings(req)
+			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "legal-session"))
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
@@ -85,10 +89,15 @@ func TestHandleLegalAcceptance_AFailureAnswers500AndMovesNothingOn(t *testing.T)
 				UserID:     1,
 				Scope:      "openid",
 			}, nil).Once()
-			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-				Return(&record.Client{ID: 7, ClientIdentifier: "test-client"}, nil).Once()
+			sess := &record.UserSession{ID: 1, SessionIdentifier: "legal-session", UserID: 1}
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "legal-session").
+				Return(sess, nil).Once()
+			userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).
+				Return(true).Once()
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 				Return(&record.User{ID: 1, Enabled: true}, nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+				Return(&record.Client{ID: 7, ClientIdentifier: "test-client"}, nil).Once()
 			if tc.recording != nil {
 				tc.recording(database)
 			}

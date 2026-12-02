@@ -439,6 +439,12 @@ func grantStatements() []narrowWrite {
 			statements: []string{
 				"SELECT <columns> FROM parked_requests WHERE endpoint = 'authorize' AND handle_hash = 'handle-hash' AND expires_at > 2001-01-01T00:00:00Z",
 			},
+			// SQL Server's read takes the row with UPDLOCK, ROWLOCK so competing consumers queue
+			// at the read before holding the shared index lock the winner's DELETE needs (#890).
+			// MySQL and PostgreSQL stay plain reads: a FOR UPDATE miss on MySQL takes a gap lock.
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM parked_requests WITH (UPDLOCK, ROWLOCK) WHERE endpoint = 'authorize' AND handle_hash = 'handle-hash' AND expires_at > 2001-01-01T00:00:00Z",
+			}},
 		},
 		{
 			name: "ClaimParkedRequest",

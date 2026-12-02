@@ -2,51 +2,73 @@ package authflow
 
 import (
 	"context"
-	"database/sql"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// level2SelectionDatabase is what Level2Selection reads: the client, for the ceremony's target
-// level, and the user, whose authenticator decides the arm. data.Database satisfies it.
+// level2SelectionDatabase is what Level2Selection reads: the browser's user session when the
+// ceremony relies on one, the user whose authenticator decides the arm, and the client for the
+// ceremony's target level (or provenance when the account is disabled). data.Database satisfies it.
 type level2SelectionDatabase interface {
-	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
-	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	stepProofDatabase
 }
 
 // Level2Selection is GET /auth/level2, the choice of level 2 method for a ceremony in
 // requires_level_2. The route table builds one.
 type Level2Selection struct {
-	database level2SelectionDatabase
+	database    level2SelectionDatabase
+	sessions    sessionValidity
+	auditLogger auditLogger
+	now         func() time.Time
 }
 
-// NewLevel2Selection builds the operation over the database it reads.
-func NewLevel2Selection(database level2SelectionDatabase) *Level2Selection {
-	return &Level2Selection{database: database}
+// NewLevel2Selection builds the operation over the database it reads, the session validity check,
+// and the audit logger its proof check writes.
+func NewLevel2Selection(database level2SelectionDatabase, sessions sessionValidity,
+	auditLogger auditLogger) *Level2Selection {
+	return &Level2Selection{database: database, sessions: sessions, auditLogger: auditLogger}
 }
 
-// Level2SelectionResult is what Level2Selection.Run did: the step it saved the ceremony towards,
-// and how that save went.
+// WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
+func (o *Level2Selection) WithNow(now func() time.Time) *Level2Selection {
+	o.now = now
+	return o
+}
+
+// Level2SelectionResult is what Level2Selection.Run did. Exactly one of NextStep and ClientError is
+// set when Run returns a nil error.
 type Level2SelectionResult struct {
-	// NextStep is the route the ceremony was saved to go to: /auth/otp, or /auth/completed when a
-	// level2_optional ceremony's user has no authenticator.
+	// NextStep is the route the ceremony was saved to go to: /auth/level1 when the sign-in's proof
+	// no longer stands, /auth/otp, or /auth/completed when a level2_optional ceremony's user has no
+	// authenticator.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
+
+	// ClientError is set when the account is disabled (access_denied, "The user account is
+	// disabled."). The ceremony was cleared; ClearErr is that clear's failure.
+	ClientError *ClientError
+	ClearErr    error
 }
 
 // Run, in order:
 //
-//  1. loads the client and the user; a failed read, a client or a user not found (GetUserByID
-//     answers nil for a user deleted mid-ceremony, #242 decision 5) is returned as an error, and
-//     nothing is saved;
-//  2. captures the user's OTP configuration generation on the auth context;
-//  3. decides the arm from the target level and the user's authenticator (decideLevel2Arm), an
+//  1. checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
+//     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
+//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
+//     (/auth/level1); a missing user is a 500 (#242 decision 5); a disabled account audits
+//     user_disabled, clears the ceremony and answers access_denied (#945 decisions 1, 2 and 5);
+//  2. loads the client; a failed read or a client not found is returned as an error, and nothing is
+//     saved;
+//  3. captures the user's OTP configuration generation on the auth context;
+//  4. decides the arm from the target level and the user's authenticator (decideLevel2Arm), an
 //     error for a target that never reaches this step;
-//  4. saves the ceremony in the arm's state.
+//  5. saves the ceremony in the arm's state.
 //
 // The generation is captured on every arm, the skip included. A level2_optional ceremony for a user
 // who removed their authenticator is answered by skipping the code, and that skip has to count:
@@ -54,8 +76,26 @@ type Level2SelectionResult struct {
 // answer interaction_required for the rest of each session's life. Nothing is written to the
 // session here; the value rides on the auth context and /auth/completed promotes it, so a ceremony
 // abandoned at the code form discharges nothing (#242 decision 3).
-func (o *Level2Selection) Run(ctx context.Context, browser stepSaver,
-	authContext *ceremony.AuthContext) (Level2SelectionResult, error) {
+func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, settings *record.Settings,
+	authContext *ceremony.AuthContext, sessionIdentifier string) (Level2SelectionResult, error) {
+
+	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
+		sessionIdentifier, nowUTC(o.now))
+	if err != nil {
+		return Level2SelectionResult{}, err
+	}
+	if proof.Restart {
+		return Level2SelectionResult{
+			NextStep: "/auth/level1",
+			SaveErr:  proof.SaveErr,
+		}, nil
+	}
+	if proof.ClientError != nil {
+		return Level2SelectionResult{
+			ClientError: proof.ClientError,
+			ClearErr:    proof.ClearErr,
+		}, nil
+	}
 
 	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
 	if err != nil {
@@ -65,14 +105,7 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepSaver,
 		return Level2SelectionResult{}, errs.Errorf("client %v not found", authContext.ClientID)
 	}
 
-	user, err := o.database.GetUserByID(ctx, nil, authContext.UserID)
-	if err != nil {
-		return Level2SelectionResult{}, err
-	}
-	if user == nil {
-		return Level2SelectionResult{}, errs.New("user not found")
-	}
-
+	user := proof.User
 	otpConfigGeneration := user.OTPConfigGeneration
 	authContext.OTPConfigGeneration = &otpConfigGeneration
 

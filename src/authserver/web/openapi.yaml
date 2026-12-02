@@ -3529,7 +3529,10 @@ paths:
         client can't, and neither can a client that registered itself, whatever its type. A stored
         URI that breaks the RFC 3986 syntax rule may be saved back unchanged when sent verbatim;
         any other value is trimmed, so sending a stored URI without a trailing space character
-        replaces it. The client needs the authorization code flow or the implicit flow.
+        replaces it. A URI is refused on a client with neither the authorization code flow nor the
+        implicit flow, the stored one sent back unchanged included. Turning both flows off leaves
+        the stored URI in place; an empty `backchannelLogoutUri` clears it whatever the client's
+        flows.
 
         Setting the URI, or changing the stored one, needs `authserver:manage`: another token is
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and

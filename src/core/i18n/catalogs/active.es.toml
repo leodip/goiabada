@@ -1104,6 +1104,12 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Cada token enviado a este cliente nombra la sesión (sid). Actívalo si tu app encuentra sus sesiones solo por sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Configuración de cierre de sesión back-channel guardada."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Solo un administrador con authserver:manage puede configurar o cambiar la URI de cierre de sesión back-channel. Aún puedes vaciarla o cambiar si se exige el identificador de sesión."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Este es un cliente administrador. Solo un administrador con authserver:manage puede cambiarlo."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "La URI de cierre de sesión back-channel es para el flujo de código de autorización y el flujo implícito, y este cliente no tiene ninguno. Sigue teniendo la URI de abajo y el servidor de autenticación aún puede enviarle tokens de cierre de sesión back-channel cuando termina una sesión en la que estuvo este cliente. Vacía la URI y no se enviará ningún token de cierre de sesión back-channel para las sesiones que terminen después. Para cambiarla en su lugar, activa uno de los flujos en la pestaña Flujos OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "Vaciar URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "¿Vaciar la URI de cierre de sesión back-channel?"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "Se eliminará la URI y no se enviará ningún token de cierre de sesión back-channel a este cliente para las sesiones que terminen después. Para volver a configurar una URI, el cliente necesita el flujo de código de autorización o el flujo implícito."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI de cierre de sesión back-channel vaciada."
 
 # --- Client web origins ----------------------------------------------------
 
@@ -2200,7 +2206,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "Tu cuenta está desactivada."
 "handler.otp.clock_ahead" = "Parece que el reloj de tu dispositivo va adelantado. Comprueba que la fecha y la hora se ajustan automáticamente y escribe el código que muestra tu aplicación."
 "handler.otp.code_required" = "Escribe el código de 6 dígitos de tu aplicación de autenticación."
 "handler.otp.incorrect_code" = "Ese código no es correcto. Los códigos cambian cada 30 segundos; escribe el que muestra tu aplicación ahora."

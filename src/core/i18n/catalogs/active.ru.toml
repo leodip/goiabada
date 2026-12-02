@@ -1134,6 +1134,12 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Каждый token, отправляемый этому client, указывает сеанс (sid). Включите, если ваше приложение находит свои сеансы только по sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Настройки back-channel logout сохранены."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Задать или изменить URI back-channel logout может только администратор с authserver:manage. Вы по-прежнему можете очистить его или изменить, требуется ли идентификатор сеанса."
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Это административный client. Изменить его может только администратор с authserver:manage."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout нужен для потока authorization code и implicit flow, а у этого client нет ни одного из них. У него все еще сохранен указанный ниже URI, и сервер аутентификации по-прежнему может отправлять на него токены back-channel logout при завершении сеанса, в котором участвовал этот client. Очистите URI — и для сеансов, завершающихся после этого, токены back-channel logout отправляться не будут. Чтобы вместо этого изменить его, включите один из потоков на вкладке «Потоки OAuth2»."
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "Очистить URI"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Очистить URI back-channel logout?"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI будет удален, и для сеансов, завершающихся после этого, этому client не будет отправляться токен back-channel logout. Чтобы снова задать URI, client нужен поток authorization code или implicit flow."
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI back-channel logout очищен."
 
 # --- Client web origins ----------------------------------------------------
 
@@ -2240,7 +2246,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "Ваш аккаунт отключен."
 "handler.otp.clock_ahead" = "Похоже, часы вашего устройства спешат. Убедитесь, что дата и время устанавливаются автоматически, затем введите код, который показывает приложение."
 "handler.otp.code_required" = "Введите 6-значный код из приложения-аутентификатора."
 "handler.otp.incorrect_code" = "Неверный код. Коды меняются каждые 30 секунд, поэтому введите тот, который приложение показывает сейчас."

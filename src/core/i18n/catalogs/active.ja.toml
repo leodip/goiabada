@@ -1117,6 +1117,12 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "この client に送信されるすべての token にセッション（sid）が含まれます。アプリケーションが sid だけでセッションを特定する場合はオンにしてください。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout の設定を保存しました。"
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "back-channel logout URI を設定または変更できるのは、authserver:manage を持つ管理者だけです。クリアすることや、セッション識別子を必須にするかどうかの変更は引き続き可能です。"
+"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "これは管理者 client です。これを変更できるのは、authserver:manage を持つ管理者だけです。"
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI は authorization code フローと implicit flow で使用しますが、この client ではどちらも無効です。下の URI が残っており、この client が使われていたセッションが終了すると、認証サーバーは引き続き back-channel logout token を送信できます。URI をクリアすると、その後に終了するセッションでは back-channel logout token は送信されなくなります。代わりに変更するには、「OAuth2 フロー」タブでどちらかのフローをオンにしてください。"
+"adminconsole.admin_clients.backchannel_logout.clear_button" = "URI をクリア"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI をクリアしますか？"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI は削除され、その後に終了するセッションではこの client に back-channel logout token は送信されなくなります。再び URI を設定するには、authorization code フローまたは implicit flow が必要です。"
+"adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI をクリアしました。"
 
 # --- Client web origins ----------------------------------------------------
 
@@ -2205,7 +2211,6 @@
 
 # --- OTP handler (LocalizedError-backed) -------------------------------------
 
-"handler.otp.account_disabled" = "お使いのアカウントは無効になっています。"
 "handler.otp.clock_ahead" = "お使いのデバイスの時計が進んでいるようです。日付と時刻が自動で設定されていることを確認してから、認証アプリに表示されているコードを入力してください。"
 "handler.otp.code_required" = "認証アプリに表示される 6 桁のコードを入力してください。"
 "handler.otp.incorrect_code" = "コードが正しくありません。コードは 30 秒ごとに変わるため、現在認証アプリに表示されているコードを入力してください。"

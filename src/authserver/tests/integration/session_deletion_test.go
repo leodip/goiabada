@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"testing"
@@ -188,26 +189,15 @@ func TestSessionDeletedDuringAuthFlow_LoginSucceeds(t *testing.T) {
 	assert.Len(t, userSessions2, 1, "Should have a new session after second login")
 }
 
-// TestSessionEndedOnConsentScreen_NoCodeIsIssued is the third of this file's paired
-// ceremonies, and it covers the half of #129 gap 3 that the gate at /auth/completed cannot
-// reach (decision 6's second half, plus decision 12).
+// TestSessionEndedOnConsentScreen_NoCodeIsIssued covers a session ended while the user waits on
+// the consent screen (#945 decision 1).
 //
-// Here the session is alive all the way through /auth/completed, which bumps or creates it,
-// so that gate passes legitimately. The user is then parked on the consent screen, which is
-// where the window widens from milliseconds to however long a person takes to click, and the
-// session is ended while they sit there. HandleConsentPost reads no session row, so the
-// submission proceeds exactly as always and hands off to /auth/issue.
-//
-// Nothing written at termination can reach the code /auth/issue would mint, because that row
-// does not exist yet when RevokeCodesBySessionIdentifier runs. Only the liveness check at
-// /auth/issue stops it, and the code is worth stopping: an empty session identifier alone
-// makes grantIsOffline true, so the refresh token that code yields would be stored as an
-// Offline one, with a max lifetime and no session for the validator to consult, whether or
-// not offline_access was ever requested.
-//
-// The pairing with the two tests around it is the point. This one varies the window rather
-// than the credential: a password really was entered in this ceremony, so a predicate keyed
-// on authentication passes and only one keyed on the session refuses.
+// Here the session is alive all the way through /auth/completed, which creates it, so that gate
+// passes legitimately. The user is then parked on the consent screen, where the window widens from
+// milliseconds to however long a person takes to click, and the session is ended while they sit
+// there. POST /auth/consent checks first whether the sign-in's session still stands (without
+// max_age), sees the session is gone, stores no consent, and restarts the sign-in directly at
+// /auth/level1 (303) instead of advancing to /auth/issue.
 func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	client := &record.Client{
 		ClientIdentifier:         "test-client-" + fake.LetterN(8),
@@ -267,9 +257,6 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	resp = loadPage(t, httpClient, redirectLocation)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
-	// A password IS entered here, unlike the OTP case below. That is what makes this ceremony
-	// legitimate up to the consent screen and what makes /auth/issue the only hop that can
-	// refuse it.
 	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
@@ -287,10 +274,13 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	defer func() { _ = consentPage.Body.Close() }()
 
 	// The session exists at this point, created by /auth/completed while it was legitimately
-	// reached. Ending it is what the rest of the case turns on.
+	// reached, and no consent has been stored yet.
 	userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.Len(t, userSessions, 1, "the ceremony should have created one session before consent")
+	consentBefore, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, client.ID)
+	require.NoError(t, err)
+	assert.Nil(t, consentBefore)
 
 	// Deleting the row directly, as this file's other tests do: that the two DELETE endpoints
 	// also revoke the session's grants is covered by api_users_sessions_test.go and
@@ -304,15 +294,9 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	resp = postConsent(t, httpClient, consentURL, consentPage, []int{0, 1, 2})
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
-	// The consent submission itself succeeds, and asserting that is deliberate: it reads no
-	// session row, so the termination is invisible to it. This is what makes the next hop the
-	// load-bearing one rather than an incidental one.
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// The liveness check. Before #129 stage 6 this redirected to the client with a usable code
-	// bound to a session that no longer existed.
+	// POST /auth/consent checks the session first, stores no consent, and restarts directly at
+	// /auth/level1 with 303 rather than advancing to /auth/issue (#945 decision 1).
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	redirectLocation = assertRedirect(t, resp, "/auth/level1")
 	assert.NotContains(t, redirectLocation, "code=",
 		"no authorization code may reach the client once the session backing the ceremony is gone")
@@ -327,26 +311,205 @@ func TestSessionEndedOnConsentScreen_NoCodeIsIssued(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, userSessionsAfter,
 		"the ended session must not be recreated by a ceremony waiting on the consent screen")
+
+	consentAfter, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, client.ID)
+	require.NoError(t, err)
+	assert.Nil(t, consentAfter,
+		"no consent may be recorded once the session backing the ceremony is gone")
+}
+
+// TestSessionEndedOrExpiredOnConsentScreen_LeavesEarlierConsentUntouched pairs with the empty-state
+// tests above: when the user already has a stored consent with a different scope and earlier grant
+// time, ending or expiring the session before POST /auth/consent restarts with 303 and leaves the
+// earlier consent row untouched rather than replacing or deleting it (#945 decision 1).
+func TestSessionEndedOrExpiredOnConsentScreen_LeavesEarlierConsentUntouched(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		breakSession func(t *testing.T, session *record.UserSession)
+	}{
+		{
+			name: "session ended",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				require.NoError(t, database.DeleteUserSession(context.Background(), nil, session.ID))
+			},
+		},
+		{
+			name: "session expired",
+			breakSession: func(t *testing.T, session *record.UserSession) {
+				longAgo := time.Now().UTC().AddDate(-1, 0, 0)
+				session.Started = longAgo
+				session.LastAccessed = longAgo
+				require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parked := parkOnConsentScreen(t, "openid profile email", fake.LetterN(32), testCodeVerifier, nil)
+			defer func() { _ = parked.consentPage.Body.Close() }()
+
+			// Seed an earlier consent with a distinguishable narrower scope and earlier grant time,
+			// so a rewrite with the submitted selection or a deletion would be caught.
+			earlierGrantTime := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+			require.NoError(t, database.CreateUserConsent(context.Background(), nil, &record.UserConsent{
+				ClientID:  parked.client.ID,
+				UserID:    parked.user.ID,
+				Scope:     "email",
+				GrantedAt: sql.NullTime{Time: earlierGrantTime, Valid: true},
+			}))
+
+			beforeConsent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+			require.NoError(t, err)
+			require.NotNil(t, beforeConsent)
+			require.Equal(t, "email", beforeConsent.Scope)
+			require.True(t, beforeConsent.GrantedAt.Valid)
+
+			userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, parked.user.ID)
+			require.NoError(t, err)
+			require.Len(t, userSessions, 1, "the ceremony should have created one session before consent")
+			tc.breakSession(t, &userSessions[0])
+
+			resp := postConsent(t, parked.httpClient, parked.consentURL, parked.consentPage, []int{0, 1, 2, 3, 4})
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+			redirectLocation := assertRedirect(t, resp, "/auth/level1")
+			assert.NotContains(t, redirectLocation, "code=",
+				"no authorization code may reach the client when the session no longer stands")
+
+			resp = loadPage(t, parked.httpClient, redirectLocation)
+			defer func() { _ = resp.Body.Close() }()
+			assertRedirect(t, resp, "/auth/pwd")
+
+			afterConsent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, parked.user.ID, parked.client.ID)
+			require.NoError(t, err)
+			require.NotNil(t, afterConsent, "the earlier consent row must stay stored")
+			assert.Equal(t, beforeConsent.ID, afterConsent.ID, "the earlier consent row must not be replaced")
+			assert.Equal(t, beforeConsent.Scope, afterConsent.Scope, "the earlier scope must not be overwritten")
+			require.True(t, afterConsent.GrantedAt.Valid)
+			assert.Truef(t, beforeConsent.GrantedAt.Time.Equal(afterConsent.GrantedAt.Time),
+				"the earlier grant time must stay %v, got %v", beforeConsent.GrantedAt.Time, afterConsent.GrantedAt.Time)
+		})
+	}
+}
+
+// TestSessionEndedBeforeIssue_AfterConsentNoCodeIsIssued keeps /auth/issue's own session check
+// under test after a consent form that went through (#129 gap 3, #945 decision 4).
+//
+// Here the session is still alive when the user submits consent, so POST /auth/consent legitimately
+// records the consent and redirects to /auth/issue. The session is then ended before /auth/issue is
+// loaded, so /auth/issue's own check is the only hop that stops a code bound to a gone session.
+func TestSessionEndedBeforeIssue_AfterConsentNoCodeIsIssued(t *testing.T) {
+	client := &record.Client{
+		ClientIdentifier:         "test-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		ConsentRequired:          true,
+		DefaultACRLevel:          record.ACRLevel1,
+	}
+	err := database.CreateClient(context.Background(), nil, client)
+	require.NoError(t, err)
+
+	redirectURI := &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      fake.URL(),
+	}
+	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
+	require.NoError(t, err)
+
+	password := fake.Password(8)
+	passwordHashed, err := passwordhash.Hash(password)
+	require.NoError(t, err)
+
+	user := &record.User{
+		Subject:      fake.UUID(),
+		Enabled:      true,
+		Email:        fake.Email(),
+		PasswordHash: passwordHashed,
+	}
+	err = database.CreateUser(context.Background(), nil, user)
+	require.NoError(t, err)
+
+	httpClient := createHTTPClient(t)
+
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + randomCodeChallenge() +
+		"&scope=" + url.QueryEscape("openid profile email") +
+		"&state=" + fake.LetterN(8) +
+		"&nonce=" + fake.LetterN(8)
+
+	resp, err := httpClient.Get(destURL)
+	require.NoError(t, err)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	consentURL := assertRedirect(t, resp, "/auth/consent")
+	consentPage := loadPage(t, httpClient, consentURL)
+	defer func() { _ = consentPage.Body.Close() }()
+
+	userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	require.Len(t, userSessions, 1, "the ceremony should have created one session before consent")
+
+	// Submit consent while the session is still alive: the form goes through to /auth/issue.
+	resp = postConsent(t, httpClient, consentURL, consentPage, []int{0, 1, 2})
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+	issueURL := assertRedirect(t, resp, "/auth/issue")
+
+	// Now end the session between the consent POST and GET /auth/issue.
+	err = database.DeleteUserSession(context.Background(), nil, userSessions[0].ID)
+	require.NoError(t, err)
+
+	resp = loadPage(t, httpClient, issueURL)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	assert.Equal(t, http.StatusFound, resp.StatusCode)
+	redirectLocation = assertRedirect(t, resp, "/auth/level1")
+	assert.NotContains(t, redirectLocation, "code=",
+		"no authorization code may reach the client once the session backing the ceremony is gone")
+
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func() { _ = resp.Body.Close() }()
+	assertRedirect(t, resp, "/auth/pwd")
+
+	userSessionsAfter, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, userSessionsAfter,
+		"the ended session must not be recreated when /auth/issue restarts the ceremony")
 }
 
 // TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession is the pair of the test
-// above, and the case that decided #129 decision 15.
+// above, and the case that decided #129 decision 15 and #945 decision 1.
 //
 // The ceremony here never enters a password. It reuses an existing level 1 session, is sent
 // to /auth/otp because the client asks for level2_mandatory, and the session is ended while
-// it sits on the OTP form. HandleAuthOTPPost reads no session row, so the termination is
-// invisible to it: it verifies the code and hands off to /auth/completed with
-// AuthenticatedAt set. Only the gate there stops the ceremony, and only because it reads
-// Level1AuthCompleted rather than AuthenticatedAt.
-//
-// Without that distinction the ended session is silently recreated, which is the defect
-// #129 exists to close. The sub-case that makes it serious is a user without OTP on a
-// level2_mandatory client: the enrollment page hands the browser the secret it will be
-// tested on, so a stolen session cookie alone is enough to reach here.
+// it sits on the OTP form. Under #945 decision 1, POST /auth/otp checks first whether the
+// sign-in's level 1 proof still stands, sees the session is gone, leaves the submitted code
+// unused, and restarts the sign-in directly at /auth/level1 (303) instead of accepting the
+// code and waiting for /auth/completed to stop it.
 //
 // This is the same shape as TestSessionDeletedDuringAuthFlow_LoginSucceeds above, varying
-// exactly one thing: whether a password was entered in this ceremony. That pairing is what
-// pins the predicate as "this ceremony did level 1" rather than "no valid session".
+// exactly one thing: whether a password was entered in this ceremony.
 func TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession(t *testing.T) {
 	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
 
@@ -410,14 +573,9 @@ func TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession(t *testing.T
 	resp = authenticateWithOTP(t, httpClient, redirectLocation, resp, otpCode)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
-	// The OTP itself is accepted: the handler reads no session row, so it cannot see the
-	// termination. Asserting this rather than a failure here is deliberate, because it is
-	// what makes the next hop the load-bearing one.
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// The gate. Before #129 this went to /auth/issue with a recreated session behind it.
+	// POST /auth/otp checks the session first, leaves the code unused, and restarts directly
+	// at /auth/level1 with 303 rather than advancing to /auth/completed (#945 decision 1).
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	redirectLocation = assertRedirect(t, resp, "/auth/level1")
 	resp = loadPage(t, httpClient, redirectLocation)
 	defer func() { _ = resp.Body.Close() }()
@@ -434,10 +592,11 @@ func TestSessionEndedDuringStepUp_OTPAloneDoesNotRecreateTheSession(t *testing.T
 // TestSessionEndedBeforeIssue_PromptNoneGetsLoginRequired is the fourth of this file's
 // ceremonies, and the case that decided #129 decision 16.
 //
-// It is the same window as TestSessionEndedOnConsentScreen_NoCodeIsIssued, entered by the
-// other door. authflow.SilentAuthentication runs its silent checks, bumps the session and
-// redirects to /auth/issue; the session is ended in that one hop; and the liveness check at
-// /auth/issue finds the identifier gone exactly as it does for the consent-screen ceremony.
+// It is the same /auth/issue window as TestSessionEndedBeforeIssue_AfterConsentNoCodeIsIssued,
+// entered by the other door. authflow.SilentAuthentication runs its silent checks, bumps the
+// session and redirects to /auth/issue; the session is ended in that one hop; and the liveness
+// check at /auth/issue finds the identifier gone exactly as it does after a consent form that went
+// through.
 //
 // What differs is the outcome, and that is the point of the pairing. The consent-screen
 // ceremony is restarted at level 1 and arrives at a password form. This one must never see a
