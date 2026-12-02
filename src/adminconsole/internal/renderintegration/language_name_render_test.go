@@ -94,19 +94,26 @@ func TestRender_TheEmailTemplatesListsTagsMarkEachLanguagesOwnName(t *testing.T)
 func TestRender_TheBrandEditorsFooterLabelHeadingsMarkEachLanguagesOwnName(t *testing.T) {
 	for _, locale := range languageNameConsoles {
 		t.Run(locale, func(t *testing.T) {
+			brand := adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum", Corners: "rounded", Font: "system-ui", BackgroundFit: "cover"}
 			bind := map[string]interface{}{
-				"isNew":           false,
-				"storedBrand":     api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
-				"brand":           adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum", Corners: "rounded", Font: "system-ui", BackgroundFit: "cover"},
-				"brandThemes":     renderThemes,
-				"appearanceTheme": renderThemes[1],
-				"footerLanguages": renderFooterLanguages,
+				"isNew":               false,
+				"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+				"brand":               brand,
+				"brandThemes":         renderThemes,
+				"appearanceTheme":     renderThemes[1],
+				"footerLinkLanguages": adminsettingshandlers.NewBrandFooterLanguagesView(brand.FooterLinks, renderFooterLanguages, ""),
 			}
 			row := footerRow(t, renderMenuPageIn(t, "/admin_settings_branding_brand.html", bind, locale, true), 0)
 
 			assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-de">`+germanLanguageName+`</label>`)
 			assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-ar">`+arabicLanguageName+`</label>`)
 			assert.Contains(t, row, `<label class="field-label" for="footerLinks-0-labels-en">English</label>`)
+
+			// The picker's options write the plain-text LocaleLabel with each language's tag as value and lang.
+			sel := pickerSelect(t, row, 0)
+			assert.Contains(t, sel, `<option value="de" lang="de">Deutsch (German)</option>`)
+			assert.Contains(t, sel, `<option value="ar" lang="ar">العربية (Arabic)</option>`)
+			assert.Contains(t, sel, `<option value="en" lang="en">English</option>`)
 		})
 	}
 }

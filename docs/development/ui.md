@@ -210,7 +210,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   menu (home, the error pages, sign-out) draw the same card. Under it, `brand-footer` (with
   `-panel` over a background image, and `app-footer` on an Account page) holds `brand-footer-links`
   and `brand-footer-contact` of `brand-footer-link`s. A form's group among several of its kind is a
-  `footer-link` fieldset, and what it holds out of sight a `details` `disclosure`. An uploaded image is an `image-upload`
+  `footer-link` fieldset, whose per-language labels sit in `footer-languages` (`footer-language-row`s). An uploaded image is an `image-upload`
   with an `image-preview` (`-square` for a logo), cropped in the `crop_dialog` partial: a
   `crop-area` the cropper draws in, and `crop-controls` whose `crop-slider`s do what dragging does,
   so a crop needs neither a pointer nor a drag.
@@ -587,7 +587,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   warnings about what is already stored (`notice-caution`, such as an invalid stored email template,
   a client's back-channel logout URI or a user's two-factor caution) keep their look and
   descriptions (#845 decision 11). A form that hides a refused field opens or shows it (such as a
-  footer link's language-label disclosure or an unused palette column), and the message stays until
+  footer link's refused language row or an unused palette column), and the message stays until
   the next save.
   For any console field, nothing of the field sits between its control and its message, whether
   drawn by the server or shown by a script: a field with help under its control reads label,
