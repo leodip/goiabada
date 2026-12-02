@@ -110,6 +110,58 @@ type FooterLanguage struct {
 	Name string
 }
 
+// BrandFooterLanguageRow is one built-in language's label row under a footer link: its tag and
+// English name (as language_label takes), the input's id and name, the value it holds, whether the
+// save was refused at it, and whether the row is drawn on view.
+type BrandFooterLanguageRow struct {
+	Tag     string
+	Name    string
+	ID      string
+	Value   string
+	Refused bool
+	Shown   bool
+}
+
+// BrandFooterLinkLanguages is one footer link's language labels as the editor draws them: a row for
+// each built-in language in the built-in order, and the languages whose rows are hidden, in the same
+// order, for the picker.
+type BrandFooterLinkLanguages struct {
+	Rows      []BrandFooterLanguageRow
+	Available []FooterLanguage
+}
+
+// NewBrandFooterLanguagesView builds the per-link language labels for rows over languages, with
+// refusedField the id of the field the save was refused at, or "". A language's row is on view when
+// its label is not blank once trimmed or when it is the refused field; every other language is
+// offered in the picker, in the same order.
+func NewBrandFooterLanguagesView(rows [brandFooterRows]BrandFooterLinkRow, languages []FooterLanguage, refusedField string) [brandFooterRows]BrandFooterLinkLanguages {
+	var views [brandFooterRows]BrandFooterLinkLanguages
+	for i, link := range rows {
+		view := BrandFooterLinkLanguages{
+			Rows: make([]BrandFooterLanguageRow, 0, len(languages)),
+		}
+		for _, language := range languages {
+			id := fmt.Sprintf("footerLinks-%d-labels-%s", i, language.Tag)
+			value := link.Labels[language.Tag]
+			refused := refusedField != "" && refusedField == id
+			shown := strings.TrimSpace(value) != "" || refused
+			view.Rows = append(view.Rows, BrandFooterLanguageRow{
+				Tag:     language.Tag,
+				Name:    language.Name,
+				ID:      id,
+				Value:   value,
+				Refused: refused,
+				Shown:   shown,
+			})
+			if !shown {
+				view.Available = append(view.Available, language)
+			}
+		}
+		views[i] = view
+	}
+	return views
+}
+
 // brandFooterLanguages are the built-in languages, in the order the console lists its catalogs,
 // English first (#814 decision 5).
 func brandFooterLanguages() []FooterLanguage {
@@ -547,8 +599,8 @@ func renderBrandForm(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Reque
 		"brandKitStyles":  brandKitStyles(),
 		// The upload field of each kind (#813 decision 1).
 		"brandAssetUploads": brandAssetUploads(r.Context()),
-		// The languages a footer link has a label of its own in (#814 decision 11).
-		"footerLanguages": brandFooterLanguages(),
+		// Each link's per-language label rows and the languages left for its picker (#814 decision 11, #956).
+		"footerLinkLanguages": NewBrandFooterLanguagesView(form.FooterLinks, brandFooterLanguages(), refusedField),
 		// The Colors section of a custom palette (#815 decision 7).
 		"palette": NewBrandPaletteView(palette, form.Appearance, refusedField),
 	}

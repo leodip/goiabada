@@ -30,6 +30,7 @@
 import type { Page } from "@playwright/test";
 import { expectFieldRefusal } from "../../../lib/admin-console";
 import {
+  addFooterLanguage,
   appearanceSwatchFills,
   brandIdFromList,
   brandPreview,
@@ -40,9 +41,9 @@ import {
   fillBrandFooter,
   fillBrandForm,
   firstFontOf,
+  footerLanguageRemoveButton,
   kitFiles,
   newBrandUrl,
-  openFooterLanguageLabels,
   paletteField,
   paletteTokens,
   paletteWarningItems,
@@ -886,9 +887,17 @@ test("the sample draws the footer as its fields are typed, each label in the pag
   await page.locator("#footerLinks-2-label").fill("Status");
   await page.locator("#footerLinks-2-url").fill("https://status.example.com");
   await footerOf().toEqual(drawn(["Privacy", "Status"], []));
-  await openFooterLanguageLabels(page, 0);
+  await addFooterLanguage(page, 0, "de");
   await page.locator("#footerLinks-0-labels-de").fill("Datenschutz");
+  await addFooterLanguage(page, 0, "fr");
   await page.locator("#footerLinks-0-labels-fr").fill("Confidentialité");
+  await footerOf().toEqual(drawn(["Datenschutz", "Status"], []));
+  // Removing the page language's label drops it from the preview at once, falling back to the
+  // link's own label (#956); adding it again restores it.
+  await footerLanguageRemoveButton(page, 0, "de").click();
+  await footerOf().toEqual(drawn(["Privacy", "Status"], []));
+  await addFooterLanguage(page, 0, "de");
+  await page.locator("#footerLinks-0-labels-de").fill("Datenschutz");
   await footerOf().toEqual(drawn(["Datenschutz", "Status"], []));
   await page.locator("#footerLinks-1-label").fill("Terms");
   await footerOf().toEqual(drawn(["Datenschutz", "Terms", "Status"], []));
