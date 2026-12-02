@@ -185,6 +185,9 @@ func (noNotices) Send(*http.Request, accountnotice.Notice, accountnotice.Recipie
 // MySQL, PostgreSQL and SQL Server only: SQLite has one connection, so two removals never overlap.
 // An isolated database, because the count is of every holder of the real manage permission, which
 // the shared database's other tests grant freely.
+//
+// Stays serial: goBlocked's requireBlocked polls the engine's lock-wait view through the shared
+// database handle (rawHandle).
 func TestLastAdministrator_TwoConcurrentRemovalsOfTheLastTwoEndWithOneRefused(t *testing.T) {
 	skipWhereRemovalsCannotOverlap(t)
 	ctx := context.Background()

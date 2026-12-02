@@ -109,6 +109,8 @@ func TestBrand_APaletteReadsBackWhatWasWritten(t *testing.T) {
 // The brand a client's pages are drawn in and the default brand read the palette as the brand's
 // own read does.
 func TestBrand_TheDefaultAndAClientsPageBrandReadThePalette(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 
@@ -231,6 +233,8 @@ func withColor(mode map[string]string, token string, value any) map[string]any {
 // The engine cannot check the text's shape, so a stored value that is not a complete palette of
 // colors reads as no palette, logged, and the brand is still read: only a complete palette of
 // #rrggbb values ever reaches a stylesheet (#815 decision 3).
+//
+// Stays serial: captures the global logger through logtest.CaptureSlog.
 func TestBrand_AStoredPaletteThatDoesNotParseReadsAsNone(t *testing.T) {
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)

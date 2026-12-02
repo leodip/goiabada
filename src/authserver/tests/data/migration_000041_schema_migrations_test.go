@@ -107,6 +107,8 @@ func assertSchemaMigrationsPinnedShape(t *testing.T, h *isolatedDB, phase string
 //
 //	--run TestMigration000041_SchemaMigrationsShape
 func TestMigration000041_SchemaMigrationsShape(t *testing.T) {
+	t.Parallel()
+
 	h := newIsolatedDB(t)
 
 	if !isSQLite000041() {

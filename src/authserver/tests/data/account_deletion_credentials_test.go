@@ -50,6 +50,8 @@ func (uncountedFailures) RecordCredentialFailure(*http.Request) {}
 // 1): the row read under the deletion's lock no longer holds the credentials the request carried.
 // An isolated database, so the early check counts only this test's holders of manage.
 func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.T) {
+	t.Parallel()
+
 	const password = "D3letion-test-password!"
 	for _, tc := range []struct {
 		name     string

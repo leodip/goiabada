@@ -27,6 +27,8 @@ func initialSettings(appName string) *record.Settings {
 }
 
 func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T) {
+	t.Parallel()
+
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 
@@ -59,6 +61,8 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 // The shape decision 14 exists for: an id drawn inside a rolled-back transaction, which three of
 // the four engines do not give back. The explicit insert still lands at 1.
 func TestCreateInitialSettings_AfterARolledBackInsertDrewAnID(t *testing.T) {
+	t.Parallel()
+
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	errRollBack := errors.New("roll back")
@@ -104,6 +108,8 @@ func TestCreateInitialSettings_RefusesANilTransaction(t *testing.T) {
 // the insert again in a later transaction: on SQL Server the failure falls between IDENTITY_INSERT
 // ON and OFF, and the connection's session is reset before it is reused.
 func TestCreateInitialSettings_AFailedInsertCanBeRetried(t *testing.T) {
+	t.Parallel()
+
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 
