@@ -99,10 +99,23 @@ docker build -f site/Dockerfile -t goiabada-docs .
 site/checks/docs-image.sh goiabada-docs
 ```
 
-`checks/docs-image.sh` starts the image and asserts nginx's answers: 200 for a page, 404 with the
-site's 404 page, with its search and sidebar, for any other path, a 301 to the relative path with the slash for a page asked
-without it, `charset=utf-8` on text, and `X-Frame-Options` and `X-Content-Type-Options` on every answer, static
-assets included. The 404 page's text is `src/content/docs/404.md`.
+`checks/docs-image.sh` starts the image and verifies nginx's HTTP responses:
+
+- **Routing:** pages return 200, pages requested without a trailing slash return a relative 301
+  with the slash, and unknown paths return 404 with the site's 404 page (including its search and
+  sidebar). Conditional requests to a 301 or 404 keep that status. The 404 page's text is in
+  `src/content/docs/404.md`.
+- **Headers and caching:** text responses carry `charset=utf-8`, and every response carries
+  `X-Frame-Options`, `X-Content-Type-Options`, and one `Cache-Control` header. Content-hashed
+  files under `/_astro/` and Pagefind's hash-named index pieces carry
+  `public, max-age=31536000, immutable` on 200, 206, and 304 responses. Every other response
+  carries `no-cache` with no `Expires` header, including pages, fixed-address search files,
+  unrecognized Pagefind piece names, `/favicon.ico`, text files, redirects, 404s, 412s, and 416s.
+  Both identity and gzip variants of the search loader preserve their `Vary` and `ETag` headers on
+  304 revalidation.
+- **Images:** the About page's photo is a content-hashed `.webp` under `/_astro/`. Every other
+  site image is hashed under `/_astro/` too, leaving `/favicon.ico` as the only fixed-address
+  image.
 
 ## The site in a browser
 
