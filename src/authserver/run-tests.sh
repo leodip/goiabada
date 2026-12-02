@@ -102,13 +102,19 @@
 #   * Every data and integration run starts from an empty database: the SQLite
 #     files are removed, and goiabada_data / goiabada_integration are dropped on
 #     mysql, postgres and mssql by cmd/droptestdb, so the server or the data tier
-#     recreates and migrates them, and the integration server seeds its own.
+#     recreates and migrates them, and the integration server seeds its own. In the
+#     dev container, SQLite's shared databases and the data tier's per-test
+#     temporary directories live in memory under /sqlite-tmp (the per-test ones
+#     under /sqlite-tmp/tests, leaving Go's build on disk); where /sqlite-tmp is
+#     absent (CI, or a dev container not rebuilt since this change), the shared
+#     databases stay under /tmp and tests use Go's inherited temporary directory.
 #   * One data or integration run per container at a time. Those tiers kill whatever
-#     listens on 19090, 19091 and 19190 and remove /tmp/goiabada*.db*, before they
-#     start and again when the run exits, so a second run started beside one is
-#     refused, naming it. The lint, module and setup tiers do neither and can run
-#     beside one with --no-build: a build replaces the binary the integration tier
-#     starts its server from.
+#     listens on 19090, 19091 and 19190 and remove the SQLite test files
+#     (/sqlite-tmp/goiabada*.db* and /sqlite-tmp/tests when /sqlite-tmp exists, or
+#     /tmp/goiabada*.db* otherwise), before they start and again when the run exits,
+#     so a second run started beside one is refused, naming it. The lint, module and
+#     setup tiers do neither and can run beside one with --no-build: a build replaces
+#     the binary the integration tier starts its server from.
 #   * Per-phase output is also written to $LOG_DIR (printed at startup). On
 #     failure the log path plus a FAIL/panic summary is printed at the bottom
 #     so you don't have to scroll up through thousands of PASS lines.
@@ -300,11 +306,12 @@ gha_summary_row() {
 
 # ---- one data or integration run per container --------------------------------
 # The data and integration tiers own this container's test server ports and SQLite test files:
-# each run kills whatever listens on 19090, 19091 and 19190 and removes /tmp/goiabada*.db* before
-# it starts and again on exit, so a second run beside the first would take down the first one's
-# server and files. The second is refused instead, naming the first, before it builds over the
-# binary the first is serving or frees anything. The lint, module and setup tiers touch none of
-# that and take no lock.
+# each run kills whatever listens on 19090, 19091 and 19190 and removes the SQLite test files
+# (/sqlite-tmp/goiabada*.db* and /sqlite-tmp/tests when /sqlite-tmp exists, or /tmp/goiabada*.db*
+# otherwise) before it starts and again on exit, so a second run beside the first would take down
+# the first one's server and files. The second is refused instead, naming the first, before it
+# builds over the binary the first is serving or frees anything. The lint, module and setup tiers
+# touch none of that and take no lock.
 #
 # flock(1) is util-linux's, which the dev container and CI's golang image both ship. The kernel
 # drops the lock when the last descriptor on it closes. The commands the run starts inherit its
@@ -472,13 +479,34 @@ if [ "$BUILD" = true ] && [ "$TYPE" != "setup" ]; then
     gha_summary_row "Build" "-" "pass" "$(fmt_duration $((SECONDS - build_start)))"
 fi
 
-# Remove the temporary SQLite databases along with their sidecar files.
-# WAL mode leaves `<db>-wal` and `<db>-shm` next to the database, and neither is
-# matched by a `*.db` glob. Left behind, a stale WAL with no database beside it
-# makes the next run fail to open the file ("attempt to write a readonly
-# database"), so the trailing wildcard here is load-bearing.
+# Where SQLite test databases live (#672). The dev container mounts an in-memory
+# tmpfs at /sqlite-tmp so WAL writes do not wait on disk. Both the tiers' shared
+# databases and the parent directory handed to the SQLite data tier's test binary
+# live there. Where the directory is absent (CI job containers, a dev container
+# not rebuilt since this change), the shared databases stay under /tmp and the
+# data tier's test binary keeps Go's inherited temporary directory.
+# TEST_SQLITE_TMPFS_DIR overrides the probe path for run-tests.sh's own tests.
+sqlite_tmpfs_dir="${TEST_SQLITE_TMPFS_DIR:-/sqlite-tmp}"
+if [ -d "$sqlite_tmpfs_dir" ]; then
+    sqlite_db_dir="$sqlite_tmpfs_dir"
+    sqlite_test_tmp_dir="$sqlite_tmpfs_dir/tests"
+else
+    sqlite_db_dir="/tmp"
+    sqlite_test_tmp_dir=""
+fi
+
+# Remove the temporary SQLite databases along with their sidecar files, plus the
+# per-test temporary parent directory when running in memory so a killed run leaves
+# nothing behind there. WAL mode leaves `<db>-wal` and `<db>-shm` next to the
+# database, and neither is matched by a `*.db` glob. Left behind, a stale WAL with
+# no database beside it makes the next run fail to open the file ("attempt to write
+# a readonly database"), so the trailing wildcard here is load-bearing.
 remove_sqlite_files() {
-    rm -f /tmp/goiabada*.db*
+    if [ -n "$sqlite_test_tmp_dir" ]; then
+        rm -rf "$sqlite_db_dir"/goiabada*.db* "$sqlite_test_tmp_dir"
+    else
+        rm -f "$sqlite_db_dir"/goiabada*.db*
+    fi
 }
 
 # Cleanup function to kill processes on exit
@@ -490,9 +518,10 @@ cleanup() {
 }
 
 # A data or integration run cleans up when it exits, normal or error. The other tiers use neither
-# the shared test server, its three ports nor /tmp/goiabada*.db*: the servers and SQLite files
-# their tests make have ports and temporary directories of their own. Cleaning up after them took
-# down the server and the files of a data or integration run beside them in the same container.
+# the shared test server, its three ports nor the SQLite test files under /sqlite-tmp or /tmp:
+# the servers and SQLite files their tests make have ports and temporary directories of their own.
+# Cleaning up after them took down the server and the files of a data or integration run beside
+# them in the same container.
 if should_run_data || should_run_integration; then
     trap cleanup EXIT
 fi
@@ -558,6 +587,17 @@ run_tests() {
         *)           tier="$test_type" ;;
     esac
     local start=$SECONDS
+    # Put the SQLite data tier's per-test temporary directories (t.TempDir / os.TempDir)
+    # in the in-memory directory through go test -exec, rather than setting GOTMPDIR or
+    # TMPDIR on go test itself: go test builds the test binary in that same temp root,
+    # and Docker mounts tmpfs noexec (and Go toolchain temporaries belong on disk).
+    # Setting both GOTMPDIR (which Go's t.TempDir checks first) and TMPDIR covers every
+    # test temporary directory inside the test binary. Non-SQLite engines stay on disk
+    # because postgres/mssql migration-lock tests execute a built binary in t.TempDir().
+    if [ "$test_type" = "data" ] && [ "$db" = "sqlite" ] && [ -n "$sqlite_test_tmp_dir" ]; then
+        mkdir -p -m 0777 "$sqlite_test_tmp_dir"
+        args+=(-exec "env 'TMPDIR=$sqlite_test_tmp_dir' 'GOTMPDIR=$sqlite_test_tmp_dir'")
+    fi
     gha_group "$tier$part tests ($db)"
     if ! go test "${args[@]}" "./tests/$test_type/..." 2>&1 | tee "$log"; then
         gha_summary_row "$tier$part" "$db" "FAIL" "$(fmt_duration $((SECONDS - start)))"
@@ -713,7 +753,7 @@ configure_database() {
             export GOIABADA_DB_HOST=""
             export GOIABADA_DB_PORT=""
             export GOIABADA_DB_NAME=""
-            export GOIABADA_DB_DSN="/tmp/goiabada_${db_name_suffix}.db"
+            export GOIABADA_DB_DSN="${sqlite_db_dir}/goiabada_${db_name_suffix}.db"
             ;;
         *)
             echo "Unsupported database type: $db_type"

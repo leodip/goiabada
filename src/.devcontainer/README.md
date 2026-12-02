@@ -15,6 +15,15 @@ under the same checks as production and CI, with 4 MiB files eligible for remova
 seconds so a long-lived dev container does not lose memory to unbounded log growth (removal runs
 on start, flush or rotation, not as a hard cap).
 
+The `devcontainer` service also mounts an in-memory directory at `/sqlite-tmp` (`tmpfs`,
+`mode=0777`, inherited by automated stacks through `docker-compose.worktree.yml`). `run-tests.sh`
+places the data and integration tiers' SQLite databases there — both each tier's shared database
+and the parent directory (`/sqlite-tmp/tests`) handed to the SQLite data tier's test binary as
+its temporary root, leaving Go's build on disk — so SQLite WAL writes do not wait on disk. Where
+`/sqlite-tmp` is absent (CI job containers or a container not rebuilt since this change),
+`run-tests.sh` keeps the shared databases under `/tmp` and leaves the data tier's temporary
+directories in Go's inherited environment.
+
 A stack created before this change leaves its old `goiabada_mysql-data` volume on disk, unused.
 Once the stack has been recreated without it, remove it on the host with:
 
@@ -167,10 +176,12 @@ docker exec -u vscode -w /workspaces/goiabada/src/authserver \
 ```
 
 One data or integration run per container at a time. Those tiers kill whatever listens on
-19090, 19091 and 19190 in their own container and remove `/tmp/goiabada*.db*`, before they start
-and again on exit, so a second one started beside the first is refused, naming it. The lint,
-module and setup tiers do neither and can run beside one with `--no-build`, since a build replaces
-the binary the integration tier starts its server from. Separate stacks are unaffected.
+19090, 19091 and 19190 in their own container and remove their SQLite test files
+(`/sqlite-tmp/goiabada*.db*` and `/sqlite-tmp/tests` when `/sqlite-tmp` exists, or
+`/tmp/goiabada*.db*` otherwise), before they start and again on exit, so a second one started
+beside the first is refused, naming it. The lint, module and setup tiers do neither and can run
+beside one with `--no-build`, since a build replaces the binary the integration tier starts its
+server from. Separate stacks are unaffected.
 
 From Git Bash on Windows, export `MSYS_NO_PATHCONV=1` first. Otherwise the shell rewrites the
 `-w /workspaces/...` and `/opt/mssql-tools18/...` arguments above into Windows paths before

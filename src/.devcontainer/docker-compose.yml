@@ -11,6 +11,13 @@ services:
       - ../..:/workspaces/goiabada
       # The test authority's certificate, which run-tests.sh hands the data tier (#502).
       - db-tls:/db-tls:ro
+    # An in-memory directory for SQLite test databases: both the shared tier databases and the
+    # per-test temporary directories the data tier creates. Mounting only this directory as tmpfs
+    # keeps Go's build temporaries on disk (and executable: Docker mounts tmpfs noexec) while
+    # removing disk waits on SQLite WAL writes (153-190 s on disk against ~30 s in memory; #672).
+    # mode=0777 (not sticky) lets runs as vscode and root alike clean up files the other left.
+    tmpfs:
+      - /sqlite-tmp:mode=0777
     # gh reaches the container through the environment, not through a mounted file.
     #
     # There used to be a `~/.config/gh/hosts.yml:/root/.config/gh/hosts.yml` bind here. It

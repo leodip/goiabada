@@ -23,19 +23,19 @@ about = "Tests of the setup wizard module, src/cmd/goiabada-setup."
 
 [commands.data-sqlite]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type data --db sqlite --no-build"
-about = "The data-layer tier on SQLite, about 2 to 3 minutes. Narrow with --run '<regex>'. Use data for another engine."
+about = "The data-layer tier on SQLite, about half a minute. Narrow with --run '<regex>'. Use data for another engine."
 
 [commands.data]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type data --no-build --db"
-about = "The data-layer tier on one engine: append mysql, postgres, mssql, or sqlite (about 2, 2, 4 to 6, and 2 to 3 minutes). Narrow with --run '<regex>'."
+about = "The data-layer tier on one engine: append mysql, postgres, mssql, or sqlite (about 2 minutes, 2 minutes, 4 to 6 minutes, and half a minute). Narrow with --run '<regex>'."
 
 [commands.integration-sqlite]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type integration --db sqlite"
-about = "Builds the server and runs the end-to-end tier on SQLite, about 2½ minutes. Narrow with --run '<regex>'. Use integration for another engine."
+about = "Builds the server and runs the end-to-end tier on SQLite, about 4 minutes. Narrow with --run '<regex>'. Use integration for another engine."
 
 [commands.integration]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type integration --db"
-about = "Builds the server and runs the end-to-end tier on one engine: append mysql, postgres, mssql, or sqlite (about 6, 4, 6½ and 2½ minutes). Narrow with --run '<regex>'."
+about = "Builds the server and runs the end-to-end tier on one engine: append mysql, postgres, mssql, or sqlite (about 6, 4, 6½ and 4 minutes). Narrow with --run '<regex>'."
 
 [commands.lint]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type lint --no-build"
