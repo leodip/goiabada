@@ -48,6 +48,12 @@ const (
 	silentOwedDescription    = "Acceptance of a legal document is required"
 	passwordGrantDescription = "The user has not accepted a legal document this app requires. " +
 		"Sign in to the app in a browser to accept it, then try again."
+	passwordGrantNoBrowserSignInDescription = "The user has not accepted a legal document this app requires. " +
+		"This app has no browser sign-in. " +
+		"Have the user sign in to another app the document applies to, accept it, then try again. " +
+		"If needed, add a browser app those users can sign in to alongside the apps already selected on the document's 'Applies to' tab. " +
+		"'All apps' already covers it. " +
+		"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 )
 
 // legalAcceptanceFixture is an app of the test's own, a confidential client with consent off and
@@ -575,6 +581,59 @@ func TestLegalAcceptance_ThePasswordGrantIsRefusedUntilTheUserAcceptsInTheBrowse
 	status, body = f.passwordGrant(t)
 	assert.Equal(t, http.StatusOK, status, "accepted in the browser, the grant works again: %v", body)
 	assert.NotEmpty(t, body["access_token"])
+}
+
+func newPasswordOnlyLegalAcceptanceApp(t *testing.T, user *record.User, password, adminToken string) *legalAcceptanceFixture {
+	t.Helper()
+	clientSecret := fake.LetterN(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+	ropc := true
+	client := &record.Client{
+		ClientIdentifier:                        "legal-acceptance-ropc-only-" + strings.ToLower(fake.LetterN(10)),
+		Enabled:                                 true,
+		AuthorizationCodeEnabled:                false,
+		ImplicitGrantEnabled:                    nil,
+		ResourceOwnerPasswordCredentialsEnabled: &ropc,
+		ConsentRequired:                         false,
+		DefaultACRLevel:                         record.ACRLevel1,
+		ClientSecretEncrypted:                   clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	return &legalAcceptanceFixture{client: client, clientSecret: clientSecret,
+		user: user, password: password, adminToken: adminToken}
+}
+
+func TestLegalAcceptance_APasswordOnlyClientGetsNoBrowserSignInAdviceAndRecoversViaAnotherApp(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) {
+		settings.ResourceOwnerPasswordCredentialsEnabled = true
+		settings.ImplicitFlowEnabled = false
+	})
+	browserApp := newLegalAcceptanceFixture(t)
+	passwordOnly := newPasswordOnlyLegalAcceptanceApp(t, browserApp.user, browserApp.password, browserApp.adminToken)
+
+	shortName := legalShortName("ropc-only")
+	id := createLegalDocumentOverAPI(t, browserApp.adminToken, "must_accept", shortName,
+		"Terms for a password-only app", "Be nice.")
+	status, body := setApps(t, browserApp.adminToken, id, "selected_apps",
+		[]int64{passwordOnly.client.ID, browserApp.client.ID}, []int64{})
+	require.Equal(t, http.StatusOK, status, "apps: %v", body)
+	status, body, _ = legalCall(t, browserApp.adminToken, http.MethodPost, legalPath(id, "/publish"), nil)
+	require.Equal(t, http.StatusOK, status, "publish: %v", body)
+
+	status, tokenBody := passwordOnly.passwordGrant(t)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "invalid_grant", tokenBody["error"])
+	assert.Equal(t, passwordGrantNoBrowserSignInDescription, tokenBody["error_description"])
+	assert.Nil(t, tokenBody["access_token"])
+
+	browser := createHTTPClient(t)
+	browserApp.acceptAll(t, browser)
+
+	status, tokenBody = passwordOnly.passwordGrant(t)
+	assert.Equal(t, http.StatusOK, status, "accepted at another app the document applies to, the grant works again: %v", tokenBody)
+	assert.NotEmpty(t, tokenBody["access_token"])
 }
 
 func TestLegalAcceptance_ARefreshKeepsWorkingWhileADocumentIsOwed(t *testing.T) {
