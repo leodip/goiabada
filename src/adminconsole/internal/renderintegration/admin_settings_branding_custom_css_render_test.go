@@ -21,15 +21,16 @@ import (
 // it names one, and answers the form.
 func renderCustomCSSForm(t *testing.T, locale, css, errorField string) string {
 	t.Helper()
+	brand := adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
+		Corners: "rounded", Font: "system-ui", BackgroundFit: "cover", CustomCSS: css}
 	bind := map[string]interface{}{
-		"isNew":       false,
-		"storedBrand": api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
-		"brand": adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
-			Corners: "rounded", Font: "system-ui", BackgroundFit: "cover", CustomCSS: css},
-		"brandThemes":     renderThemes,
-		"appearanceTheme": renderThemes[1],
-		"palette":         adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
-		"footerLanguages": renderFooterLanguages,
+		"isNew":               false,
+		"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+		"brand":               brand,
+		"brandThemes":         renderThemes,
+		"appearanceTheme":     renderThemes[1],
+		"palette":             adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
+		"footerLinkLanguages": adminsettingshandlers.NewBrandFooterLanguagesView(brand.FooterLinks, renderFooterLanguages, errorField),
 	}
 	if errorField != "" {
 		bind["error"] = "Line 2 of the custom CSS has an @import. Custom CSS cannot load another stylesheet."

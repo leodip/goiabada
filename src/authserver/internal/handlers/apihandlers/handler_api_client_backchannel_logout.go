@@ -121,7 +121,7 @@ func HandleClientBackchannelLogoutPut(
 				writeInternalServerError(w, r, reqctx.ErrNoSettings)
 				return
 			}
-			if !client.AuthorizationCodeEnabled && !client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled) {
+			if !client.HasBrowserSignIn(settings.ImplicitFlowEnabled) {
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutNoSignInFlow, nil))
 				return
 			}

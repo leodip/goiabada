@@ -59,6 +59,8 @@ func isSQLite000039() bool { return dbType() == data.SQLite }
 //
 //	--run TestMigration000039_ShapeDifferenceIsExactlyIntended
 func TestMigration000039_ShapeDifferenceIsExactlyIntended(t *testing.T) {
+	t.Parallel()
+
 	h := newIsolatedDB(t)
 
 	pred := predecessor000039()

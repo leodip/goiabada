@@ -128,7 +128,9 @@ wait_for_databases() {
 # `serve`: the auth server and the admin console built from this worktree, for an agent
 # to look at in a browser. They listen on 19290 and 19291 with a SQLite database of their
 # own, apart from everything a test run uses: run-tests.sh kills whatever listens on
-# 19090, 19091 and 19190 and removes /tmp/goiabada*.db*. The host reaches them on the
+# 19090, 19091 and 19190 and removes its SQLite test files (goiabada_data.db, goiabada_integration.db,
+# and their SQLite sidecars under /sqlite-tmp, plus the contents of /sqlite-tmp/tests, when
+# /sqlite-tmp exists; or the same shared files under /tmp otherwise). The host reaches them on the
 # loopback ports Docker picked for this stack (docker-compose.worktree.yml), and each
 # base URL names that address, since the pages redirect to it and the cookies are set
 # for it; the admin console reaches the auth server inside the container. The database
@@ -171,13 +173,14 @@ case "${1:-}" in
         # .env (#627) refuse to start without one: write it first, when the worktree has
         # the script. It keeps a .env already there.
         if [[ -f "$DC/generate-env.sh" ]]; then sh "$DC/generate-env.sh"; fi
-        # Each database keeps the password its volume was first started with. A volume older
+        # PostgreSQL and SQL Server each keep the password their volume was first started with
+        # (MySQL keeps its data in memory and starts fresh with .env's password). A volume older
         # than .env was started with another, such as the literal main had before #627, so
         # the stack starts over without its volumes (#628). Their data are the tests', which
         # make their own.
         if [[ -f "$DC/.env" ]]; then
             written=$(stat -c %Y "$DC/.env")
-            for volume in mysql-data postgres-data mssql-data; do
+            for volume in postgres-data mssql-data; do
                 created=$(docker volume inspect -f '{{.CreatedAt}}' "${NAME}_$volume" 2>/dev/null) || continue
                 if (( $(date -d "$created" +%s) < written )); then
                     echo "stack.sh: ${NAME}_$volume predates $DC/.env, so it holds another password; removing the stack's volumes"

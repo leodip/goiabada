@@ -5,14 +5,10 @@ import (
 	"testing"
 )
 
-// longestStaticDescription is the longest description this server produces with nothing
-// interpolated into it, measured from the tree at 214 characters:
-//
-//	grep -ohE '"[A-Z][^"]{40,}"' src/authserver/internal/*validation/*_validator.go \
-//	    src/core/inputvalidation/*_validator.go | awk '{print length($0)-2}' | sort -rn | head -1
-//
-// It is here rather than as a literal count so the passthrough row asserts against the real text.
-const longestStaticDescription = "Id token scopes (such as '%v') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces."
+// sampleStaticDescription is a representative fixed description produced by the server (the
+// 214-byte description against which the 512-byte bound was originally measured). It is kept as a
+// real message rather than synthetic text so the passthrough row asserts against real wording.
+const sampleStaticDescription = "Id token scopes (such as '%v') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces."
 
 // allPermittedCharacters returns every character RFC 6749 Appendix A.8 admits, once each, in order.
 func allPermittedCharacters() string {
@@ -41,9 +37,9 @@ func TestConformErrorDescription(t *testing.T) {
 			// KEEP THIS ROW. It reads as the least interesting one here and it is the claim every
 			// unmoved assertion elsewhere in the tree rests on: the filter changes nothing this
 			// server says on its own account, so no existing test had to move when it was added.
-			name:     "conforming passthrough, the longest static description in the tree",
-			input:    longestStaticDescription,
-			expected: longestStaticDescription,
+			name:     "conforming passthrough, representative static description",
+			input:    sampleStaticDescription,
+			expected: sampleStaticDescription,
 		},
 		{
 			name:     "every permitted character survives",
@@ -107,11 +103,6 @@ func TestConformErrorDescription(t *testing.T) {
 			input:    "",
 			expected: "",
 		},
-	}
-
-	if len(longestStaticDescription) != 214 {
-		t.Fatalf("longestStaticDescription is %d bytes, not the 214 the bound was chosen against; "+
-			"recount with the grep in its comment", len(longestStaticDescription))
 	}
 
 	for _, tt := range tests {

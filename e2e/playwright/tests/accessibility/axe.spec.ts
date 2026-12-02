@@ -41,13 +41,14 @@ import {
   expectPreviewDrawn,
   fillBrandFooter,
   fillBrandForm,
-  footerLanguageLabels,
+  footerLanguageRow,
   newBrandUrl,
   paletteField,
   pickInEditor,
   pngFile,
   previewSample,
   previewView,
+  shownFooterLanguages,
   switchPreviewTo,
   switchPreviewViewTo,
   uploadKit,
@@ -1330,23 +1331,55 @@ test("the settings pages and the audit log", async ({ page }) => {
         await expectPreviewDrawn(page);
       },
     },
-    // The footer's sections (#814 decision 11): filled, a row's language labels opened, and a language
-    // label refused at its input, its disclosure drawn open. Nothing is saved.
+    // The footer's sections (#814 decision 11, #956): filled with language rows shown, and a language
+    // label refused at its input, each on an English page (dir="ltr") and an Arabic one (dir="rtl").
+    // Nothing is saved.
     {
-      name: "branding, a new brand, its footer filled and a row's language labels open",
+      name: "branding, a new brand, its footer filled with language labels shown (en, ltr)",
       reach: async () => {
         await page.goto(newBrandUrl);
+        await expect(page.locator("html")).toHaveAttribute("lang", "en");
+        await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
         await fillBrandFooter(page, fullFooter);
-        await expect(footerLanguageLabels(page, 0)).toHaveAttribute("open", "");
+        expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
+        await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
+        await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
       },
     },
-    refused(page, "branding, a new brand, a footer link's language label refused at its input", "footerLinks-0-labels-pt-BR", async () => {
+    refused(page, "branding, a new brand, a footer link's language label refused at its input (en, ltr)", "footerLinks-0-labels-pt-BR", async () => {
       await page.goto(newBrandUrl);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
       await page.locator("#name").fill(uniqueIdentifier("brand"));
       await fillBrandFooter(page, { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy", labels: { "pt-BR": "<b>Privacidade</b>" } }] });
       await page.locator("#btnCreate").click();
+      await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
       await expectFieldRefusal(page, "footerLinks-0-labels-pt-BR", "The pt-BR label of link 1 cannot contain the characters < or >.");
-      await expect(footerLanguageLabels(page, 0)).toHaveAttribute("open", "");
+      await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
+    }),
+    {
+      name: "branding, a new brand, its footer filled with language labels shown (ar, rtl)",
+      reach: async () => {
+        await page.goto(`${newBrandUrl}?ui_locales=ar`);
+        await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+        await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+        await fillBrandFooter(page, fullFooter);
+        expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
+        await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
+        await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
+      },
+    },
+    refused(page, "branding, a new brand, a footer link's language label refused at its input (ar, rtl)", "footerLinks-0-labels-pt-BR", async () => {
+      await page.goto(`${newBrandUrl}?ui_locales=ar`);
+      await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await page.locator("#name").fill(uniqueIdentifier("brand"));
+      await fillBrandFooter(page, { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy", labels: { "pt-BR": "<b>Privacidade</b>" } }] });
+      await page.locator("#btnCreate").click();
+      await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await expectFieldRefusal(page, "footerLinks-0-labels-pt-BR", "لا يمكن أن تحتوي تسمية الرابط 1 بلغة \u2066pt-BR\u2069 على الحرفين < أو >.");
+      await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
     }),
     refused(page, "branding, a new brand, the support phone number refused at its input", "supportPhone", async () => {
       await page.goto(newBrandUrl);

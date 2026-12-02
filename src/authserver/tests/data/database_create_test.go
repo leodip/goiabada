@@ -44,6 +44,8 @@ import (
 // "already exists" tolerance does not match, so the server would not start. The production
 // checklist's "don't use root/admin accounts" was advice a PostgreSQL reader could not follow.
 func TestNewDatabase_CreateFalse_StartsUnderALeastPrivilegeLogin(t *testing.T) {
+	t.Parallel()
+
 	if dbType() == data.SQLite {
 		t.Skip("sqlite has no login and no create statement, so there is nothing to restrict")
 	}

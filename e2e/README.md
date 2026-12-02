@@ -156,10 +156,12 @@ state of both applications in the light and the dark scheme, the layout at phone
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
-`tests/admin-console/branding/preview.spec.ts` and `tests/admin-console/branding/font-and-logo.spec.ts`
+`tests/admin-console/branding/preview.spec.ts`, `tests/admin-console/branding/font-and-logo.spec.ts`
+and `tests/admin-console/branding/footer-languages.spec.ts`
 run in Firefox and WebKit too, as the `firefox` and `webkit` projects, since how a browser scrolls a
-focused field into view, how it restores a form after Back, how it reads a font and picks a
-picture's source, and how it lays a page out right to left, is its engine's own code. They run eight at a time against an
+focused field into view, where focus lands after showing or hiding a control, how it restores a form
+after Back, how it reads a font and picks a picture's source, and how it lays a page out right to
+left, is its engine's own code. They run eight at a time against an
 environment that stays up between runs, so every test keeps to these rules, which is what lets the
 suite run again and again without a reset:
 

@@ -11,6 +11,13 @@ services:
       - ../..:/workspaces/goiabada
       # The test authority's certificate, which run-tests.sh hands the data tier (#502).
       - db-tls:/db-tls:ro
+    # An in-memory directory for SQLite test databases: both the shared tier databases and the
+    # per-test temporary directories the data tier creates. Mounting only this directory as tmpfs
+    # keeps Go's build temporaries on disk (and executable: Docker mounts tmpfs noexec) while
+    # removing disk waits on SQLite WAL writes (153-190 s on disk against ~30 s in memory; #672).
+    # mode=0777 (not sticky) lets runs as vscode and root alike clean up files the other left.
+    tmpfs:
+      - /sqlite-tmp:mode=0777
     # gh reaches the container through the environment, not through a mounted file.
     #
     # There used to be a `~/.config/gh/hosts.yml:/root/.config/gh/hosts.yml` bind here. It
@@ -64,12 +71,24 @@ services:
   mysql-server:
     # The image the generated deployments run, which the setup wizard's
     # TestDevelopmentStacks_RunTheGeneratedDatabaseImages holds this to: a
-    # major upgrade is one change to both, and a dump and restore of the
-    # mysql-data volume, not a tag edit.
+    # major upgrade is one change to both (this container keeps its data in
+    # memory, so there is no volume to dump and restore here).
+    #
+    # /var/lib/mysql sits on tmpfs, as in CI, so MySQL starts empty with its
+    # container: every schema statement waits for a disk write, and the data
+    # tier's migration tests make thousands (1,116 s on a Docker volume against
+    # 136 s in memory; #672). `make serve` uses SQL Server, whose volume stays.
+    #
+    # The binary log stays on so migrations run under the same checks as a
+    # default production server and CI (#718), with deliberate dev-stack
+    # departures from MySQL's 30-day / 1 GiB defaults: 4 MiB files eligible
+    # for removal after 600 seconds bound memory growth over a long-lived
+    # stack (removal happens on start, flush or rotation, not as a hard cap).
     image: mysql:26
-    command: --port=13306 --ssl-ca=/db-tls/ca.crt --ssl-cert=/db-tls/server.crt --ssl-key=/db-tls/server.key
+    command: --port=13306 --ssl-ca=/db-tls/ca.crt --ssl-cert=/db-tls/server.crt --ssl-key=/db-tls/server.key --binlog-expire-logs-seconds=600 --max-binlog-size=4194304
+    tmpfs:
+      - /var/lib/mysql
     volumes:
-      - mysql-data:/var/lib/mysql
       - db-tls:/db-tls:ro
     depends_on:
       db-tls:
@@ -133,7 +152,6 @@ services:
       - goiabada-network
 
 volumes:
-  mysql-data:
   postgres-data:
   mssql-data:
   db-tls:

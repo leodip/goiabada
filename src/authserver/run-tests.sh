@@ -102,13 +102,21 @@
 #   * Every data and integration run starts from an empty database: the SQLite
 #     files are removed, and goiabada_data / goiabada_integration are dropped on
 #     mysql, postgres and mssql by cmd/droptestdb, so the server or the data tier
-#     recreates and migrates them, and the integration server seeds its own.
+#     recreates and migrates them, and the integration server seeds its own. In the
+#     dev container, SQLite's shared databases and the data tier's per-test
+#     temporary directories live in memory under /sqlite-tmp (the per-test ones
+#     under /sqlite-tmp/tests, leaving Go's build on disk); where /sqlite-tmp is
+#     absent (CI, or a dev container not rebuilt since this change), the shared
+#     databases stay under /tmp and tests use Go's inherited temporary directory.
 #   * One data or integration run per container at a time. Those tiers kill whatever
-#     listens on 19090, 19091 and 19190 and remove /tmp/goiabada*.db*, before they
-#     start and again when the run exits, so a second run started beside one is
-#     refused, naming it. The lint, module and setup tiers do neither and can run
-#     beside one with --no-build: a build replaces the binary the integration tier
-#     starts its server from.
+#     listens on 19090, 19091 and 19190 and remove the SQLite test files
+#     (goiabada_data.db, goiabada_integration.db, and their SQLite sidecars under
+#     /sqlite-tmp, plus the contents of /sqlite-tmp/tests, when /sqlite-tmp exists;
+#     or the same shared files under /tmp otherwise), before they start and again
+#     when the run exits, so a second run started beside one is refused, naming it.
+#     The lint, module and setup tiers do neither and can run beside one with
+#     --no-build: a build replaces the binary the integration tier starts its server
+#     from.
 #   * Per-phase output is also written to $LOG_DIR (printed at startup). On
 #     failure the log path plus a FAIL/panic summary is printed at the bottom
 #     so you don't have to scroll up through thousands of PASS lines.
@@ -300,11 +308,13 @@ gha_summary_row() {
 
 # ---- one data or integration run per container --------------------------------
 # The data and integration tiers own this container's test server ports and SQLite test files:
-# each run kills whatever listens on 19090, 19091 and 19190 and removes /tmp/goiabada*.db* before
-# it starts and again on exit, so a second run beside the first would take down the first one's
-# server and files. The second is refused instead, naming the first, before it builds over the
-# binary the first is serving or frees anything. The lint, module and setup tiers touch none of
-# that and take no lock.
+# each run kills whatever listens on 19090, 19091 and 19190 and removes the SQLite test files
+# (goiabada_data.db, goiabada_integration.db, and their SQLite sidecars under /sqlite-tmp, plus
+# the contents of /sqlite-tmp/tests, when /sqlite-tmp exists; or the same shared files under /tmp
+# otherwise) before it starts and again on exit, so a second run beside the first would take down
+# the first one's server and files. The second is refused instead, naming the first, before it
+# builds over the binary the first is serving or frees anything. The lint, module and setup tiers
+# touch none of that and take no lock.
 #
 # flock(1) is util-linux's, which the dev container and CI's golang image both ship. The kernel
 # drops the lock when the last descriptor on it closes. The commands the run starts inherit its
@@ -472,27 +482,168 @@ if [ "$BUILD" = true ] && [ "$TYPE" != "setup" ]; then
     gha_summary_row "Build" "-" "pass" "$(fmt_duration $((SECONDS - build_start)))"
 fi
 
-# Remove the temporary SQLite databases along with their sidecar files.
-# WAL mode leaves `<db>-wal` and `<db>-shm` next to the database, and neither is
-# matched by a `*.db` glob. Left behind, a stale WAL with no database beside it
-# makes the next run fail to open the file ("attempt to write a readonly
-# database"), so the trailing wildcard here is load-bearing.
-remove_sqlite_files() {
-    rm -f /tmp/goiabada*.db*
+# Where SQLite test databases live (#672). The dev container mounts an in-memory
+# tmpfs at /sqlite-tmp so WAL writes do not wait on disk. Both the tiers' shared
+# databases and the parent directory handed to the SQLite data tier's test binary
+# live there. Where the directory is absent (CI job containers, a dev container
+# not rebuilt since this change), the shared databases stay under /tmp and the
+# data tier's test binary keeps Go's inherited temporary directory.
+# TEST_SQLITE_TMPFS_DIR and TEST_SQLITE_FALLBACK_DIR override the two paths for
+# run-tests.sh's own tests so they never touch /sqlite-tmp or /tmp.
+sqlite_tmpfs_dir="${TEST_SQLITE_TMPFS_DIR:-/sqlite-tmp}"
+sqlite_test_tmp_marker=".goiabada-sqlite-test-tmp"
+if [ -d "$sqlite_tmpfs_dir" ]; then
+    sqlite_db_dir="$sqlite_tmpfs_dir"
+    sqlite_test_tmp_dir="$sqlite_tmpfs_dir/tests"
+else
+    sqlite_db_dir="${TEST_SQLITE_FALLBACK_DIR:-/tmp}"
+    sqlite_test_tmp_dir=""
+fi
+
+# is_runner_owned_sqlite_test_tmp_dir succeeds only when $sqlite_test_tmp_dir is
+# a real directory (not a symlink) carrying the regular-file ownership marker
+# this script writes when creating it.
+is_runner_owned_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] &&
+        [ ! -L "$sqlite_test_tmp_dir" ] &&
+        [ -d "$sqlite_test_tmp_dir" ] &&
+        [ -f "$sqlite_test_tmp_dir/$sqlite_test_tmp_marker" ] &&
+        [ ! -L "$sqlite_test_tmp_dir/$sqlite_test_tmp_marker" ]
 }
 
-# Cleanup function to kill processes on exit
+# prepare_sqlite_test_tmp_dir creates the per-test temporary parent directory
+# atomically with its ownership marker, refusing any pre-existing path that is
+# not already runner-owned. Staging uses an exclusively allocated mktemp -d
+# directory so a collision or allocation failure never removes a pre-existing
+# path.
+prepare_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] || return 0
+    if [ -e "$sqlite_test_tmp_dir" ] || [ -L "$sqlite_test_tmp_dir" ]; then
+        if ! is_runner_owned_sqlite_test_tmp_dir; then
+            echo "run-tests.sh: refusing to use $sqlite_test_tmp_dir: it exists without the runner ownership marker ($sqlite_test_tmp_marker)" >&2
+            return 1
+        fi
+        return 0
+    fi
+    local staging
+    if ! staging=$(mktemp -d "${sqlite_test_tmp_dir}.init.XXXXXX") || [ -z "$staging" ]; then
+        echo "run-tests.sh: unable to prepare $sqlite_test_tmp_dir" >&2
+        return 1
+    fi
+    if ! (umask 0 && chmod 0777 "$staging" && : > "$staging/$sqlite_test_tmp_marker" && mv -T "$staging" "$sqlite_test_tmp_dir"); then
+        rm -rf -- "$staging" 2>/dev/null || true
+        echo "run-tests.sh: unable to prepare $sqlite_test_tmp_dir" >&2
+        return 1
+    fi
+}
+
+# remove_sqlite_shared_files removes only the two shared SQLite databases
+# (goiabada_data.db, goiabada_integration.db) and their recognized SQLite
+# sidecar files (-wal, -shm, -journal), non-recursively. WAL mode leaves
+# `<db>-wal` and `<db>-shm` next to the database; left behind with no database
+# beside them, a stale WAL makes the next run fail ("attempt to write a readonly
+# database"). Naming the exact files instead of globbing ensures neither plain
+# rm nor the privileged retry ever touches unrelated files or directories in
+# /tmp.
+remove_sqlite_shared_files() {
+    local files=(
+        "$sqlite_db_dir/goiabada_data.db"
+        "$sqlite_db_dir/goiabada_data.db-wal"
+        "$sqlite_db_dir/goiabada_data.db-shm"
+        "$sqlite_db_dir/goiabada_data.db-journal"
+        "$sqlite_db_dir/goiabada_integration.db"
+        "$sqlite_db_dir/goiabada_integration.db-wal"
+        "$sqlite_db_dir/goiabada_integration.db-shm"
+        "$sqlite_db_dir/goiabada_integration.db-journal"
+    )
+    if rm -f -- "${files[@]}"; then
+        return 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo -n rm -f -- "${files[@]}" && return 0
+    fi
+    return 1
+}
+
+# remove_sqlite_test_tmp_dir empties the runner-owned per-test temporary parent
+# directory when it exists, refusing any pre-existing directory or symlink that
+# lacks the runner ownership marker. The marked parent directory and its marker
+# are retained while only its child entries are removed, so an interrupted or
+# partial cleanup (plain or privileged) never loses the proof of ownership and a
+# subsequent retry can still reclaim remaining databases. Go creates t.TempDir
+# parents with mode 0700 owned by the run's user, so a killed root run leaves
+# nonempty directories that a subsequent vscode run cannot empty directly; when
+# non-root and another user owns entries inside (or plain rm fails), fall back
+# to passwordless sudo.
+remove_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] || return 0
+    if [ ! -e "$sqlite_test_tmp_dir" ] && [ ! -L "$sqlite_test_tmp_dir" ]; then
+        return 0
+    fi
+    if ! is_runner_owned_sqlite_test_tmp_dir; then
+        echo "run-tests.sh: refusing to clean $sqlite_test_tmp_dir: it is not a runner-owned SQLite test directory (missing $sqlite_test_tmp_marker)" >&2
+        return 1
+    fi
+    local entries=()
+    local entry
+    for entry in "$sqlite_test_tmp_dir"/* "$sqlite_test_tmp_dir"/.[!.]* "$sqlite_test_tmp_dir"/..?*; do
+        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then
+            continue
+        fi
+        if [ "${entry##*/}" = "$sqlite_test_tmp_marker" ]; then
+            continue
+        fi
+        entries+=("$entry")
+    done
+    if [ "${#entries[@]}" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && [ -n "$(find "${entries[@]}" ! -user "$(id -u)" -print -quit 2>/dev/null)" ]; then
+        if command -v sudo >/dev/null 2>&1 && sudo -n rm -rf -- "${entries[@]}"; then
+            return 0
+        fi
+        echo "run-tests.sh: unable to remove foreign-owned files inside $sqlite_test_tmp_dir" >&2
+        return 1
+    fi
+    if rm -rf -- "${entries[@]}"; then
+        return 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo -n rm -rf -- "${entries[@]}" && return 0
+    fi
+    return 1
+}
+
+# Remove the shared SQLite databases along with their sidecar files, and empty
+# the runner-owned per-test temporary parent directory when running in memory so
+# a killed run leaves nothing behind there.
+remove_sqlite_files() {
+    local rc=0
+    remove_sqlite_shared_files || rc=1
+    remove_sqlite_test_tmp_dir || rc=1
+    return "$rc"
+}
+
+# Cleanup function to kill processes on exit and propagate SQLite cleanup errors.
 cleanup() {
+    local status=$?
     echo "Cleaning up processes..."
     kill_processes_on_ports
     echo "Cleaning up temporary SQLite databases..."
-    remove_sqlite_files
+    if ! remove_sqlite_files; then
+        echo "run-tests.sh: failed to clean up temporary SQLite databases" >&2
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
+    fi
+    exit "$status"
 }
 
 # A data or integration run cleans up when it exits, normal or error. The other tiers use neither
-# the shared test server, its three ports nor /tmp/goiabada*.db*: the servers and SQLite files
-# their tests make have ports and temporary directories of their own. Cleaning up after them took
-# down the server and the files of a data or integration run beside them in the same container.
+# the shared test server, its three ports nor the SQLite test files under /sqlite-tmp or /tmp:
+# the servers and SQLite files their tests make have ports and temporary directories of their own.
+# Cleaning up after them took down the server and the files of a data or integration run beside
+# them in the same container.
 if should_run_data || should_run_integration; then
     trap cleanup EXIT
 fi
@@ -516,9 +667,10 @@ shard_tests() {
 # Run go test for the given test sub-directory (data|integration).
 # Honors $RUN_PATTERN when set so you can target a single test by name, and --shard's part.
 #
-# -timeout is 30m rather than go test's default 10m: the MySQL data tier alone
-# takes about ten minutes, and passed the default on a slower machine with every
-# test green (#644). A real hang still ends, and the panic still names the test.
+# -timeout is 30m rather than go test's default 10m, on the tier's go test
+# package alone: it ends a hung data or integration test package (with a panic
+# naming the test), and leaves the SQL Server tiers time to finish on a slow
+# machine (#644).
 run_tests() {
     local test_type=$1
     local args=(-v -count=1 -p 1 -timeout 30m)
@@ -557,6 +709,17 @@ run_tests() {
         *)           tier="$test_type" ;;
     esac
     local start=$SECONDS
+    # Put the SQLite data tier's per-test temporary directories (t.TempDir / os.TempDir)
+    # in the in-memory directory through go test -exec, rather than setting GOTMPDIR or
+    # TMPDIR on go test itself: go test builds the test binary in that same temp root,
+    # and Docker mounts tmpfs noexec (and Go toolchain temporaries belong on disk).
+    # Setting both GOTMPDIR (which Go's t.TempDir checks first) and TMPDIR covers every
+    # test temporary directory inside the test binary. Non-SQLite engines stay on disk
+    # because postgres/mssql migration-lock tests execute a built binary in t.TempDir().
+    if [ "$test_type" = "data" ] && [ "$db" = "sqlite" ] && [ -n "$sqlite_test_tmp_dir" ]; then
+        prepare_sqlite_test_tmp_dir || exit 1
+        args+=(-exec "env 'TMPDIR=$sqlite_test_tmp_dir' 'GOTMPDIR=$sqlite_test_tmp_dir'")
+    fi
     gha_group "$tier$part tests ($db)"
     if ! go test "${args[@]}" "./tests/$test_type/..." 2>&1 | tee "$log"; then
         gha_summary_row "$tier$part" "$db" "FAIL" "$(fmt_duration $((SECONDS - start)))"
@@ -575,7 +738,6 @@ start_server_and_wait() {
     echo "Started server with PID: $server_pid"
 
     echo "Waiting for the server to start..."
-    env -0 | sort -z | tr '\0' '\n'
     counter=0
     while true; do
         # Check if the server process is still running
@@ -652,8 +814,8 @@ kill_processes_on_ports() {
 # devcontainer and the databases alike, and in CI from values each run draws. Nothing here
 # substitutes a value for an absent one. A container created before #627 carries the sample data
 # key the auth server refuses and none of the generated passwords: it needs a rebuild, its database
-# volumes dropped, since each server keeps the password its volume was initialised with, and its
-# dev database re-seeded. src/.devcontainer/README.md has the steps.
+# volumes dropped, since PostgreSQL and SQL Server each keep the password their volume was
+# initialised with, and its dev database re-seeded. src/.devcontainer/README.md has the steps.
 require_stack_variable() {
     local name=$1
     if [ -z "${!name:-}" ]; then
@@ -712,7 +874,7 @@ configure_database() {
             export GOIABADA_DB_HOST=""
             export GOIABADA_DB_PORT=""
             export GOIABADA_DB_NAME=""
-            export GOIABADA_DB_DSN="/tmp/goiabada_${db_name_suffix}.db"
+            export GOIABADA_DB_DSN="${sqlite_db_dir}/goiabada_${db_name_suffix}.db"
             ;;
         *)
             echo "Unsupported database type: $db_type"
@@ -1019,7 +1181,10 @@ if should_run_data || should_run_integration; then
     # killed (or that died before the trap fired) leaves SQLite files behind, and
     # a stale database or WAL would otherwise be inherited by this run.
     echo "Removing leftover temporary SQLite databases..."
-    remove_sqlite_files
+    if ! remove_sqlite_files; then
+        echo "run-tests.sh: unable to remove leftover temporary SQLite databases" >&2
+        exit 1
+    fi
 fi
 
 if should_run_data; then

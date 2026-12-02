@@ -642,6 +642,8 @@ func splitQualified000040(key string) (table, column string) {
 //
 // Run via: ./run-tests.sh --type data --db mssql --run TestMigration000040_PreCreated
 func TestMigration000040_PreCreatedDatabaseIsFullyCollated(t *testing.T) {
+	t.Parallel()
+
 	if dbType() != data.MSSQL {
 		t.Skipf("%s cannot inherit a wrong collation from a pre-created database", dbType())
 	}

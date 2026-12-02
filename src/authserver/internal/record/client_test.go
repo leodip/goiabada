@@ -499,3 +499,107 @@ func TestRemembersConsent(t *testing.T) {
 		})
 	}
 }
+
+// TestClient_HasBrowserSignIn holds the one definition of whether a client has a browser sign-in
+// (#909 decision 3): its authorization code flow is on, or its implicit flow is on by its own
+// setting or the global one. Other flows and registered redirect URIs do not change the answer.
+func TestClient_HasBrowserSignIn(t *testing.T) {
+	on, off := true, false
+	tests := []struct {
+		name           string
+		client         Client
+		globalImplicit bool
+		want           bool
+	}{
+		{
+			name:           "both flows off, implicit inherits global off",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: nil},
+			globalImplicit: false,
+			want:           false,
+		},
+		{
+			name:           "auth code off, implicit inherits global on",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: nil},
+			globalImplicit: true,
+			want:           true,
+		},
+		{
+			name:           "auth code off, implicit explicitly off, global off",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: &off},
+			globalImplicit: false,
+			want:           false,
+		},
+		{
+			name:           "auth code off, implicit explicitly off overrides global on",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: &off},
+			globalImplicit: true,
+			want:           false,
+		},
+		{
+			name:           "auth code off, implicit explicitly on overrides global off",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: &on},
+			globalImplicit: false,
+			want:           true,
+		},
+		{
+			name:           "auth code off, implicit explicitly on, global on",
+			client:         Client{AuthorizationCodeEnabled: false, ImplicitGrantEnabled: &on},
+			globalImplicit: true,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit inherits global off",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: nil},
+			globalImplicit: false,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit inherits global on",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: nil},
+			globalImplicit: true,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit explicitly off, global off",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &off},
+			globalImplicit: false,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit explicitly off, global on",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &off},
+			globalImplicit: true,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit explicitly on, global off",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &on},
+			globalImplicit: false,
+			want:           true,
+		},
+		{
+			name:           "auth code on, implicit explicitly on, global on",
+			client:         Client{AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &on},
+			globalImplicit: true,
+			want:           true,
+		},
+		{
+			name: "non-browser flows and a redirect URI do not grant a browser sign-in",
+			client: Client{
+				AuthorizationCodeEnabled:                false,
+				ImplicitGrantEnabled:                    &off,
+				ClientCredentialsEnabled:                true,
+				ResourceOwnerPasswordCredentialsEnabled: &on,
+				RedirectURIs:                            []RedirectURI{{URI: "https://app.example/callback"}},
+			},
+			globalImplicit: true,
+			want:           false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.client.HasBrowserSignIn(tt.globalImplicit))
+		})
+	}
+}

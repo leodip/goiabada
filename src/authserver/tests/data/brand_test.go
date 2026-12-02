@@ -195,6 +195,8 @@ func deleteBrand(h *isolatedDB, brandID int64) error {
 // brand, a move only puts it on another existing brand, no settings save clears or moves it, the
 // default cannot be deleted, and the schema refuses deleting the brand it names.
 func TestBrands_TheDefaultPointer(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, seeded := brandsIsolatedDB(t)
 
@@ -301,6 +303,8 @@ func TestGetDefaultBrand_NoSettingsRowIsNil(t *testing.T) {
 //
 // On SQLite the pool has one connection, so the second write's transaction cannot open until the
 // first commits: it waits in a different place, and what it then decides is the same.
+//
+// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
 func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 	ctx := context.Background()
 	h, seeded := brandsIsolatedDB(t)

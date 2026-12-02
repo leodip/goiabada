@@ -55,16 +55,41 @@ func TestHandleBrandGet_DrawsTheStoredFooterInItsRows(t *testing.T) {
 	assert.Equal(t, "https://help.autumn.example", form.SupportURL)
 	assert.Equal(t, "+15550100199", form.SupportPhone)
 
-	languages, _ := bind["footerLanguages"].([]FooterLanguage)
-	var tags []string
-	for _, language := range languages {
-		tags = append(tags, language.Tag)
+	views, ok := bind["footerLinkLanguages"].([brandFooterRows]BrandFooterLinkLanguages)
+	require.True(t, ok, "footerLinkLanguages bound")
+	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+	for i := range brandFooterRows {
+		var rowTags []string
+		for _, row := range views[i].Rows {
+			rowTags = append(rowTags, row.Tag)
+		}
+		assert.Equal(t, allBuiltIn, rowTags, "link %d row order", i)
 	}
-	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}, tags)
+	var link0Shown, link0Available []string
+	for _, row := range views[0].Rows {
+		if row.Shown {
+			link0Shown = append(link0Shown, row.Tag)
+		}
+	}
+	for _, lang := range views[0].Available {
+		link0Available = append(link0Available, lang.Tag)
+	}
+	assert.Equal(t, []string{"de", "pt-BR"}, link0Shown)
+	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, link0Available)
+	for _, i := range []int{1, 2} {
+		for _, row := range views[i].Rows {
+			assert.False(t, row.Shown, "link %d %s hidden", i, row.Tag)
+		}
+		var avail []string
+		for _, lang := range views[i].Available {
+			avail = append(avail, lang.Tag)
+		}
+		assert.Equal(t, allBuiltIn, avail, "link %d picker", i)
+	}
 }
 
-// A new brand's form starts with its three rows and its contact empty, and offers a language label
-// for each built-in catalog.
+// A new brand's form starts with its three rows and its contact empty, and offers every built-in
+// language in each link's picker with no language row on view.
 func TestHandleBrandNewGet_StartsWithNoFooter(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
@@ -77,14 +102,27 @@ func TestHandleBrandNewGet_StartsWithNoFooter(t *testing.T) {
 	form := bind["brand"].(BrandForm)
 	assert.Equal(t, [3]BrandFooterLinkRow{}, form.FooterLinks)
 	assert.Empty(t, form.SupportEmail+form.SupportURL+form.SupportPhone)
-	assert.Len(t, bind["footerLanguages"], len(i18n.CatalogTags()))
+	views, ok := bind["footerLinkLanguages"].([brandFooterRows]BrandFooterLinkLanguages)
+	require.True(t, ok, "footerLinkLanguages bound")
+	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+	assert.Len(t, allBuiltIn, len(i18n.CatalogTags()))
+	for i := range brandFooterRows {
+		for _, row := range views[i].Rows {
+			assert.False(t, row.Shown, "link %d %s hidden", i, row.Tag)
+		}
+		var avail []string
+		for _, lang := range views[i].Available {
+			avail = append(avail, lang.Tag)
+		}
+		assert.Equal(t, allBuiltIn, avail, "link %d picker", i)
+	}
 }
 
 // The links are sent in the rows' order with empty rows skipped: an empty first row, a row whose
 // language labels are blank but for one, and a row with a label and no URL, which is sent for the
-// admin API to refuse at its URL. A row is empty only when all of its eight fields are; blank language
-// labels are left out. The contact is sent as typed, the phone number with its separators, which the
-// auth server strips.
+// admin API to refuse at its URL. A row is empty only when its fallback label, URL and all language
+// labels are blank; blank language labels are left out. The contact is sent as typed, the phone
+// number with its separators, which the auth server strips.
 func TestHandleBrandNewPost_SendsTheRowsInOrderSkippingEmptyOnes(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
@@ -241,4 +279,77 @@ func TestHandleBrandWrite_EachFooterRefusalIsShownOnItsInput(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A refused language row is marked shown and refused, and absent from that link's picker, even when
+// its input holds nothing.
+func TestHandleBrandWrite_ARefusedLanguageRowIsShownAndAbsentFromThePicker(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_brand.html").Once()
+	apiClient := newBrandingAPI()
+	apiClient.writeErr = refusalAt("handler.brand.footer_link_language_label_too_long", "Too long.", "/footerLinks/1/labels/pt-BR")
+
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+			handlertest.WithForm(footerForm(url.Values{
+				"footerLinks-0-label": {"Help"}, "footerLinks-0-url": {"https://help.example"}, "footerLinks-0-labels-it": {"Aiuto"},
+				"footerLinks-1-label": {"Privacy"}, "footerLinks-1-url": {"https://privacy.example"},
+			}))))
+
+	bind := handlertest.Bind(t, httpHelper)
+	views, ok := bind["footerLinkLanguages"].([brandFooterRows]BrandFooterLinkLanguages)
+	require.True(t, ok, "footerLinkLanguages bound")
+
+	var link1Shown, link1Refused, link1Available []string
+	for _, row := range views[1].Rows {
+		if row.Shown {
+			link1Shown = append(link1Shown, row.Tag)
+		}
+		if row.Refused {
+			link1Refused = append(link1Refused, row.Tag)
+		}
+	}
+	for _, lang := range views[1].Available {
+		link1Available = append(link1Available, lang.Tag)
+	}
+	assert.Equal(t, []string{"pt-BR"}, link1Shown)
+	assert.Equal(t, []string{"pt-BR"}, link1Refused)
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, link1Available)
+}
+
+// NewBrandFooterLanguagesView treats blank-once-trimmed labels as absent, shows a refused row even
+// when blank, and leaves Available empty when every language holds a label.
+func TestNewBrandFooterLanguagesView_ShownAndAvailableRules(t *testing.T) {
+	langs := []FooterLanguage{
+		{Tag: "en", Name: "English"},
+		{Tag: "de", Name: "German"},
+		{Tag: "pt-BR", Name: "Portuguese (Brazil)"},
+	}
+	rows := [brandFooterRows]BrandFooterLinkRow{
+		{Label: "Full", Labels: map[string]string{"en": "Full", "de": "Voll", "pt-BR": "Completo"}},
+		{Label: "Whitespace", Labels: map[string]string{"en": "   ", "de": "Deutsch"}},
+		{Label: "Empty"},
+	}
+
+	views := NewBrandFooterLanguagesView(rows, langs, "footerLinks-1-labels-pt-BR")
+
+	require.Len(t, views[0].Rows, 3)
+	assert.Empty(t, views[0].Available, "all languages shown leaves picker empty")
+	for _, r := range views[0].Rows {
+		assert.True(t, r.Shown, "link 0 %s shown", r.Tag)
+		assert.False(t, r.Refused)
+	}
+
+	require.Len(t, views[1].Rows, 3)
+	assert.Equal(t, []BrandFooterLanguageRow{
+		{Tag: "en", Name: "English", ID: "footerLinks-1-labels-en", Value: "   ", Shown: false, Refused: false},
+		{Tag: "de", Name: "German", ID: "footerLinks-1-labels-de", Value: "Deutsch", Shown: true, Refused: false},
+		{Tag: "pt-BR", Name: "Portuguese (Brazil)", ID: "footerLinks-1-labels-pt-BR", Value: "", Shown: true, Refused: true},
+	}, views[1].Rows)
+	assert.Equal(t, []FooterLanguage{{Tag: "en", Name: "English"}}, views[1].Available)
+
+	require.Len(t, views[2].Rows, 3)
+	assert.Equal(t, langs, views[2].Available)
 }

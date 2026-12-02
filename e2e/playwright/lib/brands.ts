@@ -700,28 +700,77 @@ export function sampleKit(sample: Locator): Promise<SampleKit> {
   });
 }
 
-// The brand editor's footer (#814 decision 11): three rows, Link 1 to Link 3, each a label, a URL and a
-// label per built-in language under a disclosure, then the support contact's three fields.
+// The brand editor's footer (#814 decision 11, #956): three rows, Link 1 to Link 3, each a label, a
+// URL and its per-language labels shown on demand beside a Language to add picker, then the support
+// contact's three fields.
 export const footerRows = 3;
 
-// The disclosure holding a row's language labels.
-export function footerLanguageLabels(page: Page, row: number): Locator {
-  return page.locator(`#footerLinks-${row} details`);
+// A link row's per-language labels group.
+export function footerLanguagesGroup(page: Page, row: number): Locator {
+  return page.locator(`[data-footer-languages="${row}"]`);
 }
 
-// Opens a row's language labels, when they are closed.
-export async function openFooterLanguageLabels(page: Page, row: number) {
-  const disclosure = footerLanguageLabels(page, row);
-  if (!(await disclosure.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await disclosure.locator("summary").click();
-  }
-  await expect(disclosure).toHaveAttribute("open", "");
+// One language's row under a link.
+export function footerLanguageRow(page: Page, row: number, tag: string): Locator {
+  return footerLanguagesGroup(page, row).locator(`[data-footer-language="${tag}"]`);
+}
+
+// The picker container (label, select, Add button and inline refusal) under a link, hidden while
+// every language's row is on view.
+export function footerLanguagePicker(page: Page, row: number): Locator {
+  return footerLanguagesGroup(page, row).locator("[data-footer-language-picker]");
+}
+
+// The Language to add select under a link.
+export function footerLanguageSelect(page: Page, row: number): Locator {
+  return page.locator(`#footerLinks-${row}-addLanguage`);
+}
+
+// The Add button beside a link's language picker.
+export function footerLanguageAddButton(page: Page, row: number): Locator {
+  return page.locator(`#footerLinks-${row}-addLanguageBtn`);
+}
+
+// The Remove button of one language's row under a link.
+export function footerLanguageRemoveButton(page: Page, row: number, tag: string): Locator {
+  return footerLanguageRow(page, row, tag).locator("[data-footer-language-remove]");
+}
+
+// The status region announcing a language label's removal under a link.
+export function footerLanguageStatus(page: Page, row: number): Locator {
+  return page.locator(`#footerLinks-${row}-labelsStatus`);
+}
+
+// The tags of the language rows currently on view under a link, in DOM order.
+export function shownFooterLanguages(page: Page, row: number): Promise<string[]> {
+  return footerLanguagesGroup(page, row).evaluate((group) =>
+    Array.from(group.querySelectorAll<HTMLElement>("[data-footer-language]"))
+      .filter((element) => !element.hidden)
+      .map((element) => element.dataset.footerLanguage!),
+  );
+}
+
+// The language tags currently offered by a link's picker (after its first placeholder entry), in DOM
+// order.
+export function availableFooterLanguages(page: Page, row: number): Promise<string[]> {
+  return footerLanguageSelect(page, row).evaluate((select) =>
+    Array.from((select as HTMLSelectElement).options)
+      .map((option) => option.value)
+      .filter((value) => value !== ""),
+  );
+}
+
+// Chooses a hidden language in a link's picker and clicks Add to show its row.
+export async function addFooterLanguage(page: Page, row: number, tag: string) {
+  await footerLanguageSelect(page, row).selectOption(tag);
+  await footerLanguageAddButton(page, row).click();
+  await expect(footerLanguageRow(page, row, tag)).toBeVisible();
 }
 
 // Types footer into the editor: each row the link of its index, a row past the links emptied, the
 // language labels named typed, and each contact value named. A value left out of a link is typed
-// empty, a language label included, so nothing stays from what the row held before. A row's language
-// labels are opened when one of them is typed or emptied.
+// empty, a language label whose row is on view included, so nothing stays from what the row held
+// before. Add is clicked only for a language whose row is hidden.
 export async function fillBrandFooter(page: Page, footer: BrandFooter) {
   const links = footer.footerLinks ?? [];
   for (let row = 0; row < footerRows; row++) {
@@ -730,14 +779,19 @@ export async function fillBrandFooter(page: Page, footer: BrandFooter) {
     await page.locator(`#footerLinks-${row}-url`).fill(link?.url ?? "");
     const labels = link?.labels ?? {};
     const prefix = `footerLinks-${row}-labels-`;
-    for (const input of await page.locator(`input[id^="${prefix}"]`).all()) {
-      const tag = (await input.getAttribute("id"))!.slice(prefix.length);
-      if (labels[tag] !== undefined || (await input.inputValue()) === "") continue;
-      await openFooterLanguageLabels(page, row);
+    for (const tag of await shownFooterLanguages(page, row)) {
+      if (labels[tag] !== undefined) continue;
+      const input = page.locator(`#${prefix}${tag}`);
+      if ((await input.inputValue()) === "") continue;
       await input.fill("");
     }
-    if (Object.keys(labels).length > 0) await openFooterLanguageLabels(page, row);
-    for (const [tag, label] of Object.entries(labels)) await page.locator(`#${prefix}${tag}`).fill(label);
+    for (const [tag, label] of Object.entries(labels)) {
+      const rowEl = footerLanguageRow(page, row, tag);
+      if (await rowEl.evaluate((element) => (element as HTMLElement).hidden)) {
+        await addFooterLanguage(page, row, tag);
+      }
+      await page.locator(`#${prefix}${tag}`).fill(label);
+    }
   }
   if (footer.supportEmail !== undefined) await page.locator("#supportEmail").fill(footer.supportEmail);
   if (footer.supportUrl !== undefined) await page.locator("#supportUrl").fill(footer.supportUrl);

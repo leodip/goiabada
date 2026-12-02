@@ -6,6 +6,31 @@ SQL Server and Mailpit on a private network, and four ports published to the hos
 reach the databases and the Mailpit UI: 13306, 15432, 11433 and 8025. Nothing in
 [A second stack beside it](#a-second-stack-beside-it) changes that stack.
 
+PostgreSQL and SQL Server keep their data on Docker volumes (`postgres-data` and `mssql-data`),
+and `make serve` uses SQL Server. MySQL keeps its data directory (`/var/lib/mysql`) in memory
+(`tmpfs`) and starts empty whenever its container starts, as CI's does: every schema statement
+waits for a write to disk, and the data tier's migration tests make thousands of them (about 19
+minutes on a volume against about 2 minutes in memory). Its binary log stays on so migrations run
+under the same checks as production and CI, with 4 MiB files eligible for removal after 600
+seconds so a long-lived dev container does not lose memory to unbounded log growth (removal runs
+on start, flush or rotation, not as a hard cap).
+
+The `devcontainer` service also mounts an in-memory directory at `/sqlite-tmp` (`tmpfs`,
+`mode=0777`, inherited by automated stacks through `docker-compose.worktree.yml`). `run-tests.sh`
+places the data and integration tiers' SQLite databases there — both each tier's shared database
+and the parent directory (`/sqlite-tmp/tests`) handed to the SQLite data tier's test binary as
+its temporary root, leaving Go's build on disk — so SQLite WAL writes do not wait on disk. Where
+`/sqlite-tmp` is absent (CI job containers or a container not rebuilt since this change),
+`run-tests.sh` keeps the shared databases under `/tmp` and leaves the data tier's temporary
+directories in Go's inherited environment.
+
+A stack created before this change leaves its old `goiabada_mysql-data` volume on disk, unused.
+Once the stack has been recreated without it, remove it on the host with:
+
+```sh
+docker volume rm goiabada_mysql-data
+```
+
 ## Secrets
 
 No file in the repository holds the stack's data key or its database passwords (#501).
@@ -24,8 +49,9 @@ hold. It runs with no shell around it, so the host needs `sh` on its
 install puts `sh` on the Windows `PATH`. On Windows, clone the repository inside WSL and open it
 from there, or add Git for Windows' `usr\bin` directory to the `PATH`.
 
-Keep `.env` as long as the stack's volumes: each database keeps the password its volume was
-first initialised with, and a dev database seeded under one key can't be read under another.
+Keep `.env` as long as the stack's volumes: PostgreSQL and SQL Server each keep the password
+their volume was first initialised with (MySQL starts empty in memory with `.env`'s password on
+each container start), and a dev database seeded under one key can't be read under another.
 Deleting `.env` means taking the volumes down with it (`down -v`) and seeding again.
 
 A stack created before #627 has the published sample data key, which the auth server refuses, and
@@ -53,15 +79,12 @@ to recreate its databases with it.
 `docker-compose.worktree.yml` is an override for **automated** stacks: independent copies of the
 same five services, one per git worktree, so a test run in one worktree cannot touch another's
 files or databases, and a rebuild or reopen of the human container in VS Code cannot kill a run
-in flight. It sets `ports: !reset []` on the four services that publish a port. That is the only
-thing that stops a plain `docker compose up` with a new project name from starting next to the
-live stack: the tests reach the databases by service name on the project's own network with fixed
-internal ports, and Compose prefixes the network, the volumes and the built image with the project
-name. Everything else is inherited, so `run-tests.sh` runs inside the second stack unchanged,
-except where MySQL keeps its data: in memory, not in the `mysql-data` volume, because every
-schema change waits for a write to disk and the data tier's migration tests make thousands. That
-takes the MySQL data tier from 12 to 18 minutes down to about 4. The data are the tests', so
-losing them when the stack stops costs nothing.
+in flight. It sets `ports: !reset []` on the four services that publish a fixed host port. That is
+the only thing that stops a plain `docker compose up` with a new project name from starting next to
+the live stack: the tests reach the databases by service name on the project's own network with
+fixed internal ports, and Compose prefixes the network, the volumes and the built image with the
+project name. Database configuration and storage (images, service names, internal ports, commands,
+volumes and tmpfs) are inherited unchanged, so `run-tests.sh` runs inside the second stack as it is.
 
 It also publishes the devcontainer's ports 19290 and 19291, where `.placido/stack.sh serve` starts
 an auth server and an admin console for an agent to look at in a browser. They name no host port,
@@ -154,10 +177,13 @@ docker exec -u vscode -w /workspaces/goiabada/src/authserver \
 ```
 
 One data or integration run per container at a time. Those tiers kill whatever listens on
-19090, 19091 and 19190 in their own container and remove `/tmp/goiabada*.db*`, before they start
-and again on exit, so a second one started beside the first is refused, naming it. The lint,
-module and setup tiers do neither and can run beside one with `--no-build`, since a build replaces
-the binary the integration tier starts its server from. Separate stacks are unaffected.
+19090, 19091 and 19190 in their own container and remove their SQLite test files
+(`goiabada_data.db`, `goiabada_integration.db`, and their SQLite sidecars under `/sqlite-tmp`,
+plus the contents of `/sqlite-tmp/tests`, when `/sqlite-tmp` exists; or the same shared files
+under `/tmp` otherwise), before they start and again on exit, so a second one started
+beside the first is refused, naming it. The lint, module and setup tiers do neither and can run
+beside one with `--no-build`, since a build replaces the binary the integration tier starts its
+server from. Separate stacks are unaffected.
 
 From Git Bash on Windows, export `MSYS_NO_PATHCONV=1` first. Otherwise the shell rewrites the
 `-w /workspaces/...` and `/opt/mssql-tools18/...` arguments above into Windows paths before

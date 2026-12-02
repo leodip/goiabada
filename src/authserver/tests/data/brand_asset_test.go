@@ -317,6 +317,8 @@ func TestNewBrand_IsDrawnAsBeforeTheKit(t *testing.T) {
 
 // The default brand is read with its kit, through the join on the settings row.
 func TestGetDefaultBrand_ReadsTheKit(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 	assets := createBrandKitAssets(t, h.DB)
@@ -338,6 +340,8 @@ func TestGetDefaultBrand_ReadsTheKit(t *testing.T) {
 // stops naming, by a replace or a removal, and the assets of a deleted brand, are unattached and
 // swept (decision 2). It answers how many it deleted.
 func TestDeleteUnattachedBrandAssets_DeletesOnlyOldUnattachedAssets(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, _ := brandsIsolatedDB(t)
 

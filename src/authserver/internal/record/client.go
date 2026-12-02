@@ -269,3 +269,11 @@ func (c *Client) IsRefreshIssuingFlowEnabled(isROPC bool, globalROPCEnabled bool
 	}
 	return c.AuthorizationCodeEnabled
 }
+
+// HasBrowserSignIn reports whether this client has a browser sign-in flow: its authorization code
+// flow is on, or its implicit flow is on by its own setting or the global one (#909 decision 3).
+// Authorization code and implicit are the complete set of flows that sign a user in through a
+// browser; whether the client has a redirect URI registered is not part of this rule.
+func (c *Client) HasBrowserSignIn(globalImplicitFlowEnabled bool) bool {
+	return c.AuthorizationCodeEnabled || c.IsImplicitGrantEnabled(globalImplicitFlowEnabled)
+}

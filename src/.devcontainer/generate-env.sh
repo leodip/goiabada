@@ -5,7 +5,7 @@
 # values to the databases and to the devcontainer alike. devcontainer.json runs this as its
 # initializeCommand, and .placido/stack.sh before every `up`.
 #
-# An existing .env keeps every value it holds: MySQL, PostgreSQL and SQL Server each keep the
+# An existing .env keeps every value it holds: PostgreSQL and SQL Server each keep the
 # password their volume was initialised with, and a dev database is sealed under the key it was
 # seeded with. A variable it lacks, or holds empty, is drawn and added, so a .env written by hand
 # for USER_UID and USER_GID, which Compose also reads from it, gains the four rather than being

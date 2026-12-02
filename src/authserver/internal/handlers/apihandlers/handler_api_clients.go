@@ -1331,15 +1331,16 @@ func HandleClientRedirectURIsPut(
 		// one setting that makes it work, without first enabling a flow the client does not use
 		// (#250).
 		//
-		// These two flags are the complete enumeration of redirect-based flows here:
-		// protocolvalidation.ResponseTypeInfo.IsImplicitFlow treats any response type containing
-		// "code" as not implicit, so nothing outside the pair can produce a redirect.
+		// Authorization code and implicit (the two flows HasBrowserSignIn checks) are the complete
+		// enumeration of redirect-based flows here: protocolvalidation.ResponseTypeInfo.IsImplicitFlow
+		// treats any response type containing "code" as not implicit, so nothing outside the pair
+		// can produce a redirect.
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !client.AuthorizationCodeEnabled && !client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled) {
+		if !client.HasBrowserSignIn(settings.ImplicitFlowEnabled) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIsNoRedirectFlow, nil))
 			return
 		}

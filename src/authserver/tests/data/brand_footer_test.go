@@ -153,6 +153,8 @@ func TestBrand_NoLinksAreStoredAsTheEmptyList(t *testing.T) {
 // The engine cannot check the text's shape, so a stored value that is not a list of links reads as
 // no links, logged, and the brand is still read: its page is drawn without a footer link rather than
 // not at all (#814 decision 8).
+//
+// Stays serial: captures the global logger through logtest.CaptureSlog.
 func TestBrand_AStoredLinksValueThatDoesNotParseReadsAsNone(t *testing.T) {
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)

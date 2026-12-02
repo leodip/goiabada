@@ -92,6 +92,8 @@ func clientUpdatedAtOf(t *testing.T, h *isolatedDB, clientID int64) time.Time {
 // anything, refuses a brand that does not exist, and touches no other client; every read of a
 // client reads the column; and the whole-row client save writes it in neither direction.
 func TestSetClientBrand_TheColumnsOneWriter(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 	other := createIsolatedBrand(t, h, "Other")
@@ -175,6 +177,8 @@ func TestSetClientBrand_TheColumnsOneWriter(t *testing.T) {
 // deletion answers how many it moved; the default is still refused and none of its clients is
 // touched.
 func TestDeleteBrand_MovesItsClientsToTheDefault(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 	doomed := createIsolatedBrand(t, h, "Doomed")
@@ -221,6 +225,8 @@ func TestDeleteBrand_MovesItsClientsToTheDefault(t *testing.T) {
 // those assigned to it and, for the default, those with no brand of their own, so the counts add up
 // to the clients; a brand no client uses counts none, and the count follows the default.
 func TestCountClientsPerBrand(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 	other := createIsolatedBrand(t, h, "Other")
@@ -263,6 +269,8 @@ func TestCountClientsPerBrand(t *testing.T) {
 // otherwise whichever brand is the default; none for a client that is not there or when nothing
 // names a brand.
 func TestGetClientPageBrand(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 	other := &record.Brand{Name: "Other", Appearance: "dark", Theme: "plum"}
@@ -310,6 +318,8 @@ func TestGetClientPageBrand(t *testing.T) {
 // 1), as TestBrands_ADeletionRacingAChangeOfDefault shows for the default pointer: an assignment
 // that lands first is moved by the deletion and counted, and one that comes second finds the brand
 // gone and is refused as a brand that does not exist, rather than by the foreign key.
+//
+// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
 func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
 	ctx := context.Background()
 	h, _ := brandsIsolatedDB(t)

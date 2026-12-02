@@ -725,6 +725,8 @@ func smtpListener(t *testing.T) (string, int) {
 //     names the bytes it read, then finds the server's.
 //
 // A value replaced or cleared meanwhile is not put back.
+//
+// Stays serial: its blocking assertion (sweepAgainstTheHeldRow) depends on elapsed time (500 ms).
 func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
@@ -890,6 +892,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 // would leave a value no key opens after the sweep saw it under the new key (#492 decisions 4 and
 // 10). Turning the Turnstile challenge off still goes through.
 func TestReencryptStoredSecrets_ASettingsSaveKeepsACredentialTheSweepRepaired(t *testing.T) {
+	t.Parallel()
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	smtpHost, smtpPort := smtpListener(t)
@@ -962,6 +965,7 @@ func TestReencryptStoredSecrets_ASettingsSaveKeepsACredentialTheSweepRepaired(t 
 // handler's comparison of the code and its conditional write, which then misses. The right code
 // still verifies; a code replaced or an address changed in the same gap is still refused.
 func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
+	t.Parallel()
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	const code = "ABCD2345"

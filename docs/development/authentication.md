@@ -544,7 +544,10 @@ exposure.
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
 - Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
-  step a legal document for the client (`invalid_grant`, #622). Logs `audit.EventROPCAuthFailed`
+  step a legal document for the client (`invalid_grant`, #622; the description depends on
+  `Client.HasBrowserSignIn`, telling a client with a browser sign-in to sign in to the app and one
+  with none to accept at another app the document applies to or add a browser flow, #909). Logs
+  `audit.EventROPCAuthFailed`
   on every `invalid_grant`, but charges the failure budgets only for a
   `protocolvalidation.WrongCredentialsError`, the validator's one answer to a wrong password, an
   address with no account and an account with no password yet: a refusal after a right password

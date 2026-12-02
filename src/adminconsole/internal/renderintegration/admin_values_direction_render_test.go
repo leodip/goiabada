@@ -209,8 +209,11 @@ func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *test
 }
 
 // Each footer link label of a language carries that language's dir beside its lang (#936 decision
-// 6), whatever the console's direction.
+// 6), whatever the console's direction, and each picker entry carries its language's lang.
 func TestRender_TheBrandEditorsFooterLabelsCarryTheirLanguagesDir(t *testing.T) {
+	langs := []adminsettingshandlers.FooterLanguage{{Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}}
+	links := [3]adminsettingshandlers.BrandFooterLinkRow{{Label: "Privacy", URL: "https://autumn.example/privacy",
+		Labels: map[string]string{"ar": "الخصوصية", "de": "Datenschutz"}}}
 	for language, attach := range map[string]func(context.Context) context.Context{
 		"ar": inLanguage("ar"), "en": inLanguage("en"),
 	} {
@@ -221,15 +224,20 @@ func TestRender_TheBrandEditorsFooterLabelsCarryTheirLanguagesDir(t *testing.T) 
 					"storedBrand": api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
 					"brand": adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
 						Corners: "rounded", Font: "system-ui", BackgroundFit: "cover",
-						FooterLinks: [3]adminsettingshandlers.BrandFooterLinkRow{{Label: "Privacy", URL: "https://autumn.example/privacy",
-							Labels: map[string]string{"ar": "الخصوصية", "de": "Datenschutz"}}}},
-					"brandThemes": renderThemes, "appearanceTheme": renderThemes[1],
-					"footerLanguages": []adminsettingshandlers.FooterLanguage{{Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}},
+						FooterLinks: links},
+					"brandThemes":         renderThemes,
+					"appearanceTheme":     renderThemes[1],
+					"footerLinkLanguages": adminsettingshandlers.NewBrandFooterLanguagesView(links, langs, ""),
 				}, nil, acmeSettings(nil))
 
 			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-ar"), ` value="الخصوصية" lang="ar" dir="rtl" `)
 			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-de"), ` value="Datenschutz" lang="de" dir="ltr" `)
 			assert.NotContains(t, openingTagOf(t, out, "footerLinks-0-label"), " dir=", "the label for every language follows the page")
+
+			row1 := footerRow(t, out, 1)
+			sel1 := pickerSelect(t, row1, 1)
+			assert.Contains(t, sel1, `<option value="ar" lang="ar">العربية (Arabic)</option>`)
+			assert.Contains(t, sel1, `<option value="de" lang="de">Deutsch (German)</option>`)
 		})
 	}
 }
