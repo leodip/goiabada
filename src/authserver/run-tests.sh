@@ -516,9 +516,10 @@ shard_tests() {
 # Run go test for the given test sub-directory (data|integration).
 # Honors $RUN_PATTERN when set so you can target a single test by name, and --shard's part.
 #
-# -timeout is 30m rather than go test's default 10m: the MySQL data tier alone
-# takes about ten minutes, and passed the default on a slower machine with every
-# test green (#644). A real hang still ends, and the panic still names the test.
+# -timeout is 30m rather than go test's default 10m, on the tier's go test
+# package alone: it ends a hung data or integration test package (with a panic
+# naming the test), and leaves the SQL Server tiers time to finish on a slow
+# machine (#644).
 run_tests() {
     local test_type=$1
     local args=(-v -count=1 -p 1 -timeout 30m)
@@ -652,8 +653,8 @@ kill_processes_on_ports() {
 # devcontainer and the databases alike, and in CI from values each run draws. Nothing here
 # substitutes a value for an absent one. A container created before #627 carries the sample data
 # key the auth server refuses and none of the generated passwords: it needs a rebuild, its database
-# volumes dropped, since each server keeps the password its volume was initialised with, and its
-# dev database re-seeded. src/.devcontainer/README.md has the steps.
+# volumes dropped, since PostgreSQL and SQL Server each keep the password their volume was
+# initialised with, and its dev database re-seeded. src/.devcontainer/README.md has the steps.
 require_stack_variable() {
     local name=$1
     if [ -z "${!name:-}" ]; then

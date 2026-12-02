@@ -6,6 +6,22 @@ SQL Server and Mailpit on a private network, and four ports published to the hos
 reach the databases and the Mailpit UI: 13306, 15432, 11433 and 8025. Nothing in
 [A second stack beside it](#a-second-stack-beside-it) changes that stack.
 
+PostgreSQL and SQL Server keep their data on Docker volumes (`postgres-data` and `mssql-data`),
+and `make serve` uses SQL Server. MySQL keeps its data directory (`/var/lib/mysql`) in memory
+(`tmpfs`) and starts empty whenever its container starts, as CI's does: every schema statement
+waits for a write to disk, and the data tier's migration tests make thousands of them (about 19
+minutes on a volume against about 2 minutes in memory). Its binary log stays on so migrations run
+under the same checks as production and CI, with 4 MiB files eligible for removal after 600
+seconds so a long-lived dev container does not lose memory to unbounded log growth (removal runs
+on start, flush or rotation, not as a hard cap).
+
+A stack created before this change leaves its old `goiabada_mysql-data` volume on disk, unused.
+Once the stack has been recreated without it, remove it on the host with:
+
+```sh
+docker volume rm goiabada_mysql-data
+```
+
 ## Secrets
 
 No file in the repository holds the stack's data key or its database passwords (#501).
@@ -24,8 +40,9 @@ hold. It runs with no shell around it, so the host needs `sh` on its
 install puts `sh` on the Windows `PATH`. On Windows, clone the repository inside WSL and open it
 from there, or add Git for Windows' `usr\bin` directory to the `PATH`.
 
-Keep `.env` as long as the stack's volumes: each database keeps the password its volume was
-first initialised with, and a dev database seeded under one key can't be read under another.
+Keep `.env` as long as the stack's volumes: PostgreSQL and SQL Server each keep the password
+their volume was first initialised with (MySQL starts empty in memory with `.env`'s password on
+each container start), and a dev database seeded under one key can't be read under another.
 Deleting `.env` means taking the volumes down with it (`down -v`) and seeding again.
 
 A stack created before #627 has the published sample data key, which the auth server refuses, and
@@ -57,11 +74,7 @@ in flight. It sets `ports: !reset []` on the four services that publish a port. 
 thing that stops a plain `docker compose up` with a new project name from starting next to the
 live stack: the tests reach the databases by service name on the project's own network with fixed
 internal ports, and Compose prefixes the network, the volumes and the built image with the project
-name. Everything else is inherited, so `run-tests.sh` runs inside the second stack unchanged,
-except where MySQL keeps its data: in memory, not in the `mysql-data` volume, because every
-schema change waits for a write to disk and the data tier's migration tests make thousands. That
-takes the MySQL data tier from 12 to 18 minutes down to about 4. The data are the tests', so
-losing them when the stack stops costs nothing.
+name. Everything else is inherited unchanged, so `run-tests.sh` runs inside the second stack as it is.
 
 It also publishes the devcontainer's ports 19290 and 19291, where `.placido/stack.sh serve` starts
 an auth server and an admin console for an agent to look at in a browser. They name no host port,
