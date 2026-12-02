@@ -51,48 +51,118 @@ func expectNoLegalDocumentsOwed(mockDB *datamocks.Database) {
 	mockDB.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{}, nil).Once()
 }
 
-// A user who owes the acceptance step a legal document for the client is refused invalid_grant,
-// with the description telling them to accept it in a browser, after the password and before any
-// scope is looked at: the grant can never show the step (#622 decision 7).
+// A user who owes the acceptance step a legal document for the client is refused invalid_grant
+// after the password and before any scope is looked at: the grant can never show the step (#622
+// decision 7). The description depends on whether the client has a browser sign-in (#909 decisions
+// 2 and 3).
 func TestValidateTokenRequest_ROPC_ALegalDocumentOwedIsRefused(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
-		protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+	const browserSignInDesc = "The user has not accepted a legal document this app requires. " +
+		"Sign in to the app in a browser to accept it, then try again."
+	const noBrowserSignInDesc = "The user has not accepted a legal document this app requires. " +
+		"This app has no browser sign-in. " +
+		"Have the user sign in to another app the document applies to, accept it, then try again. " +
+		"If needed, add a browser app those users can sign in to alongside the apps already selected on the document's 'Applies to' tab. " +
+		"'All apps' already covers it. " +
+		"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
-	user := &record.User{ID: 1, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
-	ropcEnabled := true
-	client := &record.Client{ID: 7, ClientIdentifier: "ropc-client", Enabled: true, IsPublic: true,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled}
+	on, off := true, false
+	passwordHash, err := passwordhash.Hash("correctpassword")
+	require.NoError(t, err)
 
-	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
-	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
-	mockDB.On("GetLegalDocumentClientsByClientID", mock.Anything, mock.Anything, int64(7)).
-		Return([]record.LegalDocumentClient{{LegalDocumentID: 3, ClientID: 7}}, nil).Once()
-	mockDB.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{
-		{ID: 3, ShortName: "terms", Kind: record.LegalDocumentKindMustAccept},
-	}, nil).Once()
-	mockDB.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(3)).
-		Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Once()
-	mockDB.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, int64(1)).
-		Return([]record.LegalDocumentAcceptance{}, nil).Once()
+	tests := []struct {
+		name            string
+		authCodeEnabled bool
+		implicitEnabled *bool
+		globalImplicit  bool
+		wantDescription string
+	}{
+		{
+			name:            "authorization code flow on",
+			authCodeEnabled: true,
+			implicitEnabled: nil,
+			globalImplicit:  false,
+			wantDescription: browserSignInDesc,
+		},
+		{
+			name:            "implicit flow on by client override",
+			authCodeEnabled: false,
+			implicitEnabled: &on,
+			globalImplicit:  false,
+			wantDescription: browserSignInDesc,
+		},
+		{
+			name:            "implicit flow on by global setting",
+			authCodeEnabled: false,
+			implicitEnabled: nil,
+			globalImplicit:  true,
+			wantDescription: browserSignInDesc,
+		},
+		{
+			name:            "both browser sign-in flows off",
+			authCodeEnabled: false,
+			implicitEnabled: nil,
+			globalImplicit:  false,
+			wantDescription: noBrowserSignInDesc,
+		},
+		{
+			name:            "implicit flow off on client overrides global on",
+			authCodeEnabled: false,
+			implicitEnabled: &off,
+			globalImplicit:  true,
+			wantDescription: noBrowserSignInDesc,
+		},
+	}
 
-	result, err := validator.ValidateTokenRequest(context.Background(),
-		&record.Settings{ResourceOwnerPasswordCredentialsEnabled: true}, &ValidateTokenRequestInput{
-			GrantType: "password", ClientID: "ropc-client", Username: "user@example.com",
-			Password: "correctpassword", Scope: "openid",
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockDB := datamocks.NewDatabase(t)
+			validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
+				protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+
+			user := &record.User{ID: 1, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
+			ropcEnabled := true
+			client := &record.Client{
+				ID:                                      7,
+				ClientIdentifier:                        "ropc-client",
+				Enabled:                                 true,
+				IsPublic:                                true,
+				AuthorizationCodeEnabled:                tt.authCodeEnabled,
+				ImplicitGrantEnabled:                    tt.implicitEnabled,
+				ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
+			}
+
+			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+			mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
+			mockDB.On("GetLegalDocumentClientsByClientID", mock.Anything, mock.Anything, int64(7)).
+				Return([]record.LegalDocumentClient{{LegalDocumentID: 3, ClientID: 7}}, nil).Once()
+			mockDB.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{
+				{ID: 3, ShortName: "terms", Kind: record.LegalDocumentKindMustAccept},
+			}, nil).Once()
+			mockDB.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(3)).
+				Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Once()
+			mockDB.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, int64(1)).
+				Return([]record.LegalDocumentAcceptance{}, nil).Once()
+
+			result, err := validator.ValidateTokenRequest(context.Background(),
+				&record.Settings{
+					ResourceOwnerPasswordCredentialsEnabled: true,
+					ImplicitFlowEnabled:                     tt.globalImplicit,
+				}, &ValidateTokenRequestInput{
+					GrantType: "password", ClientID: "ropc-client", Username: "user@example.com",
+					Password: "correctpassword", Scope: "openid",
+				})
+
+			assert.Nil(t, result)
+			var detail *oauth.ErrorDetail
+			require.ErrorAs(t, err, &detail)
+			assert.Equal(t, "invalid_grant", detail.Code())
+			assert.Equal(t, tt.wantDescription, detail.Description())
+			assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
+			var wrong *WrongCredentialsError
+			assert.NotErrorAs(t, err, &wrong,
+				"the password was right, so the token handler charges no failure budget (#908 decision 1)")
 		})
-
-	assert.Nil(t, result)
-	var detail *oauth.ErrorDetail
-	require.ErrorAs(t, err, &detail)
-	assert.Equal(t, "invalid_grant", detail.Code())
-	assert.Equal(t, "The user has not accepted a legal document this app requires. "+
-		"Sign in to the app in a browser to accept it, then try again.", detail.Description())
-	assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
-	var wrong *WrongCredentialsError
-	assert.NotErrorAs(t, err, &wrong,
-		"the password was right, so the token handler charges no failure budget (#908 decision 1)")
+	}
 }
 
 // What the user owes can't be read: the grant answers the fault, never reads it as nothing owed,
