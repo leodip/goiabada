@@ -55,6 +55,8 @@ var uiThemes000089 = []struct{ stored, appearance, writtenBack string }{
 //
 //	--run TestMigration000089_Brands
 func TestMigration000089_Brands(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h := migratedIsolatedDB(t)
 

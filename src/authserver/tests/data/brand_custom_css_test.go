@@ -89,6 +89,8 @@ func TestBrand_NoCustomCSSIsStoredAsEmpty(t *testing.T) {
 // The brand a client's pages are drawn in and the default brand read the CSS as the brand's own
 // read does.
 func TestBrand_TheDefaultAndAClientsPageBrandReadTheCustomCSS(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 

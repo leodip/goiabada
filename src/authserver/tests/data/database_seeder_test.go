@@ -195,6 +195,8 @@ func seededRowCounts(t *testing.T, h *isolatedDB) map[string]int {
 // row's id, which the engines do not give back: the reseed's row is asserted at id 1 and IsEmpty
 // false, which held only on SQLite before the seed named the id (decision 14).
 func TestSeed_AFailedFirstSeedLeavesNothingAndTheNextSeeds(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name  string
 		fault seedFaultDB

@@ -39,6 +39,8 @@ const (
 //
 //	--run TestMigration000090_ClientBrand
 func TestMigration000090_ClientBrand(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)
 

@@ -31,6 +31,8 @@ const migratedVersionKnownNumber = 18
 //
 //	--run TestSchemaMigratedVersion_ReadsTheRecordedVersion
 func TestSchemaMigratedVersion_ReadsTheRecordedVersion(t *testing.T) {
+	t.Parallel()
+
 	h := newIsolatedDB(t)
 	d := dbType()
 

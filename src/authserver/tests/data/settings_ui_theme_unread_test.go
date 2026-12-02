@@ -54,6 +54,8 @@ func TestCreateSettings_FillsUIThemeWithTheEmptyValue(t *testing.T) {
 }
 
 func TestCreateInitialSettings_FillsUIThemeWithTheEmptyValue(t *testing.T) {
+	t.Parallel()
+
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 
