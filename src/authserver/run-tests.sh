@@ -485,36 +485,135 @@ fi
 # live there. Where the directory is absent (CI job containers, a dev container
 # not rebuilt since this change), the shared databases stay under /tmp and the
 # data tier's test binary keeps Go's inherited temporary directory.
-# TEST_SQLITE_TMPFS_DIR overrides the probe path for run-tests.sh's own tests.
+# TEST_SQLITE_TMPFS_DIR and TEST_SQLITE_FALLBACK_DIR override the two paths for
+# run-tests.sh's own tests so they never touch /sqlite-tmp or /tmp.
 sqlite_tmpfs_dir="${TEST_SQLITE_TMPFS_DIR:-/sqlite-tmp}"
+sqlite_test_tmp_marker=".goiabada-sqlite-test-tmp"
 if [ -d "$sqlite_tmpfs_dir" ]; then
     sqlite_db_dir="$sqlite_tmpfs_dir"
     sqlite_test_tmp_dir="$sqlite_tmpfs_dir/tests"
 else
-    sqlite_db_dir="/tmp"
+    sqlite_db_dir="${TEST_SQLITE_FALLBACK_DIR:-/tmp}"
     sqlite_test_tmp_dir=""
 fi
 
-# Remove the temporary SQLite databases along with their sidecar files, plus the
-# per-test temporary parent directory when running in memory so a killed run leaves
-# nothing behind there. WAL mode leaves `<db>-wal` and `<db>-shm` next to the
-# database, and neither is matched by a `*.db` glob. Left behind, a stale WAL with
-# no database beside it makes the next run fail to open the file ("attempt to write
-# a readonly database"), so the trailing wildcard here is load-bearing.
-remove_sqlite_files() {
-    if [ -n "$sqlite_test_tmp_dir" ]; then
-        rm -rf "$sqlite_db_dir"/goiabada*.db* "$sqlite_test_tmp_dir"
-    else
-        rm -f "$sqlite_db_dir"/goiabada*.db*
+# is_runner_owned_sqlite_test_tmp_dir succeeds only when $sqlite_test_tmp_dir is
+# a real directory (not a symlink) carrying the regular-file ownership marker
+# this script writes when creating it.
+is_runner_owned_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] &&
+        [ ! -L "$sqlite_test_tmp_dir" ] &&
+        [ -d "$sqlite_test_tmp_dir" ] &&
+        [ -f "$sqlite_test_tmp_dir/$sqlite_test_tmp_marker" ] &&
+        [ ! -L "$sqlite_test_tmp_dir/$sqlite_test_tmp_marker" ]
+}
+
+# prepare_sqlite_test_tmp_dir creates the per-test temporary parent directory
+# atomically with its ownership marker, refusing any pre-existing path that is
+# not already runner-owned.
+prepare_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] || return 0
+    if [ -e "$sqlite_test_tmp_dir" ] || [ -L "$sqlite_test_tmp_dir" ]; then
+        if ! is_runner_owned_sqlite_test_tmp_dir; then
+            echo "run-tests.sh: refusing to use $sqlite_test_tmp_dir: it exists without the runner ownership marker ($sqlite_test_tmp_marker)" >&2
+            return 1
+        fi
+        return 0
+    fi
+    local staging="${sqlite_test_tmp_dir}.init.$$"
+    if ! (umask 0 && mkdir -m 0777 "$staging" && : > "$staging/$sqlite_test_tmp_marker" && mv -T "$staging" "$sqlite_test_tmp_dir"); then
+        rm -rf -- "$staging" 2>/dev/null || true
+        echo "run-tests.sh: unable to prepare $sqlite_test_tmp_dir" >&2
+        return 1
     fi
 }
 
-# Cleanup function to kill processes on exit
+# remove_sqlite_shared_files removes the shared SQLite databases and their
+# WAL/SHM sidecar files non-recursively. WAL mode leaves `<db>-wal` and
+# `<db>-shm` next to the database, and neither is matched by a `*.db` glob.
+# Left behind, a stale WAL with no database beside it makes the next run fail to
+# open the file ("attempt to write a readonly database"), so the trailing
+# wildcard here is load-bearing.
+remove_sqlite_shared_files() {
+    local files=()
+    local f
+    for f in "$sqlite_db_dir"/goiabada*.db*; do
+        if [ -e "$f" ] || [ -L "$f" ]; then
+            files+=("$f")
+        fi
+    done
+    if [ "${#files[@]}" -eq 0 ]; then
+        rm -f -- "$sqlite_db_dir"/goiabada*.db*
+        return $?
+    fi
+    if rm -f -- "${files[@]}"; then
+        return 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo -n rm -f -- "${files[@]}" && return 0
+    fi
+    return 1
+}
+
+# remove_sqlite_test_tmp_dir removes the runner-owned per-test temporary parent
+# directory when it exists, refusing any pre-existing directory or symlink that
+# lacks the runner ownership marker. Go creates t.TempDir parents with mode 0700
+# owned by the run's user, so a killed root run leaves nonempty directories that
+# a subsequent vscode run cannot empty directly; when non-root and another user
+# owns entries inside (or plain rm fails), fall back to passwordless sudo.
+remove_sqlite_test_tmp_dir() {
+    [ -n "$sqlite_test_tmp_dir" ] || return 0
+    if [ ! -e "$sqlite_test_tmp_dir" ] && [ ! -L "$sqlite_test_tmp_dir" ]; then
+        return 0
+    fi
+    if ! is_runner_owned_sqlite_test_tmp_dir; then
+        echo "run-tests.sh: refusing to remove $sqlite_test_tmp_dir: it is not a runner-owned SQLite test directory (missing $sqlite_test_tmp_marker)" >&2
+        return 1
+    fi
+    if [ "$(id -u)" -ne 0 ] && [ -n "$(find "$sqlite_test_tmp_dir" -mindepth 1 ! -user "$(id -u)" -print -quit 2>/dev/null)" ]; then
+        if command -v sudo >/dev/null 2>&1 && sudo -n rm -rf -- "$sqlite_test_tmp_dir"; then
+            return 0
+        fi
+        echo "run-tests.sh: unable to remove foreign-owned files inside $sqlite_test_tmp_dir" >&2
+        return 1
+    fi
+    if rm -rf -- "$sqlite_test_tmp_dir"; then
+        return 0
+    fi
+    if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo -n rm -rf -- "$sqlite_test_tmp_dir" && return 0
+    fi
+    # If plain rm deleted the marker before failing on a subdirectory, restore
+    # the marker so a later run as root still recognizes the directory.
+    if [ -d "$sqlite_test_tmp_dir" ] && [ ! -L "$sqlite_test_tmp_dir" ]; then
+        (umask 0 && : > "$sqlite_test_tmp_dir/$sqlite_test_tmp_marker") 2>/dev/null || true
+    fi
+    return 1
+}
+
+# Remove the temporary SQLite databases along with their sidecar files, plus the
+# runner-owned per-test temporary parent directory when running in memory so a
+# killed run leaves nothing behind there.
+remove_sqlite_files() {
+    local rc=0
+    remove_sqlite_shared_files || rc=1
+    remove_sqlite_test_tmp_dir || rc=1
+    return "$rc"
+}
+
+# Cleanup function to kill processes on exit and propagate SQLite cleanup errors.
 cleanup() {
+    local status=$?
     echo "Cleaning up processes..."
     kill_processes_on_ports
     echo "Cleaning up temporary SQLite databases..."
-    remove_sqlite_files
+    if ! remove_sqlite_files; then
+        echo "run-tests.sh: failed to clean up temporary SQLite databases" >&2
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
+    fi
+    exit "$status"
 }
 
 # A data or integration run cleans up when it exits, normal or error. The other tiers use neither
@@ -595,7 +694,7 @@ run_tests() {
     # test temporary directory inside the test binary. Non-SQLite engines stay on disk
     # because postgres/mssql migration-lock tests execute a built binary in t.TempDir().
     if [ "$test_type" = "data" ] && [ "$db" = "sqlite" ] && [ -n "$sqlite_test_tmp_dir" ]; then
-        mkdir -p -m 0777 "$sqlite_test_tmp_dir"
+        prepare_sqlite_test_tmp_dir || exit 1
         args+=(-exec "env 'TMPDIR=$sqlite_test_tmp_dir' 'GOTMPDIR=$sqlite_test_tmp_dir'")
     fi
     gha_group "$tier$part tests ($db)"
@@ -1060,7 +1159,10 @@ if should_run_data || should_run_integration; then
     # killed (or that died before the trap fired) leaves SQLite files behind, and
     # a stale database or WAL would otherwise be inherited by this run.
     echo "Removing leftover temporary SQLite databases..."
-    remove_sqlite_files
+    if ! remove_sqlite_files; then
+        echo "run-tests.sh: unable to remove leftover temporary SQLite databases" >&2
+        exit 1
+    fi
 fi
 
 if should_run_data; then

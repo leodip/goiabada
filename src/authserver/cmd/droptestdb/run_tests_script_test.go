@@ -194,16 +194,18 @@ func cleanupCalls(t *testing.T, markers string) map[string]int {
 }
 
 // scriptEnv is this process's environment with the stubs first on PATH, the lock moved to lockDir,
-// GITHUB_ACTIONS and TEST_SQLITE_TMPFS_DIR left out, and the stack's four variables left out unless
-// set: each name in set is given a value.
+// TEST_SQLITE_TMPFS_DIR pointed at an absent path inside lockDir so non-SQLite-tmpfs tests never
+// touch the container's real /sqlite-tmp, GITHUB_ACTIONS and TEST_SQLITE_FALLBACK_DIR left out,
+// and the stack's four variables left out unless set: each name in set is given a value.
 func scriptEnv(bin, lockDir string, set ...string) []string {
 	env := []string{
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"TEST_STACK_LOCK_DIR=" + lockDir,
+		"TEST_SQLITE_TMPFS_DIR=" + filepath.Join(lockDir, "absent-sqlite-tmp"),
 	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if name != "PATH" && name != "GITHUB_ACTIONS" && name != "TEST_STACK_LOCK_DIR" && name != "TEST_SQLITE_TMPFS_DIR" && !slices.Contains(stackVariables, name) {
+		if name != "PATH" && name != "GITHUB_ACTIONS" && name != "TEST_STACK_LOCK_DIR" && name != "TEST_SQLITE_TMPFS_DIR" && name != "TEST_SQLITE_FALLBACK_DIR" && !slices.Contains(stackVariables, name) {
 			env = append(env, kv)
 		}
 	}
@@ -253,11 +255,11 @@ func scriptCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// runScriptInDir runs authserverDir's run-tests.sh with args from workDir, with heldLock, when it
-// is not empty, held by this process as another run would hold it, and returns the exit status and
-// the standard error. A run that has not ended within a minute is killed, with everything it
-// started, and fails the test.
-func runScriptInDir(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string) {
+// runScriptAnyExit runs authserverDir's run-tests.sh with args from workDir, with heldLock, when it
+// is not empty, held by this process as another run would hold it, and returns the exit status
+// (including 0) and the standard error. A run that has not ended within a minute is killed, with
+// everything it started, and fails the test.
+func runScriptAnyExit(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string) {
 	t.Helper()
 	if heldLock != "" {
 		holdLock(t, heldLock)
@@ -271,10 +273,22 @@ func runScriptInDir(t *testing.T, workDir string, env []string, heldLock string,
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	require.NoError(t, ctx.Err(), "run-tests.sh %v did not end", args)
+	if err == nil {
+		return 0, stderr.String()
+	}
 
 	var exit *exec.ExitError
 	require.ErrorAs(t, err, &exit, "run-tests.sh did not exit with a status")
 	return exit.ExitCode(), stderr.String()
+}
+
+// runScriptInDir runs authserverDir's run-tests.sh with args from workDir, requiring a non-zero
+// exit status, and returns that exit status and the standard error.
+func runScriptInDir(t *testing.T, workDir string, env []string, heldLock string, args ...string) (int, string) {
+	t.Helper()
+	status, stderr := runScriptAnyExit(t, workDir, env, heldLock, args...)
+	require.NotEqual(t, 0, status, "run-tests.sh exited 0 unexpectedly")
+	return status, stderr
 }
 
 // runScript runs run-tests.sh with args, with heldLock, when it is not empty, held by this process
@@ -525,6 +539,10 @@ func TestRunTests_AStackRunCleansUpOnExit(t *testing.T) {
 	assert.Contains(t, string(record), "(--type data --db sqlite), started ")
 }
 
+// sqliteTestTmpMarker is the ownership marker run-tests.sh writes inside its per-test temporary
+// parent directory so recursive cleanup never deletes an unrelated pre-existing directory.
+const sqliteTestTmpMarker = ".goiabada-sqlite-test-tmp"
+
 // recordingRmStub logs each rm invocation to markers/cleanup (keeping cleanupCalls accurate) and
 // writes every argument of each call to markers/rm-calls without removing any file.
 func recordingRmStub(markers string) string {
@@ -539,24 +557,35 @@ func recordingRmStub(markers string) string {
 		"exit 0\n"
 }
 
-// recordingMkdirStub writes every argument of each mkdir call to markers/mkdir-calls without
-// creating any directory.
-func recordingMkdirStub(markers string) string {
-	return "#!/bin/sh\n" +
-		"{\n" +
-		"  printf '%s\\n' '---CALL---'\n" +
-		"  for arg in \"$@\"; do\n" +
-		"    printf '%s\\n' \"$arg\"\n" +
-		"  done\n" +
-		"} >> \"" + markers + "/mkdir-calls\"\n" +
-		"exit 0\n"
+// recordingMkdirStub writes every argument of each mkdir call to markers/mkdir-calls. When
+// allowedRoot is non-empty and any argument targets a path under allowedRoot, it forwards the call
+// to real /bin/mkdir so the runner can create directories inside the test's private fixture; calls
+// outside allowedRoot (such as /tmp/goiabada-tests-*) are recorded without touching the filesystem.
+func recordingMkdirStub(markers, allowedRoot string) string {
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	b.WriteString("{\n")
+	b.WriteString("  printf '%s\\n' '---CALL---'\n")
+	b.WriteString("  for arg in \"$@\"; do\n")
+	b.WriteString("    printf '%s\\n' \"$arg\"\n")
+	b.WriteString("  done\n")
+	b.WriteString("} >> \"" + markers + "/mkdir-calls\"\n")
+	if allowedRoot != "" {
+		b.WriteString("for arg in \"$@\"; do\n")
+		b.WriteString("  case \"$arg\" in\n")
+		b.WriteString("    \"" + allowedRoot + "\"|\"" + allowedRoot + "\"/*) exec /bin/mkdir \"$@\" ;;\n")
+		b.WriteString("  esac\n")
+		b.WriteString("done\n")
+	}
+	b.WriteString("exit 0\n")
+	return b.String()
 }
 
-// recordingGoStub records the environment and -exec wrapper that run-tests.sh passes to `go test`
-// and runs that -exec wrapper against a tiny shell probe so the test observes the actual TMPDIR
-// and GOTMPDIR the test binary receives. When allowRun is true, `go run` (used by droptestdb)
-// exits 0 so the script reaches `go test`. When serverPidFile is non-empty, the stub waits for the
-// stub auth server to exit after markers/go appears so bash reaps it before run-tests.sh exits.
+// recordingGoStub records the environment and raw -exec wrapper that run-tests.sh passes to
+// `go test` without evaluating the wrapper through a shell. When allowRun is true, `go run` (used
+// by droptestdb) exits 0 so the script reaches `go test`. When serverPidFile is non-empty, the stub
+// waits for the stub auth server to exit after markers/go appears so bash reaps it before
+// run-tests.sh exits.
 func recordingGoStub(markers string, allowRun bool, serverPidFile string) string {
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
@@ -576,7 +605,6 @@ func recordingGoStub(markers string, allowRun bool, serverPidFile string) string
 	b.WriteString("done\n")
 	b.WriteString("if [ -n \"$exec_arg\" ]; then\n")
 	b.WriteString("  printf '%s' \"$exec_arg\" > \"" + markers + "/go-exec\"\n")
-	b.WriteString("  eval \"$exec_arg /bin/sh -c 'printf \\\"TMPDIR=%s\\\\nGOTMPDIR=%s\\\\n\\\" \\\"\\$TMPDIR\\\" \\\"\\$GOTMPDIR\\\"'\" > \"" + markers + "/bin-env\"\n")
 	b.WriteString("fi\n")
 	if serverPidFile != "" {
 		b.WriteString("if [ -f \"" + serverPidFile + "\" ]; then\n")
@@ -586,6 +614,52 @@ func recordingGoStub(markers string, allowRun bool, serverPidFile string) string
 	}
 	b.WriteString("exit 1\n")
 	return b.String()
+}
+
+// runExecWrapperWithGoTest passes execArg directly to the pinned `go test -exec` launcher on a tiny
+// disposable Go test package so Go itself parses and executes the wrapper (with no shell eval). It
+// returns the TMPDIR, GOTMPDIR, and t.TempDir() path observed inside the executed test binary.
+func runExecWrapperWithGoTest(t *testing.T, execArg, buildTmp string) map[string]string {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(buildTmp, 0o700))
+
+	modDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(modDir, "go.mod"), []byte("module execprobe\n\ngo 1.24\n"), 0o600))
+	probeSrc := `package execprobe
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestProbe(t *testing.T) {
+	out := os.Getenv("EXEC_PROBE_OUT")
+	if out == "" {
+		t.Fatal("EXEC_PROBE_OUT not set")
+	}
+	td := filepath.Clean(t.TempDir())
+	body := "TMPDIR=" + os.Getenv("TMPDIR") + "\nGOTMPDIR=" + os.Getenv("GOTMPDIR") + "\nTEST_TEMPDIR=" + td + "\n"
+	if err := os.WriteFile(out, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(modDir, "probe_test.go"), []byte(probeSrc), 0o600))
+
+	outFile := filepath.Join(t.TempDir(), "probe.env")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-exec", execArg, ".")
+	cmd.Dir = modDir
+	cmd.Env = withEnv(os.Environ(),
+		"TMPDIR="+buildTmp,
+		"GOTMPDIR="+buildTmp,
+		"EXEC_PROBE_OUT="+outFile,
+	)
+	output, err := cmd.CombinedOutput()
+	require.NoErrorf(t, err, "pinned go test -exec %q failed:\n%s", execArg, string(output))
+	return parseKeyValues(t, outFile)
 }
 
 // parseRecordedCalls splits a markers/*-calls file into one argument slice per invocation.
@@ -626,9 +700,10 @@ func parseKeyValues(t *testing.T, path string) map[string]string {
 	return out
 }
 
-// seedDummySQLiteFiles populates dir with shared SQLite database files, their WAL/SHM sidecars,
-// and a leftover per-test subdirectory under dir/tests so shell globs expand during cleanup tests.
-func seedDummySQLiteFiles(t *testing.T, dir string) []string {
+// seedDummySQLiteFiles populates dir with shared SQLite database files and their WAL/SHM sidecars.
+// When withOwnedTests is true, it also creates a runner-owned dir/tests tree (with its ownership
+// marker and a leftover per-test database) so cleanup tests observe both removal steps.
+func seedDummySQLiteFiles(t *testing.T, dir string, withOwnedTests bool) []string {
 	t.Helper()
 	names := []string{
 		"goiabada_data.db",
@@ -644,9 +719,14 @@ func seedDummySQLiteFiles(t *testing.T, dir string) []string {
 		require.NoError(t, os.WriteFile(p, []byte("stub"), 0o600))
 		paths = append(paths, p)
 	}
-	leftover := filepath.Join(dir, "tests", "leftover-test-dir")
-	require.NoError(t, os.MkdirAll(leftover, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(leftover, "migration_test.db"), []byte("stub"), 0o600))
+	if withOwnedTests {
+		testsParent := filepath.Join(dir, "tests")
+		leftover := filepath.Join(testsParent, "leftover-test-dir")
+		require.NoError(t, os.MkdirAll(leftover, 0o700))
+		require.NoError(t, os.Chmod(testsParent, 0o777))
+		require.NoError(t, os.WriteFile(filepath.Join(testsParent, sqliteTestTmpMarker), nil, 0o666))
+		require.NoError(t, os.WriteFile(filepath.Join(leftover, "migration_test.db"), []byte("stub"), 0o600))
+	}
 	return paths
 }
 
@@ -664,24 +744,96 @@ func rmCallHasFlag(args []string, flag rune) bool {
 	return false
 }
 
+// rmTargets returns the non-flag path arguments of an rm invocation.
+func rmTargets(args []string) []string {
+	var targets []string
+	afterDoubleDash := false
+	for _, arg := range args {
+		if !afterDoubleDash {
+			if arg == "--" {
+				afterDoubleDash = true
+				continue
+			}
+			if strings.HasPrefix(arg, "-") {
+				continue
+			}
+		}
+		targets = append(targets, arg)
+	}
+	return targets
+}
+
+// assertSharedAndOwnedRmCalls verifies that recorded rm calls perform non-recursive removal of
+// every seeded shared DB/sidecar file and separate recursive removal of testsParent, both before
+// the tier and on exit, without touching /tmp/goiabada*.
+func assertSharedAndOwnedRmCalls(t *testing.T, rmCalls [][]string, seeded []string, testsParent string) {
+	t.Helper()
+	var nonRecursiveShared [][]string
+	var recursiveOwned [][]string
+	for i, call := range rmCalls {
+		for _, arg := range rmTargets(call) {
+			assert.NotContainsf(t, arg, "/tmp/goiabada", "rm call %d must not touch /tmp: %v", i, call)
+		}
+		if rmCallHasFlag(call, 'r') {
+			recursiveOwned = append(recursiveOwned, call)
+		} else {
+			nonRecursiveShared = append(nonRecursiveShared, call)
+		}
+	}
+	require.Len(t, nonRecursiveShared, 2, "shared SQLite files must be removed non-recursively before the tier and on exit: %v", rmCalls)
+	for i, call := range nonRecursiveShared {
+		assert.Truef(t, rmCallHasFlag(call, 'f'), "shared rm call %d must pass -f: %v", i, call)
+		targets := rmTargets(call)
+		for _, p := range seeded {
+			assert.Containsf(t, targets, p, "shared rm call %d must reach DB/sidecar %s", i, p)
+		}
+		assert.NotContainsf(t, targets, testsParent, "shared rm call %d must not include %s", i, testsParent)
+	}
+	require.Len(t, recursiveOwned, 2, "runner-owned %s must be removed recursively before the tier and on exit: %v", testsParent, rmCalls)
+	for i, call := range recursiveOwned {
+		assert.Truef(t, rmCallHasFlag(call, 'f'), "recursive rm call %d must pass -f: %v", i, call)
+		assert.Equal(t, []string{testsParent}, rmTargets(call), "recursive rm call %d must target only %s", i, testsParent)
+	}
+}
+
+// assertSeededFallbackRmCalls verifies that fallback cleanup runs non-recursively before the tier
+// and on exit and covers both shared databases and their WAL/SHM sidecars without touching /tmp.
+func assertSeededFallbackRmCalls(t *testing.T, rmCalls [][]string, seeded []string, absentDir string) {
+	t.Helper()
+	require.Len(t, rmCalls, 2, "fallback cleanup must remove SQLite files before the tier and on exit: %v", rmCalls)
+	for i, call := range rmCalls {
+		assert.Falsef(t, rmCallHasFlag(call, 'r'), "fallback rm call %d must not be recursive: %v", i, call)
+		assert.Truef(t, rmCallHasFlag(call, 'f'), "fallback rm call %d must pass -f: %v", i, call)
+		targets := rmTargets(call)
+		for _, p := range seeded {
+			assert.Containsf(t, targets, p, "fallback rm call %d must reach DB/sidecar %s", i, p)
+		}
+		for _, arg := range targets {
+			assert.NotContains(t, arg, absentDir)
+			assert.NotContains(t, arg, "/tmp/goiabada")
+		}
+	}
+}
+
 // TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhenAbsent: when the
 // in-memory directory exists, the SQLite data tier places both its shared database and the data
 // test binary's temporary root there (while leaving go test's own build temporary root untouched),
-// creates the per-test parent directory, and cleans up both the shared databases (with sidecars)
-// and that parent directory before the run and on exit. When the directory is absent, both paths
-// fall back to /tmp and Go's inherited environment.
+// creates the per-test parent directory, and cleans up both the shared databases (non-recursively,
+// with sidecars) and that runner-owned parent directory before the run and on exit. When the
+// directory is absent, both paths fall back to /tmp (overridable via TEST_SQLITE_FALLBACK_DIR for
+// isolated sidecar assertions) and Go's inherited environment.
 func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhenAbsent(t *testing.T) {
 	t.Run("in-memory directory present", func(t *testing.T) {
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
 		buildTmp := filepath.Join(t.TempDir(), "build-tmp")
-		seeded := seedDummySQLiteFiles(t, memDir)
+		seeded := seedDummySQLiteFiles(t, memDir, true)
 		testsParent := filepath.Join(memDir, "tests")
 
 		bin := stubBin(t, markers)
 		writeStub(t, bin, "rm", recordingRmStub(markers))
-		writeStub(t, bin, "mkdir", recordingMkdirStub(markers))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
 		writeStub(t, bin, "go", recordingGoStub(markers, false, ""))
 
 		env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
@@ -701,35 +853,18 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 		assert.Equal(t, buildTmp, goEnv["TMPDIR"], "go test's build TMPDIR must stay where it was")
 		assert.Equal(t, buildTmp, goEnv["GOTMPDIR"], "go test's build GOTMPDIR must stay where it was")
 
-		binEnv := parseKeyValues(t, filepath.Join(markers, "bin-env"))
-		assert.Equal(t, testsParent, binEnv["TMPDIR"], "the data test binary's TMPDIR must be the in-memory parent directory")
-		assert.Equal(t, testsParent, binEnv["GOTMPDIR"], "the data test binary's GOTMPDIR must be the in-memory parent directory")
+		execArgBytes, err := os.ReadFile(filepath.Join(markers, "go-exec"))
+		require.NoError(t, err, "SQLite data tier must pass -exec when the in-memory directory exists")
+		probe := runExecWrapperWithGoTest(t, string(execArgBytes), buildTmp)
+		assert.Equal(t, testsParent, probe["TMPDIR"], "the data test binary's TMPDIR must be the in-memory parent directory")
+		assert.Equal(t, testsParent, probe["GOTMPDIR"], "the data test binary's GOTMPDIR must be the in-memory parent directory")
+		assert.Truef(t, strings.HasPrefix(probe["TEST_TEMPDIR"], testsParent+string(os.PathSeparator)),
+			"t.TempDir() must land inside %s, got %q", testsParent, probe["TEST_TEMPDIR"])
 
-		mkdirCalls := parseRecordedCalls(t, filepath.Join(markers, "mkdir-calls"))
-		var createdTestsParent bool
-		for _, call := range mkdirCalls {
-			if slices.Contains(call, testsParent) {
-				createdTestsParent = true
-			}
-		}
-		assert.True(t, createdTestsParent, "run-tests.sh must create %s before running the SQLite data tier: %v", testsParent, mkdirCalls)
-
-		rmCalls := parseRecordedCalls(t, filepath.Join(markers, "rm-calls"))
-		require.Len(t, rmCalls, 2, "cleanup must remove SQLite files before the tier and on exit: %v", rmCalls)
-		for i, call := range rmCalls {
-			assert.Truef(t, rmCallHasFlag(call, 'r') && rmCallHasFlag(call, 'f'),
-				"rm call %d must remove recursively and forcefully: %v", i, call)
-			for _, p := range seeded {
-				assert.Containsf(t, call, p, "rm call %d must reach shared DB/sidecar %s", i, p)
-			}
-			assert.Containsf(t, call, testsParent, "rm call %d must reach per-test temp parent %s", i, testsParent)
-			for _, arg := range call {
-				assert.NotContainsf(t, arg, "/tmp/goiabada", "rm call %d must not touch /tmp when using the in-memory directory: %v", i, call)
-			}
-		}
+		assertSharedAndOwnedRmCalls(t, parseRecordedCalls(t, filepath.Join(markers, "rm-calls")), seeded, testsParent)
 	})
 
-	t.Run("in-memory directory absent", func(t *testing.T) {
+	t.Run("in-memory directory absent defaults to /tmp", func(t *testing.T) {
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
@@ -737,7 +872,7 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 
 		bin := stubBin(t, markers)
 		writeStub(t, bin, "rm", recordingRmStub(markers))
-		writeStub(t, bin, "mkdir", recordingMkdirStub(markers))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, ""))
 		writeStub(t, bin, "go", recordingGoStub(markers, false, ""))
 
 		env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
@@ -770,47 +905,85 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 		require.Len(t, rmCalls, 2, "cleanup must remove SQLite files before the tier and on exit: %v", rmCalls)
 		for i, call := range rmCalls {
 			assert.Falsef(t, rmCallHasFlag(call, 'r'), "fallback cleanup must not remove directories recursively: %v", call)
-			var sawTmpTarget bool
-			for _, arg := range call {
-				if strings.HasPrefix(arg, "-") {
-					continue
-				}
+			targets := rmTargets(call)
+			require.NotEmpty(t, targets, "rm call %d must target /tmp/goiabada*.db*: %v", i, call)
+			for _, arg := range targets {
 				assert.Truef(t, strings.HasPrefix(arg, "/tmp/goiabada"),
 					"rm call %d fallback target must be under /tmp/goiabada, got %q", i, arg)
 				assert.NotContains(t, arg, absentDir)
-				sawTmpTarget = true
 			}
-			assert.Truef(t, sawTmpTarget, "rm call %d must target /tmp/goiabada*.db*: %v", i, call)
 		}
+	})
+
+	t.Run("in-memory directory absent removes shared DBs and WAL/SHM sidecars", func(t *testing.T) {
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
+		fallbackDir := t.TempDir()
+		buildTmp := filepath.Join(t.TempDir(), "build-tmp")
+		seeded := seedDummySQLiteFiles(t, fallbackDir, false)
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "rm", recordingRmStub(markers))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, ""))
+		writeStub(t, bin, "go", recordingGoStub(markers, false, ""))
+
+		env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+			"TEST_SQLITE_TMPFS_DIR="+absentDir,
+			"TEST_SQLITE_FALLBACK_DIR="+fallbackDir,
+			"TMPDIR="+buildTmp,
+			"GOTMPDIR="+buildTmp,
+		)
+
+		status, stderr := runScript(t, env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status, stderr)
+		assert.Contains(t, toolsRun(t, markers), "go")
+
+		goEnv := parseKeyValues(t, filepath.Join(markers, "go-env"))
+		assert.Equal(t, filepath.Join(fallbackDir, "goiabada_data.db"), goEnv["GOIABADA_DB_DSN"])
+		_, err := os.Stat(filepath.Join(markers, "go-exec"))
+		assert.True(t, os.IsNotExist(err), "go test must not receive -exec when the in-memory directory is absent")
+
+		assertSeededFallbackRmCalls(t, parseRecordedCalls(t, filepath.Join(markers, "rm-calls")), seeded, absentDir)
 	})
 }
 
 // TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests: the SQLite integration
 // tier hands the shared database path in the in-memory directory (or /tmp when absent) to both the
 // auth server under test and the integration tests, without redirecting the test binary's temporary
-// root, and cleans up the chosen directory before the run and on exit.
+// root, and cleans up the chosen directory (including WAL/SHM sidecars) before the run and on exit.
 func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		present bool
+		name           string
+		present        bool
+		seededFallback bool
 	}{
-		{"in-memory directory present", true},
-		{"in-memory directory absent", false},
+		{"in-memory directory present", true, false},
+		{"in-memory directory absent defaults to /tmp", false, false},
+		{"in-memory directory absent removes shared DBs and WAL/SHM sidecars", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			workDir := t.TempDir()
 			var memDir string
+			var fallbackDir string
 			var seeded []string
 			var wantDSN string
 			if tc.present {
 				memDir = t.TempDir()
-				seeded = seedDummySQLiteFiles(t, memDir)
+				seeded = seedDummySQLiteFiles(t, memDir, true)
 				wantDSN = filepath.Join(memDir, "goiabada_integration.db")
 			} else {
 				memDir = filepath.Join(t.TempDir(), "absent-mem-dir")
-				wantDSN = "/tmp/goiabada_integration.db"
+				if tc.seededFallback {
+					fallbackDir = t.TempDir()
+					seeded = seedDummySQLiteFiles(t, fallbackDir, false)
+					wantDSN = filepath.Join(fallbackDir, "goiabada_integration.db")
+				} else {
+					wantDSN = "/tmp/goiabada_integration.db"
+				}
 			}
 
 			serverDir := filepath.Join(workDir, "tmp")
@@ -832,10 +1005,14 @@ func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t
 				"printf '200'\nexit 0\n")
 			writeStub(t, bin, "go", recordingGoStub(markers, false, serverPidFile))
 
-			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
-				"TEST_SQLITE_TMPFS_DIR="+memDir,
+			overrides := []string{
+				"TEST_SQLITE_TMPFS_DIR=" + memDir,
 				"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
-			)
+			}
+			if fallbackDir != "" {
+				overrides = append(overrides, "TEST_SQLITE_FALLBACK_DIR="+fallbackDir)
+			}
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...), overrides...)
 
 			status, stderr := runScriptInDir(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--no-build")
 
@@ -853,20 +1030,18 @@ func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t
 			assert.True(t, os.IsNotExist(err), "integration tests must not receive -exec")
 
 			rmCalls := parseRecordedCalls(t, filepath.Join(markers, "rm-calls"))
-			require.Len(t, rmCalls, 2, "cleanup must remove SQLite files before the tier and on exit: %v", rmCalls)
-			if tc.present {
+			switch {
+			case tc.present:
+				assertSharedAndOwnedRmCalls(t, rmCalls, seeded, filepath.Join(memDir, "tests"))
+			case tc.seededFallback:
+				assertSeededFallbackRmCalls(t, rmCalls, seeded, memDir)
+			default:
+				require.Len(t, rmCalls, 2, "cleanup must remove SQLite files before the tier and on exit: %v", rmCalls)
 				for i, call := range rmCalls {
-					for _, p := range seeded {
-						assert.Containsf(t, call, p, "rm call %d must reach shared DB/sidecar %s", i, p)
-					}
-					assert.Containsf(t, call, filepath.Join(memDir, "tests"), "rm call %d must reach per-test temp parent", i)
-				}
-			} else {
-				for i, call := range rmCalls {
-					for _, arg := range call {
-						if strings.HasPrefix(arg, "-") {
-							continue
-						}
+					assert.Falsef(t, rmCallHasFlag(call, 'r'), "fallback cleanup must not be recursive: %v", call)
+					targets := rmTargets(call)
+					require.NotEmpty(t, targets)
+					for _, arg := range targets {
 						assert.Truef(t, strings.HasPrefix(arg, "/tmp/goiabada"),
 							"rm call %d fallback target must be under /tmp/goiabada, got %q", i, arg)
 					}
@@ -888,7 +1063,7 @@ func TestRunTests_NonSQLiteDataTierLeavesTestBinaryTemporaryRootAlone(t *testing
 
 	bin := stubBin(t, markers)
 	writeStub(t, bin, "rm", recordingRmStub(markers))
-	writeStub(t, bin, "mkdir", recordingMkdirStub(markers))
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
 	writeStub(t, bin, "go", recordingGoStub(markers, true, ""))
 
 	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
@@ -913,4 +1088,199 @@ func TestRunTests_NonSQLiteDataTierLeavesTestBinaryTemporaryRootAlone(t *testing
 	for _, call := range parseRecordedCalls(t, filepath.Join(markers, "mkdir-calls")) {
 		assert.NotContains(t, call, testsParent, "non-SQLite data tier must not create SQLite per-test temp parent")
 	}
+}
+
+// TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory: recursive removal only applies to a
+// per-test directory the runner itself marked as its own. A pre-existing unrelated directory (or
+// symlink) named `tests` under TEST_SQLITE_TMPFS_DIR is refused and its contents survive, while a
+// stale directory created by an earlier run is reclaimed.
+func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
+	t.Run("pre-existing directory without marker survives", func(t *testing.T) {
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		memDir := t.TempDir()
+		unownedDir := filepath.Join(memDir, "tests")
+		require.NoError(t, os.MkdirAll(unownedDir, 0o700))
+		sentinel := filepath.Join(unownedDir, "keep.txt")
+		require.NoError(t, os.WriteFile(sentinel, []byte("do not delete"), 0o600))
+
+		bin := stubBin(t, markers)
+		require.NoError(t, os.Remove(filepath.Join(bin, "rm")))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+
+		env := withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status, "unowned tests directory must fail startup cleanup")
+		assert.Contains(t, stderr, sqliteTestTmpMarker)
+		assert.Empty(t, toolsRun(t, markers), "go must not run when startup cleanup refuses an unowned directory")
+		got, err := os.ReadFile(sentinel)
+		require.NoError(t, err, "sentinel inside unowned directory must survive")
+		assert.Equal(t, "do not delete", string(got))
+	})
+
+	t.Run("symlinked tests directory survives", func(t *testing.T) {
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		memDir := t.TempDir()
+		externalDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(externalDir, sqliteTestTmpMarker), nil, 0o600))
+		sentinel := filepath.Join(externalDir, "keep.txt")
+		require.NoError(t, os.WriteFile(sentinel, []byte("outside target"), 0o600))
+		require.NoError(t, os.Symlink(externalDir, filepath.Join(memDir, "tests")))
+
+		bin := stubBin(t, markers)
+		require.NoError(t, os.Remove(filepath.Join(bin, "rm")))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+
+		env := withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status, "symlinked tests directory must fail startup cleanup")
+		assert.Contains(t, stderr, sqliteTestTmpMarker)
+		assert.Empty(t, toolsRun(t, markers))
+		got, err := os.ReadFile(sentinel)
+		require.NoError(t, err, "symlink target sentinel must survive")
+		assert.Equal(t, "outside target", string(got))
+	})
+
+	t.Run("stale directory created by the runner is reclaimed", func(t *testing.T) {
+		memDir := t.TempDir()
+		testsParent := filepath.Join(memDir, "tests")
+
+		// Run 1: let run-tests.sh create testsParent with its real ownership marker while stubbing
+		// rm so the directory and a stale per-test database survive as if the run was killed.
+		markers1 := t.TempDir()
+		bin1 := stubBin(t, markers1)
+		writeStub(t, bin1, "mkdir", recordingMkdirStub(markers1, memDir))
+		leftoverDB := filepath.Join(testsParent, "TestLeftover123", "migration.db")
+		writeStub(t, bin1, "go", "#!/bin/sh\n"+
+			"touch \""+markers1+"/go\"\n"+
+			"/bin/mkdir -p -m 0700 \""+filepath.Dir(leftoverDB)+"\"\n"+
+			"printf 'stale' > \""+leftoverDB+"\"\n"+
+			"exit 1\n")
+		env1 := withEnv(scriptEnv(bin1, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status1, stderr1 := runScriptAnyExit(t, authserverDir(t), env1, "", "--type", "data", "--db", "sqlite", "--no-build")
+		require.Equal(t, 1, status1, stderr1)
+		require.Contains(t, toolsRun(t, markers1), "go")
+		_, err := os.Stat(leftoverDB)
+		require.NoError(t, err, "run 1 should leave the stale runner-created database behind")
+
+		// Run 2: run with real rm and verify the stale database is reclaimed before go starts and
+		// testsParent is removed on exit.
+		markers2 := t.TempDir()
+		bin2 := stubBin(t, markers2)
+		require.NoError(t, os.Remove(filepath.Join(bin2, "rm")))
+		writeStub(t, bin2, "mkdir", recordingMkdirStub(markers2, memDir))
+		writeStub(t, bin2, "tee", "#!/bin/sh\ncat >/dev/null\n")
+		writeStub(t, bin2, "go", "#!/bin/sh\n"+
+			"touch \""+markers2+"/go\"\n"+
+			"if [ -e \""+leftoverDB+"\" ]; then echo 'leftover survived startup cleanup' >&2; exit 1; fi\n"+
+			"exit 0\n")
+		env2 := withEnv(scriptEnv(bin2, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status2, stderr2 := runScriptAnyExit(t, authserverDir(t), env2, "", "--type", "data", "--db", "sqlite", "--no-build")
+		assert.Equal(t, 0, status2, stderr2)
+		assert.Contains(t, toolsRun(t, markers2), "go")
+		_, err = os.Stat(testsParent)
+		assert.True(t, os.IsNotExist(err), "exit cleanup must remove runner-owned %s", testsParent)
+	})
+}
+
+// TestRunTests_SQLiteCleanupReclaimsRootOwnedPrivateDir: Go's t.TempDir creates mode-0700
+// subdirectories owned by the user running the test. When a root run is killed and leaves a
+// nonempty 0700 subdirectory inside the runner-owned tests parent, the next run as a non-root
+// container user (vscode) reclaims it instead of printing Permission denied and exiting 0.
+func TestRunTests_SQLiteCleanupReclaimsRootOwnedPrivateDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("must run as a non-root user to test reclaiming a root-owned 0700 directory")
+	}
+	if err := exec.Command("sudo", "-n", "true").Run(); err != nil {
+		t.Skipf("passwordless sudo unavailable: %v", err)
+	}
+
+	memDir := t.TempDir()
+	require.NoError(t, os.Chmod(memDir, 0o777))
+	testsParent := filepath.Join(memDir, "tests")
+	require.NoError(t, os.MkdirAll(testsParent, 0o777))
+	require.NoError(t, os.Chmod(testsParent, 0o777))
+	require.NoError(t, os.WriteFile(filepath.Join(testsParent, sqliteTestTmpMarker), nil, 0o666))
+
+	rootPrivateDir := filepath.Join(testsParent, "TestKilledRootRun0001")
+	rootPrivateDB := filepath.Join(rootPrivateDir, "isolated.db")
+	t.Cleanup(func() {
+		_ = exec.Command("sudo", "-n", "rm", "-rf", "--", rootPrivateDir).Run()
+	})
+	seedCmd := exec.Command("sudo", "-n", "sh", "-c",
+		`mkdir -m 0700 "$1" && printf 'root-leftover' > "$1/isolated.db"`, "_", rootPrivateDir)
+	seedOut, err := seedCmd.CombinedOutput()
+	require.NoErrorf(t, err, "failed to seed root-owned 0700 directory: %s", string(seedOut))
+
+	// Confirm the current user cannot remove the root-owned 0700 tree directly.
+	require.Error(t, os.RemoveAll(rootPrivateDir), "plain RemoveAll by non-root should fail on root-owned nonempty 0700 dir")
+
+	markers := t.TempDir()
+	bin := stubBin(t, markers)
+	require.NoError(t, os.Remove(filepath.Join(bin, "rm")))
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+	writeStub(t, bin, "tee", "#!/bin/sh\ncat >/dev/null\n")
+	writeStub(t, bin, "go", "#!/bin/sh\n"+
+		"touch \""+markers+"/go\"\n"+
+		"if [ -e \""+rootPrivateDir+"\" ] || [ -e \""+rootPrivateDB+"\" ]; then echo 'root-owned leftover survived' >&2; exit 1; fi\n"+
+		"exit 0\n")
+
+	env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+	status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+	assert.Equal(t, 0, status, stderr)
+	assert.Contains(t, toolsRun(t, markers), "go")
+	_, err = os.Stat(rootPrivateDir)
+	assert.True(t, os.IsNotExist(err), "root-owned private directory must be reclaimed")
+	_, err = os.Stat(testsParent)
+	assert.True(t, os.IsNotExist(err), "tests parent must be removed on exit")
+}
+
+// TestRunTests_SQLiteCleanupFailureFailsTheRun: startup and exit cleanup failures both propagate
+// as non-zero exit statuses rather than being swallowed.
+func TestRunTests_SQLiteCleanupFailureFailsTheRun(t *testing.T) {
+	t.Run("startup cleanup failure stops before go test", func(t *testing.T) {
+		markers := t.TempDir()
+		memDir := t.TempDir()
+		seedDummySQLiteFiles(t, memDir, true)
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "rm", "#!/bin/sh\necho 'rm: simulated permission denied' >&2\nexit 1\n")
+		writeStub(t, bin, "sudo", "#!/bin/sh\necho 'sudo: simulated unavailable' >&2\nexit 1\n")
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+
+		env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status)
+		assert.Contains(t, stderr, "simulated permission denied")
+		assert.Empty(t, toolsRun(t, markers), "go must not run when startup cleanup fails")
+	})
+
+	t.Run("exit cleanup failure fails an otherwise passing run", func(t *testing.T) {
+		markers := t.TempDir()
+		memDir := t.TempDir()
+		rmCount := filepath.Join(markers, "rm-count")
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "rm", "#!/bin/sh\n"+
+			"n=$(( $(/bin/cat '"+rmCount+"' 2>/dev/null || echo 0) + 1 ))\n"+
+			"echo \"$n\" > '"+rmCount+"'\n"+
+			"if [ \"$n\" -gt 1 ]; then echo 'rm: simulated exit failure' >&2; exit 1; fi\n"+
+			"exit 0\n")
+		writeStub(t, bin, "sudo", "#!/bin/sh\nexit 1\n")
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+		writeStub(t, bin, "tee", "#!/bin/sh\ncat >/dev/null\n")
+		writeStub(t, bin, "go", "#!/bin/sh\ntouch \""+markers+"/go\"\nexit 0\n")
+
+		env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status, "exit cleanup failure must make an otherwise passing run exit non-zero")
+		assert.Contains(t, toolsRun(t, markers), "go")
+		assert.Contains(t, stderr, "simulated exit failure")
+	})
 }

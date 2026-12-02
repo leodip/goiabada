@@ -725,8 +725,9 @@ func smtpListener(t *testing.T) (string, int) {
 //     names the bytes it read, then finds the server's.
 //
 // A value replaced or cleared meanwhile is not put back.
+//
+// Stays serial: its blocking assertion (sweepAgainstTheHeldRow) depends on elapsed time (500 ms).
 func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
-	t.Parallel()
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	smtpHost, smtpPort := smtpListener(t)

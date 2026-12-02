@@ -318,9 +318,9 @@ func TestGetClientPageBrand(t *testing.T) {
 // 1), as TestBrands_ADeletionRacingAChangeOfDefault shows for the default pointer: an assignment
 // that lands first is moved by the deletion and counted, and one that comes second finds the brand
 // gone and is refused as a brand that does not exist, rather than by the foreign key.
+//
+// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
 func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
-	t.Parallel()
-
 	ctx := context.Background()
 	h, _ := brandsIsolatedDB(t)
 
