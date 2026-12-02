@@ -14,6 +14,7 @@ async function showPermission(page: Page, permission: string) {
   const value = await choice.inputValue();
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`[?&]permission=${value}(&|$)`));
+  await page.waitForLoadState();
 }
 
 // Opens the Grant to a user page for the permission the Users with permission tab shows, and finds
@@ -74,6 +75,8 @@ test("removing a user's permission can be cancelled", async ({ page, resources, 
   await expect(found.getByText("Granted", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Back to users with permission", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/resources/${resource.id}/users-with-permission(\\?|$)`));
+  await page.waitForLoadState();
   const remove = rowWithCell(page, user.email).getByRole("button", { name: `Remove ${user.email}`, exact: true });
   await remove.click();
   await cancelDialog(page, `Remove ${resource.identifier}:read from ${user.email}?`);
