@@ -56,8 +56,8 @@ const (
 		"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 )
 
-// legalAcceptanceFixture is an app of the test's own, a confidential client with consent off and
-// the authorization code flow on, and a user with a password.
+// legalAcceptanceFixture is an app of the test's own — a confidential client with consent off and
+// the password grant on — and a user with a password.
 type legalAcceptanceFixture struct {
 	client       *record.Client
 	clientSecret string
@@ -67,28 +67,46 @@ type legalAcceptanceFixture struct {
 	adminToken   string
 }
 
-func newLegalAcceptanceApp(t *testing.T, user *record.User, password, adminToken string) *legalAcceptanceFixture {
+func createLegalAcceptanceClient(t *testing.T, client *record.Client, user *record.User, password, adminToken string) *legalAcceptanceFixture {
 	t.Helper()
 	clientSecret := fake.LetterN(32)
 	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
 	require.NoError(t, err)
 	ropc := true
-	client := &record.Client{
-		ClientIdentifier:                        "legal-acceptance-" + strings.ToLower(fake.LetterN(10)),
-		Enabled:                                 true,
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: &ropc,
-		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
-		ClientSecretEncrypted:                   clientSecretEncrypted,
-	}
+	client.Enabled = true
+	client.ResourceOwnerPasswordCredentialsEnabled = &ropc
+	client.ConsentRequired = false
+	client.DefaultACRLevel = record.ACRLevel1
+	client.ClientSecretEncrypted = clientSecretEncrypted
 	require.NoError(t, database.CreateClient(context.Background(), nil, client))
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
-	redirectURI := "https://" + client.ClientIdentifier + ".example.com/callback"
-	require.NoError(t, database.CreateRedirectURI(context.Background(), nil,
-		&record.RedirectURI{ClientID: client.ID, URI: redirectURI}))
-	return &legalAcceptanceFixture{client: client, clientSecret: clientSecret, redirectURI: redirectURI,
+	return &legalAcceptanceFixture{client: client, clientSecret: clientSecret,
 		user: user, password: password, adminToken: adminToken}
+}
+
+// newLegalAcceptanceApp creates a browser-capable fixture with the authorization code flow on and
+// a registered redirect URI.
+func newLegalAcceptanceApp(t *testing.T, user *record.User, password, adminToken string) *legalAcceptanceFixture {
+	t.Helper()
+	f := createLegalAcceptanceClient(t, &record.Client{
+		ClientIdentifier:         "legal-acceptance-" + strings.ToLower(fake.LetterN(10)),
+		AuthorizationCodeEnabled: true,
+	}, user, password, adminToken)
+	f.redirectURI = "https://" + f.client.ClientIdentifier + ".example.com/callback"
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil,
+		&record.RedirectURI{ClientID: f.client.ID, URI: f.redirectURI}))
+	return f
+}
+
+// newPasswordOnlyLegalAcceptanceApp creates a fixture with no browser sign-in: authorization code
+// off, implicit inheriting the global setting, and no redirect URI.
+func newPasswordOnlyLegalAcceptanceApp(t *testing.T, user *record.User, password, adminToken string) *legalAcceptanceFixture {
+	t.Helper()
+	return createLegalAcceptanceClient(t, &record.Client{
+		ClientIdentifier:         "legal-acceptance-ropc-only-" + strings.ToLower(fake.LetterN(10)),
+		AuthorizationCodeEnabled: false,
+		ImplicitGrantEnabled:     nil,
+	}, user, password, adminToken)
 }
 
 func newLegalAcceptanceFixture(t *testing.T) *legalAcceptanceFixture {
@@ -581,28 +599,6 @@ func TestLegalAcceptance_ThePasswordGrantIsRefusedUntilTheUserAcceptsInTheBrowse
 	status, body = f.passwordGrant(t)
 	assert.Equal(t, http.StatusOK, status, "accepted in the browser, the grant works again: %v", body)
 	assert.NotEmpty(t, body["access_token"])
-}
-
-func newPasswordOnlyLegalAcceptanceApp(t *testing.T, user *record.User, password, adminToken string) *legalAcceptanceFixture {
-	t.Helper()
-	clientSecret := fake.LetterN(32)
-	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
-	require.NoError(t, err)
-	ropc := true
-	client := &record.Client{
-		ClientIdentifier:                        "legal-acceptance-ropc-only-" + strings.ToLower(fake.LetterN(10)),
-		Enabled:                                 true,
-		AuthorizationCodeEnabled:                false,
-		ImplicitGrantEnabled:                    nil,
-		ResourceOwnerPasswordCredentialsEnabled: &ropc,
-		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
-		ClientSecretEncrypted:                   clientSecretEncrypted,
-	}
-	require.NoError(t, database.CreateClient(context.Background(), nil, client))
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
-	return &legalAcceptanceFixture{client: client, clientSecret: clientSecret,
-		user: user, password: password, adminToken: adminToken}
 }
 
 func TestLegalAcceptance_APasswordOnlyClientGetsNoBrowserSignInAdviceAndRecoversViaAnotherApp(t *testing.T) {

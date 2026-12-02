@@ -126,16 +126,16 @@ Click **Save** to keep your choice. It takes effect at once and publishes no new
 
 A **Users must accept** document is accepted only on the acceptance page of a browser sign-in to a client it applies to. A client with **Authorization code with PKCE** off and the [implicit flow](/legacy-flows/implicit/) off for it has no browser sign-in.
 
-Before you publish a **Users must accept** document, or add a client to one on **Applies to**, check that the users of every client using the [password grant](/legacy-flows/ropc/) have somewhere to accept. Give them one of two routes:
+Before you publish a **Users must accept** document, or add a client to one on **Applies to**, check that the users of each covered client that uses the [password grant](/legacy-flows/ropc/) have somewhere to accept. Give them one of two routes:
 
-- **Give that client a browser sign-in.** On the client's **OAuth2 flows** tab, turn on **Authorization code with PKCE**, register a [redirect URI](/concepts/clients/#redirect-uris), and have the app start a browser sign-in. Turning the flow on by itself gives users nowhere to accept.
+- **Give that client a browser sign-in.** Turn on **Authorization code with PKCE** on the client's **OAuth2 flows** tab, register a [redirect URI](/concepts/clients/#redirect-uris) on its **Redirect URIs** tab, and have the app start a browser sign-in. Turning the flow on by itself gives users nowhere to accept.
 - **Apply the document to another client with a browser sign-in** that those users can sign in to. **All apps** already covers it if you have one. Under **Selected apps**, tick it alongside the clients already ticked: saving replaces the list, so a client you leave out stops requiring the document, with nothing accepted.
 
 The admin console's sign-in doesn't count, since it never shows the acceptance page.
 
-Without either route, every user who hasn't accepted the current version is refused the password grant, new users included, and none of them can accept. A user who accepted that version earlier at another client isn't refused for it.
+Without either route, every user who hasn't accepted the current version is refused the password grant at that client, new users included, and none of them can accept. A user who accepted that version earlier at another client isn't refused for it.
 
-If users are already refused, either route works at once. Saving **Applies to** takes effect without publishing a new version, and as soon as a user signs in through the browser and accepts, the password grant works again.
+If users are already refused, either route works at once. Saving **Applies to** takes effect without publishing a new version, and once a user signs in through the browser and accepts, the document stops blocking the password grant.
 
 ## Retiring a document
 
