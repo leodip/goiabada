@@ -161,5 +161,5 @@ func testTokenProofs(t *testing.T) handlers.TokenProofs {
 	t.Helper()
 	checker, err := dpop.NewChecker("https://auth.example.com")
 	require.NoError(t, err)
-	return handlers.TokenProofs{Checker: checker, Nonces: dpop.NewNonces([]byte("a session authentication key for the tests"))}
+	return handlers.TokenProofs{Checker: checker, Nonces: dpop.NewNonces([]byte("a session authentication key for the tests"), nil)}
 }
