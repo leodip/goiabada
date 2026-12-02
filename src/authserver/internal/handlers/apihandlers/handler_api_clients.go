@@ -1644,6 +1644,12 @@ func HandleClientTokensPut(
 			return
 		}
 
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			writeInternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
 		var req api.UpdateClientTokensRequest
 		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
@@ -1664,9 +1670,26 @@ func HandleClientTokensPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange, map[string]any{"max": maxValue}))
 			return
 		}
-		if req.RefreshTokenOfflineIdleTimeoutInSeconds > req.RefreshTokenOfflineMaxLifetimeInSeconds {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime, nil))
-			return
+		// Only an idle timeout the client sets itself (above 0) is compared against the maximum
+		// lifetime the client ends up with: its own when above 0, or the global setting otherwise
+		// (#911 decisions 1 and 2). An inherited idle timeout (0) is never refused; issuance caps
+		// token expiry at the maximum lifetime.
+		if req.RefreshTokenOfflineIdleTimeoutInSeconds > 0 {
+			submitted := record.Client{
+				RefreshTokenOfflineMaxLifetimeInSeconds: req.RefreshTokenOfflineMaxLifetimeInSeconds,
+			}
+			effectiveMaxLifetime := submitted.OfflineMaxLifetimeInSeconds(settings.RefreshTokenOfflineMaxLifetimeInSeconds)
+			if req.RefreshTokenOfflineIdleTimeoutInSeconds > effectiveMaxLifetime {
+				if req.RefreshTokenOfflineMaxLifetimeInSeconds > 0 {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime, nil))
+				} else {
+					writeValidationError(w, r, i18n.NewLocalizedError(
+						i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime,
+						map[string]any{"max": effectiveMaxLifetime},
+					))
+				}
+				return
+			}
 		}
 
 		// Validate three-state settings. The parsed values are what the columns are written from
