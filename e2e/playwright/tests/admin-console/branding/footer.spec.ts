@@ -10,6 +10,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { expectFieldRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
+  availableFooterLanguages,
   brandIdFromList,
   brandUrl,
   brandingUrl,
@@ -18,12 +19,15 @@ import {
   drawnFooter,
   fillBrandFooter,
   fillBrandForm,
-  footerLanguageLabels,
+  footerLanguageRow,
   kitFiles,
   listBrands,
   newBrandUrl,
   readBrandFooterForm,
+  savedNotice,
+  shownFooterLanguages,
   uploadInEditor,
+  withBrand,
 } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
@@ -76,8 +80,8 @@ test("each footer field set in the editor is drawn on a sign-in page in two lang
   const id = await brandIdFromList(page, name);
 
   try {
-    // The brand's page holds what was saved, the number without its separators, and its language
-    // labels closed away.
+    // The brand's page holds what was saved, the number without its separators, and shows only the
+    // languages each link has a label in, with no disclosure anywhere in the form (#956).
     await page.goto(brandUrl(id, "edit"));
     expect(await readBrandFooterForm(page)).toEqual({
       footerLinks: [
@@ -89,7 +93,17 @@ test("each footer field set in the editor is drawn on a sign-in page in two lang
       supportUrl: "https://example.com/support",
       supportPhone: "+14155550123",
     });
-    for (let row = 0; row < 3; row++) await expect(footerLanguageLabels(page, row)).not.toHaveAttribute("open");
+    await expect(page.locator(".brand-editor > form details")).toHaveCount(0);
+    expect(await shownFooterLanguages(page, 0), "link 1 shows only its saved languages").toEqual(["de", "pt-BR"]);
+    expect(await availableFooterLanguages(page, 0), "link 1's picker offers the other languages").toEqual([
+      "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+    ]);
+    for (const row of [1, 2]) {
+      expect(await shownFooterLanguages(page, row), `link ${row + 1} shows no language rows`).toEqual([]);
+      expect(await availableFooterLanguages(page, row), `link ${row + 1}'s picker offers every built-in language`).toEqual([
+        "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+      ]);
+    }
     await setClientBrand(page, client.id, { name });
 
     // English: the links in order, each label the fallback, then "Need help?" with the address, the
@@ -236,8 +250,14 @@ test("each footer refusal is said at its input, which takes the focus, and the f
       // What was typed is drawn again: the links in the order they were sent, empty rows last.
       expect(await readBrandFooterForm(page)).toEqual(typed);
 
-      const row = /^footerLinks-(\d)-labels-/.exec(refusal.input);
-      if (row) await expect(footerLanguageLabels(page, Number(row[1])), "the refused label's disclosure is open").toHaveAttribute("open", "");
+      const languageRow = /^footerLinks-(\d)-labels-(.+)$/.exec(refusal.input);
+      if (languageRow) {
+        const rowIndex = Number(languageRow[1]);
+        const tag = languageRow[2];
+        await expect(footerLanguageRow(page, rowIndex, tag), "the refused label's row is shown").toBeVisible();
+        expect(await shownFooterLanguages(page, rowIndex), "the refused label's row is on view").toEqual([tag]);
+        expect(await availableFooterLanguages(page, rowIndex), "the refused language is absent from the picker").not.toContain(tag);
+      }
       await page.goto(brandingUrl);
       await expect(page.locator("#brandsTable").getByText(name, { exact: true }), "nothing was created").toHaveCount(0);
     });
@@ -298,4 +318,59 @@ test("a footer link's label in each other built-in language is drawn on a page i
   } finally {
     if ((await listBrands(page)).some((brand) => brand.id === id)) await deleteBrand(page, id);
   }
+});
+
+// With JavaScript off, the server still draws every stored language label on view so the form's own
+// Save can keep, edit and empty them (#956 decision 1).
+test("with JavaScript off, a brand's stored language labels can be kept, edited and emptied by the form's own Save", async ({
+  page,
+  context,
+  browser,
+}) => {
+  await withBrand(page, { appearance: "light", theme: "plum" }, async (brand) => {
+    await page.goto(brandUrl(brand.id, "edit"));
+    await fillBrandFooter(page, {
+      footerLinks: [
+        {
+          label: "Privacy",
+          url: "https://example.com/privacy",
+          labels: { de: "Datenschutz", fr: "Confidentialité", "pt-BR": "Privacidade" },
+        },
+      ],
+    });
+    await page.locator("#btnSave").click();
+    await expect(savedNotice(page)).toHaveText("Brand saved.");
+
+    const noScript = await browser.newContext({ storageState: await context.storageState(), javaScriptEnabled: false });
+    try {
+      const own = await noScript.newPage();
+      await own.goto(brandUrl(brand.id, "edit"));
+      expect(await shownFooterLanguages(own, 0), "every stored label's row is shown without script").toEqual(["de", "fr", "pt-BR"]);
+      await expect(footerLanguageRow(own, 0, "de")).toBeVisible();
+      await expect(footerLanguageRow(own, 0, "fr")).toBeVisible();
+      await expect(footerLanguageRow(own, 0, "pt-BR")).toBeVisible();
+
+      // Keep de untouched, edit fr, empty pt-BR, and submit with the form's own Save.
+      await own.locator("#footerLinks-0-labels-fr").fill("Vie privée");
+      await own.locator("#footerLinks-0-labels-pt-BR").fill("");
+      await own.locator("#btnSave").click();
+      await expect(savedNotice(own)).toHaveText("Brand saved.");
+
+      await own.goto(brandUrl(brand.id, "edit"));
+      expect(await shownFooterLanguages(own, 0), "only the kept and edited labels stay shown").toEqual(["de", "fr"]);
+      expect(await availableFooterLanguages(own, 0), "the emptied language returns to the picker").toEqual([
+        "en", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+      ]);
+      expect(await readBrandFooterForm(own)).toEqual({
+        footerLinks: [
+          { label: "Privacy", url: "https://example.com/privacy", labels: { de: "Datenschutz", fr: "Vie privée" } },
+        ],
+        supportEmail: "",
+        supportUrl: "",
+        supportPhone: "",
+      });
+    } finally {
+      await noScript.close();
+    }
+  });
 });
