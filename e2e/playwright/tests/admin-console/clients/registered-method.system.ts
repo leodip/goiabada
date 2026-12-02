@@ -57,6 +57,7 @@ test("a self-registered confidential client's tab names its method, and the swit
         await page.locator("#btnSave").click();
         await confirmDialog(page, "You're making the client public");
         await expect(page.getByText("Authentication saved.")).toBeVisible();
+        await page.waitForLoadState();
         await expect(line).toHaveCount(0);
 
         await page.getByRole("radio", { name: "Confidential", exact: true }).check();

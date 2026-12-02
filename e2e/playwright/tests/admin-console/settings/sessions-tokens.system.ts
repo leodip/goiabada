@@ -32,6 +32,7 @@ test("session timeouts are saved, and refused when out of range or inconsistent"
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
       await expectFieldRefusal(page, field, message);
+      await page.waitForLoadState();
       if (values.userSessionMaxLifetimeInSeconds === "abc") {
         // The readout stays silent about an invalid number on the refused field until edited, when
         // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).
@@ -268,6 +269,7 @@ test("token durations out of range, inconsistent or not whole numbers are refuse
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
       await expectFieldRefusal(page, field, message);
+      await page.waitForLoadState();
       if (values.refreshTokenOfflineMaxLifetimeInSeconds === "1.5") {
         const offlineMax = page.locator("#refreshTokenOfflineMaxLifetimeInSeconds");
         const readout = page.locator('[data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds"]');

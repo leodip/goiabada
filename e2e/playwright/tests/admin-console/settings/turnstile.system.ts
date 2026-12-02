@@ -62,6 +62,7 @@ test("the page sits beside Email, and the secret key is write-only: saved, kept 
   await page.goto(`${env.adminUrl}/admin/settings/email`);
   await page.getByRole("link", { name: "Turnstile", exact: true }).click();
   await expect(page).toHaveURL(`${env.adminUrl}${turnstile}`);
+  await page.waitForLoadState();
   await expect(page.getByRole("link", { name: "Turnstile", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turnstile");
 

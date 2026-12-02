@@ -262,6 +262,7 @@ test("self-registration that requires email verification warns while email is no
     await withSettingsRestored(page, general, async () => {
       await fillSettingsForm(page, { selfRegistrationEnabled: true, selfRegistrationRequiresEmailVerification: true });
       await saveSettings(page);
+      await page.waitForLoadState();
       const warning = page.locator("#selfRegistrationEmailWarning");
       await expect(warning).toBeVisible();
       await expect(warning).toContainText("Email isn't set up, so nobody can register: set it up, or stop requiring email verification.");
