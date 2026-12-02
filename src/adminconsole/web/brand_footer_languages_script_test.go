@@ -214,6 +214,25 @@ process.stdin.on("end", function () {
     inputEvents.push({ id: e.target ? e.target.id : "", value: e.target ? e.target.value : "" });
   });
 
+  let timers = [];
+  let nextTimer = 1;
+  function setTimeout(fn, delay) {
+    const id = nextTimer++;
+    timers.push({ id: id, delay: Math.max(0, Number(delay) || 0), fn: fn });
+    return id;
+  }
+  function clearTimeout(id) {
+    timers = timers.filter(function (t) { return t.id !== id; });
+  }
+  function flushTasks() {
+    const due = timers.splice(0);
+    for (const t of due) {
+      t.fn();
+    }
+  }
+  win.setTimeout = setTimeout;
+  win.clearTimeout = clearTimeout;
+
   const sandbox = {
     document: doc,
     window: win,
@@ -222,6 +241,8 @@ process.stdin.on("end", function () {
     Object: Object,
     String: String,
     Boolean: Boolean,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
   };
   vm.createContext(sandbox);
   vm.runInContext(request.script, sandbox, { filename: "brand-footer-languages.js" });
@@ -231,6 +252,8 @@ process.stdin.on("end", function () {
     const group = step.link !== undefined ? doc.querySelector('[data-footer-languages="' + step.link + '"]') : null;
     if (step.do === "look") {
       looks.push(look(doc, inputEvents));
+    } else if (step.do === "flushTasks") {
+      flushTasks();
     } else if (step.do === "clearInputEvents") {
       inputEvents.length = 0;
     } else if (step.do === "choose") {
@@ -355,6 +378,7 @@ var builtInFooterLangs = []footerLangSpec{
 func linkIdx(i int) *int { return &i }
 
 func flLook() footerLangStep        { return footerLangStep{Do: "look"} }
+func flFlushTasks() footerLangStep  { return footerLangStep{Do: "flushTasks"} }
 func flClearEvents() footerLangStep { return footerLangStep{Do: "clearInputEvents"} }
 func flChoose(link int, tag string) footerLangStep {
 	return footerLangStep{Do: "choose", Link: linkIdx(link), Tag: tag}
@@ -534,19 +558,20 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 		},
 	},
 		// Remove middle shown row (de) via child element inside Remove button: focus goes to next shown (fr, skipping hidden es).
-		flClearEvents(), flRemoveChild(0, "de"), flLook(),
-		// Remove last shown row (pt-BR): focus goes to previous shown (fr).
-		flClearEvents(), flRemove(0, "pt-BR"), flLook(),
+		flClearEvents(), flRemoveChild(0, "de"), flFlushTasks(), flLook(),
+		// Remove last shown row (pt-BR) with no Add between removals: focus goes to previous shown (fr);
+		// status clears synchronously before the queued task restores the removal message.
+		flClearEvents(), flRemove(0, "pt-BR"), flLook(), flFlushTasks(), flLook(),
 		// Remove first shown row (en): focus goes to next shown (fr).
-		flClearEvents(), flRemove(0, "en"), flLook(),
+		flClearEvents(), flRemove(0, "en"), flFlushTasks(), flLook(),
 		// Remove the last remaining shown row (fr): focus goes to the picker.
-		flClearEvents(), flRemove(0, "fr"), flLook(),
+		flClearEvents(), flRemove(0, "fr"), flFlushTasks(), flLook(),
 		// On link 1 (drawn with all 14 rows on view and picker hidden), remove ja: picker returns holding only ja.
-		flClearEvents(), flRemove(1, "ja"), flLook(),
+		flClearEvents(), flRemove(1, "ja"), flFlushTasks(), flLook(),
 		// Remove ar on link 1: picker holds ar before ja (built-in order).
-		flClearEvents(), flRemove(1, "ar"), flLook(),
+		flClearEvents(), flRemove(1, "ar"), flFlushTasks(), flLook(),
 	)
-	require.Len(t, looks, 6)
+	require.Len(t, looks, 7)
 
 	// 0: removed de on link 0
 	assert.Equal(t, "remove:0:fr", looks[0].Active, "focus moves to next shown row's Remove, skipping hidden es")
@@ -560,7 +585,7 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 	assert.Equal(t, "Label removed.", looks[0].Links[0].StatusText)
 	assert.True(t, looks[0].Links[1].PickerHidden, "link 1 is untouched")
 
-	// 1: removed pt-BR (last shown) on link 0
+	// 1: immediately after second removal (pt-BR) on link 0, before the later task runs
 	assert.Equal(t, "remove:0:fr", looks[1].Active, "focus moves to previous shown row's Remove")
 	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-pt-BR", Value: ""}}, looks[1].InputEvents)
 	assert.Equal(t, []string{"en", "fr"}, looks[1].Links[0].Shown)
@@ -568,38 +593,64 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 		optionTags(looks[1].Links[0].Options))
 	assert.Equal(t, footerLangOption{Value: "pt-BR", Lang: "pt-BR", Text: "Português (Brasil) (Portuguese (Brazil))"},
 		looks[1].Links[0].Options[10])
-	assert.Equal(t, "Label removed.", looks[1].Links[0].StatusText)
+	assert.Empty(t, looks[1].Links[0].StatusText, "second removal clears the status region before re-announcing")
 
-	// 2: removed en (first shown) on link 0
-	assert.Equal(t, "remove:0:fr", looks[2].Active)
-	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-en", Value: ""}}, looks[2].InputEvents)
-	assert.Equal(t, []string{"fr"}, looks[2].Links[0].Shown)
+	// 2: after the later task runs for the second removal (pt-BR)
+	assert.Equal(t, "Label removed.", looks[2].Links[0].StatusText, "later task restores the removal message")
 
-	// 3: removed fr (only remaining shown) on link 0 -> focus goes to link 0's picker
-	assert.Equal(t, "#footerLinks-0-addLanguage", looks[3].Active)
-	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-fr", Value: ""}}, looks[3].InputEvents)
-	assert.Empty(t, looks[3].Links[0].Shown)
-	assert.Equal(t, []string{"", "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
-		optionTags(looks[3].Links[0].Options))
+	// 3: removed en (first shown) on link 0
+	assert.Equal(t, "remove:0:fr", looks[3].Active)
+	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-en", Value: ""}}, looks[3].InputEvents)
+	assert.Equal(t, []string{"fr"}, looks[3].Links[0].Shown)
 	assert.Equal(t, "Label removed.", looks[3].Links[0].StatusText)
 
-	// 4: removed ja on link 1 (which started with all 14 rows shown and picker hidden)
-	assert.Equal(t, "remove:1:ko", looks[4].Active)
-	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-1-labels-ja", Value: ""}}, looks[4].InputEvents)
-	assert.False(t, looks[4].Links[1].PickerHidden, "picker comes back when a row is removed from a full link")
+	// 4: removed fr (only remaining shown) on link 0 -> focus goes to link 0's picker
+	assert.Equal(t, "#footerLinks-0-addLanguage", looks[4].Active)
+	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-fr", Value: ""}}, looks[4].InputEvents)
+	assert.Empty(t, looks[4].Links[0].Shown)
+	assert.Equal(t, []string{"", "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+		optionTags(looks[4].Links[0].Options))
+	assert.Equal(t, "Label removed.", looks[4].Links[0].StatusText)
+
+	// 5: removed ja on link 1 (which started with all 14 rows shown and picker hidden)
+	assert.Equal(t, "remove:1:ko", looks[5].Active)
+	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-1-labels-ja", Value: ""}}, looks[5].InputEvents)
+	assert.False(t, looks[5].Links[1].PickerHidden, "picker comes back when a row is removed from a full link")
 	assert.Equal(t, []footerLangOption{
 		{Value: "", Lang: "", Text: "Choose a language"},
 		{Value: "ja", Lang: "ja", Text: "日本語 (Japanese)"},
-	}, looks[4].Links[1].Options)
-	assert.Equal(t, "Label removed.", looks[4].Links[1].StatusText)
+	}, looks[5].Links[1].Options)
+	assert.Equal(t, "Label removed.", looks[5].Links[1].StatusText)
 
-	// 5: removed ar on link 1 -> ar sits before ja in built-in order
-	assert.Equal(t, "remove:1:de", looks[5].Active)
+	// 6: removed ar on link 1 -> ar sits before ja in built-in order
+	assert.Equal(t, "remove:1:de", looks[6].Active)
 	assert.Equal(t, []footerLangOption{
 		{Value: "", Lang: "", Text: "Choose a language"},
 		{Value: "ar", Lang: "ar", Text: "العربية (Arabic)"},
 		{Value: "ja", Lang: "ja", Text: "日本語 (Japanese)"},
-	}, looks[5].Links[1].Options)
+	}, looks[6].Links[1].Options)
+	assert.Equal(t, "Label removed.", looks[6].Links[1].StatusText)
+}
+
+// Adding a language before a prior removal's queued announcement task runs cancels that task so Add
+// still announces nothing, and does not affect another link's pending announcement.
+func TestBrandFooterLanguagesJS_AddCancelsPendingRemovalAnnouncement(t *testing.T) {
+	looks := runBrandFooterLanguages(t, footerLangPage{
+		Links: []footerLinkInit{
+			{Values: map[string]string{"en": "Privacy"}},
+			{Values: map[string]string{"de": "Datenschutz"}},
+		},
+	},
+		// Remove on both links, then immediately Add on link 0 before queued tasks run.
+		flRemove(0, "en"),
+		flRemove(1, "de"),
+		flChoose(0, "en"), flAdd(0),
+		flFlushTasks(), flLook(),
+	)
+	require.Len(t, looks, 1)
+
+	assert.Empty(t, looks[0].Links[0].StatusText, "Add cancels link 0's pending removal announcement")
+	assert.Equal(t, "Label removed.", looks[0].Links[1].StatusText, "link 1's pending announcement still runs")
 }
 
 // A refused row that is empty is on view and not on offer in the picker; Remove on a refused row
@@ -616,11 +667,11 @@ func TestBrandFooterLanguagesJS_RemoveOnRefusedRowClearsRefusalAndKeepsHint(t *t
 		// Initial state (and after pageshow): empty refused row de stays on view and absent from picker.
 		flPageshow(false), flLook(),
 		// Remove empty refused row de on link 0.
-		flClearEvents(), flRemove(0, "de"), flLook(),
+		flClearEvents(), flRemove(0, "de"), flFlushTasks(), flLook(),
 		// Re-add de on link 0: clean row with shared hint only.
 		flChoose(0, "de"), flAdd(0), flLook(),
 		// Remove filled refused row pt-BR on link 1.
-		flClearEvents(), flRemove(1, "pt-BR"), flLook(),
+		flClearEvents(), flRemove(1, "pt-BR"), flFlushTasks(), flLook(),
 		// Re-add pt-BR on link 1: clean row.
 		flChoose(1, "pt-BR"), flAdd(1), flLook(),
 	)
@@ -744,7 +795,7 @@ func TestBrandFooterLanguagesJS_WritesNoTextOfItsOwn(t *testing.T) {
 	},
 		flAdd(0), flLook(),
 		flChoose(0, "de"), flAdd(0),
-		flRemove(0, "en"), flLook(),
+		flRemove(0, "en"), flFlushTasks(), flLook(),
 	)
 	require.Len(t, looks, 2)
 

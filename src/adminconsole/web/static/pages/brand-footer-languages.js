@@ -47,6 +47,28 @@
       return;
     }
 
+    let statusTimer = 0;
+
+    function clearStatus() {
+      clearTimeout(statusTimer);
+      statusTimer = 0;
+      statusEl.textContent = "";
+    }
+
+    // announceRemoved clears the status region first and writes the removal message in a later
+    // task so consecutive removals each change the live region's text instead of repeating it.
+    function announceRemoved() {
+      const message = statusEl.dataset.removed || "";
+      clearStatus();
+      if (!message) {
+        return;
+      }
+      statusTimer = setTimeout(function () {
+        statusTimer = 0;
+        statusEl.textContent = message;
+      }, 0);
+    }
+
     function clearPickerRefusal() {
       errorEl.hidden = true;
       select.removeAttribute("aria-invalid");
@@ -119,7 +141,7 @@
       clearPickerRefusal();
       row.hidden = false;
       syncPicker(false);
-      statusEl.textContent = "";
+      clearStatus();
       const input = row.querySelector("input");
       if (input) {
         input.focus();
@@ -148,7 +170,7 @@
       } else {
         select.focus();
       }
-      statusEl.textContent = statusEl.dataset.removed || "";
+      announceRemoved();
     }
 
     function restoreRows() {
