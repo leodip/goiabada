@@ -764,8 +764,9 @@ func rmTargets(args []string) []string {
 }
 
 // assertSharedAndOwnedRmCalls verifies that recorded rm calls perform non-recursive removal of
-// every seeded shared DB/sidecar file and separate recursive removal of testsParent, both before
-// the tier and on exit, without touching /tmp/goiabada*.
+// every seeded shared DB/sidecar file and separate recursive removal of the children inside
+// testsParent (retaining testsParent and its ownership marker), both before the tier and on exit,
+// without touching /tmp/goiabada*.
 func assertSharedAndOwnedRmCalls(t *testing.T, rmCalls [][]string, seeded []string, testsParent string) {
 	t.Helper()
 	var nonRecursiveShared [][]string
@@ -789,10 +790,15 @@ func assertSharedAndOwnedRmCalls(t *testing.T, rmCalls [][]string, seeded []stri
 		}
 		assert.NotContainsf(t, targets, testsParent, "shared rm call %d must not include %s", i, testsParent)
 	}
-	require.Len(t, recursiveOwned, 2, "runner-owned %s must be removed recursively before the tier and on exit: %v", testsParent, rmCalls)
+	leftoverChild := filepath.Join(testsParent, "leftover-test-dir")
+	markerPath := filepath.Join(testsParent, sqliteTestTmpMarker)
+	require.Len(t, recursiveOwned, 2, "children of runner-owned %s must be removed recursively before the tier and on exit: %v", testsParent, rmCalls)
 	for i, call := range recursiveOwned {
 		assert.Truef(t, rmCallHasFlag(call, 'f'), "recursive rm call %d must pass -f: %v", i, call)
-		assert.Equal(t, []string{testsParent}, rmTargets(call), "recursive rm call %d must target only %s", i, testsParent)
+		targets := rmTargets(call)
+		assert.Equal(t, []string{leftoverChild}, targets, "recursive rm call %d must target only children inside %s", i, testsParent)
+		assert.NotContains(t, targets, testsParent, "recursive rm call %d must retain %s", i, testsParent)
+		assert.NotContains(t, targets, markerPath, "recursive rm call %d must retain ownership marker", i)
 	}
 }
 
@@ -906,7 +912,7 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 		for i, call := range rmCalls {
 			assert.Falsef(t, rmCallHasFlag(call, 'r'), "fallback cleanup must not remove directories recursively: %v", call)
 			targets := rmTargets(call)
-			require.NotEmpty(t, targets, "rm call %d must target /tmp/goiabada*.db*: %v", i, call)
+			require.NotEmpty(t, targets, "rm call %d must target /tmp/goiabada_{data,integration}.db* sidecars: %v", i, call)
 			for _, arg := range targets {
 				assert.Truef(t, strings.HasPrefix(arg, "/tmp/goiabada"),
 					"rm call %d fallback target must be under /tmp/goiabada, got %q", i, arg)
@@ -1181,8 +1187,12 @@ func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
 		status2, stderr2 := runScriptAnyExit(t, authserverDir(t), env2, "", "--type", "data", "--db", "sqlite", "--no-build")
 		assert.Equal(t, 0, status2, stderr2)
 		assert.Contains(t, toolsRun(t, markers2), "go")
-		_, err = os.Stat(testsParent)
-		assert.True(t, os.IsNotExist(err), "exit cleanup must remove runner-owned %s", testsParent)
+		_, err = os.Stat(leftoverDB)
+		assert.True(t, os.IsNotExist(err), "stale leftover database must be removed")
+		entries, err := os.ReadDir(testsParent)
+		require.NoError(t, err, "marked %s should be retained after emptying its children", testsParent)
+		require.Len(t, entries, 1, "only the ownership marker should remain in %s", testsParent)
+		assert.Equal(t, sqliteTestTmpMarker, entries[0].Name())
 	})
 }
 
@@ -1235,8 +1245,10 @@ func TestRunTests_SQLiteCleanupReclaimsRootOwnedPrivateDir(t *testing.T) {
 	assert.Contains(t, toolsRun(t, markers), "go")
 	_, err = os.Stat(rootPrivateDir)
 	assert.True(t, os.IsNotExist(err), "root-owned private directory must be reclaimed")
-	_, err = os.Stat(testsParent)
-	assert.True(t, os.IsNotExist(err), "tests parent must be removed on exit")
+	entries, err := os.ReadDir(testsParent)
+	require.NoError(t, err, "marked %s should be retained after emptying its children", testsParent)
+	require.Len(t, entries, 1, "only the ownership marker should remain in %s", testsParent)
+	assert.Equal(t, sqliteTestTmpMarker, entries[0].Name())
 }
 
 // TestRunTests_SQLiteCleanupFailureFailsTheRun: startup and exit cleanup failures both propagate
@@ -1282,5 +1294,335 @@ func TestRunTests_SQLiteCleanupFailureFailsTheRun(t *testing.T) {
 		assert.Equal(t, 1, status, "exit cleanup failure must make an otherwise passing run exit non-zero")
 		assert.Contains(t, toolsRun(t, markers), "go")
 		assert.Contains(t, stderr, "simulated exit failure")
+	})
+}
+
+// TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles: shared SQLite cleanup, including
+// its privileged sudo retry, only touches the two known test databases (goiabada_data.db and
+// goiabada_integration.db) and their SQLite sidecars (-wal, -shm, -journal). Similarly named
+// unrelated files and directories in the fallback directory survive and never reach sudo.
+func TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles(t *testing.T) {
+	allowedNames := func(dir string) []string {
+		return []string{
+			filepath.Join(dir, "goiabada_data.db"),
+			filepath.Join(dir, "goiabada_data.db-wal"),
+			filepath.Join(dir, "goiabada_data.db-shm"),
+			filepath.Join(dir, "goiabada_data.db-journal"),
+			filepath.Join(dir, "goiabada_integration.db"),
+			filepath.Join(dir, "goiabada_integration.db-wal"),
+			filepath.Join(dir, "goiabada_integration.db-shm"),
+			filepath.Join(dir, "goiabada_integration.db-journal"),
+		}
+	}
+
+	t.Run("unrelated files and directory survive and tier starts without sudo", func(t *testing.T) {
+		markers := t.TempDir()
+		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
+		fallbackDir := t.TempDir()
+
+		owned := allowedNames(fallbackDir)
+		for _, p := range owned {
+			require.NoError(t, os.WriteFile(p, []byte("owned"), 0o600))
+		}
+		unrelatedDB := filepath.Join(fallbackDir, "goiabada_other.db")
+		require.NoError(t, os.WriteFile(unrelatedDB, []byte("keep other db"), 0o600))
+		unrelatedBak := filepath.Join(fallbackDir, "goiabada_data.db.bak")
+		require.NoError(t, os.WriteFile(unrelatedBak, []byte("keep backup"), 0o600))
+		unrelatedDir := filepath.Join(fallbackDir, "goiabada_notes.db.backup")
+		unrelatedNote := filepath.Join(unrelatedDir, "note.txt")
+		require.NoError(t, os.MkdirAll(unrelatedDir, 0o700))
+		require.NoError(t, os.WriteFile(unrelatedNote, []byte("keep note"), 0o600))
+
+		bin := stubBin(t, markers)
+		require.NoError(t, os.Remove(filepath.Join(bin, "rm")))
+		writeStub(t, bin, "sudo", "#!/bin/sh\n"+
+			"{\n"+
+			"  printf '%s\\n' '---CALL---'\n"+
+			"  for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done\n"+
+			"} >> \""+markers+"/sudo-calls\"\n"+
+			"exit 1\n")
+		writeStub(t, bin, "tee", "#!/bin/sh\ncat >/dev/null\n")
+		writeStub(t, bin, "go", "#!/bin/sh\ntouch \""+markers+"/go\"\nexit 0\n")
+
+		env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...),
+			"TEST_SQLITE_TMPFS_DIR="+absentDir,
+			"TEST_SQLITE_FALLBACK_DIR="+fallbackDir,
+		)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 0, status, stderr)
+		assert.Contains(t, toolsRun(t, markers), "go")
+		assert.Empty(t, parseRecordedCalls(t, filepath.Join(markers, "sudo-calls")), "sudo must not be invoked for unrelated entries")
+		for _, p := range owned {
+			_, err := os.Stat(p)
+			assert.Truef(t, os.IsNotExist(err), "owned shared file %s must be removed", p)
+		}
+		gotOther, err := os.ReadFile(unrelatedDB)
+		require.NoError(t, err, "unrelated database must survive")
+		assert.Equal(t, "keep other db", string(gotOther))
+		gotBak, err := os.ReadFile(unrelatedBak)
+		require.NoError(t, err, "unrelated backup file must survive")
+		assert.Equal(t, "keep backup", string(gotBak))
+		gotNote, err := os.ReadFile(unrelatedNote)
+		require.NoError(t, err, "unrelated directory must survive")
+		assert.Equal(t, "keep note", string(gotNote))
+	})
+
+	t.Run("privileged retry never passes unrelated entries to sudo", func(t *testing.T) {
+		markers := t.TempDir()
+		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
+		fallbackDir := t.TempDir()
+
+		ownedDB := filepath.Join(fallbackDir, "goiabada_data.db")
+		ownedWal := filepath.Join(fallbackDir, "goiabada_data.db-wal")
+		require.NoError(t, os.WriteFile(ownedDB, []byte("owned"), 0o600))
+		require.NoError(t, os.WriteFile(ownedWal, []byte("owned-wal"), 0o600))
+		unrelatedDB := filepath.Join(fallbackDir, "goiabada_other.db")
+		require.NoError(t, os.WriteFile(unrelatedDB, []byte("keep other db"), 0o600))
+		unrelatedBak := filepath.Join(fallbackDir, "goiabada_data.db.bak")
+		require.NoError(t, os.WriteFile(unrelatedBak, []byte("keep backup"), 0o600))
+		unrelatedDir := filepath.Join(fallbackDir, "goiabada_notes.db.backup")
+		unrelatedNote := filepath.Join(unrelatedDir, "note.txt")
+		require.NoError(t, os.MkdirAll(unrelatedDir, 0o700))
+		require.NoError(t, os.WriteFile(unrelatedNote, []byte("keep note"), 0o600))
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "id", "#!/bin/sh\necho 1000\n")
+		writeStub(t, bin, "rm", "#!/bin/sh\necho 'rm: simulated permission denied' >&2\nexit 1\n")
+		writeStub(t, bin, "sudo", "#!/bin/sh\n"+
+			"{\n"+
+			"  printf '%s\\n' '---CALL---'\n"+
+			"  for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done\n"+
+			"} >> \""+markers+"/sudo-calls\"\n"+
+			"shift 2\n"+
+			"exec /bin/rm \"$@\"\n")
+		writeStub(t, bin, "tee", "#!/bin/sh\ncat >/dev/null\n")
+		writeStub(t, bin, "go", "#!/bin/sh\ntouch \""+markers+"/go\"\nexit 0\n")
+
+		env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...),
+			"TEST_SQLITE_TMPFS_DIR="+absentDir,
+			"TEST_SQLITE_FALLBACK_DIR="+fallbackDir,
+		)
+		status, stderr := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 0, status, stderr)
+		assert.Contains(t, toolsRun(t, markers), "go")
+
+		sudoCalls := parseRecordedCalls(t, filepath.Join(markers, "sudo-calls"))
+		require.Len(t, sudoCalls, 2, "privileged retry should run before the tier and on exit: %v", sudoCalls)
+		allowed := allowedNames(fallbackDir)
+		for i, call := range sudoCalls {
+			require.GreaterOrEqual(t, len(call), 3, "sudo call %d unexpected args: %v", i, call)
+			assert.Equal(t, []string{"-n", "rm"}, call[:2])
+			targets := rmTargets(call[2:])
+			require.NotEmpty(t, targets)
+			for _, target := range targets {
+				assert.Containsf(t, allowed, target, "sudo call %d must only target known shared files, got %q", i, target)
+			}
+		}
+
+		_, err := os.Stat(ownedDB)
+		assert.True(t, os.IsNotExist(err), "owned DB must be removed by privileged retry")
+		_, err = os.Stat(ownedWal)
+		assert.True(t, os.IsNotExist(err), "owned WAL must be removed by privileged retry")
+		gotOther, err := os.ReadFile(unrelatedDB)
+		require.NoError(t, err, "unrelated database must survive privileged retry")
+		assert.Equal(t, "keep other db", string(gotOther))
+		gotBak, err := os.ReadFile(unrelatedBak)
+		require.NoError(t, err, "unrelated backup must survive privileged retry")
+		assert.Equal(t, "keep backup", string(gotBak))
+		gotNote, err := os.ReadFile(unrelatedNote)
+		require.NoError(t, err, "unrelated directory must survive privileged retry")
+		assert.Equal(t, "keep note", string(gotNote))
+	})
+}
+
+// TestRunTests_SQLiteCleanupRecoversAfterPartialRemoval: when cleanup of the runner-owned
+// per-test directory is interrupted partway (in either the plain or privileged removal branch),
+// the ownership marker remains valid so a subsequent retry reclaims the leftover databases while
+// unowned directories are still refused.
+func TestRunTests_SQLiteCleanupRecoversAfterPartialRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		privileged bool
+	}{
+		{"plain removal interrupted partway", false},
+		{"privileged removal interrupted partway", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			memDir := t.TempDir()
+			testsParent := filepath.Join(memDir, "tests")
+			markerPath := filepath.Join(testsParent, sqliteTestTmpMarker)
+			dirA := filepath.Join(testsParent, "TestPartialA")
+			dirB := filepath.Join(testsParent, "TestPartialB")
+			dbA := filepath.Join(dirA, "a.db")
+			dbB := filepath.Join(dirB, "b.db")
+			require.NoError(t, os.MkdirAll(dirA, 0o700))
+			require.NoError(t, os.MkdirAll(dirB, 0o700))
+			require.NoError(t, os.WriteFile(markerPath, nil, 0o666))
+			require.NoError(t, os.WriteFile(dbA, []byte("a"), 0o600))
+			require.NoError(t, os.WriteFile(dbB, []byte("b"), 0o600))
+
+			// Run 1: partial cleanup fails partway.
+			markers1 := t.TempDir()
+			// Partial-removal helper script: records recursive calls, unlinks the ownership marker
+			// if asked to delete testsParent itself, otherwise removes only dirA (leaving dirB/b.db
+			// stranded even when the EXIT trap retries during the failing run), and exits 1.
+			partialRmBody := "#!/bin/sh\n" +
+				"is_recursive=false\n" +
+				"after_dd=false\n" +
+				"targets_tests_parent=false\n" +
+				"for arg in \"$@\"; do\n" +
+				"  if [ \"$after_dd\" = false ]; then\n" +
+				"    if [ \"$arg\" = \"--\" ]; then after_dd=true; continue; fi\n" +
+				"    case \"$arg\" in\n" +
+				"      -*r*) is_recursive=true; continue ;;\n" +
+				"      -*) continue ;;\n" +
+				"    esac\n" +
+				"  fi\n" +
+				"  if [ \"$arg\" = \"" + testsParent + "\" ]; then targets_tests_parent=true; fi\n" +
+				"done\n" +
+				"if [ \"$is_recursive\" = false ]; then\n" +
+				"  exec /bin/rm \"$@\"\n" +
+				"fi\n" +
+				"{\n" +
+				"  printf '%s\\n' '---CALL---'\n" +
+				"  for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done\n" +
+				"} >> \"" + markers1 + "/recursive-rm-calls\"\n" +
+				"if [ \"$targets_tests_parent\" = true ]; then\n" +
+				"  /bin/rm -f -- \"" + markerPath + "\"\n" +
+				"else\n" +
+				"  /bin/rm -rf -- \"" + dirA + "\"\n" +
+				"fi\n" +
+				"echo 'rm: simulated partial failure' >&2\n" +
+				"exit 1\n"
+
+			bin1 := stubBin(t, markers1)
+			writeStub(t, bin1, "mkdir", recordingMkdirStub(markers1, memDir))
+			if tc.privileged {
+				require.NoError(t, os.Remove(filepath.Join(bin1, "rm")))
+				writeStub(t, bin1, "id", "#!/bin/sh\necho 1000\n")
+				writeStub(t, bin1, "find", "#!/bin/sh\necho '"+dirA+"'\n")
+				writeStub(t, bin1, "sudo", "#!/bin/sh\nshift 2\n"+strings.TrimPrefix(partialRmBody, "#!/bin/sh\n"))
+			} else {
+				writeStub(t, bin1, "rm", partialRmBody)
+				writeStub(t, bin1, "sudo", "#!/bin/sh\nexit 1\n")
+			}
+
+			env1 := withEnv(scriptEnv(bin1, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+			status1, _ := runScriptAnyExit(t, authserverDir(t), env1, "", "--type", "data", "--db", "sqlite", "--no-build")
+			assert.Equal(t, 1, status1, "partial cleanup must fail run 1")
+			assert.Empty(t, toolsRun(t, markers1), "go must not run after failed startup cleanup")
+			recursiveCalls := parseRecordedCalls(t, filepath.Join(markers1, "recursive-rm-calls"))
+			require.NotEmpty(t, recursiveCalls, "run 1 should have attempted recursive cleanup")
+			for i, call := range recursiveCalls {
+				targets := rmTargets(call)
+				assert.NotContainsf(t, targets, testsParent, "recursive call %d must never target %s itself", i, testsParent)
+				assert.NotContainsf(t, targets, markerPath, "recursive call %d must never target the ownership marker", i)
+			}
+			_, err := os.Stat(dirA)
+			assert.True(t, os.IsNotExist(err), "partial cleanup should have deleted the first child before failing")
+			_, err = os.Stat(dbB)
+			require.NoError(t, err, "partial cleanup should leave remaining database behind")
+			_, err = os.Stat(markerPath)
+			require.NoError(t, err, "ownership marker must remain valid across partial cleanup")
+
+			// Run 2: retry with real rm reclaims the remaining database and succeeds.
+			markers2 := t.TempDir()
+			bin2 := stubBin(t, markers2)
+			require.NoError(t, os.Remove(filepath.Join(bin2, "rm")))
+			writeStub(t, bin2, "mkdir", recordingMkdirStub(markers2, memDir))
+			writeStub(t, bin2, "tee", "#!/bin/sh\ncat >/dev/null\n")
+			writeStub(t, bin2, "go", "#!/bin/sh\n"+
+				"touch \""+markers2+"/go\"\n"+
+				"if [ -e \""+dbB+"\" ]; then echo 'remaining db survived retry' >&2; exit 1; fi\n"+
+				"exit 0\n")
+
+			env2 := withEnv(scriptEnv(bin2, t.TempDir(), stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+			status2, stderr2 := runScriptAnyExit(t, authserverDir(t), env2, "", "--type", "data", "--db", "sqlite", "--no-build")
+			assert.Equal(t, 0, status2, "retry after partial cleanup must succeed: %s", stderr2)
+			assert.Contains(t, toolsRun(t, markers2), "go")
+			_, err = os.Stat(dbB)
+			assert.True(t, os.IsNotExist(err), "retry must reclaim remaining database")
+			entries, err := os.ReadDir(testsParent)
+			require.NoError(t, err, "marked tests parent should be retained")
+			require.Len(t, entries, 1, "only the ownership marker should remain in %s", testsParent)
+			assert.Equal(t, sqliteTestTmpMarker, entries[0].Name())
+		})
+	}
+}
+
+// TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory: preparing the per-test temporary
+// parent allocates a unique staging directory via mktemp -d and never removes a pre-existing
+// staging path on collision or allocation failure.
+func TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory(t *testing.T) {
+	t.Run("pre-existing PID-named staging directory with sentinel survives", func(t *testing.T) {
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		memDir := t.TempDir()
+
+		bin := stubBin(t, markers)
+		require.NoError(t, os.Remove(filepath.Join(bin, "rm")))
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+		writeStub(t, bin, "tee", "#!/bin/sh\ncat >/dev/null\n")
+		writeStub(t, bin, "go", "#!/bin/sh\ntouch \""+markers+"/go\"\nexit 0\n")
+
+		env := withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		scriptPath := filepath.Join(authserverDir(t), "run-tests.sh")
+		preExistingPathFile := filepath.Join(markers, "preexisting-path")
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		// Create $memDir/tests.init.$$ with a sentinel before exec'ing run-tests.sh under the
+		// exact same PID so a PID-named staging path collides with it.
+		cmd := exec.CommandContext(ctx, "bash", "-c",
+			`p="$1/tests.init.$$"; /bin/mkdir -p "$p" && printf 'keep-me' > "$p/sentinel" && printf '%s' "$p" > "$3"; exec bash "$2" --type data --db sqlite --no-build`,
+			"_", memDir, scriptPath, preExistingPathFile)
+		cmd.Dir = authserverDir(t)
+		cmd.Env = env
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		require.NoError(t, ctx.Err())
+		assert.NoErrorf(t, err, "run-tests.sh must allocate a unique staging dir without colliding: %s", stderr.String())
+		assert.Contains(t, toolsRun(t, markers), "go")
+
+		preExistingBytes, readErr := os.ReadFile(preExistingPathFile)
+		require.NoError(t, readErr)
+		gotSentinel, sentinelErr := os.ReadFile(filepath.Join(string(preExistingBytes), "sentinel"))
+		require.NoError(t, sentinelErr, "pre-existing colliding staging directory sentinel must survive")
+		assert.Equal(t, "keep-me", string(gotSentinel))
+	})
+
+	t.Run("failed mktemp allocation returns without deleting pre-existing path", func(t *testing.T) {
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		memDir := t.TempDir()
+		preExisting := filepath.Join(memDir, "tests.init.preexisting")
+		sentinel := filepath.Join(preExisting, "sentinel")
+		require.NoError(t, os.MkdirAll(preExisting, 0o700))
+		require.NoError(t, os.WriteFile(sentinel, []byte("do not delete"), 0o600))
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "rm", "#!/bin/sh\n"+
+			"{\n"+
+			"  printf '%s\\n' '---CALL---'\n"+
+			"  for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done\n"+
+			"} >> \""+markers+"/rm-calls\"\n"+
+			"exec /bin/rm \"$@\"\n")
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+		writeStub(t, bin, "mktemp", "#!/bin/sh\nprintf '%s\\n' \""+preExisting+"\"\nexit 1\n")
+
+		env := withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_SQLITE_TMPFS_DIR="+memDir)
+		status, _ := runScriptAnyExit(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build")
+
+		assert.Equal(t, 1, status, "failed staging allocation must fail before go test")
+		assert.Empty(t, toolsRun(t, markers), "go must not run when staging allocation fails")
+		got, err := os.ReadFile(sentinel)
+		require.NoError(t, err, "pre-existing sentinel must survive failed allocation")
+		assert.Equal(t, "do not delete", string(got))
+		for i, call := range parseRecordedCalls(t, filepath.Join(markers, "rm-calls")) {
+			assert.NotContainsf(t, rmTargets(call), preExisting, "rm call %d must not target uncreated staging path: %v", i, call)
+		}
 	})
 }

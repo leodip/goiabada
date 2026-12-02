@@ -178,8 +178,9 @@ docker exec -u vscode -w /workspaces/goiabada/src/authserver \
 
 One data or integration run per container at a time. Those tiers kill whatever listens on
 19090, 19091 and 19190 in their own container and remove their SQLite test files
-(`/sqlite-tmp/goiabada*.db*` and `/sqlite-tmp/tests` when `/sqlite-tmp` exists, or
-`/tmp/goiabada*.db*` otherwise), before they start and again on exit, so a second one started
+(`goiabada_data.db`, `goiabada_integration.db`, and their SQLite sidecars under `/sqlite-tmp`,
+plus the contents of `/sqlite-tmp/tests`, when `/sqlite-tmp` exists; or the same shared files
+under `/tmp` otherwise), before they start and again on exit, so a second one started
 beside the first is refused, naming it. The lint, module and setup tiers do neither and can run
 beside one with `--no-build`, since a build replaces the binary the integration tier starts its
 server from. Separate stacks are unaffected.

@@ -128,8 +128,9 @@ wait_for_databases() {
 # `serve`: the auth server and the admin console built from this worktree, for an agent
 # to look at in a browser. They listen on 19290 and 19291 with a SQLite database of their
 # own, apart from everything a test run uses: run-tests.sh kills whatever listens on
-# 19090, 19091 and 19190 and removes its SQLite test files (/sqlite-tmp/goiabada*.db* and
-# /sqlite-tmp/tests when /sqlite-tmp exists, or /tmp/goiabada*.db* otherwise). The host reaches them on the
+# 19090, 19091 and 19190 and removes its SQLite test files (goiabada_data.db, goiabada_integration.db,
+# and their SQLite sidecars under /sqlite-tmp, plus the contents of /sqlite-tmp/tests, when
+# /sqlite-tmp exists; or the same shared files under /tmp otherwise). The host reaches them on the
 # loopback ports Docker picked for this stack (docker-compose.worktree.yml), and each
 # base URL names that address, since the pages redirect to it and the cookies are set
 # for it; the admin console reaches the auth server inside the container. The database
