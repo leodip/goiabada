@@ -1642,8 +1642,12 @@ func TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory(t *testing.T
 // TestRunTests_IntegrationStartupDoesNotPrintCredentials: integration startup keeps its progress
 // messages and reaches readiness without printing stack credentials or GH_TOKEN to stdout or
 // stderr. Runs against MySQL with a stubbed reset so GOIABADA_DB_PASSWORD is populated with a
-// nonempty credential value when the server starts.
+// nonempty credential value when the server starts. Builds an explicit, minimal subprocess
+// environment instead of inheriting os.Environ so a failing diagnostic never exposes unrelated
+// caller or CI credentials.
 func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
+	t.Setenv("GOIABADA_TEST_UNRELATED_CREDENTIAL", "synthetic-unrelated-caller-credential-marker")
+
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	workDir := t.TempDir()
@@ -1653,9 +1657,11 @@ func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
 	serverPidFile := filepath.Join(markers, "server.pid")
 	serverReadyFile := filepath.Join(markers, "server.ready")
 	serverDBPasswordFile := filepath.Join(markers, "server.db-password")
+	serverUnrelatedFile := filepath.Join(markers, "server.unrelated")
 	writeStub(t, serverDir, "goiabada-authserver", "#!/bin/sh\n"+
 		"printf '%s' \"$$\" > \""+serverPidFile+"\"\n"+
 		"printf '%s' \"$GOIABADA_DB_PASSWORD\" > \""+serverDBPasswordFile+"\"\n"+
+		"printf '%s' \"$GOIABADA_TEST_UNRELATED_CREDENTIAL\" > \""+serverUnrelatedFile+"\"\n"+
 		"touch \""+serverReadyFile+"\"\n"+
 		"while [ ! -e \""+markers+"/go\" ]; do /bin/sleep 0.02; done\n"+
 		"exit 0\n")
@@ -1677,21 +1683,27 @@ func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
 		"fi\n"+
 		"exit 0\n")
 
-	credentialMarkers := map[string]string{
-		"GH_TOKEN":                    "synthetic-gh-token-marker-1",
-		"GOIABADA_AES_ENCRYPTION_KEY": "synthetic-aes-key-marker-2",
-		"GOIABADA_DB_PASSWORD":        "synthetic-inherited-db-password-marker-3",
-		"MYSQL_ROOT_PASSWORD":         "synthetic-mysql-root-password-marker-4",
-		"POSTGRES_PASSWORD":           "synthetic-postgres-password-marker-5",
-		"MSSQL_SA_PASSWORD":           "synthetic-mssql-sa-password-marker-6",
+	const mysqlRootPasswordMarker = "synthetic-mysql-root-password-marker-4"
+	credentialMarkers := []struct {
+		name  string
+		value string
+	}{
+		{name: "GH_TOKEN", value: "synthetic-gh-token-marker-1"},
+		{name: "GOIABADA_AES_ENCRYPTION_KEY", value: "synthetic-aes-key-marker-2"},
+		{name: "GOIABADA_DB_PASSWORD", value: "synthetic-inherited-db-password-marker-3"},
+		{name: "MYSQL_ROOT_PASSWORD", value: mysqlRootPasswordMarker},
+		{name: "POSTGRES_PASSWORD", value: "synthetic-postgres-password-marker-5"},
+		{name: "MSSQL_SA_PASSWORD", value: "synthetic-mssql-sa-password-marker-6"},
 	}
-	overrides := []string{
+	env := []string{
+		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"TEST_STACK_LOCK_DIR=" + lockDir,
+		"TEST_SQLITE_TMPFS_DIR=" + filepath.Join(lockDir, "absent-sqlite-tmp"),
 		"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
 	}
-	for name, val := range credentialMarkers {
-		overrides = append(overrides, name+"="+val)
+	for _, marker := range credentialMarkers {
+		env = append(env, marker.name+"="+marker.value)
 	}
-	env := withEnv(scriptEnv(bin, lockDir), overrides...)
 
 	status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "mysql", "--no-build")
 
@@ -1702,15 +1714,20 @@ func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
 
 	serverDBPassword, err := os.ReadFile(serverDBPasswordFile)
 	require.NoError(t, err, "stub auth server should have started and recorded GOIABADA_DB_PASSWORD")
-	assert.Equal(t, credentialMarkers["MYSQL_ROOT_PASSWORD"], string(serverDBPassword),
+	assert.Equal(t, mysqlRootPasswordMarker, string(serverDBPassword),
 		"integration auth server must start with a nonempty effective GOIABADA_DB_PASSWORD")
+
+	serverUnrelated, err := os.ReadFile(serverUnrelatedFile)
+	require.NoError(t, err, "stub auth server should have recorded GOIABADA_TEST_UNRELATED_CREDENTIAL")
+	assert.Empty(t, string(serverUnrelated),
+		"subprocess must not inherit unrelated caller environment variables")
 
 	assert.Contains(t, stdout, "Started server with PID:")
 	assert.Contains(t, stdout, "Waiting for the server to start...")
 	assert.Contains(t, stdout, "Server is up and running")
 
-	for name, marker := range credentialMarkers {
-		assert.NotContainsf(t, stdout, marker, "stdout must not leak %s", name)
-		assert.NotContainsf(t, stderr, marker, "stderr must not leak %s", name)
+	for _, marker := range credentialMarkers {
+		assert.NotContainsf(t, stdout, marker.value, "stdout must not leak %s", marker.name)
+		assert.NotContainsf(t, stderr, marker.value, "stderr must not leak %s", marker.name)
 	}
 }
