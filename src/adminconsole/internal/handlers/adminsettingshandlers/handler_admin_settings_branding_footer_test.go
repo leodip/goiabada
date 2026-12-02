@@ -120,9 +120,9 @@ func TestHandleBrandNewGet_StartsWithNoFooter(t *testing.T) {
 
 // The links are sent in the rows' order with empty rows skipped: an empty first row, a row whose
 // language labels are blank but for one, and a row with a label and no URL, which is sent for the
-// admin API to refuse at its URL. A row is empty only when all of its eight fields are; blank language
-// labels are left out. The contact is sent as typed, the phone number with its separators, which the
-// auth server strips.
+// admin API to refuse at its URL. A row is empty only when its fallback label, URL and all language
+// labels are blank; blank language labels are left out. The contact is sent as typed, the phone
+// number with its separators, which the auth server strips.
 func TestHandleBrandNewPost_SendsTheRowsInOrderSkippingEmptyOnes(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)

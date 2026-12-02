@@ -670,9 +670,10 @@ func TestBrandFooterLanguagesJS_RemoveOnRefusedRowClearsRefusalAndKeepsHint(t *t
 }
 
 // On pageshow (as after the browser's Back), each hidden language row whose input the browser
-// restored a non-blank (trimmed) value into is shown again and leaves the picker; a blank trimmed
-// value stays hidden and in the picker; a row already on view (even if empty) stays on view; and
-// restoring the last hidden row hides the picker and clears any picker refusal.
+// restored a non-blank value into (by Go's strings.TrimSpace / Unicode White_Space rule, where
+// U+0085 is blank and U+FEFF is not) is shown again and leaves the picker; a blank value stays
+// hidden and in the picker; a row already on view (even if empty) stays on view; and restoring the
+// last hidden row hides the picker and clears any picker refusal.
 func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) {
 	thirteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
@@ -691,9 +692,11 @@ func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) 
 		flAdd(1),
 		// Simulate browser restoring form values on Back (no input event).
 		flRestore(0, "de", "Datenschutz"),
+		flRestore(0, "es", "\ufeff"), // U+FEFF is not Unicode White_Space, so Go strings.TrimSpace keeps it
 		flRestore(0, "pt-BR", "  Privacidade  "),
 		flRestore(0, "ja", "   \t\n  "),
-		flSetSelect(0, "de"), // browser also restored the select to a language now being shown
+		flRestore(0, "ko", "\u0085"), // U+0085 (NEXT LINE) is Unicode White_Space, so Go strings.TrimSpace drops it
+		flSetSelect(0, "de"),         // browser also restored the select to a language now being shown
 		flRestore(1, "zh-Hans", "隐私"),
 		flLook(), // before pageshow: restored rows still hidden
 		flPageshow(false),
@@ -707,12 +710,14 @@ func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) 
 	assert.False(t, looks[0].Links[1].ErrorHidden)
 
 	// After pageshow:
-	assert.Equal(t, []string{"en", "de", "fr", "pt-BR"}, looks[1].Links[0].Shown,
-		"non-blank restored de and pt-BR are shown, empty added fr stays shown, whitespace ja stays hidden")
-	assert.Equal(t, []string{"", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"en", "de", "es", "fr", "pt-BR"}, looks[1].Links[0].Shown,
+		"non-blank restored de, es (U+FEFF) and pt-BR are shown, empty added fr stays shown, whitespace ja and ko (U+0085) stay hidden")
+	assert.Equal(t, []string{"", "ar", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
 		optionTags(looks[1].Links[0].Options))
 	assert.Empty(t, looks[1].Links[0].SelectValue, "select resets when its previously selected language left the picker")
+	assert.False(t, looks[1].Links[0].Rows["es"].Hidden, "U+FEFF is non-blank under Go strings.TrimSpace")
 	assert.True(t, looks[1].Links[0].Rows["ja"].Hidden)
+	assert.True(t, looks[1].Links[0].Rows["ko"].Hidden, "U+0085 is blank under Go strings.TrimSpace")
 
 	// Link 1 had its last hidden row restored: picker hides and its refusal is cleared.
 	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},

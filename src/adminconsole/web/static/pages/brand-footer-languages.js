@@ -16,6 +16,10 @@
 // picker. Every word and language name shown comes from the template.
 
 (function () {
+  // Matches any character outside Unicode's White_Space property, matching Go's strings.TrimSpace
+  // (where U+0085 is blank and U+FEFF is not, unlike JavaScript's String.prototype.trim).
+  const nonWhiteSpace = /\P{White_Space}/u;
+
   // describedBy adds token to, or takes it from, a field's aria-describedby.
   function describedBy(field, token, on) {
     const tokens = (field.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (t) {
@@ -154,7 +158,7 @@
           continue;
         }
         const input = row.querySelector("input");
-        if (input && input.value.trim() !== "") {
+        if (input && nonWhiteSpace.test(input.value)) {
           row.hidden = false;
           changed = true;
         }

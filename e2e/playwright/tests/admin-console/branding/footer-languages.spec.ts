@@ -306,26 +306,74 @@ test("after leaving the page and coming Back, each language a label was restored
   await page.waitForLoadState("load");
 
   // Each engine restores form values on Back its own way, or not at all: every language the browser
-  // restored a non-blank label into must be shown again and absent from the picker.
+  // restored a non-blank label into (by Unicode White_Space, matching Go's strings.TrimSpace) must
+  // be shown again and absent from the picker.
   const restored = await footerLanguagesGroup(page, 0).evaluate((group) =>
     Array.from(group.querySelectorAll<HTMLElement>("[data-footer-language]"))
-      .filter((row) => row.querySelector<HTMLInputElement>("input")!.value.trim() !== "")
+      .filter((row) => /\P{White_Space}/u.test(row.querySelector<HTMLInputElement>("input")!.value))
       .map((row) => row.dataset.footerLanguage!),
   );
   test.info().annotations.push({ type: "restored footer languages", description: JSON.stringify(restored) });
-  expect([[], ["de", "pt-BR"]], "the engine restored either both typed labels or none").toContainEqual(restored);
+  expect([[], ["de"], ["pt-BR"], ["de", "pt-BR"]], "the engine restored a subset of the typed labels").toContainEqual(restored);
   await expect.poll(() => shownFooterLanguages(page, 0), "every restored language's row is shown").toEqual(restored);
-  if (restored.length === 2) {
-    await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
-    await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
-    await expect(page.locator("#footerLinks-0-labels-de")).toHaveValue("Datenschutz");
-    await expect(page.locator("#footerLinks-0-labels-pt-BR")).toHaveValue("Privacidade");
-    expect(await availableFooterLanguages(page, 0), "restored languages have left the picker").toEqual([
-      "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
-    ]);
-  } else {
-    expect(await availableFooterLanguages(page, 0), "with nothing restored, every language is on offer").toEqual([
-      "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
-    ]);
+  const expectedValues: Record<string, string> = { de: "Datenschutz", "pt-BR": "Privacidade" };
+  for (const tag of restored) {
+    await expect(footerLanguageRow(page, 0, tag)).toBeVisible();
+    await expect(page.locator(`#footerLinks-0-labels-${tag}`)).toHaveValue(expectedValues[tag]);
   }
+  const expectedAvailableByRestored: Record<string, string[]> = {
+    "": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"],
+    de: ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"],
+    "pt-BR": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"],
+    "de,pt-BR": ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"],
+  };
+  expect(
+    await availableFooterLanguages(page, 0),
+    "restored languages have left the picker while the rest stay in built-in order",
+  ).toEqual(expectedAvailableByRestored[restored.join(",")]);
+});
+
+test("when the browser restores a hidden language input on Back, the script shows only that row and removes it from the picker", async ({
+  page,
+}) => {
+  // The shipped form marks its inputs autocomplete="off", so engines often restore nothing on Back.
+  // Enable autocomplete for German alone in this test's HTML response so every engine restores its
+  // typed label into the server-hidden input on Back while Portuguese stays unrestored.
+  await page.route(newBrandUrl, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const html = await response.text();
+    const updated = html.replace(
+      /(<input\b[^>]*\bid="footerLinks-0-labels-de"[^>]*\bautocomplete=")off(")/,
+      "$1on$2",
+    );
+    expect(updated, 'Link 1\'s German input carries autocomplete="off" in the shipped page').not.toBe(html);
+    await route.fulfill({ response, body: updated });
+  });
+
+  await page.goto(newBrandUrl);
+  await addFooterLanguage(page, 0, "de");
+  await page.locator("#footerLinks-0-labels-de").fill("Datenschutz");
+  await addFooterLanguage(page, 0, "pt-BR");
+  await page.locator("#footerLinks-0-labels-pt-BR").fill("Privacidade");
+  expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
+
+  await page.locator(".page-eyebrow").getByRole("link", { name: "Branding", exact: true }).click();
+  await expect(page).toHaveURL(brandingUrl);
+  await page.goBack();
+  await expect(page).toHaveURL(newBrandUrl);
+  await page.waitForLoadState("load");
+
+  await expect(page.locator("#footerLinks-0-labels-de")).toHaveValue("Datenschutz");
+  await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
+  await expect.poll(() => shownFooterLanguages(page, 0), "only German is shown after Back").toEqual(["de"]);
+  expect(
+    await availableFooterLanguages(page, 0),
+    "German has left the picker while the rest stay in built-in order",
+  ).toEqual([
+    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+  ]);
 });
