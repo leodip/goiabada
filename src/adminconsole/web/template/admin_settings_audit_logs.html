@@ -11,16 +11,18 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about, the retention whenever it is any, which is
-     marked invalid, described by the notice and focused. */}}
+{{/* errorField names the field a refusal is about, the retention whenever it is any: drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #audit-logs-error at the
+     top. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="audit-logs-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -48,8 +50,9 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="auditLogRetentionDays">{{ T $.ctx "adminconsole.admin_settings.audit_logs.field.retention_days" }}</label>
-        <input class="control" id="auditLogRetentionDays" type="text" inputmode="numeric" name="auditLogRetentionDays" value="{{ .settings.AuditLogRetentionDays }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "auditLogRetentionDays" }}audit-logs-error {{ end }}{{ end }}retentionDaysHint"
+        <input class="control" id="auditLogRetentionDays" type="text" inputmode="numeric" name="auditLogRetentionDays" value="{{ .settings.AuditLogRetentionDays }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "auditLogRetentionDays" }}auditLogRetentionDays-error {{ end }}{{ end }}retentionDaysHint"
           {{- if .error }}{{ if eq .errorField "auditLogRetentionDays" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "auditLogRetentionDays" }}<p class="field-error" id="auditLogRetentionDays-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="retentionDaysHint">{{ T $.ctx "adminconsole.admin_settings.audit_logs.retention_days_tooltip" }}</p>
       </div>
     </div>

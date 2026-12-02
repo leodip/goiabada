@@ -5,16 +5,18 @@
 {{define "page"}}
 {{ template "user_header" (args "address" .user.ID .user.Email .page .query $.ctx) }}
 
-{{/* errorField names the field the API refused, which is marked invalid, described by the notice
-     and focused. */}}
+{{/* errorField names the field the API refused: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #address-error at the
+     top. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="address-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -25,37 +27,43 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="addressLine1">{{ T $.ctx "adminconsole.admin_users.address.field.address_line1" }}</label>
-        <input class="control" id="addressLine1" type="text" name="addressLine1" value="{{ .address.AddressLine1 }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLine1" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="addressLine1" type="text" name="addressLine1" value="{{ .address.AddressLine1 }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLine1" }} aria-invalid="true" aria-describedby="addressLine1-error" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "addressLine1" }}<p class="field-error" id="addressLine1-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="addressLine2">{{ T $.ctx "adminconsole.admin_users.address.field.address_line2" }}</label>
-        <input class="control" id="addressLine2" type="text" name="addressLine2" value="{{ .address.AddressLine2 }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLine2" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="addressLine2" type="text" name="addressLine2" value="{{ .address.AddressLine2 }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLine2" }} aria-invalid="true" aria-describedby="addressLine2-error" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "addressLine2" }}<p class="field-error" id="addressLine2-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="addressLocality">{{ T $.ctx "adminconsole.admin_users.address.field.locality" }}</label>
-        <input class="control" id="addressLocality" type="text" name="addressLocality" value="{{ .address.AddressLocality }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLocality" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="addressLocality" type="text" name="addressLocality" value="{{ .address.AddressLocality }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressLocality" }} aria-invalid="true" aria-describedby="addressLocality-error" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "addressLocality" }}<p class="field-error" id="addressLocality-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="addressRegion">{{ T $.ctx "adminconsole.admin_users.address.field.region" }}</label>
-        <input class="control" id="addressRegion" type="text" name="addressRegion" value="{{ .address.AddressRegion }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressRegion" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="addressRegion" type="text" name="addressRegion" value="{{ .address.AddressRegion }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressRegion" }} aria-invalid="true" aria-describedby="addressRegion-error" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "addressRegion" }}<p class="field-error" id="addressRegion-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="addressPostalCode">{{ T $.ctx "adminconsole.admin_users.address.field.postal_code" }}</label>
-        <input class="control" id="addressPostalCode" type="text" name="addressPostalCode" value="{{ .address.AddressPostalCode }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressPostalCode" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="addressPostalCode" type="text" name="addressPostalCode" value="{{ .address.AddressPostalCode }}" autocomplete="off"{{ if .error }}{{ if eq .errorField "addressPostalCode" }} aria-invalid="true" aria-describedby="addressPostalCode-error" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "addressPostalCode" }}<p class="field-error" id="addressPostalCode-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="addressCountry">{{ T $.ctx "adminconsole.admin_users.address.field.country" }}</label>
-        <select class="control" id="addressCountry" name="addressCountry" data-searchable{{ if .error }}{{ if eq .errorField "addressCountry" }} aria-invalid="true" aria-describedby="address-error" autofocus{{ end }}{{ end }}>
+        <select class="control" id="addressCountry" name="addressCountry" data-searchable{{ if .error }}{{ if eq .errorField "addressCountry" }} aria-invalid="true" aria-describedby="addressCountry-error" autofocus{{ end }}{{ end }}>
           <option value=""{{ if eq .address.AddressCountry "" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_users.address.country_blank" }}</option>
           {{ range .countries }}
           <option value="{{ .Alpha2 }}"{{ if eq $.address.AddressCountry .Alpha2 }} selected{{ end }}>{{ .Emoji }} {{ RefCountry $.ctx .Alpha2 .Name }}</option>
           {{ end }}
         </select>
+        {{ if .error }}{{ if eq .errorField "addressCountry" }}<p class="field-error" id="addressCountry-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
     </div>
   </div>

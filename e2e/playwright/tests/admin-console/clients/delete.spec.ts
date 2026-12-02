@@ -1,4 +1,4 @@
-import { clientIdFromList, clientRow, clientUrl, detail, expectRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
+import { clientIdFromList, clientRow, clientUrl, detail, expectFieldRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { clientCredentialsToken } from "../../../lib/oauth";
@@ -24,7 +24,7 @@ test("deleting needs the identifier typed: a wrong one is refused, the right one
   await page.getByLabel("To confirm, type the client identifier").fill(`${client.identifier}-wrong`);
   await page.getByRole("button", { name: "Delete client", exact: true }).click();
   await expect(page).toHaveURL(clientUrl(client.id, "delete"));
-  await expectRefusal(page, "delete-error", "clientIdentifier", "That isn't this client's identifier. Type it as shown above.");
+  await expectFieldRefusal(page, "clientIdentifier", "That isn't this client's identifier. Type it as shown above.");
   await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(clientRow(page, client.identifier)).toHaveCount(1);
 
@@ -52,7 +52,7 @@ test("deleting with the identifier left empty is refused on the page, which stil
   await expect(page.locator('input[name="clientIdentifier"]')).toHaveValue("");
   await page.getByRole("button", { name: "Delete client", exact: true }).click();
   await expect(page).toHaveURL(clientUrl(client.id, "delete"));
-  await expectRefusal(page, "delete-error", "clientIdentifier", "Client identifier is required.");
+  await expectFieldRefusal(page, "clientIdentifier", "Client identifier is required.");
   // Drawn as the first draw is, the permissions the page warns about included.
   await expect(detail(page, "Permissions")).toContainText("authserver:manage-account");
   await page.goto(`${env.adminUrl}/admin/clients`);

@@ -1,4 +1,4 @@
-import { deleteResource, expectRefusal, idFromListLink, resourceUrl, rowWithCell, submitNewResource } from "../../../lib/admin-console";
+import { deleteResource, expectFieldRefusal, idFromListLink, resourceUrl, rowWithCell, submitNewResource } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -42,7 +42,7 @@ test("a resource is created with its description, trimmed, and listed", async ({
 });
 
 const tooShort = "The identifier must be at least 3 characters long.";
-const badFormat = "Invalid identifier format.";
+const badFormat = /^Invalid identifier format\./;
 for (const { identifier, message } of [
   { identifier: "", message: "Resource identifier is required" },
   { identifier: "ab", message: tooShort },
@@ -55,7 +55,7 @@ for (const { identifier, message } of [
   test(`the identifier ${JSON.stringify(identifier)} is refused, and the form keeps what was typed`, async ({ page }) => {
     await submitNewResource(page, identifier, "kept");
     await expect(page).toHaveURL(`${list}/new`);
-    await expectRefusal(page, "resource-error", "resourceIdentifier", message);
+    await expectFieldRefusal(page, "resourceIdentifier", message);
     await expect(page.locator("#resourceIdentifier")).toHaveValue(identifier);
     await expect(page.locator('input[name="description"]')).toHaveValue("kept");
   });
@@ -65,7 +65,7 @@ test("an identifier already in use is refused", async ({ page, resources }) => {
   const existing = await resources.create();
   await submitNewResource(page, existing.identifier);
   await expect(page).toHaveURL(`${list}/new`);
-  await expectRefusal(page, "resource-error", "resourceIdentifier", "The resource identifier is already in use");
+  await expectFieldRefusal(page, "resourceIdentifier", "The resource identifier is already in use");
   await page.goto(list);
   await expect(rowWithCell(page, existing.identifier)).toHaveCount(1);
 });
@@ -78,7 +78,7 @@ for (const { description, message } of [
     const identifier = uniqueIdentifier("r");
     await submitNewResource(page, identifier, description);
     await expect(page).toHaveURL(`${list}/new`);
-    await expectRefusal(page, "resource-error", "description", message);
+    await expectFieldRefusal(page, "description", message);
     await page.goto(list);
     await expect(rowWithCell(page, identifier)).toHaveCount(0);
   });

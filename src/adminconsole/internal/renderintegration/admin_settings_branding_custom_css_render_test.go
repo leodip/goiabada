@@ -14,8 +14,8 @@ import (
 
 // The brand editor's Custom CSS field (#816), drawn through the real renderer: the last section of the
 // form, a textarea holding the CSS exactly as stored, labelled by its heading and described by what it
-// reaches and by the sentence saying the preview does not draw it (decision 8); a refusal marked at
-// it, described by the notice and focused.
+// reaches and by the sentence saying the preview does not draw it (decision 8); its help stays above
+// the textarea, and a refusal is drawn directly under the textarea and named first (#845).
 
 // renderCustomCSSForm draws a stored brand's form holding css, in locale, refused at errorField when
 // it names one, and answers the form.
@@ -28,6 +28,7 @@ func renderCustomCSSForm(t *testing.T, locale, css, errorField string) string {
 			Corners: "rounded", Font: "system-ui", BackgroundFit: "cover", CustomCSS: css},
 		"brandThemes":     renderThemes,
 		"appearanceTheme": renderThemes[1],
+		"palette":         adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
 		"footerLanguages": renderFooterLanguages,
 	}
 	if errorField != "" {
@@ -82,20 +83,27 @@ func TestRender_AdminSettingsBrandingFormDrawsAnEmptyCustomCSSField(t *testing.T
 	assert.True(t, strings.HasSuffix(customCSSTextarea(t, renderCustomCSSForm(t, "en", "", "")), `aria-describedby="customCssHint customCssPreviewNote">`+"\n</textarea>"))
 }
 
-// A refusal of the CSS is marked at the field, which the notice naming the line describes first, and
-// which takes the focus; nothing else is marked.
+// A refusal of the CSS is drawn directly under the textarea, while its help stays above it; the
+// textarea names the message first and takes the focus, the server's sentence appears once, and no
+// top notice is drawn.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedCustomCSS(t *testing.T) {
+	const refusal = "Line 2 of the custom CSS has an @import. Custom CSS cannot load another stylesheet."
 	form := renderCustomCSSForm(t, "en", ".a {}\n@import \"x.css\";\n", "customCss")
 
-	assert.True(t, strings.HasPrefix(customCSSTextarea(t, form),
-		`<textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="brand-error customCssHint customCssPreviewNote" aria-invalid="true" autofocus>`+"\n.a {}\n@import &#34;x.css&#34;;\n</textarea>"))
-	assert.Equal(t, 1, strings.Count(form, `aria-invalid="true"`))
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.Equal(t,
+		`<textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="customCss-error customCssHint customCssPreviewNote" aria-invalid="true" autofocus>`+"\n.a {}\n@import &#34;x.css&#34;;\n</textarea>",
+		customCSSTextarea(t, form))
+	assert.Regexp(t, `id="customCssHint"[\s\S]*?id="customCssPreviewNote"[\s\S]*?<textarea [^>]*id="customCss"[\s\S]*?</textarea>\s*<p class="field-error" id="customCss-error">`+regexp.QuoteMeta(refusal)+`</p>`, form)
+	assert.Equal(t, 1, strings.Count(form, refusal))
 	assert.Equal(t, 1, strings.Count(form, "autofocus"))
 
 	// A refusal about another field leaves the CSS field as without one.
 	other := renderCustomCSSForm(t, "en", ".a {}\n", "supportPhone")
 	assert.Contains(t, customCSSTextarea(t, other), `aria-describedby="customCssHint customCssPreviewNote">`)
 	assert.NotContains(t, customCSSTextarea(t, other), "aria-invalid")
+	assert.NotContains(t, other, `id="customCss-error"`)
 }
 
 // The field's heading, hint and sentence are in each built-in language.

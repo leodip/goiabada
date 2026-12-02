@@ -238,25 +238,46 @@ func TestRender_AdminSettingsGeneralAsksBeforeChangingTheIssuer(t *testing.T) {
 	assert.Contains(t, out, `id="confirmSave_modalDialog"`)
 }
 
-// A refusal marks the field it is about, names the notice in the field's description and gives it
-// the focus; the other field is left alone.
+// A refusal about a field draws its message directly under that field before its help, names it
+// first in the field's description, marks the field invalid and focuses it, with no top notice; a
+// refusal naming no field keeps #general-error at the top and marks nothing (#845).
 func TestRender_AdminSettingsGeneralMarksTheRefusedField(t *testing.T) {
-	out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
-		"settings":       adminsettingshandlers.SettingsGeneral{Issuer: "goiabada", PasswordPolicy: "low"},
-		"storedSettings": adminsettingshandlers.SettingsGeneral{Issuer: "https://auth.example", PasswordPolicy: "low"},
-		"error":          "Invalid issuer.",
-		"errorField":     "issuer",
-	}, "en", true)
+	for _, tc := range []struct {
+		field string
+		hint  string
+	}{
+		{"appName", "appNameHint"},
+		{"issuer", "issuerHint"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+				"settings":       adminsettingshandlers.SettingsGeneral{AppName: "App", Issuer: "goiabada", PasswordPolicy: "low"},
+				"storedSettings": adminsettingshandlers.SettingsGeneral{Issuer: "https://auth.example", PasswordPolicy: "low"},
+				"error":          "Refused & <bad>.",
+				"errorField":     tc.field,
+			}, "en", true)
 
-	issuer := regexp.MustCompile(`<input class="control" id="issuer"[^>]*>`).FindString(out)
-	appName := regexp.MustCompile(`<input class="control" id="appName"[^>]*>`).FindString(out)
-	require.NotEmpty(t, issuer)
-	require.NotEmpty(t, appName)
-	assert.Contains(t, issuer, `aria-describedby="general-error issuerHint"`)
-	assert.Contains(t, issuer, ` aria-invalid="true" autofocus`)
-	assert.NotContains(t, appName, "aria-invalid")
-	assert.NotContains(t, appName, "autofocus")
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="general-error">`)
+			assert.NotContains(t, out, `id="general-error"`)
+			assert.NotContains(t, out, `notice-danger`)
+			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.field+`-error `+tc.hint+`" aria-invalid="true" autofocus[^>]*>\s*<p class="field-error" id="`+tc.field+`-error">Refused &amp; &lt;bad&gt;\.</p>\s*<p class="field-hint" id="`+tc.hint+`"`, out)
+			assert.Equal(t, 1, strings.Count(out, "Refused &amp; &lt;bad&gt;."))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`))
+		})
+	}
+
+	t.Run("no field", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings":       adminsettingshandlers.SettingsGeneral{AppName: "App", Issuer: "https://auth.example", PasswordPolicy: "low"},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{Issuer: "https://auth.example", PasswordPolicy: "low"},
+			"error":          "Too many requests.",
+			"errorField":     "",
+		}, "en", true)
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="general-error">`)
+		assert.Contains(t, out, `<p>Too many requests.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }
 
 // The same page in Brazilian Portuguese, the locale every other page in this package renders in: the
@@ -299,14 +320,16 @@ func TestRender_AdminSettingsGeneralShowsAccountDeletionAfterRegistration(t *tes
 		assert.Less(t, section, strings.Index(out, box))
 		assert.Less(t, strings.Index(out, box), flows)
 		assert.Contains(t, box, `name="accountDeletionEnabled"`)
+		assert.Contains(t, box, `aria-labelledby="accountDeletionLabel"`)
 		assert.Contains(t, box, `aria-describedby="accountDeletionHint"`)
 		assert.Equal(t, stored, strings.Contains(box, " checked"), "stored %v", stored)
-		assert.Contains(t, text, `<span class="choice-label">Let users delete their own account</span>`)
+		assert.Contains(t, text, `<span class="choice-label" id="accountDeletionLabel">Let users delete their own account</span>`)
 		assert.Contains(t, text, `<span class="field-hint" id="accountDeletionHint">Users delete their account from their account pages, with their password and, when two-factor authentication is on, a code. You can delete any user either way.</span>`)
 	}
 }
 
-// A refusal of the setting marks its checkbox and names the notice in its description.
+// A refusal of the setting draws its message before its help, marks its checkbox invalid, names the
+// message first in its description and focuses it, with no top notice (#845).
 func TestRender_AdminSettingsGeneralMarksARefusedAccountDeletion(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
 		"settings":   adminsettingshandlers.SettingsGeneral{PasswordPolicy: "low"},
@@ -314,10 +337,14 @@ func TestRender_AdminSettingsGeneralMarksARefusedAccountDeletion(t *testing.T) {
 		"errorField": "accountDeletionEnabled",
 	}, "en", true)
 
+	assert.NotContains(t, out, `id="general-error"`)
+	assert.NotContains(t, out, `notice-danger`)
 	box := accountDeletionBoxRe.FindString(out)
 	require.NotEmpty(t, box)
-	assert.Contains(t, box, `aria-describedby="general-error accountDeletionHint"`)
+	assert.Contains(t, box, `aria-labelledby="accountDeletionLabel"`)
+	assert.Contains(t, box, `aria-describedby="accountDeletionEnabled-error accountDeletionHint"`)
 	assert.Contains(t, box, ` aria-invalid="true" autofocus`)
+	assert.Regexp(t, `<span class="choice-label" id="accountDeletionLabel">[^<]*</span>\s*<span class="field-error" id="accountDeletionEnabled-error">Choose whether to let users delete their own account\.</span>\s*<span class="field-hint" id="accountDeletionHint">`, out)
 }
 
 // The section in Brazilian Portuguese, from that catalog, with no raw key leaking.
@@ -328,6 +355,6 @@ func TestRender_AdminSettingsGeneralAccountDeletionInPtBR(t *testing.T) {
 	text := html.UnescapeString(out)
 
 	assert.Contains(t, text, `<h2 class="panel-title">Exclusão de conta</h2>`)
-	assert.Contains(t, text, `<span class="choice-label">Permitir que os usuários excluam a própria conta</span>`)
+	assert.Contains(t, text, `<span class="choice-label" id="accountDeletionLabel">Permitir que os usuários excluam a própria conta</span>`)
 	assert.NotContains(t, out, "adminconsole.admin_settings.general.")
 }

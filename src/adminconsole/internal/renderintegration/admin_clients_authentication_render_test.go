@@ -12,23 +12,44 @@ import (
 )
 
 // A refused secret, such as the empty one a client made confidential is saved with when no secret
-// was generated, marks the secret field, described by the notice, and focuses it, as every other
-// refused field is (#617).
+// was generated, draws its field-error directly under the secret's input row before its help,
+// names it first in aria-describedby, marks the field invalid and focuses it, with no top notice;
+// a refusal naming no field keeps #authentication-error at the top and marks nothing invalid (#845).
 func TestRender_AdminClientAuthentication_ARefusedSecretFocusesItsField(t *testing.T) {
 	client := adminclienthandlers.ClientAuthentication{ClientID: 7, ClientIdentifier: "portal"}
 
-	out := renderMenuPage(t, "/admin_clients_authentication.html", map[string]interface{}{
-		"client":       client,
-		"storedClient": client,
-		"error":        "The client secret is required.",
-		"errorField":   "clientSecret",
+	t.Run("clientSecret refused", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_clients_authentication.html", map[string]interface{}{
+			"client":       client,
+			"storedClient": client,
+			"error":        "The client secret is required.",
+			"errorField":   "clientSecret",
+		})
+
+		assert.NotContains(t, out, `id="authentication-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		secret := regexp.MustCompile(`<input [^>]*id="clientSecret"[^>]*>`).FindString(out)
+		require.NotEmpty(t, secret, "the secret field renders")
+		assert.Contains(t, secret, `aria-describedby="clientSecret-error clientSecretHint"`)
+		assert.Contains(t, secret, ` aria-invalid="true"`)
+		assert.True(t, hasAttr(secret, "autofocus"), "the refused secret takes the focus: %s", secret)
+		assert.Regexp(t, `id="copySecretBtn"[^>]*>.*?</button>\s*</div>\s*<p class="field-error" id="clientSecret-error">The client secret is required\.</p>\s*<p class="field-hint" id="clientSecretHint">`, out)
 	})
 
-	secret := regexp.MustCompile(`<input [^>]*id="clientSecret"[^>]*>`).FindString(out)
-	require.NotEmpty(t, secret, "the secret field renders")
-	assert.Contains(t, secret, `aria-describedby="authentication-error clientSecretHint"`)
-	assert.Contains(t, secret, ` aria-invalid="true"`)
-	assert.True(t, hasAttr(secret, "autofocus"), "the refused secret takes the focus: %s", secret)
+	t.Run("no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_clients_authentication.html", map[string]interface{}{
+			"client":       client,
+			"storedClient": client,
+			"error":        "Choose the client type: public or confidential.",
+			"errorField":   "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="authentication-error">`)
+		assert.Contains(t, out, `<p>Choose the client type: public or confidential.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.NotContains(t, out, `autofocus`)
+	})
 }
 
 // The sentences the tab says for a client held to one method, written out here rather than read

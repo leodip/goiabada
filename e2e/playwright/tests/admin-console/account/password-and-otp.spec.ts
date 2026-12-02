@@ -1,6 +1,6 @@
 // The user's own password and authenticator, and what each changes at sign-in.
 import type { Page } from "@playwright/test";
-import { expectPasswordRules, expectRefusal, userUrl } from "../../../lib/admin-console";
+import { expectFieldRefusal, expectPasswordRules, expectRefusal, userUrl } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { signInToConsole, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -38,16 +38,20 @@ test("the user changes their password: the current one must be right, and the ne
   await expectPasswordRules(own.page, "newPassword");
 
   await submit(user.password, "a-new-passphrase", "a-different-one");
-  await expectRefusal(own.page, "password-error", "newPasswordConfirmation", "The passwords don't match.", { focused: false });
+  await expectFieldRefusal(own.page, "newPasswordConfirmation", "The passwords don't match.");
+  await expect(own.page.locator("#currentPassword")).toHaveValue("");
+  await expect(own.page.locator("#newPassword")).toHaveValue("");
+  await expect(own.page.locator("#newPasswordConfirmation")).toHaveValue("");
   await submit("", "a-new-passphrase", "a-new-passphrase");
-  await expectRefusal(own.page, "password-error", "currentPassword", "Current password is required.");
+  await expectFieldRefusal(own.page, "currentPassword", "Current password is required.");
   await submit("not-the-password", "a-new-passphrase", "a-new-passphrase");
-  await expectRefusal(own.page, "password-error", "currentPassword", wrongPassword);
+  await expectFieldRefusal(own.page, "currentPassword", wrongPassword);
   await submit(user.password, "abc", "abc");
-  await expectRefusal(own.page, "password-error", "newPassword", "Use at least 15 characters for the password.", { focused: false });
-  // The refused field names the notice and still the rule.
+  await expectFieldRefusal(own.page, "newPassword", "Use at least 15 characters for the password.");
+  // The refused field names its message and still the rule.
   await expectPasswordRules(own.page, "newPassword");
   await expect(own.page.locator("#newPassword")).toHaveAccessibleDescription(/^Use at least 15 characters for the password\. At least 15 characters\./);
+  await expect(own.page.locator("#currentPassword")).toHaveValue("");
   await submit(user.password, "a-new-passphrase", "a-new-passphrase");
   await expect(own.page.getByText("Password changed.")).toBeVisible();
   await own.context.close();
@@ -164,15 +168,19 @@ test("the user enrols an authenticator, is asked for its code at sign-in, and tu
   // A missing or wrong code is refused, and so is a wrong password, which is checked first.
   await own.page.locator("#password").fill(user.password);
   await enable.click();
-  await expectRefusal(own.page, "otp-error", "otp", noCode, { focused: false });
+  await expectFieldRefusal(own.page, "otp", noCode);
+  await expect(own.page.locator("#otp-error")).toHaveClass(/\bfield-error\b/);
+  await expect(own.page.locator("#password")).toHaveValue("");
   await own.page.locator("#password").fill(user.password);
   await own.page.locator("#otp").fill("000000");
   await enable.click();
-  await expectRefusal(own.page, "otp-error", "otp", wrongCode, { focused: false });
+  await expectFieldRefusal(own.page, "otp", wrongCode);
+  await expect(own.page.locator("#password")).toHaveValue("");
   await own.page.locator("#password").fill("not-the-password");
   await own.page.locator("#otp").fill("000000");
   await enable.click();
-  await expectRefusal(own.page, "otp-error", "password", wrongPassword);
+  await expectFieldRefusal(own.page, "password", wrongPassword);
+  await expect(own.page.locator("#password")).toHaveValue("");
 
   // Each refusal drew the same enrolment again, so the key already scanned is the one that works.
   await expect(own.page.locator("#otp-secret")).toHaveText(scanned);
@@ -308,9 +316,8 @@ test("a code from the next 30 seconds is refused with the clock message, on the 
   await own.page.locator("#password").fill(user.password);
   await own.page.locator("#otp").fill(await nextStepTotp(secret));
   await own.page.getByRole("button", { name: "Turn on two-factor authentication" }).click();
-  // The page puts the cursor in the password field after any refusal, so only the message and the
-  // field it marks are asserted.
-  await expectRefusal(own.page, "otp-error", "otp", clockAhead, { focused: false });
+  await expectFieldRefusal(own.page, "otp", clockAhead);
+  await expect(own.page.locator("#password")).toHaveValue("");
   await expect(own.page.getByText("Two-factor authentication is off.")).toBeVisible();
   // The same key, drawn again, and the code it shows now turns it on.
   expect(await turnOn(own.page, user.password)).toBe(secret);
@@ -351,11 +358,14 @@ test("too many wrong current passwords are refused on the form, and on the OTP p
   // switch says: this throwaway user spends nothing an address or another test counts.
   for (let attempt = 1; attempt <= 5; attempt++) {
     await submitWrong();
-    await expect(own.page.locator("#password-error")).toContainText(wrongPassword);
+    await expectFieldRefusal(own.page, "currentPassword", wrongPassword);
   }
   // The sixth is refused before the password is compared, and drawn on the form, not the error page.
   await submitWrong();
+  await expect(own.page.locator("#password-error")).toHaveClass(/\bnotice-danger\b/);
   await expect(own.page.locator("#password-error")).toContainText(tooManyAttempts);
+  await expect(currentPassword).toBeFocused();
+  await expect(currentPassword).not.toHaveAttribute("aria-invalid", "true");
   await expect(own.page.getByText(wrongPassword)).toHaveCount(0);
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/change-password`);
   await expect(own.page.getByRole("heading", { name: "Something went wrong" })).toHaveCount(0);
@@ -369,7 +379,11 @@ test("too many wrong current passwords are refused on the form, and on the OTP p
   await own.page.locator("#password").fill(user.password);
   await own.page.locator("#otp").fill("000000");
   await own.page.getByRole("button", { name: "Turn on two-factor authentication" }).click();
+  await expect(own.page.locator("#otp-error")).toHaveCount(1);
+  await expect(own.page.locator("#otp-error")).toHaveClass(/\bnotice-danger\b/);
   await expect(own.page.locator("#otp-error")).toContainText(tooManyAttempts);
+  await expect(own.page.locator("#password")).toBeFocused();
+  await expect(own.page.locator("#password")).not.toHaveAttribute("aria-invalid", "true");
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/otp`);
   await expect(own.page.getByRole("heading", { name: "Something went wrong" })).toHaveCount(0);
   await expect(own.page.getByText("Two-factor authentication is off.")).toBeVisible();
@@ -395,7 +409,7 @@ test("the eleventh credential change in an hour is refused, the password and two
 
   // The first is a wrong password, which counts like the others.
   await change("not-the-password", "a-new-passphrase");
-  await expect(own.page.locator("#password-error")).toContainText(wrongPassword);
+  await expectFieldRefusal(own.page, "currentPassword", wrongPassword);
   // The second to the ninth change it, back and forth between two new ones.
   const passwords = [user.password, "first-new-passphrase", "second-new-passphrase"];
   let current = 0;
@@ -411,7 +425,9 @@ test("the eleventh credential change in an hour is refused, the password and two
 
   // The eleventh is refused before the password is compared, though it's right, and drawn on the form.
   await change(passwords[current], "third-new-passphrase");
+  await expect(own.page.locator("#password-error")).toHaveClass(/\bnotice-danger\b/);
   await expect(own.page.locator("#password-error")).toContainText(tooManyAttempts);
+  await expect(own.page.locator("#currentPassword")).toBeFocused();
   await expect(own.page.getByText("Password changed.")).toHaveCount(0);
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/change-password`);
   await own.context.close();

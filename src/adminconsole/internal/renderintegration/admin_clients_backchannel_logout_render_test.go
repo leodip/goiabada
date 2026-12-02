@@ -289,25 +289,78 @@ func renderBackchannelLogout(t *testing.T, bind map[string]interface{}) string {
 	return renderMenuPageIn(t, "/admin_clients_backchannel_logout.html", full, "en", true)
 }
 
-// A refusal is drawn at the top of the form and marks the field it is about: invalid, described by
-// the notice, focused. The URI keeps what was typed (#784 decision 9).
+// A refusal about the URI is drawn directly under the input as a field-error, before its help
+// and any stored-URI caution, with no top notice; the URI is marked invalid, focused, keeps what
+// was typed and names the field-error first in aria-describedby. A refusal naming no field keeps
+// #backchannel-logout-error at the top and marks nothing invalid (#845).
 func TestRender_AdminClientBackchannelLogout_ARefusalMarksItsField(t *testing.T) {
-	client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app",
-		CanManageBackchannelLogout: true, BackchannelLogoutURI: "ftp://typed.example.com/bcl"}
+	t.Run("URI refused", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app",
+			CanManageBackchannelLogout: true, BackchannelLogoutURI: "ftp://typed.example.com/bcl"}
 
-	out := renderBackchannelLogout(t, map[string]interface{}{"client": client,
-		"error": "Back-channel logout URI must use https or http: ftp://typed.example.com/bcl", "errorField": "backchannelLogoutUri"})
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client,
+			"error": "Back-channel logout URI must use https or http: ftp://typed.example.com/bcl", "errorField": "backchannelLogoutUri"})
 
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
-	assert.Contains(t, out, `Back-channel logout URI must use https or http: ftp://typed.example.com/bcl`)
-	uri := uriInputRe.FindString(out)
-	require.NotEmpty(t, uri)
-	assert.Contains(t, uri, `aria-invalid="true"`)
-	assert.True(t, hasAttr(uri, "autofocus"), "the refused field takes the focus: %s", uri)
-	assert.Regexp(t, `aria-describedby="backchannel-logout-error [^"]*"`, uri, "the notice describes the field")
-	assert.Contains(t, uri, `value="ftp://typed.example.com/bcl"`)
-	checkbox := sessionRequiredRe.FindString(out)
-	assert.NotContains(t, checkbox, `aria-invalid`, "the refusal is not about the checkbox")
+		assert.NotContains(t, out, `id="backchannel-logout-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `aria-invalid="true"`)
+		assert.True(t, hasAttr(uri, "autofocus"), "the refused field takes the focus: %s", uri)
+		assert.Contains(t, uri, `aria-describedby="backchannelLogoutUri-error backchannelLogoutUriHint"`)
+		assert.Contains(t, uri, `value="ftp://typed.example.com/bcl"`)
+		assert.Regexp(t, `<input [^>]*id="backchannelLogoutUri"[^>]*>\s*<p class="field-error" id="backchannelLogoutUri-error">Back-channel logout URI must use https or http: ftp://typed\.example\.com/bcl</p>\s*<p class="field-hint" id="backchannelLogoutUriHint">`, out)
+		checkbox := sessionRequiredRe.FindString(out)
+		assert.NotContains(t, checkbox, `aria-invalid`, "the refusal is not about the checkbox")
+	})
+
+	t.Run("URI refused beside stored URI problems caution", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{
+			ClientID:                   7,
+			ClientIdentifier:           "a-web-app",
+			CanManageBackchannelLogout: true,
+			BackchannelLogoutURI:       "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{
+				{Rule: "invalid_syntax", Message: "Stored syntax problem."},
+			},
+		}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client,
+			"error": "Only an administrator holding authserver:manage can set or change it.", "errorField": "backchannelLogoutUri"})
+
+		assert.NotContains(t, out, `id="backchannel-logout-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `aria-describedby="backchannelLogoutUri-error backchannel-logout-uri-problems backchannelLogoutUriHint"`)
+		assert.Contains(t, uri, `aria-invalid="true"`)
+		assert.True(t, hasAttr(uri, "autofocus"))
+		assert.Regexp(t, `<input [^>]*id="backchannelLogoutUri"[^>]*>\s*<p class="field-error" id="backchannelLogoutUri-error">Only an administrator holding authserver:manage can set or change it\.</p>\s*<p class="field-hint" id="backchannelLogoutUriHint">.*?</p>\s*<div class="notice notice-caution mt-2" id="backchannel-logout-uri-problems">`, out)
+	})
+
+	t.Run("no field", func(t *testing.T) {
+		client := adminclienthandlers.ClientBackchannelLogout{
+			ClientID:                   7,
+			ClientIdentifier:           "a-web-app",
+			CanManageBackchannelLogout: true,
+			BackchannelLogoutURI:       "https://app.example.com/bcl[bad]",
+			BackchannelLogoutURIProblems: []api.URIProblemResponse{
+				{Rule: "invalid_syntax", Message: "Stored syntax problem."},
+			},
+		}
+
+		out := renderBackchannelLogout(t, map[string]interface{}{"client": client,
+			"error": "General refusal.", "errorField": ""})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
+		assert.Contains(t, out, `<p>General refusal.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		uri := uriInputRe.FindString(out)
+		require.NotEmpty(t, uri)
+		assert.Contains(t, uri, `aria-describedby="backchannel-logout-uri-problems backchannelLogoutUriHint"`)
+		assert.NotContains(t, uri, `aria-invalid`)
+		assert.False(t, hasAttr(uri, "autofocus"))
+	})
 }
 
 // An administrator without authserver:manage is told under the URI that only an administrator

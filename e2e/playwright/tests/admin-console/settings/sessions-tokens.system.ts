@@ -2,7 +2,7 @@
 // pages is Settings - Branding, in admin-console/branding/brands.system.ts.
 import { expect, test } from "../../../lib/fixtures";
 import { env } from "../../../lib/environment";
-import { clientUrl, expectRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
+import { clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
 import { openSignIn, signInThroughClient, submitPassword, testRedirectUri, type BrowserSignIn } from "../../../lib/browser-sign-in";
 import { clientCredentialsToken, userTokens } from "../../../lib/oauth";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
@@ -31,7 +31,23 @@ test("session timeouts are saved, and refused when out of range or inconsistent"
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "sessions-error", field, message);
+      await expectFieldRefusal(page, field, message);
+      if (values.userSessionMaxLifetimeInSeconds === "abc") {
+        // The readout stays silent about an invalid number on the refused field until edited, when
+        // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).
+        const maxLifetime = page.locator("#userSessionMaxLifetimeInSeconds");
+        const readout = page.locator('[data-duration-for="userSessionMaxLifetimeInSeconds"]');
+        await expect(readout).toHaveText("");
+        await maxLifetime.fill("ab");
+        await expect(readout).toHaveText("Enter a whole number of seconds.");
+        await expect(page.locator("#userSessionMaxLifetimeInSeconds-error")).toHaveCount(0);
+        await expect(maxLifetime).toHaveAttribute("aria-invalid", "true");
+        await maxLifetime.fill("3600");
+        await expect(readout).toHaveText("1 hour");
+        await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
+      } else if (values.userSessionIdleTimeoutInSeconds === "90000") {
+        await expect(page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]')).toHaveText("1 day, 1 hour");
+      }
     }
 
     await page.goto(`${env.adminUrl}${sessionsPath}`);
@@ -119,6 +135,7 @@ test("a duration is read out in words under its field as it is typed", async ({ 
   ]) {
     await idleTimeout.fill(value);
     await expect(readout).toHaveText(words);
+    await expect(idleTimeout).not.toHaveAttribute("aria-invalid");
   }
 });
 
@@ -157,7 +174,7 @@ test("the session cap is refused out of range, and past it a sign-in ends the us
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, { maxUserSessionsPerUser: value });
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "sessions-error", "maxUserSessionsPerUser", message);
+      await expectFieldRefusal(page, "maxUserSessionsPerUser", message);
     }
     await page.goto(`${env.adminUrl}${sessionsPath}`);
     await fillSettingsForm(page, { maxUserSessionsPerUser: "2" });
@@ -225,6 +242,14 @@ test("the global switch for OpenID Connect claims in the access token applies to
 
 test("token durations out of range, inconsistent or not whole numbers are refused", async ({ page }) => {
   await withSettingsRestored(page, tokensPath, async () => {
+    // An unrefused duration edited to an invalid value updates its live readout without setting
+    // aria-invalid (#845 D3).
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    const tokenLifetime = page.locator("#tokenExpirationInSeconds");
+    await tokenLifetime.fill("abc");
+    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter a whole number of seconds.");
+    await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
+
     for (const { values, field, message } of [
       { values: { tokenExpirationInSeconds: "0" }, field: "tokenExpirationInSeconds", message: "The token lifetime must be greater than zero." },
       {
@@ -242,7 +267,19 @@ test("token durations out of range, inconsistent or not whole numbers are refuse
       await page.goto(`${env.adminUrl}${tokensPath}`);
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "tokens-error", field, message);
+      await expectFieldRefusal(page, field, message);
+      if (values.refreshTokenOfflineMaxLifetimeInSeconds === "1.5") {
+        const offlineMax = page.locator("#refreshTokenOfflineMaxLifetimeInSeconds");
+        const readout = page.locator('[data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds"]');
+        await expect(readout).toHaveText("");
+        await offlineMax.fill("ab");
+        await expect(readout).toHaveText("Enter a whole number of seconds.");
+        await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds-error")).toHaveCount(0);
+        await expect(offlineMax).toHaveAttribute("aria-invalid", "true");
+        await offlineMax.fill("3600");
+        await expect(readout).toHaveText("1 hour");
+        await expect(offlineMax).not.toHaveAttribute("aria-invalid");
+      }
     }
   });
 });

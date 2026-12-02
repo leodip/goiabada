@@ -58,9 +58,12 @@ export async function expectPasswordRules(page: Page, fieldId: string) {
   await expect(page.locator(`#${fieldId}`)).toHaveAccessibleDescription(rules);
 }
 
-// A refusal a form is drawn again with: the message in the form's notice (#<noticeId>), and the field
-// it is about marked invalid and focused. A form whose refusal leaves every password to be typed again
-// focuses the first password field instead, so its caller says focused: false.
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// A refusal an auth server card is drawn again with: the message in the card's top notice
+// (#<noticeId>), and the field it is about marked invalid and focused.
 export async function expectRefusal(
   page: Page,
   noticeId: string,
@@ -71,6 +74,62 @@ export async function expectRefusal(
   await expect(page.locator(`#${noticeId}`)).toContainText(expectedText);
   await expect(page.locator(`#${fieldId}`)).toHaveAttribute("aria-invalid", "true");
   if (focused) await expect(page.locator(`#${fieldId}`)).toBeFocused();
+}
+
+// A server refusal drawn directly under the refused field (#<fieldId>-error), with no top refusal
+// notice (#845): checks the message, that the field is marked invalid and described by it first,
+// its accessible description, and that the field takes the focus unless focused is false.
+export async function expectFieldRefusal(
+  page: Page,
+  fieldId: string,
+  expectedText: string | RegExp,
+  { focused = true }: { focused?: boolean } = {},
+) {
+  const message = page.locator(`#${fieldId}-error`);
+  await expect(message).toBeVisible();
+  if (typeof expectedText === "string") {
+    await expect(message).toHaveText(expectedText);
+  } else {
+    await expect(message).toContainText(expectedText);
+  }
+  await expect(page.locator('form .notice-danger[role="alert"]')).toHaveCount(0);
+  const field = page.locator(`#${fieldId}`);
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toHaveAttribute("aria-describedby", new RegExp(`^${escapeRegExp(fieldId)}-error(\\s|$)`));
+  const description = typeof expectedText === "string" ? new RegExp(`^${escapeRegExp(expectedText)}(\\s|$)`) : expectedText;
+  await expect(field).toHaveAccessibleDescription(description);
+  if (focused) await expect(field).toBeFocused();
+}
+
+// A server refusal drawn under a group's options or upload row (#<groupErrorId>), with no top
+// refusal notice (#845 decision 12): checks the message, that the enclosing group names it first in
+// aria-describedby, and that the target control (first option or Upload button) takes the focus and
+// keeps or omits aria-invalid as the group requires.
+export async function expectGroupRefusal(
+  page: Page,
+  groupErrorId: string,
+  focusedControlId: string,
+  expectedText: string | RegExp,
+  { invalid = true }: { invalid?: boolean } = {},
+) {
+  const message = page.locator(`#${groupErrorId}`);
+  await expect(message).toBeVisible();
+  if (typeof expectedText === "string") {
+    await expect(message).toHaveText(expectedText);
+  } else {
+    await expect(message).toContainText(expectedText);
+  }
+  await expect(page.locator('form .notice-danger[role="alert"]')).toHaveCount(0);
+  const control = page.locator(`#${focusedControlId}`);
+  const group = control.locator("xpath=ancestor::fieldset[1]");
+  await expect(group).toHaveAttribute("aria-describedby", new RegExp(`^${escapeRegExp(groupErrorId)}(\\s|$)`));
+  await expect(control).toBeFocused();
+  if (invalid) {
+    await expect(control).toHaveAttribute("aria-invalid", "true");
+  } else {
+    await expect(control).not.toHaveAttribute("aria-invalid", "true");
+    await expect(group).not.toHaveAttribute("aria-invalid", "true");
+  }
 }
 
 // A refusal the page shows at the field it is about: the message under the field (#<id>-error), and

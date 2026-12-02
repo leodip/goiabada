@@ -1,6 +1,6 @@
 // The audit log viewer reads; it changes nothing, so it runs with the other parallel tests. Audit
 // events are persisted to the database by default.
-import { expectFieldError, userUrl } from "../../../lib/admin-console";
+import { expectFieldRefusal, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { auditRows } from "../../../lib/sessions";
@@ -86,7 +86,7 @@ test("a user's page links to their audit events, and each row links to the users
   await page.locator("#userIdFilter").fill("not-a-number");
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("userId") === "not-a-number");
-  await expectFieldError(page, "userIdFilter", "Enter the user id as a whole number above 0.");
+  await expectFieldRefusal(page, "userIdFilter", "Enter the user id as a whole number above 0.");
   await expect(page.locator("#userIdFilter")).toHaveValue("not-a-number");
   await expect(page.locator("#auditLogsTable")).toHaveCount(0);
   await expect(page.locator(".empty-state")).toHaveCount(0);

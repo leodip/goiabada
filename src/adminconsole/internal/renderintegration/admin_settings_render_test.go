@@ -1,14 +1,21 @@
 package renderintegration
 
 import (
+	"context"
+	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -219,4 +226,68 @@ func TestRender_AdminSettingsAuditLogViewerRefusedUserID(t *testing.T) {
 	assert.NotContains(t, out, "<b>x</b>")
 	assert.NotContains(t, out, `class="empty-state"`, "no filter was applied, so nothing was found or not found")
 	assert.NotContains(t, out, `id="auditLogsTable"`)
+}
+
+type auditLogsSettingsAPI struct {
+	refusal error
+}
+
+func (a *auditLogsSettingsAPI) GetAuditEventTypes(context.Context, string) (*api.GetAuditEventTypesResponse, error) {
+	return &api.GetAuditEventTypesResponse{}, nil
+}
+
+func (a *auditLogsSettingsAPI) GetAuditLogsPaginated(context.Context, string, int, int, string, string, int64) (*api.GetAuditLogsResponse, error) {
+	return &api.GetAuditLogsResponse{}, nil
+}
+
+func (a *auditLogsSettingsAPI) GetSettingsAuditLogs(context.Context, string) (*api.SettingsAuditLogsResponse, error) {
+	return &api.SettingsAuditLogsResponse{}, nil
+}
+
+func (a *auditLogsSettingsAPI) UpdateSettingsAuditLogs(context.Context, string, *api.UpdateSettingsAuditLogsRequest) (*api.SettingsAuditLogsResponse, error) {
+	return nil, a.refusal
+}
+
+// A refusal about the audit log retention (from the console for a non-integer or from the auth
+// server for an out-of-range value) draws its message directly under #auditLogRetentionDays before
+// its hint, with no top notice; a refusal naming no field keeps #audit-logs-error at the top and
+// marks nothing (#845).
+func TestRender_AdminSettingsAuditLogsRefusal(t *testing.T) {
+	post := func(apiClient *auditLogsSettingsAPI, retention string) string {
+		return serveRefusal(t, adminsettingshandlers.HandleAuditLogsPost(render.New(web.TemplateFS(), web.StaticFS()),
+			emailTemplatesStore(t), apiClient, "https://console.example"),
+			"/admin/settings/audit-logs",
+			url.Values{"auditLogsInDatabaseEnabled": {"on"}, "auditLogRetentionDays": {retention}})
+	}
+
+	t.Run("non-integer retention refused by console", func(t *testing.T) {
+		out := post(&auditLogsSettingsAPI{}, "abc")
+		assert.NotContains(t, out, `id="audit-logs-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input class="control" id="auditLogRetentionDays"[^>]* value="abc"[^>]* aria-describedby="auditLogRetentionDays-error retentionDaysHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="auditLogRetentionDays-error">Informe a retenção como um número inteiro de dias\.</p>\s*<p class="field-hint" id="retentionDaysHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "Informe a retenção como um número inteiro de dias."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("negative retention refused by API", func(t *testing.T) {
+		const refusal = "A retenção não pode ser negativa."
+		out := post(&auditLogsSettingsAPI{refusal: &apiclient.APIError{
+			Code: i18n.ErrCodeSettingsAuditLogsRetentionDaysNegative, Message: refusal, StatusCode: http.StatusBadRequest,
+		}}, "-1")
+		assert.NotContains(t, out, `id="audit-logs-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input class="control" id="auditLogRetentionDays"[^>]* value="-1"[^>]* aria-describedby="auditLogRetentionDays-error retentionDaysHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="auditLogRetentionDays-error">`+regexp.QuoteMeta(refusal)+`</p>\s*<p class="field-hint" id="retentionDaysHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, refusal))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("no field", func(t *testing.T) {
+		out := post(&auditLogsSettingsAPI{refusal: &apiclient.APIError{
+			Code: "rate_limit", Message: "ignored", StatusCode: http.StatusTooManyRequests,
+		}}, "30")
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="audit-logs-error">`)
+		assert.Contains(t, out, `<p>Chegaram muitas solicitações deste navegador, ou para esta conta, em pouco tempo. Aguarde alguns minutos e tente novamente.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }

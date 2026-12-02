@@ -147,12 +147,17 @@ func HandleEmailVerificationPost(
 		req := &api.VerifyAccountEmailRequest{VerificationCode: verificationCode}
 
 		// renderRefused redraws the form with the code the user typed and the API's reason, the code
-		// field marked when the refusal is about the code.
+		// field marked when the refusal is about the code and the code form is drawn.
 		renderRefused := func(message, errorField string) {
 			settings, ok := reqctx.SettingsFrom(r.Context())
 			if !ok {
 				httpHelper.InternalServerError(w, r, reqctx.ErrNoSettings)
 				return
+			}
+			// If the code form is no longer drawn (SMTP off, email verified, or no email), treat
+			// the refusal as form-level so the top notice shows the API's sentence (#845).
+			if errorField == "verificationCode" && (!settings.SMTPEnabled || user.EmailVerified || user.Email == "") {
+				errorField = ""
 			}
 			bind := map[string]interface{}{
 				"savedSuccessfully": false,

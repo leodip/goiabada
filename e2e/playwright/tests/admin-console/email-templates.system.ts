@@ -9,7 +9,7 @@
 // narrow page (#902); and the audit log lists each save, reset and test email. An edit is global, so
 // this runs alone, and resets what it saved.
 import type { Browser, Page } from "@playwright/test";
-import { setClientBrand, userUrl } from "../../lib/admin-console";
+import { expectFieldRefusal, setClientBrand, userUrl } from "../../lib/admin-console";
 import { mailLook, plumDarkMail, withBrand } from "../../lib/brands";
 import { openSignIn } from "../../lib/browser-sign-in";
 import { emailTemplatesPath, emailTemplateUrl, resetEmailTemplate } from "../../lib/email-templates";
@@ -177,8 +177,7 @@ test("a text breaking a rule is refused naming the placeholder, in the preview a
   await page.locator("#body").fill(unoffered);
   await expect(page.locator("#previewStatus")).toContainText(unofferedRefusal);
   await page.locator("#btnSave").click();
-  await expect(page.locator("#emailTemplate-error")).toHaveText(unofferedRefusal);
-  await expect(page.locator("#body")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "body", unofferedRefusal);
   await expect(page.locator("#body")).toHaveValue(unoffered);
   await expect(page.locator("#btnReset")).toHaveCount(0);
 
@@ -194,7 +193,7 @@ test("a text breaking a rule is refused naming the placeholder, in the preview a
   await page.locator("#body").fill(missing);
   await expect(page.locator("#previewStatus")).toContainText(missingRefusal);
   await page.locator("#btnSave").click();
-  await expect(page.locator("#emailTemplate-error")).toHaveText(missingRefusal);
+  await expectFieldRefusal(page, "body", missingRefusal);
   await expect(page.locator("#body")).toHaveValue(missing);
   await expect(page.locator("#btnReset")).toHaveCount(0);
 });
@@ -243,10 +242,7 @@ test("each other rule is refused at the field it is about, and nothing is saved"
       const field = page.locator(`#${refusal.field}`);
       await field.fill(refusal.value);
       await page.locator("#btnSave").click();
-      await expect(page.locator("#emailTemplate-error")).toHaveText(refusal.says);
-      await expect(field).toHaveAttribute("aria-invalid", "true");
-      await expect(field).toHaveAttribute("aria-describedby", /^emailTemplate-error /);
-      await expect(field).toBeFocused();
+      await expectFieldRefusal(page, refusal.field, refusal.says);
       await expect(field).toHaveValue(refusal.value);
       await expect(page.locator("#btnReset"), "nothing was saved").toHaveCount(0);
     });

@@ -222,6 +222,40 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 	assertListScriptSendsTheLoadedList(t, "pages/permission-list.js", "loadedIds", "grantedIds()")
 }
 
+// The client Permissions picker draws its script's field-error inside the Permission field,
+// directly under the control row and before the help, names the error first in aria-describedby,
+// and keeps focusing Resource while Permission is disabled (#845 decision 4).
+func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *testing.T) {
+	out := renderMenuPage(t, "/admin_clients_permissions.html", map[string]interface{}{
+		"client": struct {
+			ClientID                 int64
+			ClientIdentifier         string
+			ClientCredentialsEnabled bool
+			Permissions              []struct {
+				ID    int64
+				Scope string
+			}
+			IsSystemLevelClient bool
+			IsPublic            bool
+		}{
+			ClientID:                 7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+		},
+		"resources":         []api.ResourceResponse{},
+		"savedSuccessfully": false,
+	})
+
+	assert.Regexp(t, `<select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">`, out)
+	assert.Regexp(t, `<button class="button" type="button" id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>\s*</div>`, out)
+	assert.NotContains(t, out, `class="field-error -mt-3"`, "the error sits inside the Permission field, not outside the grid")
+
+	script, err := fs.ReadFile(web.StaticFS(), "pages/permission-list.js")
+	require.NoError(t, err)
+	assert.Contains(t, string(script), "if (permissionSelect.disabled) {\n    resourceSelect.focus();",
+		"the Permissions picker keeps focusing Resource while Permission is disabled")
+}
+
 // The Remove buttons of the lists edited in the page, a client's redirect URIs, web origins and
 // permissions and introspection resources, a user's permissions and groups, and a group's permissions, are named for what they do and to which row: the
 // visible "Remove" and the row's value beside it for a screen reader, in the administrator's

@@ -1,4 +1,4 @@
-import { clientIdFromList, clientUrl, grantClientPermission, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
+import { clientIdFromList, clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { clientCredentialsToken } from "../../../lib/oauth";
@@ -36,12 +36,14 @@ test("a new client's Tokens tab shows an ID token choice, and saves as loaded", 
 test("each duration is read back in words as it is typed", async ({ page, clients }) => {
   const client = await clients.create();
   await page.goto(clientUrl(client.id, "tokens"));
+  const field = page.locator("#tokenExpirationInSeconds");
   const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
   await expect(readout).toHaveText(/^Uses the global setting \(.+\)$/);
-  await page.locator("#tokenExpirationInSeconds").fill("600");
+  await field.fill("600");
   await expect(readout).toHaveText("10 minutes");
-  await page.locator("#tokenExpirationInSeconds").fill("ten");
+  await field.fill("ten");
   await expect(readout).toHaveText("Enter a whole number of seconds.");
+  await expect(field).not.toHaveAttribute("aria-invalid");
 });
 
 // A page in Portuguese (Brazil) says the duration in Portuguese too, as it says the sentence around it.
@@ -161,8 +163,21 @@ for (const { value, message } of [
     await page.goto(clientUrl(client.id, "tokens"));
     await page.locator("#tokenExpirationInSeconds").fill(value);
     await page.locator("#btnSave").click();
-    await expect(page.locator("#tokens-error")).toContainText(message);
-    await expect(page.locator("#tokenExpirationInSeconds")).toHaveAttribute("aria-invalid", "true");
+    await expectFieldRefusal(page, "tokenExpirationInSeconds", message);
+    if (value === "abc") {
+      // The readout stays silent about an invalid number on the refused field until edited, when
+      // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).
+      const field = page.locator("#tokenExpirationInSeconds");
+      const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
+      await expect(readout).toHaveText("");
+      await field.fill("ab");
+      await expect(readout).toHaveText("Enter a whole number of seconds.");
+      await expect(page.locator("#tokenExpirationInSeconds-error")).toHaveCount(0);
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      await field.fill("600");
+      await expect(readout).toHaveText("10 minutes");
+      await expect(field).not.toHaveAttribute("aria-invalid", "true");
+    }
     await page.goto(clientUrl(client.id, "tokens"));
     await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("0");
   });
@@ -174,8 +189,7 @@ test("an offline idle timeout longer than the offline maximum lifetime is refuse
   await page.locator("#refreshTokenOfflineIdleTimeoutInSeconds").fill("7200");
   await page.locator("#refreshTokenOfflineMaxLifetimeInSeconds").fill("3600");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#tokens-error")).toContainText("The offline idle timeout can't be longer than the offline maximum lifetime.");
-  await expect(page.locator("#refreshTokenOfflineIdleTimeoutInSeconds")).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "refreshTokenOfflineIdleTimeoutInSeconds", "The offline idle timeout can't be longer than the offline maximum lifetime.");
 });
 
 test("a refused save keeps what was typed, both claim choices included", async ({ page, clients }) => {
@@ -187,7 +201,8 @@ test("a refused save keeps what was typed, both claim choices included", async (
   await idOn.check();
   await page.locator("#tokenExpirationInSeconds").fill("abc");
   await page.locator("#btnSave").click();
-  await expect(page.locator("#tokens-error")).toContainText("Enter the token lifetime as a whole number of seconds.");
+  await expectFieldRefusal(page, "tokenExpirationInSeconds", "Enter the token lifetime as a whole number of seconds.");
+  await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("");
   await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("abc");
   await expect(accessOff).toBeChecked();
   await expect(idOn).toBeChecked();

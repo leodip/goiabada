@@ -7,7 +7,7 @@
 //
 // The brands and the clients are the test's own, so no other page changes, and this is an ordinary
 // parallel spec.
-import { expectRefusal, setClientBrand } from "../../../lib/admin-console";
+import { expectFieldRefusal, expectGroupRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandingUrl,
   brandRow,
@@ -29,12 +29,25 @@ test("a corner shape, a font family or a background fit the auth server does not
   page,
 }) => {
   await withBrand(page, { appearance: "dark", theme: "plum" }, async (brand) => {
-    for (const { what, choice, field, message } of [
-      { what: "corners", choice: 'input[name="corners"]:checked', field: "corners-square", message: "Choose square, rounded or pill corners." },
-      { what: "font", choice: "#font option:checked", field: "font", message: "Choose one of the system font families, or the uploaded font." },
+    for (const { what, choice, groupError, field, message } of [
+      {
+        what: "corners",
+        choice: 'input[name="corners"]:checked',
+        groupError: "corners-error",
+        field: "corners-square",
+        message: "Choose square, rounded or pill corners.",
+      },
+      {
+        what: "font",
+        choice: "#font option:checked",
+        groupError: undefined,
+        field: "font",
+        message: "Choose one of the system font families, or the uploaded font.",
+      },
       {
         what: "background fit",
         choice: 'input[name="backgroundFit"]:checked',
+        groupError: "backgroundFit-error",
         field: "backgroundFit-cover",
         message: "Choose cover, contain or tile for the background image.",
       },
@@ -43,7 +56,11 @@ test("a corner shape, a font family or a background fit the auth server does not
         await page.goto(brandUrl(brand.id, "edit"));
         await page.locator(choice).evaluate((element) => ((element as HTMLInputElement | HTMLOptionElement).value = "sepia"));
         await page.locator("#btnSave").click();
-        await expectRefusal(page, "brand-error", field, message);
+        if (groupError) {
+          await expectGroupRefusal(page, groupError, field, message);
+        } else {
+          await expectFieldRefusal(page, field, message);
+        }
       });
     }
     expect(await readBrand(page, brand.id), "nothing refused was stored").toEqual({ name: brand.name, appearance: "dark", theme: "plum" });
@@ -72,7 +89,7 @@ test("the delete page refuses an empty name, and counts two clients using the br
       `The brand will be deleted. 2 clients use it. They will move to the default brand, ${seeded.name}.`,
     );
     await page.locator("#btnDelete").click();
-    await expectRefusal(page, "delete-error", "name", "Type the brand's name to confirm.");
+    await expectFieldRefusal(page, "name", "Type the brand's name to confirm.");
     await expect(page).toHaveURL(brandUrl(brand.id, "delete"));
   });
 });

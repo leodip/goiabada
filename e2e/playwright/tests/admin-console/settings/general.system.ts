@@ -8,7 +8,7 @@ import {
   confirmDialog,
   deleteClient,
   deleteUser,
-  expectRefusal,
+  expectFieldRefusal,
   idFromListLink,
   readClientSecret,
   saveAndExpectSaved,
@@ -64,7 +64,7 @@ for (const { name, values, field, message } of [
       await page.locator("#btnSave").click();
       // Changing the issuer asks first; the refusal comes after.
       if ("issuer" in values) await confirmDialog(page, issuerChange);
-      await expectRefusal(page, "general-error", field, message);
+      await expectFieldRefusal(page, field, message);
     });
   });
 }
@@ -93,7 +93,7 @@ test("a refused save keeps comparing against the stored issuer, so saving it aga
     await fillSettingsForm(page, { appName: "x".repeat(100), issuer: changed });
     await page.locator("#btnSave").click();
     await confirmDialog(page, issuerChange);
-    await expectRefusal(page, "general-error", "appName", "App name is too long. The maximum length is 30 characters.");
+    await expectFieldRefusal(page, "appName", "App name is too long. The maximum length is 30 characters.");
     // The inputs keep what was submitted; the issuer they are compared against is the stored one.
     await expect(page.locator("#issuer")).toHaveValue(changed);
 
@@ -137,7 +137,7 @@ test("the password policy applies to passwords set from then on", async ({ page 
 
     const email = `${uniqueIdentifier("u")}@example.com`;
     await submitNewUser(page, { email, password: "alllowercase" });
-    await expectRefusal(page, "user-error", "password", "Add an uppercase letter to the password.");
+    await expectFieldRefusal(page, "password", "Add an uppercase letter to the password.");
     await submitNewUser(page, { email, password: "Medium1Pass" });
     await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
     await deleteUser(page, Number(page.url().match(/\/admin\/users\/(\d+)\//)![1]));

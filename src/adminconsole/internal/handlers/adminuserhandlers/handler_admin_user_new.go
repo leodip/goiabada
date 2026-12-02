@@ -63,12 +63,19 @@ func HandleNewPost(
 		}
 
 		renderError := func(message, errorField string) {
+			setPasswordType := r.FormValue("setPasswordType")
+			// When the refusal is about the password (for example, SMTP was turned off at the
+			// auth server while the console still held a cached enabled setting), switch to the
+			// set-password-now state so #passwordField stays visible and focusable (#845).
+			if errorField == "password" {
+				setPasswordType = api.SetPasswordTypeNow
+			}
 			bind := map[string]interface{}{
 				"error":           message,
 				"errorField":      errorField,
 				"smtpEnabled":     settings.SMTPEnabled,
 				"passwordRules":   render.PasswordRulesHint(r),
-				"setPasswordType": r.FormValue("setPasswordType"),
+				"setPasswordType": setPasswordType,
 				"page":            r.URL.Query().Get("page"),
 				"query":           r.URL.Query().Get("query"),
 				"email":           r.FormValue("email"),

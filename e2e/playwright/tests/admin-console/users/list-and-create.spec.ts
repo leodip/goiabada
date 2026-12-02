@@ -1,4 +1,4 @@
-import { deleteUser, detail, expectPasswordRules, expectRefusal, idFromListLink, nistPasswordRules, rowWithCell, submitNewUser, userUrl } from "../../../lib/admin-console";
+import { deleteUser, detail, expectFieldRefusal, expectPasswordRules, idFromListLink, nistPasswordRules, rowWithCell, submitNewUser, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken } from "../../../lib/oauth";
@@ -154,7 +154,7 @@ test("choosing to email a link hides the password field, and setting it now show
 for (const { name, user, field, message } of [
   { name: "no email", user: { email: "" }, field: "email", message: "The email address cannot be empty." },
   { name: "a malformed email", user: { email: "not-an-email" }, field: "email", message: "Please enter a valid email address." },
-  { name: "a given name with digits", user: { givenName: "R2D2" }, field: "givenName", message: "Please enter a valid given name." },
+  { name: "a given name with digits", user: { givenName: "R2D2" }, field: "givenName", message: /^Please enter a valid given name\./ },
   { name: "no password", user: { password: "" }, field: "password", message: "Password is required" },
   { name: "a password under the policy's 15 characters", user: { password: "abc" }, field: "password", message: "Use at least 15 characters for the password." },
 ]) {
@@ -165,8 +165,8 @@ for (const { name, user, field, message } of [
     const submitted = { ...defaults, ...user };
     await submitNewUser(page, submitted);
     await expect(page).toHaveURL(`${list}/new`);
-    // The notice says why, at the top of the form, and the field it is about is marked.
-    await expectRefusal(page, "user-error", field, message);
+    // The message sits under the refused field, with no top notice.
+    await expectFieldRefusal(page, field, message);
     // The refused form still states the password rule under its field.
     await expectPasswordRules(page, "password");
     await expect(page.locator("#email")).toHaveValue(submitted.email);
@@ -181,7 +181,7 @@ test("an email already registered is refused", async ({ page, users }) => {
   const existing = await users.create();
   await submitNewUser(page, { email: existing.email.toUpperCase(), password: "a-good-password" });
   await expect(page).toHaveURL(`${list}/new`);
-  await expectRefusal(page, "user-error", "email", "This email address is already registered");
+  await expectFieldRefusal(page, "email", "This email address is already registered");
 });
 
 test("the system administrator is listed, and their page opens", async ({ page }) => {

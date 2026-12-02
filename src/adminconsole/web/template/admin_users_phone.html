@@ -5,16 +5,18 @@
 {{define "page"}}
 {{ template "user_header" (args "phone" .user.ID .user.Email .page .query $.ctx) }}
 
-{{/* errorField names the field the API refused, which is marked invalid, described by the notice
-     and focused. */}}
+{{/* errorField names the field the API refused: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #phone-error at the
+     top. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="phone-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -25,18 +27,20 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="phoneCountryUniqueId">{{ T $.ctx "adminconsole.admin_users.phone.field.country" }}</label>
-        <select class="control" id="phoneCountryUniqueId" name="phoneCountryUniqueId" data-searchable{{ if .error }}{{ if eq .errorField "phoneCountryUniqueId" }} aria-invalid="true" aria-describedby="phone-error" autofocus{{ end }}{{ end }}>
+        <select class="control" id="phoneCountryUniqueId" name="phoneCountryUniqueId" data-searchable{{ if .error }}{{ if eq .errorField "phoneCountryUniqueId" }} aria-invalid="true" aria-describedby="phoneCountryUniqueId-error" autofocus{{ end }}{{ end }}>
           <option value=""{{ if eq .selectedPhoneCountryUniqueId "" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_users.phone.country_blank" }}</option>
           {{ range .phoneCountries }}
           <option value="{{ .UniqueID }}"{{ if eq $.selectedPhoneCountryUniqueId .UniqueID }} selected{{ end }}>{{ RefPhoneCountry $.ctx .Emoji .Alpha2 .CallingCode .Name }}</option>
           {{ end }}
         </select>
+        {{ if .error }}{{ if eq .errorField "phoneCountryUniqueId" }}<p class="field-error" id="phoneCountryUniqueId-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
       <div class="field">
         <label class="field-label" for="phoneNumber">{{ T $.ctx "adminconsole.admin_users.phone.field.number" }}</label>
         <input class="control" id="phoneNumber" type="text" dir="ltr" name="phoneNumber" inputmode="tel" value="{{ .phoneNumber }}" autocomplete="off"
-          {{- if .error }}{{ if eq .errorField "phoneNumber" }} aria-invalid="true" autofocus{{ end }}{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "phoneNumber" }}phone-error {{ end }}{{ end }}phoneNumberHint">
+          {{- if .error }}{{ if eq .errorField "phoneNumber" }} aria-invalid="true" autofocus{{ end }}{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "phoneNumber" }}phoneNumber-error {{ end }}{{ end }}phoneNumberHint">
+        {{ if .error }}{{ if eq .errorField "phoneNumber" }}<p class="field-error" id="phoneNumber-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="phoneNumberHint">{{ T $.ctx "adminconsole.admin_users.phone.field.number_hint" }}</p>
       </div>
     </div>

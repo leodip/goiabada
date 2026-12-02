@@ -5,75 +5,71 @@
 {{define "page"}}
 {{ template "client_header" (args "settings" .client.ClientID .storedClient.ClientIdentifier .client.IsSystemLevelClient .storedClient.IsPublic $.ctx) }}
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the
-     notice and focused. A save asks first, in one dialog, about each change below marked
-     data-confirm against the client as stored, and always on the admin console's own client. */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #client-error at the
+     top. A save asks first, in one dialog, about each change below marked data-confirm against
+     the client as stored, and always on the admin console's own client. */}}
 <form id="formClientSettings" class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="client-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.admin_clients.settings.saved_successfully" }}</p>
     </div>
     {{ end }}
-    {{ if .brandError }}
-    <div class="notice notice-danger" role="alert" id="brand-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .brandError }}</p>
-    </div>
-    {{ end }}
-    {{ if .administrativeScopesError }}
-    <div class="notice notice-danger" role="alert" id="administrative-scopes-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .administrativeScopesError }}</p>
-    </div>
-    {{ end }}
 
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="clientIdentifier">{{ T $.ctx "adminconsole.admin_clients.settings.field.identifier" }}</label>
-        <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="{{ .client.ClientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}client-error {{ end }}{{ end }}clientIdentifierHint"
+        <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="{{ .client.ClientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}clientIdentifier-error {{ end }}{{ end }}clientIdentifierHint"
           data-confirm="{{ T $.ctx "adminconsole.admin_clients.settings.modal.identifier_change" }}" data-stored-value="{{ .storedClient.ClientIdentifier }}"
           {{- if or .client.IsSystemLevelClient .client.CreatedViaDCR }} readonly{{ end }}
           {{- if .error }}{{ if eq .errorField "clientIdentifier" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "clientIdentifier" }}<p class="field-error" id="clientIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="clientIdentifierHint">{{ if .client.CreatedViaDCR }}{{ T $.ctx "adminconsole.admin_clients.settings.field.identifier_self_registered" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.settings.field.identifier_tooltip" }}{{ end }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="displayName">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name" }}</label>
-        <input class="control" id="displayName" type="text" name="displayName" value="{{ .client.DisplayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}client-error {{ end }}{{ end }}displayNameHint"
+        <input class="control" id="displayName" type="text" name="displayName" value="{{ .client.DisplayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
           {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "displayName" }}<p class="field-error" id="displayName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="displayNameHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_clients.settings.field.description" }}</label>
-        <input class="control" id="description" type="text" name="description" value="{{ .client.Description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}client-error {{ end }}{{ end }}descriptionHint"
+        <input class="control" id="description" type="text" name="description" value="{{ .client.Description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.description_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="websiteUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</label>
-        <input class="control" id="websiteUrl" type="url" dir="ltr" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}client-error {{ end }}{{ end }}websiteUrlHint"
+        <input class="control" id="websiteUrl" type="url" dir="ltr" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}websiteUrl-error {{ end }}{{ end }}websiteUrlHint"
           {{- if .error }}{{ if eq .errorField "websiteUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "websiteUrl" }}<p class="field-error" id="websiteUrl-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="websiteUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url_tooltip" }}</p>
       </div>
       {{/* The client's own documents, linked from the consent screen whenever set, with no switch
            below (#622 decision 12). */}}
       <div class="field">
         <label class="field-label" for="privacyPolicyUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url" }}</label>
-        <input class="control" id="privacyPolicyUrl" type="url" dir="ltr" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}client-error {{ end }}{{ end }}privacyPolicyUrlHint"
+        <input class="control" id="privacyPolicyUrl" type="url" dir="ltr" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}privacyPolicyUrl-error {{ end }}{{ end }}privacyPolicyUrlHint"
           {{- if .error }}{{ if eq .errorField "privacyPolicyUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}<p class="field-error" id="privacyPolicyUrl-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="privacyPolicyUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="termsOfServiceUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url" }}</label>
-        <input class="control" id="termsOfServiceUrl" type="url" dir="ltr" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}client-error {{ end }}{{ end }}termsOfServiceUrlHint"
+        <input class="control" id="termsOfServiceUrl" type="url" dir="ltr" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}termsOfServiceUrl-error {{ end }}{{ end }}termsOfServiceUrlHint"
           {{- if .error }}{{ if eq .errorField "termsOfServiceUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}<p class="field-error" id="termsOfServiceUrl-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="termsOfServiceUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url_tooltip" }}</p>
       </div>
     </div>
@@ -88,13 +84,14 @@
            client then follows when the default changes; the default chosen by name stays. */}}
       <div class="field max-w-md mb-3">
         <label class="field-label" for="brandId">{{ T $.ctx "adminconsole.admin_clients.settings.field.brand" }}</label>
-        <select class="control" id="brandId" name="brandId" aria-describedby="{{ if .brandError }}brand-error {{ end }}brandIdHint"
+        <select class="control" id="brandId" name="brandId" aria-describedby="{{ if .brandError }}brandId-error {{ end }}brandIdHint"
           {{- if .brandError }} aria-invalid="true" autofocus{{ end }}>
           <option value=""{{ if eq .client.BrandID 0 }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_clients.settings.field.brand_default" "name" .defaultBrandName }}</option>
           {{- range .brands }}
           <option value="{{ .ID }}"{{ if eq .ID $.client.BrandID }} selected{{ end }}>{{ Isolate $.ctx .Name }}</option>
           {{- end }}
         </select>
+        {{ if .brandError }}<p class="field-error" id="brandId-error">{{ .brandError }}</p>{{ end }}
         <p class="field-hint" id="brandIdHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.brand_hint" }}</p>
       </div>
       <div class="check-list">
@@ -135,12 +132,13 @@
     {{ if .client.AuthorizationCodeEnabled }}
     <div class="field">
       <label class="field-label" for="defaultAcrLevel">{{ T $.ctx "adminconsole.admin_clients.settings.field.default_acr" }}</label>
-      <select class="control" id="defaultAcrLevel" name="defaultAcrLevel" aria-describedby="{{ if .error }}{{ if eq .errorField "defaultAcrLevel" }}client-error {{ end }}{{ end }}defaultAcrLevelHint"
+      <select class="control" id="defaultAcrLevel" name="defaultAcrLevel" aria-describedby="{{ if .error }}{{ if eq .errorField "defaultAcrLevel" }}defaultAcrLevel-error {{ end }}{{ end }}defaultAcrLevelHint"
         {{- if .error }}{{ if eq .errorField "defaultAcrLevel" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <option value="urn:goiabada:level1"{{ if eq .client.DefaultACRLevel "urn:goiabada:level1" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level1" }}</option>
         <option value="urn:goiabada:level2_optional"{{ if eq .client.DefaultACRLevel "urn:goiabada:level2_optional" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_optional" }}</option>
         <option value="urn:goiabada:level2_mandatory"{{ if eq .client.DefaultACRLevel "urn:goiabada:level2_mandatory" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_mandatory" }}</option>
       </select>
+      {{ if .error }}{{ if eq .errorField "defaultAcrLevel" }}<p class="field-error" id="defaultAcrLevel-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="defaultAcrLevelHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.default_acr_tooltip" }}</p>
     </div>
     {{ end }}
@@ -175,11 +173,12 @@
       {{/* Saved by the form's one Save: the console writes it to the auth server's own route for
            it, which only authserver:manage may write, when it changed (#499, #542). */}}
       <label class="check-row" for="administrativeScopesAllowed">
-        <input type="checkbox" id="administrativeScopesAllowed" name="administrativeScopesAllowed" aria-describedby="{{ if .administrativeScopesError }}administrative-scopes-error {{ end }}administrativeScopesAllowedHint"
+        <input type="checkbox" id="administrativeScopesAllowed" name="administrativeScopesAllowed" aria-labelledby="administrativeScopesAllowedLabel" aria-describedby="{{ if .administrativeScopesError }}administrativeScopesAllowed-error {{ end }}administrativeScopesAllowedHint"
           {{- if .administrativeScopesError }} aria-invalid="true" autofocus{{ end }}{{ if .client.AdministrativeScopesAllowed }} checked{{ end }}{{ if or .client.IsSystemLevelClient (not $.isAdmin) }} disabled{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_clients.settings.modal.administrative_scopes_warning" }}" data-confirm-when="checked" data-stored-checked="{{ .storedClient.AdministrativeScopesAllowed }}">
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" }}</span>
+          <span class="choice-label" id="administrativeScopesAllowedLabel">{{ T $.ctx "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" }}</span>
+          {{ if .administrativeScopesError }}<span class="field-error" id="administrativeScopesAllowed-error">{{ .administrativeScopesError }}</span>{{ end }}
           <span class="field-hint" id="administrativeScopesAllowedHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" }}
             {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ T $.ctx "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" }}</span>
             {{- else if not $.isAdmin }} <span class="block font-semibold">{{ T $.ctx "adminconsole.admin_clients.settings.administrative_scopes_manage_only" }}</span>{{ end }}</span>

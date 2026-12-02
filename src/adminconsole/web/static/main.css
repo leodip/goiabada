@@ -245,9 +245,6 @@
   .ms-2 {
     margin-inline-start: calc(var(--spacing) * 2);
   }
-  .-mt-3 {
-    margin-top: calc(var(--spacing) * -3);
-  }
   .mt-0\.5 {
     margin-top: calc(var(--spacing) * 0.5);
   }
@@ -2152,6 +2149,7 @@
   }
   html:has(.app-header) {
     scroll-padding-top: calc(var(--app-header-height) + 1.25rem);
+    scroll-padding-bottom: 8rem;
   }
   .app-header {
     position: sticky;

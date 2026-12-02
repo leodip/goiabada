@@ -40,13 +40,14 @@ func TestTemplates_NewTabLinksSaySo(t *testing.T) {
 // core/guard.AssertWellFormedTemplates, which carries each rule and its reasoning (#617). Each page
 // is read as served, in the layouts the handlers under ../internal render it in, and the email
 // layout alone, as every layout is.
-// Its direction rules read what is monospace from the served main.css (#936).
+// Its direction rules read what is monospace from the served main.css (#936). The auth server's
+// cards keep their top notice and stay outside the console's field-error rules (#845 decision 2).
 func TestTemplates_AreWellFormed(t *testing.T) {
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css)
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css, false)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the

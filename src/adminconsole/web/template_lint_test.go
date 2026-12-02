@@ -41,13 +41,14 @@ func TestTemplates_NewTabLinksSaySo(t *testing.T) {
 // accessibility rules a template can be held to unrendered, through
 // core/guard.AssertWellFormedTemplates, which carries each rule and its reasoning (#617). Each page
 // is read as served, in the layouts the handlers under ../internal render it in.
-// Its direction rules read what is monospace from the served main.css (#936).
+// Its direction rules read what is monospace from the served main.css (#936), and its field-error
+// rules hold every console template (#845 decision 8).
 func TestTemplates_AreWellFormed(t *testing.T) {
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css)
+	guard.AssertWellFormedTemplates(t, templateFS, "template", "../internal", css, true)
 }
 
 // TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the

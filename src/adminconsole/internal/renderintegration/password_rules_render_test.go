@@ -129,29 +129,37 @@ func describedBy(t *testing.T, out, id string) string {
 
 func TestRender_PasswordPages_ShowTheNistHintUnderTheField(t *testing.T) {
 	hint := `<p class="field-hint" id="password-rules">` + html.EscapeString(nistPasswordHint) + `</p>`
+	// Refused password forms draw the field's error directly under the input row, before the rules (#845).
+	fieldErrorBeforeHint := map[string]string{
+		"change password refused":    `<p class="field-error" id="newPassword-error">Choose another.</p>\s*`,
+		"new user refused":           `<p class="field-error" id="password-error">Choose another.</p>\s*`,
+		"authentication tab refused": `<p class="field-error" id="newPassword-error">Choose another.</p>\s*`,
+	}
 	for _, tc := range passwordPageCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			out := servePasswordPage(t, tc, nistRules)
 
-			// The input's row holds it and its show/hide button, and the hint follows the row.
+			// The input's row holds it and its show/hide button, and the hint follows the row
+			// (after the field-error when refused).
 			assert.Regexp(t, regexp.QuoteMeta(inputRe(tc.field).FindString(out))+
-				`\s*<button [^>]*aria-controls="`+tc.field+`"[^>]*>[^<]*</button>\s*</div>\s*`+regexp.QuoteMeta(hint), out,
-				"the hint is drawn right under the new password's input")
+				`\s*<button [^>]*aria-controls="`+tc.field+`"[^>]*>[^<]*</button>\s*</div>\s*`+
+				fieldErrorBeforeHint[tc.name]+regexp.QuoteMeta(hint), out,
+				"the hint is drawn under the new password's input")
 			assert.Contains(t, " "+describedBy(t, out, tc.field)+" ", " password-rules ",
 				"the input names the hint in its aria-describedby")
 		})
 	}
 }
 
-// A refused draw marks the field invalid and names the notice first, then the hint.
-func TestRender_PasswordPages_ARefusalNamesTheNoticeBesideTheHint(t *testing.T) {
-	notices := map[string]string{
-		"change password refused":    "password-error",
-		"new user refused":           "user-error",
-		"authentication tab refused": "authentication-error",
+// A refused draw marks the field invalid and names its error first, then the hint.
+func TestRender_PasswordPages_ARefusalNamesTheErrorBesideTheHint(t *testing.T) {
+	errors := map[string]string{
+		"change password refused":    "newPassword-error",
+		"new user refused":           "password-error",
+		"authentication tab refused": "newPassword-error",
 	}
 	for _, tc := range passwordPageCases() {
-		notice, refused := notices[tc.name]
+		errorID, refused := errors[tc.name]
 		if !refused {
 			continue
 		}
@@ -160,7 +168,7 @@ func TestRender_PasswordPages_ARefusalNamesTheNoticeBesideTheHint(t *testing.T) 
 
 			assert.Contains(t, out, "Choose another.")
 			assert.Contains(t, inputRe(tc.field).FindString(out), `aria-invalid="true"`)
-			assert.Regexp(t, `^`+notice+` password-rules\b`, describedBy(t, out, tc.field))
+			assert.Regexp(t, `^`+errorID+` password-rules\b`, describedBy(t, out, tc.field))
 		})
 	}
 }

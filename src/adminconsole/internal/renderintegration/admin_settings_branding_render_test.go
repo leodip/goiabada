@@ -159,12 +159,13 @@ func TestRender_AdminSettingsBrandingNewForm(t *testing.T) {
 	assert.Contains(t, radioTag(t, out, "theme-blueberry"), " checked")
 }
 
-// Each refusal is marked on the field it is about: the name input for the name's four, the
-// appearance cards and the theme cards for theirs, the group described by the notice and its first
-// card focused.
+// Each refusal about a field is drawn directly under that field or group, and not in the top
+// notice: the name input for the name's four, the appearance cards and the theme cards for theirs,
+// the group described by its message and its first card focused. A refusal about no field stays the
+// top notice and leaves the focus on the name.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedField(t *testing.T) {
 	render := func(errorField string) string {
-		return renderMenuPage(t, "/admin_settings_branding_brand.html", map[string]interface{}{
+		out := renderMenuPage(t, "/admin_settings_branding_brand.html", map[string]interface{}{
 			"isNew":           true,
 			"brand":           adminsettingshandlers.BrandForm{Name: "Spring", Appearance: "auto", Theme: "plum"},
 			"brandThemes":     renderThemes,
@@ -172,43 +173,53 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedField(t *testing.T) {
 			"error":           "Não.",
 			"errorField":      errorField,
 		})
+		editorStart := strings.Index(out, `<div class="brand-editor"`)
+		require.GreaterOrEqual(t, editorStart, 0)
+		form := out[editorStart:]
+		formEnd := strings.Index(form, "</form>")
+		require.Positive(t, formEnd)
+		return form[:formEnd]
 	}
 
-	out := render("name")
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="brand-error">`)
-	assert.Regexp(t, `<input class="control" id="name"[^>]* aria-describedby="brand-error nameHint" aria-invalid="true" autofocus>`, out)
-	assert.NotContains(t, out, `<fieldset aria-describedby="brand-error">`)
+	form := render("name")
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.Regexp(t, `<input class="control" id="name"[^>]* aria-describedby="name-error nameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="name-error">Não\.</p>\s*<p class="field-hint" id="nameHint">`, form)
 	for _, id := range []string{"appearance-auto", "theme-plum"} {
-		assert.NotContains(t, radioTag(t, out, id), "aria-invalid")
+		assert.NotContains(t, radioTag(t, form, id), "aria-invalid")
 	}
 
-	out = render("appearance")
-	assert.NotRegexp(t, `id="name"[^>]*aria-invalid`, out)
-	assert.Equal(t, 1, strings.Count(out, `<fieldset aria-describedby="brand-error">`))
+	form = render("appearance")
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.NotRegexp(t, `id="name"[^>]*aria-invalid`, form)
+	assert.Regexp(t, `<fieldset aria-describedby="appearance-error">[\s\S]*?<p class="field-error mt-2" id="appearance-error">Não\.</p>\s*</fieldset>`, form)
 	for _, id := range []string{"appearance-auto", "appearance-light", "appearance-dark"} {
-		assert.Contains(t, radioTag(t, out, id), `aria-invalid="true"`)
+		assert.Contains(t, radioTag(t, form, id), `aria-invalid="true"`)
 	}
-	assert.Contains(t, radioTag(t, out, "appearance-auto"), "autofocus")
-	assert.NotContains(t, radioTag(t, out, "theme-blueberry"), "aria-invalid")
+	assert.Contains(t, radioTag(t, form, "appearance-auto"), "autofocus")
+	assert.NotContains(t, radioTag(t, form, "theme-blueberry"), "aria-invalid")
 
-	out = render("theme")
-	assert.NotRegexp(t, `id="name"[^>]*aria-invalid`, out)
-	assert.Equal(t, 1, strings.Count(out, `<fieldset aria-describedby="brand-error">`))
-	for _, id := range []string{"theme-blueberry", "theme-plum"} {
-		assert.Contains(t, radioTag(t, out, id), `aria-invalid="true"`)
+	form = render("theme")
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.NotContains(t, form, `notice-danger`)
+	assert.NotRegexp(t, `id="name"[^>]*aria-invalid`, form)
+	assert.Regexp(t, `<fieldset aria-describedby="theme-error">[\s\S]*?<p class="field-error mt-2" id="theme-error">Não\.</p>\s*</fieldset>`, form)
+	for _, id := range []string{"theme-blueberry", "theme-plum", "theme-custom"} {
+		assert.Contains(t, radioTag(t, form, id), `aria-invalid="true"`)
 	}
-	assert.Contains(t, radioTag(t, out, "theme-blueberry"), "autofocus", "the first theme takes the focus")
-	assert.NotContains(t, radioTag(t, out, "theme-plum"), "autofocus")
-	assert.NotContains(t, radioTag(t, out, "appearance-auto"), "aria-invalid")
+	assert.Contains(t, radioTag(t, form, "theme-blueberry"), "autofocus", "the first theme takes the focus")
+	assert.NotContains(t, radioTag(t, form, "theme-plum"), "autofocus")
+	assert.NotContains(t, radioTag(t, form, "appearance-auto"), "aria-invalid")
 
-	// A refusal about no one field marks none of the form's, and leaves the focus on the name. (The
-	// preview's sample, outside the form, draws a refused password as the sign-in page does.)
-	out = render("")
-	formEnd := strings.Index(out, "</form>")
-	require.Positive(t, formEnd)
-	form := out[:formEnd]
+	// A refusal about no one field stays the notice at the top, marks none of the form's fields, and
+	// leaves the focus on the name. (The preview's sample, outside the form, draws a refused
+	// password as the sign-in page does.)
+	form = render("")
+	assert.Contains(t, form, `<div class="notice notice-danger" role="alert" id="brand-error">`)
 	assert.NotContains(t, form, `aria-invalid="true"`)
-	assert.Regexp(t, `<input class="control" id="name"[^>]* autofocus>`, out)
+	assert.NotContains(t, form, `class="field-error`)
+	assert.Regexp(t, `<input class="control" id="name"[^>]* autofocus>`, form)
 }
 
 func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
@@ -228,6 +239,21 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.Contains(t, out, `<input class="control" id="name" type="text" name="name" value=""`)
 	assert.Contains(t, out, `<button id="btnDelete" class="button button-danger" type="submit">Excluir marca</button>`)
 
+	// A refusal on a non-default brand's delete form is drawn directly under #name with no top
+	// notice (#845).
+	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
+		"brand": adminsettingshandlers.BrandRow{
+			BrandResponse:  api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "dark", Theme: "plum"},
+			AppearanceName: "Escuro", ThemeName: "Ameixa"},
+		"clientsNote": "2 clientes a usam. Eles passarão para a marca padrão, Default.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
+		"error":       "Digite o nome da marca para confirmar.",
+	})
+	assert.NotContains(t, out, `id="delete-error"`)
+	assert.NotContains(t, out, `notice-danger`)
+	assert.Regexp(t, `<input [^>]*id="name"[^>]* autofocus aria-invalid="true" aria-describedby="name-error">\s*<p class="field-error" id="name-error">Digite o nome da marca para confirmar\.</p>`, out)
+	assert.Equal(t, 1, strings.Count(out, "Digite o nome da marca para confirmar."))
+	assert.Equal(t, 1, strings.Count(out, `autofocus`))
+
 	// The default cannot be deleted: its page says so, in the auth server's own words, and offers
 	// no deletion.
 	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
@@ -239,6 +265,18 @@ func TestRender_AdminSettingsBrandingDeletePage(t *testing.T) {
 	assert.NotContains(t, out, "btnDelete")
 	assert.NotContains(t, out, `name="name"`)
 	assert.Contains(t, out, `href="/admin/settings/branding">Voltar às marcas</a>`)
+
+	// A refusal about the default brand (made default after the page opened) has no form or input,
+	// so it stays in the top danger notice.
+	out = renderMenuPage(t, "/admin_settings_branding_delete.html", map[string]interface{}{
+		"brand": adminsettingshandlers.BrandRow{
+			BrandResponse:  api.BrandResponse{ID: 5, Name: "Default", Appearance: "auto", Theme: "blueberry", IsDefault: true},
+			AppearanceName: "Automático", ThemeName: "Mirtilo"},
+		"error": "A marca padrão não pode ser excluída.",
+	})
+	assert.Contains(t, out, `<div class="notice notice-danger" role="alert">`)
+	assert.Contains(t, out, `<p>A marca padrão não pode ser excluída.</p>`)
+	assert.NotContains(t, out, `class="field-error"`)
 }
 
 // sampleOf is the sample of the mode named in the preview: from its opening tag to the next
@@ -552,9 +590,10 @@ func TestRender_AdminSettingsBrandingNewFormHoldsTodaysLook(t *testing.T) {
 	assert.Regexp(t, `<input type="checkbox" id="hideAppName" name="hideAppName" aria-describedby="hideAppNameHint">`, out)
 }
 
-// A refusal about a kit choice is marked on its field (#813 decision 10): the corners or the
-// background fit radios, each group described by the notice and its first radio focused, or the font
-// select, described by the notice and its hint and focused. The other fields are left unmarked.
+// A refusal about a kit choice is drawn directly under its field or options (#813 decision 10,
+// #845): the corners or the background fit radios, each group described by its message and its
+// first radio focused, or the font select, described by its message and then its hint and focused.
+// The other fields are left unmarked and no top notice is drawn.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedKitChoice(t *testing.T) {
 	render := func(errorField string) string {
 		out := renderMenuPage(t, "/admin_settings_branding_brand.html", map[string]interface{}{
@@ -566,9 +605,12 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedKitChoice(t *testing.T) 
 			"error":           "Não.",
 			"errorField":      errorField,
 		})
-		formEnd := strings.Index(out, "</form>")
+		editorStart := strings.Index(out, `<div class="brand-editor"`)
+		require.GreaterOrEqual(t, editorStart, 0)
+		form := out[editorStart:]
+		formEnd := strings.Index(form, "</form>")
 		require.Positive(t, formEnd)
-		return out[:formEnd]
+		return form[:formEnd]
 	}
 	fontTag := func(form string) string {
 		tag := regexp.MustCompile(`<select class="control" id="font"[^>]*>`).FindString(form)
@@ -577,7 +619,8 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedKitChoice(t *testing.T) 
 	}
 
 	form := render("corners")
-	assert.Regexp(t, `<fieldset aria-describedby="brand-error">\s*<legend class="field-label mb-2">Cantos</legend>`, form)
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Regexp(t, `<fieldset aria-describedby="corners-error">\s*<legend class="field-label mb-2">Cantos</legend>[\s\S]*?<p class="field-error mt-2" id="corners-error">Não\.</p>\s*</fieldset>`, form)
 	for _, value := range []string{"square", "rounded", "pill"} {
 		assert.Contains(t, radioTag(t, form, "corners-"+value), `aria-invalid="true"`)
 	}
@@ -588,14 +631,19 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedKitChoice(t *testing.T) 
 	assert.NotContains(t, radioTag(t, form, "backgroundFit-cover"), "aria-invalid")
 
 	form = render("font")
-	assert.Equal(t, `<select class="control" id="font" name="font" aria-describedby="brand-error fontHint" aria-invalid="true" autofocus>`, fontTag(form))
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Equal(t, `<select class="control" id="font" name="font" aria-describedby="font-error fontHint" aria-invalid="true" autofocus>`, fontTag(form))
+	assert.Regexp(t, `</select>\s*<p class="field-error" id="font-error">Não\.</p>\s*<p class="field-hint" id="fontHint">`, form)
 	assert.Equal(t, `<option value="uploaded" selected>`, optionTag(t, form, "uploaded"), "with what was sent")
 	assert.NotContains(t, radioTag(t, form, "corners-square"), "aria-invalid")
 	assert.NotContains(t, radioTag(t, form, "backgroundFit-cover"), "aria-invalid")
 	assert.NotRegexp(t, `id="name"[^>]*autofocus`, form)
 
 	form = render("backgroundFit")
-	assert.Regexp(t, `<fieldset aria-describedby="brand-error backgroundHint backgroundState backgroundFitHint">\s*<legend class="field-label mb-1" id="backgroundLabel">Imagem de fundo</legend>`, form)
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Regexp(t, `<fieldset aria-describedby="backgroundFit-error backgroundHint backgroundState backgroundFitHint">\s*<legend class="field-label mb-1" id="backgroundLabel">Imagem de fundo</legend>`, form)
+	assert.Regexp(t, `id="backgroundFit-tile"[\s\S]*?</div>\s*<p class="field-error mt-2" id="backgroundFit-error">Não\.</p>\s*</fieldset>`, form)
+	assert.NotContains(t, form, `id="background-error"`)
 	for _, value := range []string{"cover", "contain", "tile"} {
 		assert.Contains(t, radioTag(t, form, "backgroundFit-"+value), `aria-invalid="true"`)
 	}
@@ -657,10 +705,11 @@ func renderKitForm(t *testing.T, errorField string) string {
 			RegularFont: &api.BrandAssetResponse{ID: 15, Kind: "font", URL: "https://login.example.test/brand-assets/15?v=e", ContentType: "font/woff2"}},
 		"brandThemes":       renderThemes,
 		"appearanceTheme":   renderThemes[1],
+		"palette":           adminsettingshandlers.NewBrandPaletteView(basicPalette(), "auto", errorField),
 		"brandAssetUploads": renderUploads,
 	}
 	if errorField != "" {
-		bind["error"] = "Não."
+		bind["error"] = "Arquivo recusado."
 		bind["errorField"] = errorField
 	}
 	out := renderMenuPage(t, "/admin_settings_branding_brand.html", bind)
@@ -749,22 +798,27 @@ func TestRender_AdminSettingsBrandingFormDrawsAnUploadFieldPerSlot(t *testing.T)
 	assert.NotContains(t, form, "autofocus", "a stored brand's page focuses nothing")
 }
 
-// A refusal about a slot is marked at its field: its group described by the notice, and its Upload
-// button focused. The other slots and the name are left unmarked.
+// A refusal about a slot is drawn under its upload row, named first by its group, and its Upload
+// button takes the focus, with nothing marked invalid and no top notice (#845 decision 12). The
+// other slots and the name are left unmarked.
 func TestRender_AdminSettingsBrandingFormMarksTheRefusedSlot(t *testing.T) {
 	for _, slot := range []string{"logo", "darkLogo", "favicon", "background", "regularFont", "boldFont"} {
 		t.Run(slot, func(t *testing.T) {
 			form := renderKitForm(t, slot)
-			assert.Regexp(t, `<fieldset[^>]* aria-describedby="brand-error `+slot+`Hint `+slot+`State`, assetField(t, form, slot))
+			assert.NotContains(t, form, `id="brand-error"`)
+			assert.NotContains(t, form, `notice-danger`)
+			assert.NotContains(t, form, `aria-invalid="true"`, "an upload slot gains no invalid marking")
+			assert.Regexp(t, `<fieldset[^>]* aria-describedby="`+slot+`-error `+slot+`Hint `+slot+`State`, assetField(t, form, slot))
+			assert.Regexp(t, `name="`+slot+`Url"[^>]*>\s*<p class="field-error mt-2" id="`+slot+`-error">Arquivo recusado\.</p>`, form)
 			assert.Regexp(t, `id="`+slot+`Upload"[^>]* autofocus`, form)
 			assert.Equal(t, 1, strings.Count(form, "autofocus"), "the slot's Upload alone takes the focus")
-			assert.Equal(t, 1, strings.Count(form, `aria-describedby="brand-error`), "one field is described by the notice")
+			assert.Equal(t, 1, strings.Count(form, "Arquivo recusado."), "only the refused slot shows the server's sentence")
 		})
 	}
 }
 
-// The background's field and its fit are one group, "Background image": a refused fit marks its radios,
-// as before, and the group is described by the file's hint and the fit's.
+// The background's field and its fit are one group, "Background image": each part's refusal sits
+// under that part (#845 decision 12), the group naming its message first.
 func TestRender_AdminSettingsBrandingFormGroupsTheBackgroundWithItsFit(t *testing.T) {
 	form := renderKitForm(t, "")
 	legend := strings.Index(form, `id="backgroundLabel"`)
@@ -779,8 +833,20 @@ func TestRender_AdminSettingsBrandingFormGroupsTheBackgroundWithItsFit(t *testin
 	assert.Contains(t, group, `<p class="field-hint mt-3 mb-2" id="backgroundFitHint">Como uma imagem de fundo preenche`)
 	assert.Contains(t, group, `id="backgroundFit-cover"`)
 
+	form = renderKitForm(t, "background")
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Regexp(t, `<fieldset aria-describedby="background-error backgroundHint backgroundState backgroundFitHint">`, form)
+	assert.Regexp(t, `name="backgroundUrl"[^>]*>\s*<p class="field-error mt-2" id="background-error">Arquivo recusado\.</p>\s*<p class="field-hint mt-3 mb-2" id="backgroundFitHint">`, form)
+	assert.NotContains(t, form, `id="backgroundFit-error"`)
+	assert.Regexp(t, `id="backgroundUpload"[^>]* autofocus`, form)
+	assert.NotContains(t, form, `aria-invalid="true"`)
+
 	form = renderKitForm(t, "backgroundFit")
-	assert.Regexp(t, `<fieldset aria-describedby="brand-error backgroundHint backgroundState backgroundFitHint">`, form)
+	assert.NotContains(t, form, `id="brand-error"`)
+	assert.Regexp(t, `<fieldset aria-describedby="backgroundFit-error backgroundHint backgroundState backgroundFitHint">`, form)
+	assert.Regexp(t, `id="backgroundFit-tile"[\s\S]*?</div>\s*<p class="field-error mt-2" id="backgroundFit-error">Arquivo recusado\.</p>\s*</fieldset>`, form)
+	assert.Equal(t, 1, strings.Count(form, "Arquivo recusado."))
+	assert.NotContains(t, form, `id="background-error"`)
 	assert.Contains(t, radioTag(t, form, "backgroundFit-cover"), "autofocus")
 	assert.NotRegexp(t, `id="backgroundUpload"[^>]* autofocus`, form)
 }

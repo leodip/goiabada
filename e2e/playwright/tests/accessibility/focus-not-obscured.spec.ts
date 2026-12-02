@@ -2,7 +2,9 @@
 // stays pinned to the top of the page as it scrolls (WCAG 2.2 SC 2.4.11 Focus Not Obscured
 // (Minimum)). Axe cannot check this: it depends on where the page has scrolled when the focus
 // arrives. ui.css reserves the header's height, and a gap for the focus ring, as the page's
-// scroll-padding-top, so the browser scrolls the field out from under the header (#722 decision 1).
+// scroll-padding-top, so the browser scrolls the field out from under the header (#722 decision 1),
+// and reserves scroll-padding-bottom so a refused one-line field's message under it comes back in
+// view too (#845 decision 5).
 //
 // How a browser scrolls a focused field into view is its engine's own code, so this file runs in
 // Chromium, Firefox and WebKit (playwright.config.ts), on a phone-sized window, where the header
@@ -10,9 +12,11 @@
 // in part, with the focus on its neighbour, then moves the focus onto it by keyboard.
 import type { Locator, Page } from "@playwright/test";
 import { clientUrl } from "../../lib/admin-console";
+import { newBrandUrl } from "../../lib/brands";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
-import { expectFocused, expectWhollyBelowHeader } from "../../lib/focus";
+import { expectFocused, expectWhollyBelowHeader, expectWhollyInView } from "../../lib/focus";
+import { uniqueIdentifier } from "../../lib/unique";
 
 test.use({ viewport: { width: 320, height: 480 } });
 
@@ -102,4 +106,19 @@ test("on a client's settings, a long form, Shift+Tab and Tab onto a field under 
   await moveFocusOnto(page, { from: termsOfService, to: privacyPolicy, key: "Shift+Tab", placement: "wholly" });
   await moveFocusOnto(page, { from: privacyPolicy, to: termsOfService, key: "Tab", placement: "wholly" });
   await moveFocusOnto(page, { from: privacyPolicy, to: termsOfService, key: "Tab", placement: "partly" });
+});
+
+test("on a refused long form, a one-line field and its message come back wholly in view", async ({ page }) => {
+  await page.goto(newBrandUrl);
+  await page.locator("#name").fill(uniqueIdentifier("brand"));
+  await page.locator("#supportEmail").fill("not an address");
+  await page.locator("#btnCreate").click();
+
+  const field = page.locator("#supportEmail");
+  const message = page.locator("#supportEmail-error");
+  await expect(message).toHaveText("Enter a valid support email address.");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expectFocused(field);
+  await expectWhollyBelowHeader(field);
+  await expectWhollyInView(message);
 });

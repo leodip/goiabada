@@ -1,4 +1,4 @@
-import { choose, expectRefusal, userUrl } from "../../../lib/admin-console";
+import { choose, expectFieldRefusal, userUrl } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
@@ -44,7 +44,7 @@ for (const { name, value, message } of [
     await page.goto(userUrl(user.id, "email"));
     await page.locator('input[name="email"]').fill(value);
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "email-error", "email", message);
+    await expectFieldRefusal(page, "email", message);
     await page.goto(userUrl(user.id, "email"));
     await expect(page.locator('input[name="email"]')).toHaveValue(user.email);
   });
@@ -56,7 +56,7 @@ test("another user's email is refused", async ({ page, users }) => {
   await page.goto(userUrl(second.id, "email"));
   await page.locator('input[name="email"]').fill(first.email);
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "email-error", "email", "Apologies, but this email address is already registered.");
+  await expectFieldRefusal(page, "email", "Apologies, but this email address is already registered.");
 });
 
 test("a phone number is saved and reaches the phone claims", async ({ page, request, clients, users }) => {
@@ -120,7 +120,7 @@ test("a phone number is removed by choosing no country and leaving the number em
 });
 
 for (const { name, country, number, field, message } of [
-  { name: "a number with letters", country: true, number: "91x 345 678", field: "phoneNumber", message: "Please enter a valid number." },
+  { name: "a number with letters", country: true, number: "91x 345 678", field: "phoneNumber", message: /^Please enter a valid number\./ },
   { name: "a number with no country", country: false, number: "912 345 678", field: "phoneCountryUniqueId", message: "You must select a country for your phone number." },
   { name: "a country with no number", country: true, number: "", field: "phoneNumber", message: "Enter the phone number. To remove it, set the country to Not set." },
 ]) {
@@ -130,7 +130,7 @@ for (const { name, country, number, field, message } of [
     if (country) await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
     await page.locator('input[name="phoneNumber"]').fill(number);
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "phone-error", field, message);
+    await expectFieldRefusal(page, field, message);
     // Drawn with the stored user: the heading and the tab's title name them, the Phone tab is the
     // current one, and every tab links to their pages.
     await expect(page.getByRole("heading", { level: 1, name: user.email, exact: true })).toBeVisible();
@@ -173,7 +173,7 @@ test("an address is saved and reaches the address claim", async ({ page, request
 });
 
 for (const { name, field, value, message, marked } of [
-  { name: "an over-long postal code", field: "addressPostalCode", value: "1".repeat(31), message: "Please ensure the postal code is no longer than", marked: true },
+  { name: "an over-long postal code", field: "addressPostalCode", value: "1".repeat(31), message: /^Please ensure the postal code is no longer than/, marked: true },
   // Angle brackets are refused in whichever field holds them, so that refusal marks none.
   { name: "angle brackets", field: "addressLine1", value: "<b>street</b>", message: "Address fields cannot contain the characters < or >.", marked: false },
 ]) {
@@ -182,8 +182,12 @@ for (const { name, field, value, message, marked } of [
     await page.goto(userUrl(user.id, "address"));
     await page.locator(`input[name="${field}"]`).fill(value);
     await page.locator("#btnSave").click();
-    if (marked) await expectRefusal(page, "address-error", field, message);
-    else await expect(page.locator("#address-error")).toContainText(message);
+    if (marked) await expectFieldRefusal(page, field, message);
+    else {
+      await expect(page.locator("#address-error")).toContainText(message);
+      await expect(page.locator(".field-error")).toHaveCount(0);
+      await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
+    }
     await page.goto(userUrl(user.id, "address"));
     await expect(page.locator(`input[name="${field}"]`)).toHaveValue("");
   });

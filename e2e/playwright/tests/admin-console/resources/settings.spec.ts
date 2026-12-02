@@ -1,7 +1,7 @@
 import {
   cancelDialog,
   confirmDialog,
-  expectRefusal,
+  expectFieldRefusal,
   idFromListLink,
   type ResourceTab,
   resourceUrl,
@@ -68,7 +68,7 @@ test("renaming to an identifier already in use is refused", async ({ page, resou
   await page.locator("#resourceIdentifier").fill(first.identifier);
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
-  await expectRefusal(page, "resource-error", "resourceIdentifier", "The resource identifier is already in use");
+  await expectFieldRefusal(page, "resourceIdentifier", "The resource identifier is already in use");
 
   await page.goto(resourceUrl(second.id, "settings"));
   await expect(page.locator("#resourceIdentifier")).toHaveValue(second.identifier);
@@ -80,12 +80,12 @@ test("an invalid identifier or description is refused on save", async ({ page, r
   await page.locator("#resourceIdentifier").fill("not valid");
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
-  await expectRefusal(page, "resource-error", "resourceIdentifier", "Invalid identifier format.");
+  await expectFieldRefusal(page, "resourceIdentifier", /^Invalid identifier format\./);
 
   await page.goto(resourceUrl(resource.id, "settings"));
   await page.locator('input[name="description"]').fill("a <script> tag");
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "resource-error", "description", "The description cannot contain the characters < or >.");
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
 
   await page.goto(resourceUrl(resource.id, "settings"));
   await expect(page.locator("#resourceIdentifier")).toHaveValue(resource.identifier);
@@ -100,7 +100,7 @@ test("a refused rename is drawn with the stored identifier, and the same rename 
   await page.locator('input[name="description"]').fill("a <script> tag");
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
-  await expectRefusal(page, "resource-error", "description", "The description cannot contain the characters < or >.");
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
   await expect(page.getByRole("heading", { level: 1, name: resource.identifier, exact: true })).toBeVisible();
   await expect(page).toHaveTitle(new RegExp(`^Settings – ${resource.identifier} – `));
   await expect(page.locator("#resourceIdentifier")).toHaveValue(renamed);

@@ -178,6 +178,13 @@ func renderDeleteAccountPage(httpHelper HTTPHelper, apiClient accountDeleteAPI, 
 		return
 	}
 	bind["otpEnabled"] = user.OTPEnabled
+	// If two-factor authentication was turned off between the refusal and this profile read, the
+	// second-factor fields are no longer drawn, so treat the refusal as form-level (#845).
+	if !user.OTPEnabled {
+		if ef, _ := bind["errorField"].(string); ef == "otp" || ef == "recoveryCode" {
+			bind["errorField"] = ""
+		}
+	}
 
 	if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_delete.html", bind); err != nil {
 		httpHelper.InternalServerError(w, r, err)

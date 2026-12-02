@@ -5,7 +5,7 @@
 // language's readers see them, in the direction the row reads them: Arabic's right to left, so a
 // page that overflows only right to left is found there (#667).
 import type { Page } from "@playwright/test";
-import { addGroupAttribute, addRedirectUri, choose, clientUrl, confirmDialog, deleteUser, groupUrl, idInRowLink, legalDocumentUrl, resourceUrl, userUrl } from "./admin-console";
+import { addGroupAttribute, addRedirectUri, choose, clientUrl, confirmDialog, deleteUser, expectFieldRefusal, groupUrl, idInRowLink, legalDocumentUrl, resourceUrl, userUrl } from "./admin-console";
 import { brandUrl, defaultBrand } from "./brands";
 import { openSignIn } from "./browser-sign-in";
 import { signInToConsole } from "./console-user";
@@ -116,7 +116,7 @@ export function walkPagesIn(translation: Translation) {
       await page.goto(`${resourceUrl(resource.id, "delete")}?ui_locales=${tag}`);
       await page.locator('[name="resourceIdentifier"]').fill("incorrect");
       await page.getByRole("button", { name: wording.deleteResource, exact: true }).click();
-      await expect(page.getByRole("alert")).toContainText(wording.wrongResourceIdentifier);
+      await expectFieldRefusal(page, "resourceIdentifier", new RegExp(wording.wrongResourceIdentifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       await fitsIn(page, translation);
       // Keep fixture cleanup in its original language.
       await page.setExtraHTTPHeaders({});

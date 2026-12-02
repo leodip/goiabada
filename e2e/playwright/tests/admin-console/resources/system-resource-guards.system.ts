@@ -10,6 +10,7 @@ import type { Page } from "@playwright/test";
 import {
   addResourcePermission,
   confirmDialog,
+  expectFieldRefusal,
   idFromListLink,
   resourcePermissionRow,
   resourceUrl,
@@ -54,8 +55,7 @@ test("the system resource's identifier cannot be changed, even past the read-onl
   const attempted = "authserver-renamed";
   try {
     await submitIdentifier(page, id, attempted);
-    await expect(page.locator("#resource-error")).toContainText("The identifier of a system-level resource cannot be changed.");
-    await expect(page.locator("#resourceIdentifier")).toHaveAttribute("aria-invalid", "true");
+    await expectFieldRefusal(page, "resourceIdentifier", "The identifier of a system-level resource cannot be changed.");
     await page.goto(list);
     await expect(rowWithCell(page, "authserver")).toHaveCount(1);
     await expect(rowWithCell(page, attempted)).toHaveCount(0);

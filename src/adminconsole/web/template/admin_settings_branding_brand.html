@@ -31,20 +31,22 @@
 {{/* The editor is two panes (#811): the form, and beside it the preview, outside the form, so
      nothing in it is submitted. In a window too narrow for both, the preview follows the form. */}}
 <div class="brand-editor">
-{{/* errorField names the field a refusal is about: the name input, or the appearance or theme
-     cards, which are marked invalid, described by the notice, and focused, the first card of a
-     group. A refusal naming no field leaves the focus on the name. The swatches are drawn from
-     the palettes the auth server lists: each theme card shows its light and its dark palette,
-     and the appearance cards show the form's theme in the light, the dark or both, each marked
-     with the modes it shows, in order, so brand-preview.js redraws them as the theme changes. */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field or group and named first in its aria-describedby, with
+     the field (or the group's first option or Upload button) focused (#845). A refusal naming no
+     field stays in #brand-error at the top and leaves the focus on the name. The swatches are
+     drawn from the palettes the auth server lists: each theme card shows its light and its dark
+     palette, and the appearance cards show the form's theme in the light, the dark or both, each
+     marked with the modes it shows, in order, so brand-preview.js redraws them as the theme
+     changes. */}}
 <form class="panel" method="post" novalidate data-asset-uploading="{{ T $.ctx "adminconsole.admin_branding.asset.uploading" }}" data-asset-uploaded="{{ T $.ctx "adminconsole.admin_branding.asset.uploaded" }}" data-asset-removed="{{ T $.ctx "adminconsole.admin_branding.asset.removed" }}" data-asset-upload-failed="{{ T $.ctx "adminconsole.admin_branding.asset.upload_failed" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="brand-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -61,13 +63,14 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="name">{{ T $.ctx "adminconsole.admin_branding.brand.field.name" }}</label>
-        <input class="control" id="name" type="text" name="name" value="{{ .brand.Name }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "name" }}brand-error {{ end }}{{ end }}nameHint"
+        <input class="control" id="name" type="text" name="name" value="{{ .brand.Name }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "name" }}name-error {{ end }}{{ end }}nameHint"
           {{- if .error }}{{ if eq .errorField "name" }} aria-invalid="true"{{ end }}{{ if eq .errorField "name" "" }} autofocus{{ end }}{{ else }}{{ if .isNew }} autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "name" }}<p class="field-error" id="name-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="nameHint">{{ T $.ctx "adminconsole.admin_branding.brand.name_hint" }}</p>
       </div>
     </div>
 
-    <fieldset{{ if .error }}{{ if eq .errorField "appearance" }} aria-describedby="brand-error"{{ end }}{{ end }}>
+    <fieldset{{ if .error }}{{ if eq .errorField "appearance" }} aria-describedby="appearance-error"{{ end }}{{ end }}>
       <legend class="field-label mb-3">{{ T $.ctx "adminconsole.admin_branding.brand.field.appearance" }}</legend>
       <div class="option-grid">
         <label class="option-card">
@@ -98,9 +101,10 @@
           </span>
         </label>
       </div>
+      {{ if .error }}{{ if eq .errorField "appearance" }}<p class="field-error mt-2" id="appearance-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
-    <fieldset{{ if .error }}{{ if eq .errorField "theme" }} aria-describedby="brand-error"{{ end }}{{ end }}>
+    <fieldset{{ if .error }}{{ if eq .errorField "theme" }} aria-describedby="theme-error"{{ end }}{{ end }}>
       <legend class="field-label mb-3">{{ T $.ctx "adminconsole.admin_branding.brand.field.theme" }}</legend>
       <div class="option-grid">
         {{ range $i, $theme := .brandThemes }}
@@ -125,6 +129,7 @@
           </span>
         </label>
       </div>
+      {{ if .error }}{{ if eq .errorField "theme" }}<p class="field-error mt-2" id="theme-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
     {{/* The Colors section (#815 decisions 7, 8 and 11), shown while Custom is picked and drawn hidden
@@ -135,20 +140,22 @@
          form sends, named palette-<mode>-<token>. Both columns are always sent; the one the
          appearance does not draw is hidden, with a line saying its colors are kept, unless it holds a
          value that is not a color, when it is shown with a line saying so (decision 8's exception).
-         A value that is not a color is marked at its field with its message, and a refusal at a
-         field is marked as every refused field is. */}}
+         A value that is not a color is marked at its field with its message; a refused color field
+         shows the server's refusal alone until edited, when brand-palette.js hands back to the live
+         check (#845 decision 6). */}}
     {{ with .palette }}{{ $p := . }}
-    <fieldset id="brand-palette" class="palette-section" aria-describedby="paletteStanding" data-palette-stored-mode="{{ .StoredMode }}" data-palette-check-url="{{ .CheckURL }}"{{ if ne $.brand.Theme "custom" }} hidden{{ end }}>
+    <fieldset id="brand-palette" class="palette-section" aria-describedby="paletteStanding" data-palette-stored-mode="{{ .StoredMode }}" data-palette-check-url="{{ .CheckURL }}" data-palette-invalid-message="{{ T $.ctx "adminconsole.admin_branding.palette.value_invalid" }}"{{ if ne $.brand.Theme "custom" }} hidden{{ end }}>
       <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_branding.palette.title" }}</legend>
       <p class="field-hint" id="paletteStanding">{{ T $.ctx "adminconsole.admin_branding.palette.standing" }}</p>
       <input type="hidden" name="paletteFresh" value="{{ if .Fresh }}true{{ end }}">
 
-      <fieldset class="mt-4" aria-describedby="{{ if $.error }}{{ if eq $.errorField "paletteMode" }}brand-error {{ end }}{{ end }}paletteModeHint">
+      <fieldset class="mt-4" aria-describedby="{{ if $.error }}{{ if eq $.errorField "paletteMode" }}paletteMode-error {{ end }}{{ end }}paletteModeHint">
         <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_branding.palette.mode_legend" }}</legend>
         <div class="flex flex-wrap gap-x-6 gap-y-2">
           <label class="choice"><input type="radio" id="paletteMode-basic" name="paletteMode" value="basic"{{ if eq .Mode "basic" }} checked{{ end }}{{ if $.error }}{{ if eq $.errorField "paletteMode" }} aria-invalid="true" autofocus{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.palette.mode.basic" }}</span></label>
           <label class="choice"><input type="radio" id="paletteMode-advanced" name="paletteMode" value="advanced"{{ if eq .Mode "advanced" }} checked{{ end }}{{ if $.error }}{{ if eq $.errorField "paletteMode" }} aria-invalid="true"{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.palette.mode.advanced" }}</span></label>
         </div>
+        {{ if $.error }}{{ if eq $.errorField "paletteMode" }}<p class="field-error mt-2" id="paletteMode-error">{{ $.error }}</p>{{ end }}{{ end }}
         <p class="field-hint mt-2" id="paletteModeHint">{{ T $.ctx "adminconsole.admin_branding.palette.mode_hint" }}</p>
       </fieldset>
       <div class="notice notice-note mt-3" data-palette-basic-note{{ if not .BasicNote }} hidden{{ end }}>
@@ -199,9 +206,9 @@
                 <input type="color" class="palette-well" id="{{ .ID }}-well" value="{{ .Well }}" data-palette-well hidden>
                 <label class="sr-only" for="{{ .ID }}">{{ $name }}</label>
                 <input class="control palette-value" type="text" dir="ltr" id="{{ .ID }}" name="{{ .ID }}" value="{{ .Value }}" autocomplete="off" spellcheck="false" autocapitalize="none" data-palette-value
-                  {{- if $.error }}{{ if .Refused }} aria-describedby="brand-error{{ if .Invalid }} {{ .ID }}-error{{ end }}" aria-invalid="true" autofocus{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}>
+                  {{- if $.error }}{{ if .Refused }} aria-describedby="{{ .ID }}-error" aria-invalid="true" autofocus{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}{{ else if .Invalid }} aria-describedby="{{ .ID }}-error" aria-invalid="true"{{ end }}>
               </div>
-              <p class="field-error" id="{{ .ID }}-error"{{ if not .Invalid }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.palette.value_invalid" }}</p>
+              <p class="field-error" id="{{ .ID }}-error"{{ if $.error }}{{ if .Refused }} data-server-error{{ else if not .Invalid }} hidden{{ end }}{{ else if not .Invalid }} hidden{{ end }}>{{ if $.error }}{{ if .Refused }}{{ $.error }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.palette.value_invalid" }}{{ end }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.palette.value_invalid" }}{{ end }}</p>
             </div>
             {{- end }}
           </div>
@@ -239,16 +246,18 @@
          draws the sample in the choices and the files as they are picked. */}}
     {{ $errorField := "" }}{{ if .error }}{{ $errorField = .errorField }}{{ end }}{{ $slot := "" }}
     {{ $slot = "logo" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "logo" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "logo" }}logo-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.logo" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.logo_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.Logo .brandAssetUploads "logo" (eq $errorField "logo") "brand-asset-thumb") }}
+      {{ if .error }}{{ if eq .errorField "logo" }}<p class="field-error mt-2" id="logo-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
     {{ $slot = "darkLogo" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "darkLogo" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "darkLogo" }}darkLogo-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.dark_logo" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.dark_logo_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.DarkLogo .brandAssetUploads "logo" (eq $errorField "darkLogo") "brand-asset-thumb brand-asset-thumb-dark") }}
+      {{ if .error }}{{ if eq .errorField "darkLogo" }}<p class="field-error mt-2" id="darkLogo-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
     <div class="check-list">
@@ -262,24 +271,26 @@
     </div>
 
     {{ $slot = "favicon" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "favicon" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "favicon" }}favicon-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.favicon" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.favicon_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.Favicon .brandAssetUploads "favicon" (eq $errorField "favicon") "brand-asset-thumb") }}
+      {{ if .error }}{{ if eq .errorField "favicon" }}<p class="field-error mt-2" id="favicon-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
-    <fieldset{{ if .error }}{{ if eq .errorField "corners" }} aria-describedby="brand-error"{{ end }}{{ end }}>
+    <fieldset{{ if .error }}{{ if eq .errorField "corners" }} aria-describedby="corners-error"{{ end }}{{ end }}>
       <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_branding.brand.field.corners" }}</legend>
       <div class="flex flex-wrap gap-x-6 gap-y-2">
         <label class="choice"><input type="radio" id="corners-square" name="corners" value="square"{{ if eq .brand.Corners "square" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "corners" }} aria-invalid="true" autofocus{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.corners.square" }}</span></label>
         <label class="choice"><input type="radio" id="corners-rounded" name="corners" value="rounded"{{ if eq .brand.Corners "rounded" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "corners" }} aria-invalid="true"{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.corners.rounded" }}</span></label>
         <label class="choice"><input type="radio" id="corners-pill" name="corners" value="pill"{{ if eq .brand.Corners "pill" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "corners" }} aria-invalid="true"{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.corners.pill" }}</span></label>
       </div>
+      {{ if .error }}{{ if eq .errorField "corners" }}<p class="field-error mt-2" id="corners-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
     <div class="field">
       <label class="field-label" for="font">{{ T $.ctx "adminconsole.admin_branding.brand.field.font" }}</label>
-      <select class="control" id="font" name="font" aria-describedby="{{ if .error }}{{ if eq .errorField "font" }}brand-error {{ end }}{{ end }}fontHint"
+      <select class="control" id="font" name="font" aria-describedby="{{ if .error }}{{ if eq .errorField "font" }}font-error {{ end }}{{ end }}fontHint"
         {{- if .error }}{{ if eq .errorField "font" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         <option value="system-ui"{{ if eq .brand.Font "system-ui" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_branding.font.system_ui" }}</option>
         <option value="humanist"{{ if eq .brand.Font "humanist" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_branding.font.humanist" }}</option>
@@ -289,34 +300,40 @@
         <option value="rounded"{{ if eq .brand.Font "rounded" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_branding.font.rounded" }}</option>
         <option value="uploaded"{{ if eq .brand.Font "uploaded" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_branding.font.uploaded" }}</option>
       </select>
+      {{ if .error }}{{ if eq .errorField "font" }}<p class="field-error" id="font-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="fontHint">{{ T $.ctx "adminconsole.admin_branding.brand.font_hint" }}</p>
     </div>
 
     {{ $slot = "regularFont" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "regularFont" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "regularFont" }}regularFont-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.regular_font" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.regular_font_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.RegularFont .brandAssetUploads "font" (eq $errorField "regularFont") "") }}
+      {{ if .error }}{{ if eq .errorField "regularFont" }}<p class="field-error mt-2" id="regularFont-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
     {{ $slot = "boldFont" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "boldFont" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "boldFont" }}boldFont-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.bold_font" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.bold_font_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.BoldFont .brandAssetUploads "font" (eq $errorField "boldFont") "") }}
+      {{ if .error }}{{ if eq .errorField "boldFont" }}<p class="field-error mt-2" id="boldFont-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
 
-    {{/* The background image and its fit are one group: the file, then how it fills the page. */}}
+    {{/* The background image and its fit are one group: the file, then how it fills the page. Each
+         part's refusal sits directly under that part (#845 decision 12). */}}
     {{ $slot = "background" }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "background" "backgroundFit" }}brand-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State backgroundFitHint">
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "background" }}background-error {{ else if eq .errorField "backgroundFit" }}backgroundFit-error {{ end }}{{ end }}{{ $slot }}Hint {{ $slot }}State backgroundFitHint">
       <legend class="field-label mb-1" id="{{ $slot }}Label">{{ T $.ctx "adminconsole.admin_branding.brand.field.background_fit" }}</legend>
       <p class="field-hint mb-2" id="{{ $slot }}Hint">{{ T $.ctx "adminconsole.admin_branding.brand.background_hint" }}</p>
       {{ template "brand_asset" (args $.ctx $slot .brand.Background .brandAssetUploads "background" (eq $errorField "background") "brand-asset-thumb") }}
+      {{ if .error }}{{ if eq .errorField "background" }}<p class="field-error mt-2" id="background-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint mt-3 mb-2" id="backgroundFitHint">{{ T $.ctx "adminconsole.admin_branding.brand.background_fit_hint" }}</p>
       <div class="flex flex-wrap gap-x-6 gap-y-2">
         <label class="choice"><input type="radio" id="backgroundFit-cover" name="backgroundFit" value="cover"{{ if eq .brand.BackgroundFit "cover" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "backgroundFit" }} aria-invalid="true" autofocus{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.background_fit.cover" }}</span></label>
         <label class="choice"><input type="radio" id="backgroundFit-contain" name="backgroundFit" value="contain"{{ if eq .brand.BackgroundFit "contain" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "backgroundFit" }} aria-invalid="true"{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.background_fit.contain" }}</span></label>
         <label class="choice"><input type="radio" id="backgroundFit-tile" name="backgroundFit" value="tile"{{ if eq .brand.BackgroundFit "tile" }} checked{{ end }}{{ if .error }}{{ if eq .errorField "backgroundFit" }} aria-invalid="true"{{ end }}{{ end }}><span>{{ T $.ctx "adminconsole.admin_branding.background_fit.tile" }}</span></label>
       </div>
+      {{ if .error }}{{ if eq .errorField "backgroundFit" }}<p class="field-error mt-2" id="backgroundFit-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
   </div>
 
@@ -341,12 +358,14 @@
         <div class="field">
           <label class="field-label" for="footerLinks-{{ $i }}-label">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.label" }}</label>
           <input class="control" id="footerLinks-{{ $i }}-label" type="text" name="footerLinks-{{ $i }}-label" value="{{ $link.Label }}" autocomplete="off"
-            {{- if $.error }}{{ if eq $.errorField (printf "%slabel" $prefix) }} aria-describedby="brand-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+            {{- if $.error }}{{ if eq $.errorField (printf "%slabel" $prefix) }} aria-describedby="footerLinks-{{ $i }}-label-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{ if $.error }}{{ if eq $.errorField (printf "%slabel" $prefix) }}<p class="field-error" id="footerLinks-{{ $i }}-label-error">{{ $.error }}</p>{{ end }}{{ end }}
         </div>
         <div class="field">
           <label class="field-label" for="footerLinks-{{ $i }}-url">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.url" }}</label>
           <input class="control" id="footerLinks-{{ $i }}-url" type="url" dir="ltr" name="footerLinks-{{ $i }}-url" value="{{ $link.URL }}" autocomplete="off"
-            {{- if $.error }}{{ if eq $.errorField (printf "%surl" $prefix) }} aria-describedby="brand-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+            {{- if $.error }}{{ if eq $.errorField (printf "%surl" $prefix) }} aria-describedby="footerLinks-{{ $i }}-url-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{ if $.error }}{{ if eq $.errorField (printf "%surl" $prefix) }}<p class="field-error" id="footerLinks-{{ $i }}-url-error">{{ $.error }}</p>{{ end }}{{ end }}
         </div>
       </div>
       <details class="disclosure"{{ if $open }} open{{ end }}>
@@ -356,8 +375,9 @@
           {{ range $.footerLanguages }}
           <div class="field">
             <label class="field-label" for="footerLinks-{{ $i }}-labels-{{ .Tag }}">{{ template "language_label" . }}</label>
-            <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}brand-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
+            <input class="control" id="footerLinks-{{ $i }}-labels-{{ .Tag }}" type="text" name="footerLinks-{{ $i }}-labels-{{ .Tag }}" value="{{ index $link.Labels .Tag }}" lang="{{ .Tag }}" dir="{{ DirectionOf .Tag }}" autocomplete="off" aria-describedby="{{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}footerLinks-{{ $i }}-labels-{{ .Tag }}-error {{ end }}{{ end }}footerLinks-{{ $i }}-labelsHint"
               {{- if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+            {{ if $.error }}{{ if eq $.errorField (printf "%slabels-%s" $prefix .Tag) }}<p class="field-error" id="footerLinks-{{ $i }}-labels-{{ .Tag }}-error">{{ $.error }}</p>{{ end }}{{ end }}
           </div>
           {{ end }}
         </div>
@@ -375,18 +395,21 @@
       <div class="field">
         <label class="field-label" for="supportEmail">{{ T $.ctx "adminconsole.admin_branding.brand.support.email" }}</label>
         <input class="control" id="supportEmail" type="email" dir="ltr" name="supportEmail" value="{{ .brand.SupportEmail }}" autocomplete="off"
-          {{- if .error }}{{ if eq .errorField "supportEmail" }} aria-describedby="brand-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "supportEmail" }} aria-describedby="supportEmail-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "supportEmail" }}<p class="field-error" id="supportEmail-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="supportUrl">{{ T $.ctx "adminconsole.admin_branding.brand.support.url" }}</label>
-        <input class="control" id="supportUrl" type="url" dir="ltr" name="supportUrl" value="{{ .brand.SupportURL }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportUrl" }}brand-error {{ end }}{{ end }}supportUrlHint"
+        <input class="control" id="supportUrl" type="url" dir="ltr" name="supportUrl" value="{{ .brand.SupportURL }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportUrl" }}supportUrl-error {{ end }}{{ end }}supportUrlHint"
           {{- if .error }}{{ if eq .errorField "supportUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "supportUrl" }}<p class="field-error" id="supportUrl-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="supportUrlHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.url_hint" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="supportPhone">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone" }}</label>
-        <input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="{{ .brand.SupportPhone }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportPhone" }}brand-error {{ end }}{{ end }}supportPhoneHint"
+        <input class="control" id="supportPhone" type="tel" dir="ltr" name="supportPhone" value="{{ .brand.SupportPhone }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "supportPhone" }}supportPhone-error {{ end }}{{ end }}supportPhoneHint"
           {{- if .error }}{{ if eq .errorField "supportPhone" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "supportPhone" }}<p class="field-error" id="supportPhone-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="supportPhoneHint">{{ T $.ctx "adminconsole.admin_branding.brand.support.phone_hint" "example" (T $.ctx "adminconsole.admin_branding.brand.support.phone_example") }}</p>
       </div>
     </div>
@@ -394,18 +417,20 @@
 
   {{/* Custom CSS (#816): the brand's own rules, added last to its stylesheet, kept as written. The
        heading is the field's label. The preview never draws the CSS (decision 8), and the sentence
-       after the hint says so and how to try it for real. A refusal names the line it is about in the
-       notice, which describes the field first. A line break follows the start tag, since a browser
-       drops one there, so CSS starting with a blank line keeps it and its lines keep their numbers.
+       after the hint says so and how to try it for real. Its help stays above the textarea, and a
+       refusal names the line it is about directly under the textarea, which describes the field
+       first (#845 decision 15). A line break follows the start tag, since a browser drops one
+       there, so CSS starting with a blank line keeps it and its lines keep their numbers.
        Spelling is not checked: CSS is not prose. */}}
   <div class="panel-body stacked">
     <div class="field">
       <h2 class="panel-title"><label for="customCss">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.title" }}</label></h2>
       <p class="field-hint" id="customCssHint">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.hint" "import" "@import" }}</p>
       <p class="field-hint" id="customCssPreviewNote">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.preview_note" }}</p>
-      <textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "customCss" }}brand-error {{ end }}{{ end }}customCssHint customCssPreviewNote"
+      <textarea class="control control-mono" id="customCss" dir="ltr" name="customCss" rows="12" spellcheck="false" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "customCss" }}customCss-error {{ end }}{{ end }}customCssHint customCssPreviewNote"
         {{- if .error }}{{ if eq .errorField "customCss" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
 {{ .brand.CustomCSS }}</textarea>
+      {{ if .error }}{{ if eq .errorField "customCss" }}<p class="field-error" id="customCss-error">{{ .error }}</p>{{ end }}{{ end }}
     </div>
   </div>
   <div class="panel-footer">

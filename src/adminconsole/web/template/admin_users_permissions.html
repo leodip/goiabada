@@ -36,15 +36,15 @@
       <div class="field">
         <label class="field-label" for="permissionsSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.permission" }}</label>
         <div class="input-row">
-          <select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-description permissionsSelect-error">
+          <select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">
             <option value="">{{ T $.ctx "adminconsole.admin_users.permissions.select_permission" }}</option>
           </select>
           <button class="button" type="button" id="grantPermissionBtn" data-permission-grant>{{ T $.ctx "adminconsole.admin_users.permissions.grant_button" }}</button>
         </div>
+        <p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>
         <p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>
       </div>
     </div>
-    <p class="field-error -mt-3" id="permissionsSelect-error" data-permission-error hidden></p>
 
     <div>
       <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0"{{ if not .granted }} hidden{{ end }} data-list-region>

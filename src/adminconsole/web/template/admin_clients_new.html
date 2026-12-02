@@ -11,28 +11,32 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the
-     notice and focused; a refusal naming no field leaves the focus on the identifier. */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #client-error at the
+     top and leaves the focus on the identifier. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="client-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
 
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="clientIdentifier">{{ T $.ctx "adminconsole.admin_clients.new.field.identifier" }}</label>
-        <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="{{ .clientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}client-error {{ end }}{{ end }}clientIdentifierHint"
+        <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="{{ .clientIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientIdentifier" }}clientIdentifier-error {{ end }}{{ end }}clientIdentifierHint"
           {{- if .error }}{{ if eq .errorField "clientIdentifier" }} aria-invalid="true"{{ end }}{{ if ne .errorField "displayName" }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+        {{ if .error }}{{ if eq .errorField "clientIdentifier" }}<p class="field-error" id="clientIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="clientIdentifierHint">{{ T $.ctx "adminconsole.admin_clients.new.field.identifier_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="displayName">{{ T $.ctx "adminconsole.admin_clients.new.field.display_name" }}</label>
-        <input class="control" id="displayName" type="text" name="displayName" value="{{ .displayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}client-error {{ end }}{{ end }}displayNameHint"
+        <input class="control" id="displayName" type="text" name="displayName" value="{{ .displayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
           {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "displayName" }}<p class="field-error" id="displayName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="displayNameHint">{{ T $.ctx "adminconsole.admin_clients.new.field.display_name_tooltip" }}</p>
       </div>
     </div>

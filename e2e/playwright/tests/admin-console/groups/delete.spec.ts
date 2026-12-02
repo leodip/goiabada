@@ -1,4 +1,4 @@
-import { addGroupMember, detail, groupUrl, rowWithCell } from "../../../lib/admin-console";
+import { addGroupMember, detail, expectFieldRefusal, groupUrl, rowWithCell } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
@@ -25,11 +25,10 @@ test("deleting needs the identifier typed, and leaves its members' users in plac
   const input = page.getByLabel("To confirm, type the group identifier");
   const deleteButton = page.getByRole("button", { name: "Delete group", exact: true });
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("Type the group identifier to confirm.");
-  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expectFieldRefusal(page, "groupIdentifier", "Type the group identifier to confirm.");
   await input.fill(`${group.identifier}-wrong`);
   await deleteButton.click();
-  await expect(page.locator("#delete-error")).toContainText("That isn't this group's identifier. Type it as shown above.");
+  await expectFieldRefusal(page, "groupIdentifier", "That isn't this group's identifier. Type it as shown above.");
   // Cancel goes back to the list, the group still in it.
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL(list);

@@ -89,8 +89,33 @@ the classes an element carries, its ancestors ignored, so a new monospace class 
 list kept by hand. A monospace rule whose selector is not an element and classes, one with a
 pseudo-class or an attribute, is reported rather than left unread. An email or an identifier in a
 heading or a link is not something the guard can recognize; the UI guide says how it is marked.
+
+The guard reads two `{{if}}` conditions on the same pure expression (a field of dot or `$`, `eq`,
+`ne`, `not`, two-argument `and`, `index`, or `printf` of fields, literals and variables not
+reassigned between them) on the same data — including inside a named template called with `.` or
+`$`, while refusing a reference in one called with other data (#932) — as one branch, and reads
+conflicting tests on one field (such as `not .errorField`, `eq .errorField ""` and
+`eq .errorField "email"`) as mutually exclusive, so a field can name a message drawn under the
+same test and a notice and a field's message sharing an id in exclusive branches do not collide. When a caller enables
+`fieldErrors` (the admin console passes `true`; the auth server's cards pass `false` and stay outside
+them), three rules hold every console template, leaving inert `aria-hidden="true"` illustrations such
+as the brand preview outside them (#845 decisions 8, 11, 12 and 15): no interactive control or
+group (`<fieldset>`, `role="group"`, `role="radiogroup"`) is described by a `notice-danger` that
+can render with it (a `notice-caution` about stored data may describe one); nothing is marked
+`aria-invalid="true"` without a `field-error` visible on that branch (neither carrying `hidden`
+itself nor inside a container hidden on it; or, on a non-refusal stored-data warning path such as
+the email editor's, a visible `notice-caution`) describing it in the same branch, with an
+enclosing group's description counting for its invalid radio or checkbox options, and every
+`field-error` has an id named by its control or enclosing group's `aria-describedby` on the
+branches where it is not hidden (excluding buttons and radio options as owners), which checks an
+upload slot's group with nothing marked invalid; and no
+`field-hint` drawn under a control (or under a group's controls before the message) comes before
+its `field-error`, while help above a control and shared instructions before several fields are
+allowed.
+
 Its rule tests cover a template refused for each rule, one admitted, the stylesheet read for what
-it draws in a monospace font, and the walks that reach nothing.
+it draws in a monospace font, the field-error rules' scope, and the walks that
+reach nothing.
 
 ## Physical-side guard
 

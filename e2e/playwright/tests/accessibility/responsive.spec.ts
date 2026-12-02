@@ -9,6 +9,7 @@ import {
   addSignOutRedirectUri,
   cancelDialog,
   clientUrl,
+  expectFieldRefusal,
   safeModeNotice,
   safeModeSessionNotice,
   safeModeSwitchNotice,
@@ -362,8 +363,8 @@ test("the Colors section keeps each color's two fields side by side at a phone's
 });
 
 // The brand editor's Custom CSS field (#816) at a phone's widths, refused, holding a line longer than
-// the screen: the field, its notice and the sentence about the preview stay within the screen, the long
-// line wraps or scrolls inside the field, and the page does not scroll sideways.
+// the screen: the field, its message and the sentence about the preview stay within the screen, the
+// long line wraps or scrolls inside the field, and the page does not scroll sideways.
 test("the Custom CSS field, refused, stays within a phone's screen", async ({ page }) => {
   const longLine = `.auth-card { background-image: url("data:image/gif;base64,${"R0lGODlhAQABAIAAAAAAAP".repeat(12)}"); }`;
   for (const width of [320, 390]) {
@@ -373,9 +374,9 @@ test("the Custom CSS field, refused, stays within a phone's screen", async ({ pa
       await page.locator("#name").fill(uniqueIdentifier("brand"));
       await customCssField(page).fill(`${longLine}\n@import "theme.css";\n`);
       await page.locator("#btnCreate").click();
-      await expect(customCssField(page)).toHaveAttribute("aria-invalid", "true");
+      await expectFieldRefusal(page, "customCss", "Line 2 of the custom CSS has an @import. Custom CSS cannot load another stylesheet.");
       expect(await sidewaysScroll(page), `${width}px: no sideways scroll`).toBeLessThanOrEqual(0);
-      for (const shown of [page.locator("#brand-error"), customCssField(page), page.locator("#customCssPreviewNote")]) {
+      for (const shown of [page.locator("#customCss-error"), customCssField(page), page.locator("#customCssPreviewNote")]) {
         await expectWithinScreen(page, shown);
       }
     });

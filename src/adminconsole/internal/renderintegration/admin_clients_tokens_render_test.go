@@ -172,22 +172,28 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T) {
 	const apiRefusal = "Token lifetime must be between 0 and 160000000 seconds."
 	testCases := []struct {
-		name       string
-		expiration string
-		idle       string
-		maxLife    string
-		message    string
-		field      string
-		wantSaved  bool
+		name        string
+		expiration  string
+		idle        string
+		maxLife     string
+		message     string
+		field       string
+		describedBy string
+		nextID      string
+		wantSaved   bool
 	}{
 		{name: "an expiration that is not a number", expiration: "5 minutes", idle: "7200", maxLife: "90000",
-			message: "Informe a duração do token como um número inteiro de segundos.", field: "tokenExpirationInSeconds"},
+			message: "Informe a duração do token como um número inteiro de segundos.", field: "tokenExpirationInSeconds",
+			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription"},
 		{name: "an idle timeout that is not a number", expiration: "600", idle: "two hours", maxLife: "90000",
-			message: "Informe o tempo ocioso offline como um número inteiro de segundos.", field: "refreshTokenOfflineIdleTimeoutInSeconds"},
+			message: "Informe o tempo ocioso offline como um número inteiro de segundos.", field: "refreshTokenOfflineIdleTimeoutInSeconds",
+			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription"},
 		{name: "a max lifetime that is not a number", expiration: "600", idle: "7200", maxLife: "a day",
-			message: "Informe a duração máxima offline como um número inteiro de segundos.", field: "refreshTokenOfflineMaxLifetimeInSeconds"},
+			message: "Informe a duração máxima offline como um número inteiro de segundos.", field: "refreshTokenOfflineMaxLifetimeInSeconds",
+			describedBy: "refreshTokenOfflineMaxLifetimeInSeconds-error refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint", nextID: "refreshTokenOfflineMaxLifetimeDescription"},
 		{name: "numbers the auth server refuses", expiration: "160000001", idle: "7200", maxLife: "90000",
-			message: apiRefusal, field: "tokenExpirationInSeconds", wantSaved: true},
+			message: apiRefusal, field: "tokenExpirationInSeconds",
+			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription", wantSaved: true},
 	}
 
 	for _, tc := range testCases {
@@ -206,7 +212,8 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 				})
 
 			assert.Equal(t, tc.wantSaved, apiClient.saved)
-			assert.Contains(t, out, `<p>`+tc.message+`</p>`)
+			assert.NotContains(t, out, `id="tokens-error"`)
+			assert.NotContains(t, out, `notice-danger`)
 			assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "the page heading names the stored client")
 
 			assert.Equal(t, tc.expiration, durationValue(t, out, "tokenExpirationInSeconds"))
@@ -216,18 +223,33 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 			assert.Equal(t, "default", checkedChoice(t, out, "includeOpenIDConnectClaimsInIdToken"))
 
 			// The duration a refusal names, the console's own or the auth server's by its key, is
-			// marked invalid, described by the notice and focused.
-			invalid := regexp.MustCompile(`<input [^>]*id="([A-Za-z]+)"[^>]*aria-invalid="true"[^>]*>`).FindAllStringSubmatch(out, -1)
-			if tc.field == "" {
-				assert.Empty(t, invalid)
-				return
-			}
-			require.Len(t, invalid, 1)
-			assert.Equal(t, tc.field, invalid[0][1])
-			assert.Contains(t, invalid[0][0], `aria-describedby="tokens-error `)
-			assert.Contains(t, invalid[0][0], ` autofocus`)
+			// marked invalid, focused, and described first by the field-error drawn directly under
+			// it, before its duration readout and help (#845).
+			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.message)+`</p>\s*<p class="field-hint font-semibold" id="`+tc.nextID+`"`, out)
+			assert.Equal(t, 1, strings.Count(out, tc.message))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
+
+	t.Run("no field", func(t *testing.T) {
+		apiClient := &tokensTabAPI{stored: storedTokensClient(), refusal: "Erro geral de tokens.", code: "VALIDATION_ERROR"}
+
+		out := serveClientTokens(t,
+			adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			http.MethodPost, url.Values{
+				"tokenExpirationInSeconds":                {"600"},
+				"refreshTokenOfflineIdleTimeoutInSeconds": {"7200"},
+				"refreshTokenOfflineMaxLifetimeInSeconds": {"90000"},
+				"includeOpenIDConnectClaimsInAccessToken": {"off"},
+				"includeOpenIDConnectClaimsInIdToken":     {"default"},
+			})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="tokens-error">`)
+		assert.Contains(t, out, `<p>Erro geral de tokens.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.NotContains(t, out, `autofocus`)
+	})
 }
 
 // dpopSwitchRe finds the DPoP requirement's checkbox.
@@ -250,9 +272,10 @@ func TestRender_AdminClientTokens_TheDPoPRequirementIsASwitchOfTheTab(t *testing
 		assert.Contains(t, toggle, `type="checkbox"`)
 		assert.Contains(t, toggle, `name="dpopBoundAccessTokens"`)
 		assert.Equal(t, stored, regexp.MustCompile(`\schecked(?:\s|>|$)`).MatchString(toggle), "stored %v", stored)
+		assert.Contains(t, toggle, `aria-labelledby="dpopBoundAccessTokensLabel"`)
 		assert.Contains(t, toggle, `aria-describedby="dpopBoundAccessTokensHint dpopBoundAccessTokensImplicit"`)
 
-		assert.Contains(t, out, `<span class="choice-label">Exigir DPoP nas solicitações de token</span>`)
+		assert.Contains(t, out, `<span class="choice-label" id="dpopBoundAccessTokensLabel">Exigir DPoP nas solicitações de token</span>`)
 		assert.Contains(t, out, `<span class="field-hint" id="dpopBoundAccessTokensHint">Toda solicitação de token deste cliente precisa trazer uma prova DPoP`)
 		assert.Contains(t, out, `<span class="field-hint" id="dpopBoundAccessTokensImplicit">Enquanto esta opção estiver ativa, o cliente não consegue tokens de acesso pelo fluxo implícito`)
 
@@ -283,9 +306,10 @@ func TestRender_AdminClientTokens_TheAdminConsolesClientIsNotOfferedTheDPoPRequi
 	assert.NotContains(t, out, `Exigir DPoP`)
 }
 
-// A refused requirement, which comes after the token settings were saved, is shown beside the
-// switch: the notice says so, and the switch is marked invalid, described by the notice and
-// focused, while the tab says the token settings were saved.
+// A refused requirement, which comes after the token settings were saved, draws its field-error
+// directly under the switch's label before its hints, with no top refusal notice; the switch
+// names it first in aria-describedby, is marked invalid and focused, while the tab says the token
+// settings were saved (#845).
 func TestRender_AdminClientTokens_ARefusedRequirementIsShownBesideTheSwitch(t *testing.T) {
 	const refusal = "O cliente do console de administração não pode exigir DPoP nas solicitações de token."
 	apiClient := &tokensTabAPI{stored: storedTokensClient(), dpopRefusal: refusal}
@@ -301,15 +325,17 @@ func TestRender_AdminClientTokens_ARefusedRequirementIsShownBesideTheSwitch(t *t
 			"dpopBoundAccessTokens":                   {"on"},
 		})
 
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="dpop-error">`)
-	assert.Contains(t, out, `<p>`+refusal+`</p>`)
+	assert.NotContains(t, out, `id="dpop-error"`)
+	assert.NotContains(t, out, `notice-danger`)
 	assert.Contains(t, out, `<p>Configurações de tokens salvas.</p>`, "the token settings were saved first")
 	toggle := dpopSwitchRe.FindString(out)
 	require.NotEmpty(t, toggle)
-	assert.Contains(t, toggle, `aria-describedby="dpop-error dpopBoundAccessTokensHint dpopBoundAccessTokensImplicit"`)
+	assert.Contains(t, toggle, `aria-labelledby="dpopBoundAccessTokensLabel"`)
+	assert.Contains(t, toggle, `aria-describedby="dpopBoundAccessTokens-error dpopBoundAccessTokensHint dpopBoundAccessTokensImplicit"`)
 	assert.Contains(t, toggle, ` aria-invalid="true"`)
 	assert.Contains(t, toggle, ` autofocus`)
 	assert.NotRegexp(t, `\schecked(?:\s|>|$)`, toggle, "the stored requirement, not the refused one")
+	assert.Regexp(t, `<span class="choice-label" id="dpopBoundAccessTokensLabel">Exigir DPoP nas solicitações de token</span>\s*<span class="field-error" id="dpopBoundAccessTokens-error">`+regexp.QuoteMeta(refusal)+`</span>\s*<span class="field-hint" id="dpopBoundAccessTokensHint">`, out)
 }
 
 // savingTokensTabAPI is tokensTabAPI with a token settings write that succeeds, answering the client

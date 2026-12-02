@@ -130,6 +130,8 @@ for (const { identifier, description, field, message } of [
     await page.goto(resourceUrl(resource.id, "permissions"));
     await addResourcePermission(page, identifier, description);
     await expectFieldError(page, field, message);
+    await expect(page.locator(`#${field}`)).toHaveAttribute("aria-describedby", `${field}-error ${field}Hint`);
+    await expect(page.locator(`#${field}`)).toBeFocused();
     await expect(page.getByText(empty)).toBeVisible();
   });
 }

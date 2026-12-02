@@ -8,7 +8,7 @@
 // this is an ordinary parallel spec. The console's own pages, which every console page shares, are
 // brands.system.ts's.
 import type { Page } from "@playwright/test";
-import { setClientBrand } from "../../../lib/admin-console";
+import { expectFieldRefusal, setClientBrand } from "../../../lib/admin-console";
 import {
   brandUrl,
   brandingUrl,
@@ -149,11 +149,8 @@ test("an @import and a URL in custom CSS are refused at the field with their lin
       await page.locator("#btnCreate").click();
 
       await expect(page).toHaveURL(newBrandUrl);
-      await expect(page.locator("#brand-error")).toHaveText(refusal.says);
+      await expectFieldRefusal(page, "customCss", refusal.says);
       const field = customCssField(page);
-      await expect(field).toBeFocused();
-      await expect(field).toHaveAttribute("aria-invalid", "true");
-      await expect(field).toHaveAttribute("aria-describedby", /^brand-error\b/);
       // Only the field is marked: the preview's samples draw an inert invalid field of their own.
       await expect(page.locator('.brand-editor > form [aria-invalid="true"]')).toHaveCount(1);
       await expect(field).toHaveValue(refusal.css);

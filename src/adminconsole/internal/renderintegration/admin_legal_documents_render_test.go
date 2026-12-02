@@ -75,16 +75,65 @@ func TestRender_AdminLegalDocumentNew(t *testing.T) {
 		assert.Contains(t, out, `src="/static/pages/legal-document-new.js`)
 	})
 
+	t.Run("refused at the kind", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_legal_documents_new.html", map[string]interface{}{
+			"kind": "", "title": "Aviso", "shortName": "aviso",
+			"error": "Escolha um tipo.", "errorField": "kind",
+		})
+
+		assert.NotContains(t, out, `id="legal-document-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<fieldset aria-describedby="kind-error">[\s\S]*?<p class="field-error mt-2" id="kind-error">Escolha um tipo\.</p>\s*</fieldset>`, out)
+		assert.Regexp(t, `id="kindMustAccept"[^>]*aria-invalid="true" autofocus>`, out)
+		assert.Regexp(t, `id="kindForInformation"[^>]*aria-invalid="true">`, out)
+		assert.NotRegexp(t, `id="kindForInformation"[^>]*autofocus`, out)
+		assert.NotRegexp(t, `id="title"[^>]*autofocus`, out)
+		assert.Equal(t, 1, strings.Count(out, "Escolha um tipo."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("refused at the title", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_legal_documents_new.html", map[string]interface{}{
+			"kind": "for_information", "title": "", "shortName": "aviso",
+			"error": "O título é obrigatório.", "errorField": "title",
+		})
+
+		assert.NotContains(t, out, `id="legal-document-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input [^>]*id="title"[^>]* aria-describedby="title-error titleHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="title-error">O título é obrigatório\.</p>\s*<p class="field-hint" id="titleHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "O título é obrigatório."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
 	t.Run("refused at the short name", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_legal_documents_new.html", map[string]interface{}{
 			"kind": "for_information", "title": "Aviso", "shortName": "Aviso!",
 			"error": "Outro documento já usa este nome curto.", "errorField": "shortName",
 		})
 
+		assert.NotContains(t, out, `id="legal-document-error"`)
+		assert.NotContains(t, out, `notice-danger`)
 		assert.Contains(t, out, `value="for_information" checked`)
 		assert.Contains(t, out, `id="shortName" type="text" dir="ltr" name="shortName" value="Aviso!"`)
-		assert.Regexp(t, `id="shortName"[^>]*aria-describedby="legal-document-error shortNameHint" aria-invalid="true" autofocus>`, out)
+		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* aria-describedby="shortName-error shortNameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="shortName-error">Outro documento já usa este nome curto\.</p>\s*<p class="field-hint" id="shortNameHint">`, out)
 		assert.NotRegexp(t, `id="title"[^>]*aria-invalid`, out)
+		assert.NotRegexp(t, `id="title"[^>]*autofocus`, out)
+		assert.Equal(t, 1, strings.Count(out, "Outro documento já usa este nome curto."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("refused about no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_legal_documents_new.html", map[string]interface{}{
+			"kind": "for_information", "title": "Aviso", "shortName": "aviso",
+			"error": "Erro geral.", "errorField": "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="legal-document-error">`)
+		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.Regexp(t, `id="title"[^>]*autofocus>`, out)
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 }
 
@@ -148,6 +197,54 @@ func TestRender_AdminLegalDocumentDraft(t *testing.T) {
 		assert.Contains(t, out, `action="/admin/legal-documents/7/restore" data-confirm-dialog="confirmRestore"`)
 		assert.Contains(t, out, "na versão 2. Os usuários que aceitaram essa versão não serão solicitados novamente.")
 	})
+
+	t.Run("refused at the short name", func(t *testing.T) {
+		b := bind(legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), true)
+		b["error"], b["errorField"] = "Nome curto em uso.", "shortName"
+		out := renderMenuPage(t, "/admin_legal_documents_draft.html", b)
+
+		assert.NotContains(t, out, `id="draft-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* aria-describedby="shortName-error shortNameHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="shortName-error">Nome curto em uso\.</p>\s*<p class="field-hint" id="shortNameHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "Nome curto em uso."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("refused at the title", func(t *testing.T) {
+		b := bind(legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), true)
+		b["error"], b["errorField"] = "O título é obrigatório.", "title"
+		out := renderMenuPage(t, "/admin_legal_documents_draft.html", b)
+
+		assert.NotContains(t, out, `id="draft-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input [^>]*id="title"[^>]* aria-describedby="title-error titleHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="title-error">O título é obrigatório\.</p>\s*<p class="field-hint" id="titleHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "O título é obrigatório."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("refused at the markdown", func(t *testing.T) {
+		b := bind(legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), true)
+		b["markdown"] = ""
+		b["error"], b["errorField"] = "O rascunho não tem texto para publicar.", "markdown"
+		out := renderMenuPage(t, "/admin_legal_documents_draft.html", b)
+
+		assert.NotContains(t, out, `id="draft-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<label class="field-label" for="markdown">[^<]+</label>\s*<textarea [^>]*id="markdown"[^>]* aria-describedby="markdown-error markdownHint" aria-invalid="true" autofocus></textarea>\s*<p class="field-error" id="markdown-error">O rascunho não tem texto para publicar\.</p>\s*<p class="field-hint" id="markdownHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "O rascunho não tem texto para publicar."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("refused about no field", func(t *testing.T) {
+		b := bind(legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), true)
+		b["error"], b["errorField"] = "Erro geral.", ""
+		out := renderMenuPage(t, "/admin_legal_documents_draft.html", b)
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="draft-error">`)
+		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }
 
 // The versions, the first first, each linking to its text, the current one marked, and what the
@@ -198,6 +295,19 @@ func TestRender_AdminLegalDocumentDelete(t *testing.T) {
 
 		assert.Contains(t, out, `<dd class="font-mono text-sm break-words"><bdi dir="ltr">privacy</bdi></dd>`)
 		assert.Contains(t, out, `id="btnDelete"`)
+	})
+
+	t.Run("refused at the short name", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_legal_documents_delete.html", map[string]interface{}{
+			"doc": legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0), "published": false,
+			"mustAccept": false, "error": "Digite o nome curto para confirmar.",
+		})
+
+		assert.NotContains(t, out, `id="delete-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input [^>]*id="shortName"[^>]* autofocus aria-invalid="true" aria-describedby="shortName-error">\s*<p class="field-error" id="shortName-error">Digite o nome curto para confirmar\.</p>`, out)
+		assert.Equal(t, 1, strings.Count(out, "Digite o nome curto para confirmar."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
 	t.Run("published", func(t *testing.T) {

@@ -34,17 +34,20 @@
 
 {{/* The posted form names its action on its submit button, so a form left open in another tab
      asks for what it says and nothing else (#562 decision 8). errorField names the field a refusal
-     is about, which is marked invalid and described by the notice; the password comes back empty,
-     so focus goes to it. The hidden field names the account the password belongs to, for password
-     managers; it has no name, so it is never posted. */}}
+     is about: each refusal about a field is drawn as a field-error directly under that field and
+     named first in its aria-describedby, with the field marked invalid and focused (#845 decision
+     10). A refusal naming no field stays in the #otp-error notice at the top and focuses
+     #password, which comes back empty; the notice and #otp's field-error share id="otp-error" in
+     mutually exclusive branches. The hidden field names the account the password belongs to, for
+     password managers; it has no name, so it is never posted. */}}
 <form class="panel" method="post" action="/account/otp" novalidate>
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="otp-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
 
     {{ with .loggedInUser }}<input type="email" dir="ltr" value="{{ .Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
 
@@ -58,9 +61,10 @@
       <div class="field">
         <label class="field-label" for="password">{{ T $.ctx "adminconsole.account.otp.field.password" }}</label>
         <div class="input-row">
-          <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="otp-error"{{ end }} autofocus{{ end }}>
+          <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="password-error" autofocus{{ else if not .errorField }} autofocus{{ end }}{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .error }}{{ if eq .errorField "password" }}<p class="field-error" id="password-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
     </div>
     {{ else }}
@@ -89,13 +93,15 @@
           <div class="field">
             <label class="field-label" for="password">{{ T $.ctx "adminconsole.account.otp.field.password" }}</label>
             <div class="input-row">
-              <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="otp-error"{{ end }} autofocus{{ end }}>
+              <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="password-error" autofocus{{ else if not .errorField }} autofocus{{ end }}{{ end }}>
               <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
             </div>
+            {{ if .error }}{{ if eq .errorField "password" }}<p class="field-error" id="password-error">{{ .error }}</p>{{ end }}{{ end }}
           </div>
           <div class="field">
             <label class="field-label" for="otp">{{ T $.ctx "adminconsole.account.otp.field.code" }}</label>
-            <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="otp-error"{{ end }}{{ end }}>
+            <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="otp-error" autofocus{{ end }}{{ end }}>
+            {{ if .error }}{{ if eq .errorField "otp" }}<p class="field-error" id="otp-error">{{ .error }}</p>{{ end }}{{ end }}
           </div>
         </div>
       </li>
@@ -114,18 +120,13 @@
 {{/* The account's recovery codes: how many of the set's ten are unused, read from the auth server
      each time the page is drawn, and a new set behind the password, asked first in a confirm_change
      dialog because the old codes stop working at once. The new set comes back in the answer to this
-     form and is drawn above, once (#257). The form has its own error, recoveryCodesError, so a
-     refusal here leaves the disable form above without one. */}}
+     form and is drawn above, once (#257). The form has its own error, recoveryCodesError, drawn
+     directly under its one field (#recovery-codes-password), so a refusal here leaves the disable
+     form above without one (#845). */}}
 {{ if .otpEnabled }}
 <form class="panel mt-6" method="post" action="/account/otp" novalidate data-confirm-dialog="confirmRecoveryCodes" data-confirm-title="{{ T $.ctx "adminconsole.account.otp.recovery_codes.confirm_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.account.otp.recovery_codes.confirm_body" }}">
   <div class="panel-body stacked">
     <h2 class="panel-title" id="recovery-codes-section-title">{{ T $.ctx "adminconsole.account.otp.recovery_codes.section_title" }}</h2>
-    {{ if .recoveryCodesError }}
-    <div class="notice notice-danger" role="alert" id="recovery-codes-error">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ .recoveryCodesError }}</p>
-    </div>
-    {{ end }}
     {{ with .loggedInUser }}<input type="email" dir="ltr" value="{{ .Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
     <p>{{ if not .recoveryCodesRemaining }}{{ T $.ctx "adminconsole.account.otp.recovery_codes.remaining.none" }}{{ else }}{{ TCount $.ctx "adminconsole.account.otp.recovery_codes.remaining" .recoveryCodesRemaining }}{{ end }}</p>
     <p>{{ T $.ctx "adminconsole.account.otp.recovery_codes.new_set_lead" }}</p>
@@ -133,9 +134,10 @@
       <div class="field">
         <label class="field-label" for="recovery-codes-password">{{ T $.ctx "adminconsole.account.otp.field.password" }}</label>
         <div class="input-row">
-          <input class="control" id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .recoveryCodesError }} aria-invalid="true" aria-describedby="recovery-codes-error" autofocus{{ end }}>
+          <input class="control" id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .recoveryCodesError }} aria-invalid="true" aria-describedby="recovery-codes-password-error" autofocus{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="recovery-codes-password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .recoveryCodesError }}<p class="field-error" id="recovery-codes-password-error">{{ .recoveryCodesError }}</p>{{ end }}
       </div>
     </div>
   </div>

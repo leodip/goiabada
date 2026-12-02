@@ -2,7 +2,7 @@
 // (lib/settings.ts); what is mailed is tested in email.spec.ts. Runs alone, and every test puts the
 // settings back.
 import type { Page } from "@playwright/test";
-import { cancelDialog, expectRefusal } from "../../../lib/admin-console";
+import { cancelDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
@@ -26,7 +26,7 @@ test("SMTP settings are refused when incomplete, out of range, or unreachable", 
       await page.goto(`${env.adminUrl}${email}`);
       await fillSettingsForm(page, values);
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "email-error", field, message);
+      await expectFieldRefusal(page, field, message);
     }
     // Nothing refused was saved: still Mailpit.
     await page.goto(`${env.adminUrl}${email}`);
@@ -161,7 +161,7 @@ test("audit log retention is saved, and refused when out of range", async ({ pag
       await page.goto(`${env.adminUrl}${auditLogs}`);
       await fillSettingsForm(page, { auditLogRetentionDays: value });
       await page.locator("#btnSave").click();
-      await expectRefusal(page, "audit-logs-error", "auditLogRetentionDays", message);
+      await expectFieldRefusal(page, "auditLogRetentionDays", message);
     }
     await page.goto(`${env.adminUrl}${auditLogs}`);
     await fillSettingsForm(page, { auditLogRetentionDays: "30" });

@@ -168,7 +168,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   draw is hidden with a line saying its colors are kept, except while one of its fields holds a
   value that is not a color: it then stays shown with a line saying its colors must be valid, and
   the server applies the same rule when it redraws a refused form, so a refusal is never on a
-  hidden field. `static/pages/brand-palette.js` keeps the section in step with the form, and posts
+  hidden field. A refused color field draws the server's refusal alone in its `field-error`
+  paragraph (`data-server-error`) until edited, when `brand-palette.js` hands back to the live
+  check's sentence while the value is not a color and hides it once it is (#845 decision 6). `static/pages/brand-palette.js` keeps the section in step with the form, and posts
   it to the console's `/admin/settings/branding/palette-check` (`HandleBrandPaletteCheckPost`),
   which answers each mode's 23 colors and the failing pairs from `core/palette`, the code the auth
   server saves with (#815 decision 6). Never copy the color math into a script: two languages'
@@ -214,7 +216,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   so a crop needs neither a pointer nor a drag.
 - **Styling contract**: what CSS written for the pages can rely on from release to release (#816),
   published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
-  lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 45 hook classes,
+  lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,
   each promised on the server whose pages draw it. Every auth server page and every console
   end-user page (the Account pages, and the cards: home, the error pages and sign-out) defines `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever
   state it is drawn in, a console one beginning `account-` or `console-`. The renderers read it
@@ -542,8 +544,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   in the email's head, so its links open a window the sandbox refuses. Send test email posts the
   same text, the brand chosen for the preview and the typed address to `…/send-test`, from the
   page's script, its button disabled while SMTP is off.
-- **Accessibility**: WCAG 2.2 AA on every page, in every state, appearance and theme. An error is a
-  `notice-danger` with `role="alert"`, a success a `notice-positive` with `role="status"`; a table
+- **Accessibility**: WCAG 2.2 AA on every page, in every state, appearance and theme. A page- or
+  form-level error is a `notice-danger` with `role="alert"` (a refusal about a console field is a
+  `field-error` under the field, below), a success a `notice-positive` with `role="status"`; a table
   wider than its place scrolls inside `table-scroll`, a labelled region with `tabindex="0"`; an icon
   is `aria-hidden="true"`, and a button showing one alone carries `sr-only` text; targets are at
   least 24 pixels. The console's sticky header is `--app-header-height` tall, and
@@ -551,8 +554,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `focus()`, `scrollIntoView` and in-page links leave the element, focus ring included, below the
   header (SC 2.4.11). The gap is that wide because WebKit lines up a text field's caret, not its box,
   with the edge; change the header's height only through the property, and give anything else
-  pinned over the page a scroll offset of its own. `focus-not-obscured.spec.ts` checks it in
-  Chromium, Firefox and WebKit. A field collecting the person's own data declares its purpose
+  pinned over the page a scroll offset of its own. The same rule reserves `8rem` as
+  `scroll-padding-bottom`, so Safari, which scrolls a focused field only just into view, keeps a
+  refused one-line field's message in view too (#845 decision 5). `focus-not-obscured.spec.ts`
+  checks both in Chromium, Firefox and WebKit. A field collecting the person's own data declares its purpose
   (SC 1.3.5) with a token the HTML Standard allows on its control (Autofill, 4.10.19.7.1), and a
   control a script draws in place of another keeps the purpose of the one it replaces; a page about
   another user declares none, since autofill would fill in the administrator's own data. Every
@@ -567,15 +572,72 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   "Show new password", which contains the visible word in every catalog (SC 2.5.3); and
   `data-shown-status` and `data-hidden-status` carry the words the script writes into the
   `role="status"` region it adds beside the field. The name changes with the state, so the button
-  has no `aria-pressed`. `ui.css` hides Edge's own reveal control beside a shown button. A refusal
-  about one field marks it `aria-invalid="true"` and names the notice in its `aria-describedby`, under the same `{{if .error}}` the notice renders under, which the guard
-  reads as one branch; a handler whose form has several fields says which in `errorField`, and in
-  the console reads it off the admin API's error code through `render.ErrorField`, or, for the API's
-  `VALIDATION_ERROR`, which names no field, the first required field sent blank through
-  `render.ErrorFieldOrBlank`. A refusal about one member of a list item carries the admin API's
-  `error_field` (see the conventions guide), which `render.ErrorPointer` reads into reference
-  tokens and the handler maps to the input's id, such as `footerLinks-1-url`. No template rebinds `$`, which the guard refuses, since it reads `$`
-  as the data the template was called with.
+  has no `aria-pressed`. `ui.css` hides Edge's own reveal control beside a shown button.
+  For form refusals, the auth server's cards keep a `notice-danger` (`role="alert"`) above their
+  fields, with a refused field marked `aria-invalid="true"` and naming the notice in its
+  `aria-describedby` under the same `{{if .error}}` the notice renders under (#845 decision 2).
+  In the admin console, on admin pages and Account pages alike, a refusal about a field is drawn
+  once, directly under that field (or its options or upload row) with class `field-error` and
+  `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
+  under a control or group, or `<span>` inside a `check-row` `<label>`), not in a top notice and
+  not as an alert of its own (#845 decisions 1–4, 15). The refused field
+  takes `autofocus` and `aria-invalid="true"`, and names its message first in `aria-describedby`,
+  before any help, so a screen reader announces the sentence once with the field (SC 3.3.1); a
+  refusal about no field stays a `notice-danger` (`role="alert"`) at the top of the form, and
+  warnings about what is already stored (`notice-caution`, such as an invalid stored email template,
+  a client's back-channel logout URI or a user's two-factor caution) keep their look and
+  descriptions (#845 decision 11). A form that hides a refused field opens or shows it (such as a
+  footer link's language-label disclosure or an unused palette column), and the message stays until
+  the next save.
+  For any console field, nothing of the field sits between its control and its message, whether
+  drawn by the server or shown by a script: a field with help under its control reads label,
+  control, message (`field-error`), help (`field-hint`); help that sits above a control (the Custom
+  CSS) stays above it, and instructions shared by several fields (such as the line above a footer
+  link's language labels) may precede them (#845 decisions 4 and 15).
+  A group (`<fieldset>`, `role="group"` or `role="radiogroup"`) owns one message (`<group>-error`),
+  named first in the group's `aria-describedby` (#845 decision 12): an option group (option cards or
+  radios) reads heading, any group help above the options, the options, the message, then any help
+  under the options (the palette's Basic/Advanced choice reads heading, options, message, help),
+  with each option marked `aria-invalid="true"` and keeping its own hint and the first taking
+  `autofocus`; a brand's upload slot puts its message under the upload row, names it from the
+  slot's `<fieldset>`, focuses Upload, carries no `aria-invalid`, and keeps its own `role="status"`
+  line for a file refused on upload; and a group with two refusable parts (the background image and
+  its fit) puts each part's message under that part.
+  Where a field has a live check of its own (a palette color field or a duration field's readout),
+  a refused page shows the server's sentence alone at the refused field until the person edits it,
+  when the live check takes over as usual, while other fields keep their own live messages and
+  readouts (#845 decisions 6 and 14).
+  Known visibility limit, accepted (#845 decision 13): in any browser and window size, the message
+  can fall below the screen's edge when the browser scrolled down to the focused control and the
+  message sits far from it, under a tall text area (Custom CSS, an email template's body, a legal
+  document's draft), an option group or an upload slot. Measured on the real brand editor: under
+  Custom CSS the message is on screen in Chromium and Firefox and off screen in WebKit at 1280×800
+  and 390×844; with `scroll-padding-bottom: 8rem` in WebKit at 1280×800, the message under the
+  one-line support email is whole on screen while under Custom CSS it is not (`focus-not-obscured.spec.ts`
+  checks a one-line field's message at its window in all three engines). Inferred from an isolated
+  layout check, not measured on the real forms: at 390×844 the message under a nine-option group or
+  a 20-row text area falls below the edge in every engine; Safari on a phone with its keyboard open
+  was not measured.
+  A handler whose form has several fields says which in `errorField`, and in the console reads it
+  off the admin API's error code through `render.ErrorField`, or, for the API's `VALIDATION_ERROR`,
+  which names no field, the first required field sent blank through `render.ErrorFieldOrBlank`. A
+  refusal about one member of a list item carries the admin API's `error_field` (see the
+  conventions guide), which `render.ErrorPointer` reads into reference tokens and the handler maps
+  to the input's id, such as `footerLinks-1-url`.
+  `core/guard.AssertWellFormedTemplates` holds every console template (with `fieldErrors` enabled, leaving
+  the auth server's cards and inert `aria-hidden="true"` illustrations such as the brand preview
+  outside them; see the [guards guide](guards.md#template-markup-guard)) to three rules (#845
+  decision 8): no interactive control or group is described by a `notice-danger` that can render
+  with it (a stored-data `notice-caution` may describe one); nothing is marked `aria-invalid="true"`
+  without a `field-error` visible on that branch (neither carrying `hidden` itself nor inside a
+  container hidden on it; or, on a non-refusal stored-data warning path, a visible `notice-caution`)
+  describing it in the same branch (an enclosing group's description counting for its invalid radio
+  or checkbox options), and every `field-error` is named by its control or enclosing group's
+  `aria-describedby` on the branches where it is not hidden (excluding buttons and radio options as
+  owners, which checks upload slots with nothing marked invalid); and no `field-hint`
+  drawn under a control or under a group's controls comes before its `field-error`, while help
+  above a control and shared instructions before several fields are allowed. No template rebinds
+  `$`, which the guard refuses, since it reads `$` as the data the template was called with.
 - **Page patterns**: every page is one of a few shapes, built the same way each time, and the first
   page of each shape is its reference. A list (`admin_users.html`): the page header with the main
   action, a GET search form if the list searches, a `data-table-stack` table whose first cell links

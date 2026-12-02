@@ -930,7 +930,13 @@ function durationLanguage() {
 // setUpDurations writes, under each duration field, the number of seconds typed as a duration a
 // person reads, as the value changes and as the browser restores it: into each element marked
 // data-duration-for, naming the field, with the sentences describeSeconds takes from the field's
-// form, and the element's own data-duration-global.
+// form, and the element's own data-duration-global. A field redrawn with a server refusal
+// (aria-invalid="true") stays silent about an invalid or too-long number until the person edits it
+// (or the browser restores a different value), so the server's refusal stands alone (#845 decision
+// 14). On the first edit, the live check takes over: the stale server message and its
+// aria-describedby token are removed, aria-invalid follows live validity, and the readout and
+// standing help stay attached (#845 D2). Fields without a server refusal keep updating their
+// readout without setting aria-invalid (#845 D3).
 function setUpDurations() {
   document.querySelectorAll("[data-duration-for]").forEach(function (output) {
     const input = document.getElementById(output.dataset.durationFor);
@@ -938,10 +944,49 @@ function setUpDurations() {
       return;
     }
     const messages = Object.assign({}, input.form.dataset, output.dataset);
-    const update = function () {
-      output.textContent = describeSeconds(input.value, messages);
+    const serverErrorId = input.id + "-error";
+    const hadServerError = input.getAttribute("aria-invalid") === "true";
+    let holdingServerError = hadServerError;
+    let edited = false;
+    const clearServerError = function () {
+      holdingServerError = false;
+      const serverError = document.getElementById(serverErrorId);
+      if (serverError) {
+        serverError.remove();
+      }
+      const tokens = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (token) {
+        return token && token !== serverErrorId;
+      });
+      if (tokens.length > 0) {
+        input.setAttribute("aria-describedby", tokens.join(" "));
+      } else {
+        input.removeAttribute("aria-describedby");
+      }
     };
-    input.addEventListener("input", debounce(update, 300));
+    const update = function () {
+      if (holdingServerError && (edited || input.value !== input.defaultValue)) {
+        clearServerError();
+      }
+      const text = describeSeconds(input.value, messages);
+      const liveInvalid = text === messages.durationInvalid || text === messages.durationTooLong;
+      if (holdingServerError) {
+        output.textContent = liveInvalid ? "" : text;
+        return;
+      }
+      output.textContent = text;
+      if (hadServerError) {
+        if (liveInvalid) {
+          input.setAttribute("aria-invalid", "true");
+        } else {
+          input.removeAttribute("aria-invalid");
+        }
+      }
+    };
+    const onInput = debounce(update, 300);
+    input.addEventListener("input", function () {
+      edited = true;
+      onInput();
+    });
     // pageshow comes after the browser restores the form, as on Back, which fires no input.
     window.addEventListener("pageshow", update);
     update();

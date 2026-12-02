@@ -130,20 +130,137 @@ func TestRender_AdminSettingsEmailHidesTheServerWhileOffAndAsksBeforeTurningItOf
 	}), `data-stored-checked="false"`, "with nothing saved, unticking has nothing to clear")
 }
 
-// A refusal marks the field its code names, names the notice in the field's description and gives
-// it the focus.
+// A refusal about a field draws its message directly under that field (after the input-row for
+// password, before any help), names the message first in aria-describedby, marks the field invalid
+// and focuses it, with no top notice; a refusal naming no field keeps #email-error at the top and
+// marks nothing (#845).
 func TestRender_AdminSettingsEmailMarksTheRefusedField(t *testing.T) {
-	out := renderMenuPage(t, "/admin_settings_email.html", map[string]interface{}{
-		"settings": adminsettingshandlers.SettingsEmailPost{SMTPEnabled: true, SMTPHost: "smtp.example.com", SMTPPort: "99999",
-			SMTPEncryption: "starttls", SavedSMTPHost: "smtp.example.com"},
-		"error":      "SMTP port must be between 1 and 65535.",
-		"errorField": "port",
+	for _, tc := range []struct {
+		name           string
+		field          string
+		hasPassword    bool
+		controlPattern string
+		afterPattern   string
+	}{
+		{
+			name:           "hostOrIP",
+			field:          "hostOrIP",
+			controlPattern: `<input class="control" id="hostOrIP"[^>]* aria-describedby="hostOrIP-error" aria-invalid="true" autofocus>`,
+			afterPattern:   `<input id="savedHostOrIP"`,
+		},
+		{
+			name:           "port",
+			field:          "port",
+			controlPattern: `<input class="control" id="port"[^>]* aria-describedby="port-error" aria-invalid="true" autofocus>`,
+			afterPattern:   `</div>`,
+		},
+		{
+			name:           "smtpEncryption",
+			field:          "smtpEncryption",
+			controlPattern: `<select class="control" id="smtpEncryption"[^>]* aria-describedby="smtpEncryption-error encryptionHint" aria-invalid="true" autofocus>[\s\S]*?</select>`,
+			afterPattern:   `<p class="field-hint" id="encryptionHint">`,
+		},
+		{
+			name:           "username",
+			field:          "username",
+			controlPattern: `<input class="control" id="username"[^>]* aria-describedby="username-error" aria-invalid="true" autofocus>`,
+			afterPattern:   `</div>`,
+		},
+		{
+			name:           "password with saved password",
+			field:          "password",
+			hasPassword:    true,
+			controlPattern: `<input class="control" id="password"[^>]* aria-describedby="password-error passwordHint" aria-invalid="true" autofocus>[\s\S]*?</div>`,
+			afterPattern:   `<input id="hasSmtpPassword"[^>]*>\s*<p class="field-hint" id="passwordHint">`,
+		},
+		{
+			name:           "password without saved password",
+			field:          "password",
+			hasPassword:    false,
+			controlPattern: `<input class="control" id="password"[^>]* aria-describedby="password-error" aria-invalid="true" autofocus>[\s\S]*?</div>`,
+			afterPattern:   `<input id="hasSmtpPassword"`,
+		},
+		{
+			name:           "fromName",
+			field:          "fromName",
+			controlPattern: `<input class="control" id="fromName"[^>]* aria-describedby="fromName-error" aria-invalid="true" autofocus>`,
+			afterPattern:   `</div>`,
+		},
+		{
+			name:           "fromEmail",
+			field:          "fromEmail",
+			controlPattern: `<input class="control" id="fromEmail"[^>]* aria-describedby="fromEmail-error" aria-invalid="true" autofocus>`,
+			afterPattern:   `</div>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderMenuPage(t, "/admin_settings_email.html", map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsEmailPost{
+					SMTPEnabled: true, SMTPHost: "smtp.example.com", SMTPPort: "99999",
+					SMTPEncryption: "starttls", SavedSMTPHost: "smtp.example.com",
+					HasSMTPPassword: tc.hasPassword,
+				},
+				"error":      "Refused & <bad>.",
+				"errorField": tc.field,
+			})
+
+			assert.NotContains(t, out, `id="email-error"`)
+			assert.NotContains(t, out, `notice-danger`)
+			assert.Regexp(t, tc.controlPattern+`\s*<p class="field-error" id="`+tc.field+`-error">Refused &amp; &lt;bad&gt;\.</p>\s*`+tc.afterPattern, out)
+			assert.Equal(t, 1, strings.Count(out, "Refused &amp; &lt;bad&gt;."))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`), "one field is focused")
+		})
+	}
+
+	t.Run("no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_email.html", map[string]interface{}{
+			"settings": adminsettingshandlers.SettingsEmailPost{
+				SMTPEnabled: true, SMTPHost: "smtp.example.com", SMTPPort: "587",
+				SMTPEncryption: "starttls", SavedSMTPHost: "smtp.example.com",
+			},
+			"error":      "Too many requests.",
+			"errorField": "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="email-error">`)
+		assert.Contains(t, out, `<p>Too many requests.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
+}
+
+// A test email refusal about the destination address draws its message directly under the input,
+// before its hint, with no top notice; a send failure naming no field keeps #sendtest-error at the
+// top and marks nothing (#845).
+func TestRender_AdminSettingsEmailSendTestRefusal(t *testing.T) {
+	t.Run("refused address", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_email_sendtest.html", map[string]interface{}{
+			"smtpEnabled":      true,
+			"destinationEmail": "not-an-email",
+			"error":            "Informe um endereço de e-mail válido.",
+			"errorField":       "destinationEmail",
+		})
+
+		assert.NotContains(t, out, `id="sendtest-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input class="control" id="destinationEmail"[^>]* aria-describedby="destinationEmail-error destinationHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="destinationEmail-error">Informe um endereço de e-mail válido\.</p>\s*<p class="field-hint" id="destinationHint">`, out)
+		assert.Equal(t, 1, strings.Count(out, "Informe um endereço de e-mail válido."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
-	port := regexp.MustCompile(`<input[^>]* id="port"[^>]*>`).FindString(out)
-	require.NotEmpty(t, port)
-	assert.Contains(t, port, `aria-describedby="email-error" aria-invalid="true" autofocus`)
-	assert.Equal(t, 1, strings.Count(out, `aria-invalid="true"`), "one field is marked")
+	t.Run("send failure with no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_email_sendtest.html", map[string]interface{}{
+			"smtpEnabled":      true,
+			"destinationEmail": "ana@example.com",
+			"error":            "O servidor SMTP recusou a mensagem.",
+			"errorField":       "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="sendtest-error">`)
+		assert.Contains(t, out, `<p>O servidor SMTP recusou a mensagem.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }
 
 // A sent test email is said with the address it went to, which came from the form, so it is

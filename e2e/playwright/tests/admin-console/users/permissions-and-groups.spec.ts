@@ -62,6 +62,7 @@ test("a permission already in the list is refused", async ({ page, resources, us
   await addPermissionRow(page, resource.identifier, "read");
   await addPermissionRow(page, resource.identifier, "read");
   await expectFieldError(page, "permissionsSelect", "The user already has that permission.");
+  await expect(page.locator("#permissionsSelect")).toBeFocused();
 });
 
 test("Grant with no permission chosen is refused at the field", async ({ page, users }) => {
@@ -69,6 +70,11 @@ test("Grant with no permission chosen is refused at the field", async ({ page, u
   await page.goto(userUrl(user.id, "permissions"));
   await page.getByRole("button", { name: "Grant permission" }).click();
   await expectFieldError(page, "permissionsSelect", "Choose a permission to grant.");
+  await expect(page.locator("#permissionsSelect")).toHaveAttribute(
+    "aria-describedby",
+    "permissionsSelect-error permissionsSelect-description",
+  );
+  await expect(page.locator("#resourcesSelect")).toBeFocused();
 });
 
 test("a permissions save from a page loaded before another save is refused", async ({ page, context, resources, users }) => {
@@ -126,6 +132,7 @@ test("a group already in the list is refused", async ({ page, groups, users }) =
     await page.getByRole("button", { name: "Add to group" }).click();
   }
   await expectFieldError(page, "groupsSelect", "The user is already in that group.");
+  await expect(page.locator("#groupsSelect")).toBeFocused();
 });
 
 test("Add to group with no group chosen is refused at the field", async ({ page, users }) => {
@@ -133,6 +140,11 @@ test("Add to group with no group chosen is refused at the field", async ({ page,
   await page.goto(userUrl(user.id, "groups"));
   await page.getByRole("button", { name: "Add to group" }).click();
   await expectFieldError(page, "groupsSelect", "Choose a group to add the user to.");
+  await expect(page.locator("#groupsSelect")).toHaveAttribute(
+    "aria-describedby",
+    "groupsSelect-error groupsSelect-description",
+  );
+  await expect(page.locator("#groupsSelect")).toBeFocused();
 });
 
 test("a signed-in administrator who loses authserver:manage is signed out on opening the Users list, and signing in again answers Administrators only", async ({

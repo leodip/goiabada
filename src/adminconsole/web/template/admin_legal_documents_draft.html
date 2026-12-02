@@ -10,16 +10,18 @@
 {{/* The editor and its preview, side by side on a wide screen. legal-document-preview.js renders
      the text in the preview as it is typed, through the auth server's renderer, the one its public
      pages use. A retired document is read only until it is restored. errorField names the field a
-     refusal is about, which is marked invalid, described by the notice and focused. */}}
+     refusal is about: each refusal about a field is drawn as a field-error directly under that
+     field and before its help, named first in its aria-describedby, with the field marked invalid
+     and focused (#845). A refusal naming no field stays in #draft-error at the top. */}}
 <div class="grid items-start gap-6 xl:grid-cols-2">
   <form class="panel" id="draftForm" method="post" action="/admin/legal-documents/{{ .doc.ID }}/draft" novalidate>
     <div class="panel-body stacked">
-      {{ if .error }}
+      {{ if .error }}{{ if not .errorField }}
       <div class="notice notice-danger" role="alert" id="draft-error">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
         <p>{{ .error }}</p>
       </div>
-      {{ end }}
+      {{ end }}{{ end }}
       {{ if .draftSaved }}
       <div class="notice notice-positive" role="status">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -44,21 +46,24 @@
         <input class="control control-mono" id="shortName" type="text" dir="ltr" value="{{ .shortName }}" readonly aria-describedby="shortNameHint">
         <p class="field-hint" id="shortNameHint">{{ T $.ctx "adminconsole.admin_legal_documents.draft.short_name_fixed_hint" }}</p>
         {{ else }}
-        <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}draft-error {{ end }}{{ end }}shortNameHint"
+        <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="{{ .shortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "shortName" }}shortName-error {{ end }}{{ end }}shortNameHint"
           {{- if .error }}{{ if eq .errorField "shortName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "shortName" }}<p class="field-error" id="shortName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="shortNameHint">{{ T $.ctx "adminconsole.admin_legal_documents.common.short_name_hint" }}</p>
         {{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="title">{{ T $.ctx "adminconsole.admin_legal_documents.common.field_title" }}</label>
-        <input class="control" id="title" type="text" name="title" value="{{ .title }}" autocomplete="off"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "title" }}draft-error {{ end }}{{ end }}titleHint"
+        <input class="control" id="title" type="text" name="title" value="{{ .title }}" autocomplete="off"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "title" }}title-error {{ end }}{{ end }}titleHint"
           {{- if .error }}{{ if eq .errorField "title" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "title" }}<p class="field-error" id="title-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="titleHint">{{ T $.ctx "adminconsole.admin_legal_documents.common.title_hint" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="markdown">{{ T $.ctx "adminconsole.admin_legal_documents.draft.field_markdown" }}</label>
-        <textarea class="control control-mono" id="markdown" dir="auto" name="markdown" rows="20" spellcheck="true"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "markdown" }}draft-error {{ end }}{{ end }}markdownHint"
+        <textarea class="control control-mono" id="markdown" dir="auto" name="markdown" rows="20" spellcheck="true"{{ if .doc.Retired }} readonly{{ end }} aria-describedby="{{ if .error }}{{ if eq .errorField "markdown" }}markdown-error {{ end }}{{ end }}markdownHint"
           {{- if .error }}{{ if eq .errorField "markdown" }} aria-invalid="true" autofocus{{ end }}{{ end }}>{{ .markdown }}</textarea>
+        {{ if .error }}{{ if eq .errorField "markdown" }}<p class="field-error" id="markdown-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="markdownHint">{{ T $.ctx "adminconsole.admin_legal_documents.draft.markdown_hint" }}</p>
       </div>
     </div>

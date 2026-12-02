@@ -1,4 +1,4 @@
-import { choose, expectRefusal, userUrl } from "../../../lib/admin-console";
+import { choose, expectFieldRefusal, userUrl } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 import { userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
@@ -154,12 +154,12 @@ test("a nickname with a space is saved, shown again, and reaches the nickname cl
 });
 
 for (const { field, value, message } of [
-  { field: "username", value: "1abc", message: "Usernames must start with a letter" },
-  { field: "givenName", value: "M4ry", message: "Please enter a valid given name." },
+  { field: "username", value: "1abc", message: /^Usernames must start with a letter/ },
+  { field: "givenName", value: "M4ry", message: /^Please enter a valid given name\./ },
   // A name needs a letter, so a lone hyphen is refused where a lone letter is not.
-  { field: "familyName", value: "-", message: "Please enter a valid family name." },
+  { field: "familyName", value: "-", message: /^Please enter a valid family name\./ },
   // At most four nonspacing marks stack on one letter, so a name cannot draw over the page (#669).
-  { field: "givenName", value: "a\u0301\u0302\u0303\u0304\u0306", message: "Please enter a valid given name." },
+  { field: "givenName", value: "a\u0301\u0302\u0303\u0304\u0306", message: /^Please enter a valid given name\./ },
   // A nickname is free text, but angle brackets are refused rather than stripped (#275, #632).
   { field: "nickname", value: "ni<ck", message: "The nickname cannot contain the characters < or >." },
   { field: "website", value: "not a url", message: "Please enter a valid website URL." },
@@ -171,7 +171,7 @@ for (const { field, value, message } of [
     await page.goto(userUrl(user.id, "profile"));
     await page.locator(`input[name="${field}"]`).fill(value);
     await page.locator("#btnSave").click();
-    await expectRefusal(page, "profile-error", field, message);
+    await expectFieldRefusal(page, field, message);
     // The form echoes what was typed, a date of birth it cannot parse included.
     await expect(page.locator(`input[name="${field}"]`)).toHaveValue(value);
     await page.goto(userUrl(user.id, "profile"));
@@ -189,7 +189,7 @@ test("a refused date of birth over a stored one is kept as typed, and the stored
 
   await dateOfBirth.fill("17/05/1991");
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "profile-error", "dateOfBirth", "The date of birth is invalid. Please use the format YYYY-MM-DD.");
+  await expectFieldRefusal(page, "dateOfBirth", "The date of birth is invalid. Please use the format YYYY-MM-DD.");
   // What was typed, not the stored date beside a refusal of it.
   await expect(dateOfBirth).toHaveValue("17/05/1991");
   await page.goto(userUrl(user.id, "profile"));
@@ -208,5 +208,5 @@ test("a username already taken is refused", async ({ page, users }) => {
   await page.goto(userUrl(second.id, "profile"));
   await page.locator('input[name="username"]').fill(username);
   await page.locator("#btnSave").click();
-  await expectRefusal(page, "profile-error", "username", "Sorry, this username is already taken.");
+  await expectFieldRefusal(page, "username", "Sorry, this username is already taken.");
 });

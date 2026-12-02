@@ -18,20 +18,22 @@
      the password and, while two-factor authentication is on, one second factor. Both code fields
      are drawn; the one not chosen is hidden and disabled, so the form posts the other alone, and
      account-delete.js swaps them when the user takes the other choice, whose button is drawn
-     hidden for the script to show. errorField names the field a refusal is about, which is marked
-     invalid and described by the notice; every field comes back empty, so focus goes to the
-     password. The deletion is asked first
-     in a confirm dialog, whose second button is the danger action. The hidden field names the
-     account the password belongs to, for password managers; it has no name, so it is never
-     posted. */}}
+     hidden for the script to show. errorField names the field a refusal is about: each refusal
+     about a field is drawn as a field-error directly under that field and named first in its
+     aria-describedby, with the field marked invalid and focused (#845 decision 10). A refusal
+     naming no field stays in #delete-error at the top and focuses #password. Every field comes
+     back empty. The deletion is asked first in a confirm dialog, whose second button is the
+     danger action. The hidden field names the account the password belongs to, for password
+     managers; it has no name, so it is never posted. */}}
 <form class="panel" method="post" action="/account/delete" novalidate data-confirm-dialog="confirmDeletion" data-confirm-title="{{ T $.ctx "adminconsole.account.delete.confirm_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.account.delete.confirm_body" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ $missingSecondFactorTarget := and (not .otpEnabled) (or (eq .errorField "otp") (eq .errorField "recoveryCode")) }}
+    {{ if .error }}{{ if or (not .errorField) $missingSecondFactorTarget }}
     <div class="notice notice-danger" role="alert" id="delete-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
 
     <p><strong>{{ T $.ctx "adminconsole.account.delete.deleted_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.deleted" }}</p>
     <p><strong>{{ T $.ctx "adminconsole.account.delete.kept_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.kept" }}</p>
@@ -42,18 +44,21 @@
       <div class="field">
         <label class="field-label" for="password">{{ T $.ctx "adminconsole.account.delete.field.password" }}</label>
         <div class="input-row">
-          <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="delete-error"{{ end }} autofocus{{ end }}>
+          <input class="control" id="password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .error }}{{ if eq .errorField "password" }} aria-invalid="true" aria-describedby="password-error" autofocus{{ else if or (not .errorField) $missingSecondFactorTarget }} autofocus{{ end }}{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .error }}{{ if eq .errorField "password" }}<p class="field-error" id="password-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       {{ if .otpEnabled }}
       <div class="field" id="otp-field"{{ if .useRecoveryCode }} hidden{{ end }}>
         <label class="field-label" for="otp">{{ T $.ctx "adminconsole.account.delete.field.otp" }}</label>
-        <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if .useRecoveryCode }} disabled{{ end }}>
+        <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if not .useRecoveryCode }}{{ if eq .errorField "otp" }} aria-invalid="true" aria-describedby="otp-error" autofocus{{ end }}{{ end }}{{ end }}{{ if .useRecoveryCode }} disabled{{ end }}>
+        {{ if .error }}{{ if not .useRecoveryCode }}{{ if eq .errorField "otp" }}<p class="field-error" id="otp-error">{{ .error }}</p>{{ end }}{{ end }}{{ end }}
       </div>
       <div class="field" id="recovery-code-field"{{ if not .useRecoveryCode }} hidden{{ end }}>
         <label class="field-label" for="recoveryCode">{{ T $.ctx "adminconsole.account.delete.field.recovery_code" }}</label>
-        <input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "recoveryCode" }} aria-invalid="true" aria-describedby="delete-error"{{ end }}{{ end }}{{ if not .useRecoveryCode }} disabled{{ end }}>
+        <input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if .useRecoveryCode }}{{ if eq .errorField "recoveryCode" }} aria-invalid="true" aria-describedby="recoveryCode-error" autofocus{{ end }}{{ end }}{{ end }}{{ if not .useRecoveryCode }} disabled{{ end }}>
+        {{ if .error }}{{ if .useRecoveryCode }}{{ if eq .errorField "recoveryCode" }}<p class="field-error" id="recoveryCode-error">{{ .error }}</p>{{ end }}{{ end }}{{ end }}
       </div>
       <div>
         <button class="button button-quiet button-sm" type="button" data-second-factor-toggle data-use-recovery-code="{{ T $.ctx "adminconsole.account.delete.use_recovery_code" }}" data-use-authenticator="{{ T $.ctx "adminconsole.account.delete.use_authenticator" }}" hidden>{{ if .useRecoveryCode }}{{ T $.ctx "adminconsole.account.delete.use_authenticator" }}{{ else }}{{ T $.ctx "adminconsole.account.delete.use_recovery_code" }}{{ end }}</button>

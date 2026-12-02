@@ -25,7 +25,7 @@
     <div class="field max-w-2xl">
       <label class="field-label" for="groupsSelect">{{ T $.ctx "adminconsole.admin_users.groups.field.group" }}</label>
       <div class="input-row">
-        <select class="control" id="groupsSelect" data-group-select aria-describedby="groupsSelect-description groupsSelect-error">
+        <select class="control" id="groupsSelect" data-group-select aria-describedby="groupsSelect-error groupsSelect-description">
           <option value="">{{ T $.ctx "adminconsole.admin_users.groups.select_group" }}</option>
           {{ range .groupChoices }}
           <option value="{{ .ID }}" data-group-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
@@ -33,8 +33,8 @@
         </select>
         <button class="button" type="button" id="addGroupBtn" data-group-add>{{ T $.ctx "adminconsole.admin_users.groups.grant_button" }}</button>
       </div>
-      <p class="field-hint" id="groupsSelect-description" data-group-description aria-live="polite"></p>
       <p class="field-error" id="groupsSelect-error" data-group-error hidden></p>
+      <p class="field-hint" id="groupsSelect-description" data-group-description aria-live="polite"></p>
     </div>
 
     <div>

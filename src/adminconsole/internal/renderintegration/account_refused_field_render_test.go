@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A refusal marks the field it is about, invalid and naming the notice, through the handler and the
-// real renderer: a required field sent empty, which the admin API answers as VALIDATION_ERROR and
-// names no field, and an address another account took at the write, which it answers as
-// EMAIL_ALREADY_EXISTS (#617).
+// A refusal marks the field it is about, invalid, focused and naming its field-error under the
+// field, through the handler and the real renderer: a required field sent empty, which the admin
+// API answers as VALIDATION_ERROR and names no field, and an address another account took at the
+// write, which it answers as EMAIL_ALREADY_EXISTS (#617, #845).
 
 // refusingPasswordAPI is the auth server as the change-password page reaches it: a change it refuses.
 type refusingPasswordAPI struct {
@@ -48,18 +48,22 @@ func validationError(message string) error {
 	return &apiclient.APIError{Code: "VALIDATION_ERROR", Message: message, StatusCode: http.StatusBadRequest}
 }
 
-// assertMarked holds the input with id to being the refused one, and every other input of ids to
-// being unmarked.
-func assertMarked(t *testing.T, out, id, notice string, ids ...string) {
+// assertMarked holds the input with id to being the refused one (invalid, focused and naming its
+// field-error), and every other input of ids to being unmarked.
+func assertMarked(t *testing.T, out, id string, ids ...string) {
 	t.Helper()
+	assert.NotContains(t, out, `notice-danger`, "no top refusal notice when a field is named")
 	for _, other := range ids {
 		input := inputRe(other).FindString(out)
 		require.NotEmpty(t, input, "the %s input is drawn", other)
 		if other == id {
 			assert.Contains(t, input, `aria-invalid="true"`, "the refused field is marked")
-			assert.Contains(t, input, `aria-describedby="`+notice+`"`, "and names the notice")
+			assert.Contains(t, input, `aria-describedby="`+id+`-error"`, "and names its field-error")
+			assert.Contains(t, input, `autofocus`, "and takes the focus")
+			assert.Contains(t, out, `<p class="field-error" id="`+id+`-error">`, "and its field-error is drawn")
 		} else {
 			assert.NotContains(t, input, "aria-invalid", "%s is not the refused field", other)
+			assert.NotContains(t, input, "autofocus", "%s does not take focus", other)
 		}
 	}
 }
@@ -84,7 +88,7 @@ func TestRender_AccountChangePassword_ABlankFieldIsTheOneMarked(t *testing.T) {
 				"/account/change-password", tc.form)
 
 			assert.Contains(t, out, tc.message)
-			assertMarked(t, out, tc.marked, "password-error", "currentPassword", "newPassword", "newPasswordConfirmation")
+			assertMarked(t, out, tc.marked, "currentPassword", "newPassword", "newPasswordConfirmation")
 		})
 	}
 }
@@ -101,7 +105,7 @@ func TestRender_AccountChangePassword_TheNistRefusalsMarkTheNewPassword(t *testi
 					&refusingPasswordAPI{refusal: refusal}, "https://console.example"),
 				"/account/change-password", form)
 
-			assertMarked(t, out, "newPassword", "password-error", "currentPassword", "newPassword", "newPasswordConfirmation")
+			assertMarked(t, out, "newPassword", "currentPassword", "newPassword", "newPasswordConfirmation")
 		})
 	}
 }
@@ -126,7 +130,7 @@ func TestRender_AccountEmail_TheRefusedFieldIsMarked(t *testing.T) {
 					&refusingEmailAPI{refusal: tc.refusal}, "https://console.example"),
 				"/account/email", tc.form)
 
-			assertMarked(t, out, tc.marked, "email-error", "email", "emailConfirmation", "currentPassword")
+			assertMarked(t, out, tc.marked, "email", "emailConfirmation", "currentPassword")
 		})
 	}
 }

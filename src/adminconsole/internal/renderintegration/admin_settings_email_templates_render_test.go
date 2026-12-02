@@ -286,25 +286,97 @@ func TestRender_AdminSettingsEmailTemplate_AnInvalidEditNeedsAttention(t *testin
 	assert.Contains(t, out, `/password_reset_link/pt-BR/reset" data-confirm-dialog="confirmReset"`, "an invalid edit can be reset")
 }
 
-// A refused save is drawn on the editor with the API's sentence, the text as typed, and the field
-// it names marked, described by the notice and focused.
+// A refused save draws its message directly under the refused field, before its help, marks the
+// field invalid, names the message first in aria-describedby and focuses it, with no top notice;
+// a refusal naming no field keeps #emailTemplate-error at the top and marks nothing. When an
+// already-invalid stored edit has a refused save, the stored-problems caution stays beside the
+// refused field's message (#845 decision 11).
 func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
-	const refusal = "O assunto usa {{link}}, que o assunto não aceita."
-	apiClient := &emailTemplatesAPI{email: emailTemplate(), refusal: &apiclient.APIError{
-		Code: "handler.email_template.placeholder_not_in_subject", Message: refusal,
-		StatusCode: http.StatusBadRequest, Field: "/subject"}}
+	for _, tc := range []struct {
+		field     string
+		pointer   string
+		tag       string
+		refusal   string
+		hintID    string
+		submitted url.Values
+	}{
+		{
+			field:     "subject",
+			pointer:   "/subject",
+			tag:       `<input class="control" id="subject" type="text" lang="fr" dir="ltr" name="subject" value="Clique \{\{link\}\}"[^>]*aria-describedby="subject-error subjectHint" aria-invalid="true" autofocus>`,
+			refusal:   "O assunto usa {{link}}, que o assunto não aceita.",
+			hintID:    "subjectHint",
+			submitted: url.Values{"subject": {"Clique {{link}}"}, "buttonLabel": {"Ir"}, "body": {"Corpo"}},
+		},
+		{
+			field:     "buttonLabel",
+			pointer:   "/buttonLabel",
+			tag:       `<input class="control" id="buttonLabel" type="text" lang="fr" dir="ltr" name="buttonLabel" value=""[^>]*aria-describedby="buttonLabel-error buttonLabelHint" aria-invalid="true" autofocus>`,
+			refusal:   "O rótulo do botão é obrigatório.",
+			hintID:    "buttonLabelHint",
+			submitted: url.Values{"subject": {"Assunto"}, "buttonLabel": {""}, "body": {"Corpo {{link}}"}},
+		},
+		{
+			field:     "body",
+			pointer:   "/body",
+			tag:       `<textarea class="control control-mono template-text" id="body" lang="fr" dir="ltr" name="body"[^>]*aria-describedby="body-error bodyHint" aria-invalid="true" autofocus>Corpo</textarea>`,
+			refusal:   "O corpo precisa de {{link}}.",
+			hintID:    "bodyHint",
+			submitted: url.Values{"subject": {"Assunto"}, "buttonLabel": {"Ir"}, "body": {"Corpo"}},
+		},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			apiClient := &emailTemplatesAPI{email: emailTemplate(), refusal: &apiclient.APIError{
+				Code: "handler.email_template.invalid", Message: tc.refusal,
+				StatusCode: http.StatusBadRequest, Field: tc.pointer}}
 
-	out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
-		emailTemplatesStore(t), apiClient, "https://console.example"),
-		"/admin/settings/email/templates/password_reset_link/fr",
-		url.Values{"subject": {"Clique {{link}}"}, "buttonLabel": {"Ir"}, "body": {"Corpo"}},
-		handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "fr"))
+			out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
+				emailTemplatesStore(t), apiClient, "https://console.example"),
+				"/admin/settings/email/templates/password_reset_link/fr", tc.submitted,
+				handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "fr"))
 
-	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="emailTemplate-error">`)
-	assert.Contains(t, out, refusal)
-	assert.Regexp(t, `<input class="control" id="subject" type="text" lang="fr" dir="ltr" name="subject" value="Clique {{link}}"[^>]*aria-describedby="emailTemplate-error subjectHint" aria-invalid="true" autofocus>`, out)
-	assert.NotRegexp(t, `<textarea[^>]*id="body"[^>]*aria-invalid`, out)
-	assert.Contains(t, out, ">Corpo</textarea>")
+			assert.NotContains(t, out, `id="emailTemplate-error"`)
+			assert.NotContains(t, out, `notice-danger`)
+			assert.Regexp(t, tc.tag+`\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.hintID+`"`, out)
+			assert.Equal(t, 1, strings.Count(out, tc.refusal))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`))
+		})
+	}
+
+	t.Run("no field", func(t *testing.T) {
+		apiClient := &emailTemplatesAPI{email: emailTemplate(), refusal: &apiclient.APIError{
+			Code: "rate_limit", Message: "ignored", StatusCode: http.StatusTooManyRequests}}
+
+		out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
+			emailTemplatesStore(t), apiClient, "https://console.example"),
+			"/admin/settings/email/templates/password_reset_link/fr",
+			url.Values{"subject": {"Assunto"}, "buttonLabel": {"Ir"}, "body": {"Corpo {{link}}"}},
+			handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "fr"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="emailTemplate-error">`)
+		assert.Contains(t, out, `<p>Chegaram muitas solicitações deste navegador, ou para esta conta, em pouco tempo. Aguarde alguns minutos e tente novamente.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
+
+	t.Run("stored invalid edit with refused save keeps warning beside field message", func(t *testing.T) {
+		const refusal = "O assunto é obrigatório."
+		apiClient := &emailTemplatesAPI{email: emailTemplate(), refusal: &apiclient.APIError{
+			Code: "handler.email_template.subject_required", Message: refusal,
+			StatusCode: http.StatusBadRequest, Field: "/subject"}}
+
+		out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
+			emailTemplatesStore(t), apiClient, "https://console.example"),
+			"/admin/settings/email/templates/password_reset_link/pt-BR",
+			url.Values{"subject": {""}, "buttonLabel": {"Redefinir"}, "body": {"Olá {{nome}}"}},
+			handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "pt-BR"))
+
+		assert.NotContains(t, out, `id="emailTemplate-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Contains(t, out, `<div class="notice notice-caution" id="emailTemplateProblems">`, "the stored-problems warning stays")
+		assert.Regexp(t, `<input class="control" id="subject"[^>]*aria-describedby="subject-error subjectHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="subject-error">`+regexp.QuoteMeta(refusal)+`</p>\s*<p class="field-hint" id="subjectHint"`, out)
+		assert.NotRegexp(t, `<textarea[^>]*id="body"[^>]*aria-invalid`, out)
+	})
 }
 
 // The Branding list says the emails are drawn in the brands too, and links to the email templates

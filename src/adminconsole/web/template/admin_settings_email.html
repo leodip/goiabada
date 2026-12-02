@@ -14,18 +14,20 @@
 </div>
 {{ template "email_settings_tabs" (args "configuration" $.ctx) }}
 
-{{/* errorField names the field a refusal is about, which is marked invalid, described by the notice
-     and focused. The server's sections show only while email is on, as admin-settings-email.js
-     decides again as the box changes; turning email off asks first, since the save clears every
-     SMTP setting, against whether email was on as stored, which the saved host says. */}}
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #email-error at the top.
+     The server's sections show only while email is on, as admin-settings-email.js decides again as
+     the box changes; turning email off asks first, since the save clears every SMTP setting,
+     against whether email was on as stored, which the saved host says. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.modal.save_title" }}">
   <div class="panel-body stacked">
-    {{ if .error }}
+    {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="email-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
-    {{ end }}
+    {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -51,22 +53,25 @@
       <div class="field">
         <label class="field-label" for="hostOrIP">{{ T $.ctx "adminconsole.admin_settings.email.field.host_or_ip" }}</label>
         <input class="control" id="hostOrIP" type="text" dir="ltr" name="hostOrIP" value="{{ .settings.SMTPHost }}" autocomplete="off" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "hostOrIP" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "hostOrIP" }} aria-describedby="hostOrIP-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "hostOrIP" }}<p class="field-error" id="hostOrIP-error">{{ .error }}</p>{{ end }}{{ end }}
         <input id="savedHostOrIP" type="hidden" name="savedHostOrIP" value="{{ .settings.SavedSMTPHost }}">
       </div>
       <div class="field">
         <label class="field-label" for="port">{{ T $.ctx "adminconsole.admin_settings.email.field.port" }}</label>
         <input class="control" id="port" type="text" inputmode="numeric" name="port" value="{{ .settings.SMTPPort }}" autocomplete="off"
-          {{- if .error }}{{ if eq .errorField "port" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "port" }} aria-describedby="port-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "port" }}<p class="field-error" id="port-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="smtpEncryption">{{ T $.ctx "adminconsole.admin_settings.email.field.encryption" }}</label>
-        <select class="control" id="smtpEncryption" name="smtpEncryption" aria-describedby="{{ if .error }}{{ if eq .errorField "smtpEncryption" }}email-error {{ end }}{{ end }}encryptionHint"
+        <select class="control" id="smtpEncryption" name="smtpEncryption" aria-describedby="{{ if .error }}{{ if eq .errorField "smtpEncryption" }}smtpEncryption-error {{ end }}{{ end }}encryptionHint"
           {{- if .error }}{{ if eq .errorField "smtpEncryption" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
           <option value="ssltls"{{ if eq .settings.SMTPEncryption "ssltls" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.email.encryption_ssltls" }}</option>
           <option value="starttls"{{ if eq .settings.SMTPEncryption "starttls" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.email.encryption_starttls" }}</option>
           <option value="none"{{ if eq .settings.SMTPEncryption "none" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.email.encryption_none" }}</option>
         </select>
+        {{ if .error }}{{ if eq .errorField "smtpEncryption" }}<p class="field-error" id="smtpEncryption-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="encryptionHint">{{ T $.ctx "adminconsole.admin_settings.email.encryption_hint" }}</p>
       </div>
     </div>
@@ -91,7 +96,8 @@
       <div class="field">
         <label class="field-label" for="username">{{ T $.ctx "adminconsole.admin_settings.email.field.username" }}</label>
         <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .settings.SMTPUsername }}" autocomplete="off" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "username" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "username" }} aria-describedby="username-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "username" }}<p class="field-error" id="username-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="password">{{ T $.ctx "adminconsole.admin_settings.email.field.password" }}
@@ -99,10 +105,11 @@
           {{- else }} <span class="tag -my-0.5">{{ T $.ctx "adminconsole.admin_settings.email.password_not_set" }}</span>{{ end }}</label>
         <div class="input-row">
           <input class="control" id="password" type="password" name="password" value="{{ .settings.SMTPPassword }}"{{ if .settings.HasSMTPPassword }} placeholder="{{ T $.ctx "adminconsole.admin_settings.email.password_keep_placeholder" }}"{{ end }} autocomplete="new-password" spellcheck="false" autocapitalize="none" autocorrect="off"
-            {{- if .settings.HasSMTPPassword }} aria-describedby="{{ if .error }}{{ if eq .errorField "password" }}email-error {{ end }}{{ end }}passwordHint"{{ else }}{{ if .error }}{{ if eq .errorField "password" }} aria-describedby="email-error"{{ end }}{{ end }}{{ end }}
+            {{- if .settings.HasSMTPPassword }} aria-describedby="{{ if .error }}{{ if eq .errorField "password" }}password-error {{ end }}{{ end }}passwordHint"{{ else }}{{ if .error }}{{ if eq .errorField "password" }} aria-describedby="password-error"{{ end }}{{ end }}{{ end }}
             {{- if .error }}{{ if eq .errorField "password" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
           <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
         </div>
+        {{ if .error }}{{ if eq .errorField "password" }}<p class="field-error" id="password-error">{{ .error }}</p>{{ end }}{{ end }}
         <input id="hasSmtpPassword" type="hidden" name="hasSmtpPassword" value="{{ if .settings.HasSMTPPassword }}true{{ end }}">
         {{- if .settings.HasSMTPPassword }}
         <p class="field-hint" id="passwordHint">{{ T $.ctx "adminconsole.admin_settings.email.password_tooltip" }}</p>
@@ -129,12 +136,14 @@
       <div class="field">
         <label class="field-label" for="fromName">{{ T $.ctx "adminconsole.admin_settings.email.field.from_name" }}</label>
         <input class="control" id="fromName" type="text" name="fromName" value="{{ .settings.SMTPFromName }}" autocomplete="off"
-          {{- if .error }}{{ if eq .errorField "fromName" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "fromName" }} aria-describedby="fromName-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "fromName" }}<p class="field-error" id="fromName-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
       <div class="field">
         <label class="field-label" for="fromEmail">{{ T $.ctx "adminconsole.admin_settings.email.field.from_email" }}</label>
         <input class="control" id="fromEmail" type="email" dir="ltr" inputmode="email" name="fromEmail" value="{{ .settings.SMTPFromEmail }}" autocomplete="off" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "fromEmail" }} aria-describedby="email-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+          {{- if .error }}{{ if eq .errorField "fromEmail" }} aria-describedby="fromEmail-error" aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "fromEmail" }}<p class="field-error" id="fromEmail-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
     </div>
   </div>

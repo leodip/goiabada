@@ -3,6 +3,7 @@ package renderintegration
 import (
 	"html"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
@@ -63,8 +64,9 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 	}
 }
 
-// A refusal about the mode marks the radio buttons invalid, describes their group by the notice and
-// focuses the first, and keeps the other fields as they were entered.
+// A refusal about the mode draws its message directly under the option cards, marks the three
+// radio buttons invalid, describes their group by its message first and focuses the first option,
+// with no top notice (#845 decision 12), and keeps the other fields as they were entered.
 func TestRender_AdminSettingsSessionsMarksARefusedKeepSignedIn(t *testing.T) {
 	out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
 		"settings": adminsettingshandlers.SettingsSessionPost{
@@ -75,6 +77,8 @@ func TestRender_AdminSettingsSessionsMarksARefusedKeepSignedIn(t *testing.T) {
 		"errorField": "keepSignedIn",
 	})
 
+	assert.NotContains(t, out, `id="sessions-error"`)
+	assert.NotContains(t, out, `notice-danger`)
 	radios := keepSignedInRadioRe.FindAllString(out, -1)
 	require.Len(t, radios, 3)
 	for i, radio := range radios {
@@ -86,7 +90,57 @@ func TestRender_AdminSettingsSessionsMarksARefusedKeepSignedIn(t *testing.T) {
 			assert.NotContains(t, radio, "autofocus")
 		}
 	}
-	assert.Regexp(t, `<fieldset[^>]* aria-describedby="sessions-error keepSignedInHint"`, out)
+	assert.Regexp(t, `<fieldset[^>]* aria-describedby="keepSignedIn-error keepSignedInHint"`, out)
+	assert.Regexp(t, `id="keepSignedInNever"[\s\S]*?</div>\s*<p class="field-error mt-2" id="keepSignedIn-error">Escolha se os usuários continuam conectados depois de fechar o navegador\.</p>\s*</fieldset>`, out)
 	assert.Contains(t, out, `name="maxUserSessionsPerUser" value="20"`)
 	assert.Contains(t, html.UnescapeString(out), "Deixar cada usuário escolher", "the radio buttons are in the page's language")
+}
+
+// A refusal about a numeric field on Sessions draws its message directly under that input, before
+// its duration readout and help, names the message first in aria-describedby, marks the input
+// invalid and focuses it, with no top notice; a refusal naming no field keeps #sessions-error at
+// the top and marks nothing (#845).
+func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
+	for _, tc := range []struct {
+		field       string
+		describedBy string
+		nextID      string
+	}{
+		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds-error idleTimeoutDescription idleTimeoutHint", "idleTimeoutDescription"},
+		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds-error idleMaxLifetimeDescription maxLifetimeHint", "idleMaxLifetimeDescription"},
+		{"maxUserSessionsPerUser", "maxUserSessionsPerUser-error maxSessionsHint", "maxSessionsHint"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsSessionPost{
+					UserSessionIdleTimeoutInSeconds: "abc", UserSessionMaxLifetimeInSeconds: "43200",
+					MaxUserSessionsPerUser: "20", KeepSignedIn: "ask",
+				},
+				"error":      "Valor recusado.",
+				"errorField": tc.field,
+			})
+
+			assert.NotContains(t, out, `id="sessions-error"`)
+			assert.NotContains(t, out, `notice-danger`)
+			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">Valor recusado\.</p>\s*<p class="field-hint[^"]*" id="`+tc.nextID+`"`, out)
+			assert.Equal(t, 1, strings.Count(out, "Valor recusado."))
+			assert.Equal(t, 1, strings.Count(out, `autofocus`))
+		})
+	}
+
+	t.Run("no field", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
+			"settings": adminsettingshandlers.SettingsSessionPost{
+				UserSessionIdleTimeoutInSeconds: "3600", UserSessionMaxLifetimeInSeconds: "43200",
+				MaxUserSessionsPerUser: "20", KeepSignedIn: "ask",
+			},
+			"error":      "Muitas tentativas.",
+			"errorField": "",
+		})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="sessions-error">`)
+		assert.Contains(t, out, `<p>Muitas tentativas.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
 }

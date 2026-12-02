@@ -60,6 +60,11 @@ test("Grant with no permission chosen is refused at the field", async ({ page, g
   await page.goto(groupUrl(group.id, "permissions"));
   await page.getByRole("button", { name: "Grant permission", exact: true }).click();
   await expectFieldError(page, "permissionsSelect", "Choose a permission to grant.");
+  await expect(page.locator("#permissionsSelect")).toHaveAttribute(
+    "aria-describedby",
+    "permissionsSelect-error permissionsSelect-description",
+  );
+  await expect(page.locator("#resourcesSelect")).toBeFocused();
   await expect(page.getByText(empty)).toBeVisible();
 });
 
@@ -89,6 +94,7 @@ test("a permission already in the list is refused", async ({ page, groups, resou
   await grantGroupPermission(page, group.id, resource.identifier, "read");
   await addPermissionRow(page, resource.identifier, "read");
   await expectFieldError(page, "permissionsSelect", "The group already has that permission.");
+  await expect(page.locator("#permissionsSelect")).toBeFocused();
   await expect(page.locator("#permissionsTable tbody tr")).toHaveCount(1);
 });
 
