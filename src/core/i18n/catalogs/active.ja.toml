@@ -1306,6 +1306,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "管理コンソール、ユーザーがパスワードを入力した後のログインページ、およびユーザーに送信されるメールの言語です。「自動」では、client またはブラウザーが要求する言語を使用し、メールには「言語と地域」の設定を使用します。"
 "adminconsole.admin_users.profile.saved_successfully" = "プロフィールを保存しました。"
 
+"adminconsole.admin_users.email.pending_notice" = "{{.email}} への変更が保留中です。このフォームを保存すると、この変更は破棄されます。"
 "adminconsole.admin_users.email.field.email" = "メールアドレス"
 "adminconsole.admin_users.email.field.email_verified" = "メールアドレス確認済み"
 "adminconsole.admin_users.email.field.email_verified_hint" = "ユーザーがこのメールアドレスを所有していることを確認済みかどうかを示します。client は email_verified claim でこれを受け取ります。"

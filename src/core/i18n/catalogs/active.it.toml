@@ -1294,6 +1294,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "La lingua della console, delle pagine di accesso dopo che l'utente ha inserito la password e delle email che gli vengono inviate. Automatica usa la lingua richiesta dal client o dal browser e, per le email, la lingua e area geografica."
 "adminconsole.admin_users.profile.saved_successfully" = "Profilo salvato."
 
+"adminconsole.admin_users.email.pending_notice" = "È in sospeso una modifica a {{.email}}. Salvando questo modulo la modifica viene scartata."
 "adminconsole.admin_users.email.field.email" = "Email"
 "adminconsole.admin_users.email.field.email_verified" = "Email verificata"
 "adminconsole.admin_users.email.field.email_verified_hint" = "Indica se l'utente ha dimostrato di essere titolare di questo indirizzo. I client ricevono questa informazione nel claim email_verified."

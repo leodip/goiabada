@@ -1321,6 +1321,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "콘솔, 사용자가 비밀번호를 입력한 후의 로그인 페이지, 그리고 사용자에게 보내는 이메일의 언어입니다. ‘자동’은 client나 브라우저가 요청하는 언어를 사용하며, 이메일에는 언어 및 지역을 사용합니다."
 "adminconsole.admin_users.profile.saved_successfully" = "프로필을 저장했습니다."
 
+"adminconsole.admin_users.email.pending_notice" = "{{.email}} 주소로 변경이 대기 중입니다. 이 양식을 저장하면 해당 변경이 취소됩니다."
 "adminconsole.admin_users.email.field.email" = "이메일 주소"
 "adminconsole.admin_users.email.field.email_verified" = "이메일 주소 확인됨"
 "adminconsole.admin_users.email.field.email_verified_hint" = "사용자가 이 주소의 소유자임을 확인했는지 여부입니다. client는 email_verified claim으로 받습니다."

@@ -1316,6 +1316,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "Język konsoli, stron logowania po wpisaniu hasła przez użytkownika oraz wiadomości e-mail wysyłanych do użytkownika. Automatyczny oznacza język, o który prosi client lub przeglądarka, a dla wiadomości e-mail język i region."
 "adminconsole.admin_users.profile.saved_successfully" = "Zapisano profil."
 
+"adminconsole.admin_users.email.pending_notice" = "Zmiana na adres {{.email}} oczekuje na potwierdzenie. Zapisanie tego formularza ją odrzuci."
 "adminconsole.admin_users.email.field.email" = "Adres e-mail"
 "adminconsole.admin_users.email.field.email_verified" = "Adres e-mail zweryfikowany"
 "adminconsole.admin_users.email.field.email_verified_hint" = "Czy potwierdzono, że ten adres należy do użytkownika. Clienty otrzymują to w claimie email_verified."

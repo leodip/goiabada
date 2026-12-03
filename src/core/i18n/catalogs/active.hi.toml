@@ -1335,6 +1335,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "कंसोल की भाषा, उपयोगकर्ता के पासवर्ड दर्ज करने के बाद लॉग इन पेजों की भाषा, और उपयोगकर्ता को भेजे गए ईमेल की भाषा। स्वचालित वह भाषा लेता है जो client या ब्राउज़र मांगता है, और ईमेल के लिए भाषा और क्षेत्र।"
 "adminconsole.admin_users.profile.saved_successfully" = "प्रोफ़ाइल सेव कर दी गई है।"
 
+"adminconsole.admin_users.email.pending_notice" = "{{.email}} में बदलाव लंबित है। इस फ़ॉर्म को सेव करने पर यह बदलाव रद्द हो जाता है।"
 "adminconsole.admin_users.email.field.email" = "ईमेल"
 "adminconsole.admin_users.email.field.email_verified" = "ईमेल पते की पुष्टि हो चुकी है"
 "adminconsole.admin_users.email.field.email_verified_hint" = "क्या उपयोगकर्ता ने दिखाया है कि यह पता उसका है। client को यह email_verified claim में मिलता है।"

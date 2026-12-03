@@ -1366,6 +1366,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "لغة لوحة الإدارة، ولغة صفحات تسجيل الدخول بعد أن يدخل المستخدم كلمة المرور، ولغة الرسائل المرسلة إليه. يستخدم الخيار \"تلقائي\" اللغة التي يطلبها الـ client أو المتصفح، ويستخدم اللغة والمنطقة للرسائل."
 "adminconsole.admin_users.profile.saved_successfully" = "تم حفظ الملف الشخصي."
 
+"adminconsole.admin_users.email.pending_notice" = "هناك تغيير معلق إلى {{.email}}. يؤدي حفظ هذا النموذج إلى إلغائه."
 "adminconsole.admin_users.email.field.email" = "البريد الإلكتروني"
 "adminconsole.admin_users.email.field.email_verified" = "تم التحقق من البريد الإلكتروني"
 "adminconsole.admin_users.email.field.email_verified_hint" = "يبين ما إذا كان المستخدم قد أثبت ملكيته لهذا العنوان. يتلقاه الـ client في الـ claim email_verified."

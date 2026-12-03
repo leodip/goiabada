@@ -1323,6 +1323,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "Язык консоли, страниц входа после ввода пароля и писем, которые получает пользователь. «Автоматически» — язык, который запрашивает client или браузер, а для писем — язык и регион пользователя."
 "adminconsole.admin_users.profile.saved_successfully" = "Профиль сохранен."
 
+"adminconsole.admin_users.email.pending_notice" = "Ожидается смена адреса на {{.email}}. Сохранение этой формы отменит ее."
 "adminconsole.admin_users.email.field.email" = "Электронная почта"
 "adminconsole.admin_users.email.field.email_verified" = "Адрес электронной почты подтвержден"
 "adminconsole.admin_users.email.field.email_verified_hint" = "Подтвердил ли пользователь, что этот адрес принадлежит ему. Client получает это в claim email_verified."

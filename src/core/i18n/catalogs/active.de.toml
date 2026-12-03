@@ -1290,6 +1290,7 @@
 "adminconsole.admin_users.profile.page_language_tooltip" = "Die Sprache der Verwaltungskonsole, der Anmeldeseiten, sobald die Person ihr Passwort eingegeben hat, und der E-Mails, die sie erhält. Automatisch verwendet die Sprache, die der Client oder der Browser anfordert, und für E-Mails Sprache und Region des Kontos."
 "adminconsole.admin_users.profile.saved_successfully" = "Profil gespeichert."
 
+"adminconsole.admin_users.email.pending_notice" = "Eine Änderung auf {{.email}} ist ausstehend. Wenn Sie dieses Formular speichern, wird sie verworfen."
 "adminconsole.admin_users.email.field.email" = "E-Mail-Adresse"
 "adminconsole.admin_users.email.field.email_verified" = "E-Mail-Adresse bestätigt"
 "adminconsole.admin_users.email.field.email_verified_hint" = "Ob die Person bestätigt hat, dass ihr diese Adresse gehört. Clients erhalten die Angabe im Claim email_verified."
