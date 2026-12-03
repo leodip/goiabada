@@ -170,9 +170,6 @@ func TestIssueRefreshTokenGrant_ROPCPreservesOriginalMaxLifetime(t *testing.T) {
 	mockDB.On("GetRefreshTokenByID", mock.Anything, rotationTx, parent.ID).Return(&record.RefreshToken{ID: parent.ID}, nil).Once()
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, rotationTx, mock.AnythingOfType("*record.User")).Return(nil).Once()
-	mockDB.On("GroupsLoadAttributes", mock.Anything, rotationTx, mock.Anything).Return(nil).Once()
-	mockDB.On("UserLoadAttributes", mock.Anything, rotationTx, mock.AnythingOfType("*record.User")).Return(nil).Once()
 	mockDB.On("GetCurrentSigningKey", mock.Anything, rotationTx).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
