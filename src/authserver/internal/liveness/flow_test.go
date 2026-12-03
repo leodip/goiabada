@@ -130,7 +130,7 @@ func TestAccessToken_ClientCredentialsFlowLiveness(t *testing.T) {
 		assert.False(t, verdict.Live())
 		assert.True(t, verdict.Revocable())
 		assert.Same(t, consoleClient, verdict.Client)
-		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 
@@ -353,7 +353,7 @@ func TestAccessToken_FlowCheckOrder(t *testing.T) {
 		assert.Equal(t, FlowClientCredentials, verdict.Flow)
 		assert.False(t, verdict.Live())
 		assert.True(t, verdict.Revocable(), "refused for flow off together with lost permission remains revocable")
-		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("implicit flow off wins over withdrawn administrative allowance and lost user permission", func(t *testing.T) {
@@ -381,7 +381,7 @@ func TestAccessToken_FlowCheckOrder(t *testing.T) {
 		assert.Equal(t, FlowImplicit, verdict.Flow)
 		assert.False(t, verdict.Live())
 		assert.True(t, verdict.Revocable())
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("revoked grant wins over authorization code flow off and is not revocable", func(t *testing.T) {
@@ -467,7 +467,7 @@ func TestAccessToken_FlowCheckOrder(t *testing.T) {
 		assert.Equal(t, FlowAuthorizationCode, verdict.Flow)
 		assert.False(t, verdict.Live())
 		assert.True(t, verdict.Revocable())
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("password flow off wins over withdrawn administrative allowance and lost user permission", func(t *testing.T) {
@@ -497,7 +497,7 @@ func TestAccessToken_FlowCheckOrder(t *testing.T) {
 		assert.Equal(t, FlowPassword, verdict.Flow)
 		assert.False(t, verdict.Live())
 		assert.True(t, verdict.Revocable())
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 
@@ -602,7 +602,7 @@ func TestAccessToken_AuthorizationCodeFlowLiveness(t *testing.T) {
 		assert.True(t, verdict.Revocable())
 		assert.Same(t, consoleClient, verdict.Client)
 		assert.Same(t, user, verdict.User)
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 

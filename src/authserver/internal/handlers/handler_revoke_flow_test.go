@@ -153,7 +153,7 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 
 		assertRevokedAnswer(t, rr)
 		assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
-		e.database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("revokes implicit-flow token by jti when implicit flow is off and allowance is withdrawn", func(t *testing.T) {
@@ -192,7 +192,7 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 
 		assertRevokedAnswer(t, rr)
 		assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
-		e.database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("another client trying to revoke during flow refusal meets 400 invalid_grant", func(t *testing.T) {
@@ -289,7 +289,7 @@ func TestHandleRevokePost_RevokesGrantTokensWhenIssuingFlowDisabled(t *testing.T
 
 		assertRevokedAnswer(t, rr)
 		assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
-		e.database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("revokes password grant when password flow is off", func(t *testing.T) {
