@@ -4,7 +4,7 @@
 
 const markFormReady = (function () {
   const ready = new WeakSet();
-  const heldSelector = "form[method=post][data-confirm-dialog]";
+  const heldSelector = "form[method=post][data-confirm-dialog], form[data-script-submit]";
 
   document.addEventListener(
     "submit",

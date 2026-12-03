@@ -1,8 +1,8 @@
 // Early form submissions in the admin console (#995): a form whose submission a script takes over
 // is held by form-guard.js until that script has taken it over. Pressed too early, Save or Enter
 // does nothing and saves nothing; pressed again once the page has arrived, it behaves as usual.
-import type { Page } from "@playwright/test";
-import { cancelDialog, confirmDialog, groupUrl, userUrl } from "../../lib/admin-console";
+import type { Page, Response } from "@playwright/test";
+import { cancelDialog, clientUrl, confirmDialog, groupUrl, rowWithCell, userUrl } from "../../lib/admin-console";
 import { expect, test } from "../../lib/fixtures";
 import { holdPageEnd, holdScript } from "../../lib/hold";
 import { uniqueIdentifier } from "../../lib/unique";
@@ -11,6 +11,7 @@ const detailsSaved = "Changes saved.";
 const disableWarning = "You're disabling the user, so they won't be able to sign in";
 const groupSaved = "Settings saved.";
 const renameWarning = "You're changing the group identifier";
+const redirectURIsSaved = "Redirect URIs saved.";
 
 async function storedUserEnabled(page: Page, userId: number): Promise<boolean> {
   const check = await page.context().newPage();
@@ -26,6 +27,16 @@ async function storedGroupIdentifier(page: Page, groupId: number): Promise<strin
   const value = await check.locator("#groupIdentifier").inputValue();
   await check.close();
   return value;
+}
+
+async function storedClientRedirectURIs(page: Page, clientId: number): Promise<string[]> {
+  const check = await page.context().newPage();
+  await check.goto(clientUrl(clientId, "redirect-uris"));
+  const uris = await check
+    .locator("#redirectURIsTable tbody tr")
+    .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.value ?? ""));
+  await check.close();
+  return uris;
 }
 
 for (const how of ["click", "Enter"] as const) {
@@ -169,4 +180,99 @@ test("user Details with the guard loaded and utils.js never arriving: nothing sa
   expect(page.url()).toBe(userUrl(user.id, "details"));
   expect(pageRequests).toBe(1);
   expect(await storedUserEnabled(page, user.id)).toBe(true);
+});
+
+test("client Redirect URIs with page end held: early Save sends nothing and keeps the typed URI, then Add and Save store it", async ({
+  page,
+  clients,
+}) => {
+  const client = await clients.create();
+  const redirectURIsPath = `/admin/clients/${client.id}/redirect-uris`;
+  const typedURI = "https://app.example.com/early-callback";
+  let pageRequests = 0;
+  page.on("request", (req) => {
+    if (new URL(req.url()).pathname === redirectURIsPath) pageRequests++;
+  });
+
+  const hold = await holdPageEnd(page, new RegExp(`^${redirectURIsPath}$`));
+  try {
+    await page.goto(clientUrl(client.id, "redirect-uris"), { waitUntil: "commit" });
+    await page.locator("#redirectURI").fill(typedURI);
+    expect(await page.evaluate(() => document.readyState)).toBe("loading");
+
+    await page.locator("#btnSave").click();
+    await page.waitForTimeout(500);
+
+    expect(page.url()).toBe(clientUrl(client.id, "redirect-uris"));
+    expect(pageRequests).toBe(1);
+    await expect(page.locator("#redirectURI")).toHaveValue(typedURI);
+    expect(await storedClientRedirectURIs(page, client.id)).toEqual([]);
+  } finally {
+    hold.release();
+  }
+
+  await page.waitForLoadState();
+
+  await page.locator("#addURIBtn").click();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText(redirectURIsSaved)).toBeVisible();
+  expect(await storedClientRedirectURIs(page, client.id)).toEqual([typedURI]);
+});
+
+test("add group members search box with page end held: early Enter keeps typing with no page or search request, then Enter searches on its own", async ({
+  page,
+  groups,
+  users,
+}) => {
+  const group = await groups.create();
+  const user = await users.create();
+  const query = user.email.split("@")[0];
+  const addPath = `/admin/groups/${group.id}/members/add`;
+  const searchPath = `/admin/groups/${group.id}/members/search`;
+  const addUrl = `${groupUrl(group.id, "members")}/add`;
+  let pageRequests = 0;
+  let searchRequests = 0;
+  page.on("request", (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname === addPath) pageRequests++;
+    else if (pathname === searchPath) searchRequests++;
+  });
+
+  let released = false;
+  let pageshowSearch!: Promise<Response>;
+  const hold = await holdPageEnd(page, new RegExp(`^${addPath}$`));
+  try {
+    await page.goto(addUrl, { waitUntil: "commit" });
+    await page.locator("#search").fill(query);
+    expect(await page.evaluate(() => document.readyState)).toBe("loading");
+
+    await page.locator("#search").press("Enter");
+    await page.waitForTimeout(500);
+
+    expect(page.url()).toBe(addUrl);
+    expect(pageRequests).toBe(1);
+    expect(searchRequests).toBe(0);
+    await expect(page.locator("#search")).toHaveValue(query);
+
+    // Register the waiter before releasing so the search pageshow starts for the kept text is caught.
+    pageshowSearch = page.waitForResponse((r) => new URL(r.url()).pathname === searchPath);
+    released = true;
+    hold.release();
+  } finally {
+    if (!released) hold.release();
+  }
+
+  await page.waitForLoadState();
+  await pageshowSearch;
+  await expect(rowWithCell(page, user.email)).toHaveCount(1);
+
+  const searchesBeforeEnter = searchRequests;
+  const enterSearch = page.waitForResponse((r) => new URL(r.url()).pathname === searchPath);
+  await page.locator("#search").press("Enter");
+  await enterSearch;
+
+  expect(page.url()).toBe(addUrl);
+  expect(pageRequests).toBe(1);
+  expect(searchRequests).toBe(searchesBeforeEnter + 1);
+  await expect(rowWithCell(page, user.email)).toHaveCount(1);
 });

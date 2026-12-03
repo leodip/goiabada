@@ -14,9 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// formGuardRun runs the served static/form-guard.js (and, for integration with confirmation wiring,
-// static/utils.js) under Node against a minimal stand-in DOM whose submit dispatch models capture
-// on document, target listeners on the form, and stopImmediatePropagation().
+// formGuardRun runs the served static/form-guard.js (and, for integration with confirmation wiring
+// and page scripts, static/utils.js and each takeover script under static/pages/) under Node
+// against a minimal stand-in DOM whose submit dispatch models capture on document, target
+// listeners on the form, and stopImmediatePropagation().
 const formGuardRun = `"use strict";
 const vm = require("vm");
 let input = "";
@@ -75,6 +76,30 @@ process.stdin.on("end", function () {
     });
   }
 
+  function makeStubElement(id) {
+    const stub = {
+      tagName: "DIV",
+      id: id || "",
+      value: "",
+      disabled: false,
+      hidden: false,
+      textContent: "",
+      dataset: {},
+      selectedOptions: [],
+      elements: { subject: { value: "" }, buttonLabel: { value: "" }, body: { value: "" }, brandId: { value: "" } },
+      addEventListener: function () {},
+      querySelector: function () { return makeStubElement(""); },
+      querySelectorAll: function () { return []; },
+      getAttribute: function () { return ""; },
+      setAttribute: function () {},
+      removeAttribute: function () {},
+      replaceChildren: function () {},
+      focus: function () {},
+      submit: function () {},
+    };
+    return stub;
+  }
+
   function makeForm(spec) {
     const attrs = {};
     const dataset = {};
@@ -95,6 +120,11 @@ process.stdin.on("end", function () {
       addEventListener: function (type, fn) {
         if (type === "submit") { listeners.push(fn); }
       },
+      getAttribute: function (name) {
+        const lower = String(name).toLowerCase();
+        return attrs[lower] === undefined ? null : attrs[lower];
+      },
+      querySelector: function () { return makeStubElement(""); },
       querySelectorAll: function () { return []; },
       requestSubmit: function () {},
       _submitListeners: listeners,
@@ -102,9 +132,14 @@ process.stdin.on("end", function () {
     return form;
   }
 
-  function makeEnv(forms) {
+  function makeEnv(forms, opts) {
     const docCapture = [];
     const docBubble = [];
+    const byId = {};
+    forms.forEach(function (f) {
+      if (f.id) { byId[f.id] = f; }
+    });
+    const autoStub = !!(opts && opts.autoStub);
     const doc = {
       addEventListener: function (type, fn, options) {
         if (type !== "submit") { return; }
@@ -114,7 +149,12 @@ process.stdin.on("end", function () {
       querySelectorAll: function (sel) {
         return forms.filter(function (f) { return matchesSelector(f, sel); });
       },
-      getElementById: function () { return null; },
+      querySelector: function () { return autoStub ? makeStubElement("") : null; },
+      getElementById: function (id) {
+        if (byId[id]) { return byId[id]; }
+        if (autoStub) { byId[id] = makeStubElement(id); return byId[id]; }
+        return null;
+      },
       documentElement: { dir: "ltr", dataset: { catalogLang: "en" } },
     };
     const context = {
@@ -124,8 +164,12 @@ process.stdin.on("end", function () {
       String: String,
       Number: Number,
       JSON: JSON,
+      URL: URL,
+      URLSearchParams: URLSearchParams,
+      setTimeout: function () { return 0; },
+      clearTimeout: function () {},
       document: doc,
-      window: { addEventListener: function () {} },
+      window: { addEventListener: function () {}, location: {} },
     };
     vm.createContext(context);
 
@@ -162,7 +206,7 @@ process.stdin.on("end", function () {
 
   const out = {};
 
-  // 1. Held form before takeover: stopped before any other capture or target listener sees it.
+  // 1. Held asking form before takeover: stopped before any other capture or target listener sees it.
   {
     const held = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmSave" } });
     const env = makeEnv([held]);
@@ -180,15 +224,39 @@ process.stdin.on("end", function () {
     };
   }
 
-  // 2. Forms no script handles are never touched: plain POST, GET, dialog, and auto-submit.
+  // 2. Held script-submitted forms (without and with method="post") before takeover: stopped in capture.
+  {
+    const listForm = makeForm({ attributes: { id: "uriListForm", "data-script-submit": "" } });
+    const sendForm = makeForm({ attributes: { id: "sendTestForm", method: "post", "data-script-submit": "" } });
+    const env = makeEnv([listForm, sendForm]);
+    vm.runInContext(request.guard, env.context, { filename: "form-guard.js" });
+    out.heldScriptSubmitBeforeTakeover = [listForm, sendForm].map(function (f) {
+      let otherCaptureSaw = false;
+      let formListenerSaw = false;
+      env.doc.addEventListener("submit", function () { otherCaptureSaw = true; }, true);
+      f.addEventListener("submit", function () { formListenerSaw = true; });
+      const res = env.dispatchSubmit(f);
+      return {
+        defaultPrevented: res.defaultPrevented,
+        stoppedImmediate: res.stoppedImmediate,
+        otherCaptureSaw: otherCaptureSaw,
+        formListenerSaw: formListenerSaw,
+      };
+    });
+  }
+
+  // 3. Forms no script takes over are never touched: plain POST, GET, dialog, auto-submit sign-out,
+  //    email preview frame, and watched editor form.
   {
     const plain = makeForm({ attributes: { method: "post" } });
     const getForm = makeForm({ attributes: { method: "get" } });
     const dialogForm = makeForm({ attributes: { method: "dialog" } });
     const autoSubmit = makeForm({ attributes: { method: "post", "data-auto-submit": "" } });
-    const env = makeEnv([plain, getForm, dialogForm, autoSubmit]);
+    const previewFrame = makeForm({ attributes: { id: "previewFrameForm", method: "post", target: "emailTemplatePreviewFrame" } });
+    const watched = makeForm({ attributes: { id: "emailTemplateForm", method: "post" } });
+    const env = makeEnv([plain, getForm, dialogForm, autoSubmit, previewFrame, watched]);
     vm.runInContext(request.guard, env.context, { filename: "form-guard.js" });
-    out.unheld = [plain, getForm, dialogForm, autoSubmit].map(function (f) {
+    out.unheld = [plain, getForm, dialogForm, autoSubmit, previewFrame, watched].map(function (f) {
       let saw = false;
       f.addEventListener("submit", function () { saw = true; });
       const res = env.dispatchSubmit(f);
@@ -196,10 +264,10 @@ process.stdin.on("end", function () {
     });
   }
 
-  // 3. Once a script has taken a form over, its submissions pass, for that form alone.
+  // 4. Once a script has taken a form over, its submissions pass, for that form alone.
   {
     const formA = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmSave" } });
-    const formB = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmReset" } });
+    const formB = makeForm({ attributes: { id: "uriListForm", "data-script-submit": "" } });
     const env = makeEnv([formA, formB]);
     vm.runInContext(request.guard, env.context, { filename: "form-guard.js" });
     let sawA = false;
@@ -216,7 +284,7 @@ process.stdin.on("end", function () {
     };
   }
 
-  // 4. Non-element target does not throw and is not prevented.
+  // 5. Non-element target does not throw and is not prevented.
   {
     const env = makeEnv([]);
     vm.runInContext(request.guard, env.context, { filename: "form-guard.js" });
@@ -224,7 +292,7 @@ process.stdin.on("end", function () {
     out.nonElement = res;
   }
 
-  // 5. Real utils.js setUpSaveConfirmations() takes over held forms so they ask (or submit when nothing to ask).
+  // 6. Real utils.js setUpSaveConfirmations() takes over held forms so they ask (or submit when nothing to ask).
   {
     const askForm = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmSave", "data-confirm-title": "Save?", "data-confirm-always": "Are you sure?" } });
     const quietForm = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmSave", "data-confirm-title": "Save?" } });
@@ -246,7 +314,7 @@ process.stdin.on("end", function () {
     };
   }
 
-  // 6. utils.js setUpSaveConfirmations() still works when form-guard.js did not load.
+  // 7. utils.js setUpSaveConfirmations() still works when form-guard.js did not load.
   {
     const askForm = makeForm({ attributes: { method: "post", "data-confirm-dialog": "confirmSave", "data-confirm-title": "Save?", "data-confirm-always": "Are you sure?" } });
     const env = makeEnv([askForm]);
@@ -261,6 +329,40 @@ process.stdin.on("end", function () {
       dialogs: dialogs,
     };
   }
+
+  // 8. Each of the seven real page scripts takes over its data-script-submit form from form-guard.js
+  //    and still loads cleanly if form-guard.js did not load.
+  out.pageScriptTakeovers = request.pageScripts.map(function (ps) {
+    const attrs = { id: ps.formId, "data-script-submit": "" };
+    if (ps.method) { attrs.method = ps.method; }
+    const form = makeForm({ attributes: attrs });
+    const env = makeEnv([form], { autoStub: true });
+    env.context.confirmChanges = function () {};
+    env.context.sendAjaxRequest = function () {};
+    env.context.debounce = function (fn) { return fn; };
+    env.context.showNotice = function () {};
+    vm.runInContext(request.guard, env.context, { filename: "form-guard.js" });
+    const beforeScript = env.dispatchSubmit(form);
+    vm.runInContext(ps.source, env.context, { filename: ps.name });
+    const afterScript = env.dispatchSubmit(form);
+
+    // Also run without form-guard.js loaded.
+    const formNoGuard = makeForm({ attributes: attrs });
+    const envNoGuard = makeEnv([formNoGuard], { autoStub: true });
+    envNoGuard.context.confirmChanges = function () {};
+    envNoGuard.context.sendAjaxRequest = function () {};
+    envNoGuard.context.debounce = function (fn) { return fn; };
+    envNoGuard.context.showNotice = function () {};
+    vm.runInContext(ps.source, envNoGuard.context, { filename: ps.name });
+    const withoutGuard = envNoGuard.dispatchSubmit(formNoGuard);
+
+    return {
+      name: ps.name,
+      beforeScript: beforeScript,
+      afterScript: afterScript,
+      withoutGuard: withoutGuard,
+    };
+  });
 
   process.stdout.write(JSON.stringify(out));
 });
@@ -279,10 +381,18 @@ type formGuardDialogCall struct {
 	Messages []string `json:"messages"`
 }
 
+type formGuardPageScriptResult struct {
+	Name         string                `json:"name"`
+	BeforeScript formGuardSubmitResult `json:"beforeScript"`
+	AfterScript  formGuardSubmitResult `json:"afterScript"`
+	WithoutGuard formGuardSubmitResult `json:"withoutGuard"`
+}
+
 type formGuardResult struct {
-	HeldBeforeTakeover formGuardSubmitResult   `json:"heldBeforeTakeover"`
-	Unheld             []formGuardSubmitResult `json:"unheld"`
-	TakeoverOne        struct {
+	HeldBeforeTakeover             formGuardSubmitResult   `json:"heldBeforeTakeover"`
+	HeldScriptSubmitBeforeTakeover []formGuardSubmitResult `json:"heldScriptSubmitBeforeTakeover"`
+	Unheld                         []formGuardSubmitResult `json:"unheld"`
+	TakeoverOne                    struct {
 		FormA formGuardSubmitResult `json:"formA"`
 		FormB formGuardSubmitResult `json:"formB"`
 	} `json:"takeoverOne"`
@@ -297,6 +407,7 @@ type formGuardResult struct {
 		DefaultPrevented bool                  `json:"defaultPrevented"`
 		Dialogs          []formGuardDialogCall `json:"dialogs"`
 	} `json:"utilsWithoutGuard"`
+	PageScriptTakeovers []formGuardPageScriptResult `json:"pageScriptTakeovers"`
 }
 
 func runFormGuard(t *testing.T) formGuardResult {
@@ -308,11 +419,43 @@ func runFormGuard(t *testing.T) formGuardResult {
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")
 	require.NoError(t, err, "reading the served utils.js")
 
+	type pageScriptInput struct {
+		Name   string `json:"name"`
+		FormID string `json:"formId"`
+		Method string `json:"method,omitempty"`
+		Source string `json:"source"`
+	}
+	specs := []struct {
+		path   string
+		formID string
+		method string
+	}{
+		{"pages/client-uri-list.js", "uriListForm", ""},
+		{"pages/permission-list.js", "permissionListForm", ""},
+		{"pages/introspection-resources.js", "introspectionListForm", ""},
+		{"pages/resource-permissions.js", "resourcePermissionsForm", ""},
+		{"pages/user-groups.js", "groupListForm", ""},
+		{"pages/user-search.js", "userSearchForm", ""},
+		{"pages/email-template-preview.js", "sendTestForm", "post"},
+	}
+	pageScripts := make([]pageScriptInput, 0, len(specs))
+	for _, s := range specs {
+		src, readErr := fs.ReadFile(StaticFS(), s.path)
+		require.NoError(t, readErr, "reading served %s", s.path)
+		pageScripts = append(pageScripts, pageScriptInput{
+			Name:   s.path,
+			FormID: s.formID,
+			Method: s.method,
+			Source: string(src),
+		})
+	}
+
 	program := filepath.Join(t.TempDir(), "form-guard-test.js")
 	require.NoError(t, os.WriteFile(program, []byte(formGuardRun), 0o600))
-	payload, err := json.Marshal(map[string]string{
-		"guard": string(guardJS),
-		"utils": string(utils),
+	payload, err := json.Marshal(map[string]any{
+		"guard":       string(guardJS),
+		"utils":       string(utils),
+		"pageScripts": pageScripts,
 	})
 	require.NoError(t, err)
 
@@ -327,11 +470,13 @@ func runFormGuard(t *testing.T) formGuardResult {
 	return result
 }
 
-// TestFormGuardJS_HoldsAskingFormsUntilTakenOver runs the served static/form-guard.js and
-// static/utils.js under Node against a stand-in page: a held asking form is stopped in capture
-// before any other listener sees it, unheld forms are never touched, marking one form ready lets
-// only that form pass, and setUpSaveConfirmations hands held forms over so they ask as usual.
-func TestFormGuardJS_HoldsAskingFormsUntilTakenOver(t *testing.T) {
+// TestFormGuardJS_HoldsFormsUntilTakenOver runs the served static/form-guard.js, static/utils.js,
+// and each takeover page script under Node against a stand-in page: every held asking form and
+// data-script-submit form is stopped in capture before any other listener sees it, unheld forms
+// (plain POST, GET, dialog, auto-submit sign-out, preview frame, and watched forms) are never
+// touched, marking one form ready lets only that form pass, and both setUpSaveConfirmations and
+// each of the seven page scripts hand their held form over once loaded.
+func TestFormGuardJS_HoldsFormsUntilTakenOver(t *testing.T) {
 	got := runFormGuard(t)
 
 	assert.Equal(t, formGuardSubmitResult{
@@ -339,14 +484,21 @@ func TestFormGuardJS_HoldsAskingFormsUntilTakenOver(t *testing.T) {
 		StoppedImmediate: true,
 		OtherCaptureSaw:  false,
 		FormListenerSaw:  false,
-	}, got.HeldBeforeTakeover, "a held form submitted before takeover must be stopped before any other listener sees it")
+	}, got.HeldBeforeTakeover, "a held asking form submitted before takeover must be stopped before any other listener sees it")
+
+	assert.Equal(t, []formGuardSubmitResult{
+		{DefaultPrevented: true, StoppedImmediate: true, OtherCaptureSaw: false, FormListenerSaw: false},
+		{DefaultPrevented: true, StoppedImmediate: true, OtherCaptureSaw: false, FormListenerSaw: false},
+	}, got.HeldScriptSubmitBeforeTakeover, "every data-script-submit form submitted before takeover must be stopped before any other listener sees it")
 
 	assert.Equal(t, []formGuardSubmitResult{
 		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
 		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
 		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
 		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
-	}, got.Unheld, "plain POST, GET, dialog, and auto-submit forms must never be touched by the guard")
+		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
+		{DefaultPrevented: false, StoppedImmediate: false, FormListenerSaw: true},
+	}, got.Unheld, "plain POST, GET, dialog, auto-submit, preview frame, and watched forms must never be touched by the guard")
 
 	assert.Equal(t, formGuardSubmitResult{
 		DefaultPrevented: false,
@@ -384,4 +536,20 @@ func TestFormGuardJS_HoldsAskingFormsUntilTakenOver(t *testing.T) {
 	assert.Equal(t, []formGuardDialogCall{
 		{ID: "confirmSave", Title: "Save?", Messages: []string{"Are you sure?"}},
 	}, got.UtilsWithoutGuard.Dialogs, "setUpSaveConfirmations must still work if form-guard.js did not load")
+
+	require.Len(t, got.PageScriptTakeovers, 7)
+	for _, ps := range got.PageScriptTakeovers {
+		assert.Equal(t, formGuardSubmitResult{
+			DefaultPrevented: true,
+			StoppedImmediate: true,
+		}, ps.BeforeScript, "%s: before the page script runs, form-guard.js must stop its data-script-submit form", ps.Name)
+		assert.Equal(t, formGuardSubmitResult{
+			DefaultPrevented: true,
+			StoppedImmediate: false,
+		}, ps.AfterScript, "%s: after the page script runs, form-guard.js must let the submission reach the page script", ps.Name)
+		assert.Equal(t, formGuardSubmitResult{
+			DefaultPrevented: true,
+			StoppedImmediate: false,
+		}, ps.WithoutGuard, "%s: the page script must still work if form-guard.js did not load", ps.Name)
+	}
 }

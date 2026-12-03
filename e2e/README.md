@@ -205,8 +205,9 @@ suite run again and again without a reset:
   `npx playwright test tests/csp-violations.spec.ts --project chromium --no-deps`.
 - **It waits for the page after a link or a form before using a control its scripts drive.** Both
   servers load their page scripts with `defer`, so the browser runs them only once the whole HTML
-  page has arrived; only the console's `form-guard.js` loads first without `defer`, holding
-  browser-posted asking forms until `shell.js` wires them. A button, menu or link can be drawn
+  page has arrived; only the console's `form-guard.js` loads first without `defer`, holding every
+  form whose submission a script takes over (browser-posted asking forms and `data-script-submit`
+  forms) until the script taking it over wires it. A button, menu or link can be drawn
   before the page's last bytes arrive; acting on a script-driven control (a confirmation dialog, a
   row action, a save that asks first, a menu button, a suggested short name, or a
   `data-history-back` link) before those deferred scripts run therefore does nothing (a guarded
