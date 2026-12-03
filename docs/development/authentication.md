@@ -32,6 +32,12 @@ tokens.
   (#866). Two issuances' shared reads of one client's row do not wait for each other.
   `code_issuance_rename_ordering_test.go` shows both orders on MySQL, PostgreSQL and SQL Server, and
   again with READ_COMMITTED_SNAPSHOT on
+- Code replay (RFC 6749 sections 4.1.2 and 10.5): after client authentication, PKCE and any DPoP
+  binding pass, presenting a used code again (at any age) returns `AuthCodeReusedError` and runs
+  `revocation.RevokeOnAuthCodeReuseTx`, which reads only the refresh tokens descended from that code
+  (`GetRefreshTokensByCodeID`), records that grant's family under `ReasonAuthCodeReuse` and revokes
+  them, taking no session row, ending no session and sending no back-channel logout token (#949
+  decisions 1, 2, 3 and 7)
 - Implementation: `handler_authorize.go`, `authflow/authorization.go`, `issuance/code_issuer.go`;
   redeemed by `handler_token_authorization_code.go`,
   `protocolvalidation/token_grant_authorization_code.go`, `issuance/grant_authorization_code.go`
@@ -494,8 +500,6 @@ client's back-channel logout URI (#784).
     `same_device`, `session_cap`), each `Removal` carrying its `LogoutDeliveries`;
   - a sign-out at `/auth/logout`: a confirmed hint tells only the hint's client, for its part of the
     session; a hintless one ends the session in a transaction that reads every app first (decision 2);
-  - a reused code's session, in `revocation.RevokeOnAuthCodeReuse`, whose `SessionLive` argument
-    (`revocation.LiveUnder` over the settings) is the token endpoint's judgement
   - the credential sites, through `revocation.RevokeUserAuthStateTx`'s `LogoutNotice`, and the
     deletion of a user, through `revocation.UserWideDeliveries` inside the deletion's transaction,
     under `GetUserByIDForUpdate` and before `DeleteUser` cascades the sessions and grants away. Every
@@ -527,9 +531,8 @@ client's back-channel logout URI (#784).
   (`AcquireUserSessionRow`), before the deletion cascades the session's apps away. The apps and their
   clients are read with `GetCommittedUserSessionClients`, a locking read on MySQL, so a sign-in that
   added an app after the transaction's first read is still told; an ordinary read there answers
-  InnoDB's snapshot. A row already gone names nobody. A termination, both sign-outs and a reused
-  code take that session's row first and hold no users row: the subject is read before the
-  transaction. A sign-in takes each session it removes after its own writes, and after the user's
+  InnoDB's snapshot. A row already gone names nobody. A termination and both sign-outs take that
+  session's row first and hold no users row: the subject is read before the transaction. A sign-in takes each session it removes after its own writes, and after the user's
   row when it rechecks an OTP claim. A user-wide end and a credential change take the
   user's row first (the generation increment, or `GetUserByIDForUpdate` for a deletion and the
   administrator's disable), then each of the user's sessions in id order, as the
@@ -566,7 +569,7 @@ client's back-channel logout URI (#784).
   `sent_logout_token` when it finishes, and one Warn record when it was not delivered (decision 8)
 - Discovery advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`
 - Implementation: `backchannel`, `revocation/revocation.go`, `authflow/completion.go`,
-  `usersession/usersession_manager.go`, `handler_logout.go`, `handler_token.go`,
+  `usersession/usersession_manager.go`, `handler_logout.go`,
   `handler_api_account_sessions.go`, `handler_api_users_sessions.go`, `handler_api_users_crud.go`,
   `handler_api_account_password.go`, `accounthandlers/handler_reset_password.go`,
   `handler_api_account_consents.go`, `handler_api_user_consents.go`

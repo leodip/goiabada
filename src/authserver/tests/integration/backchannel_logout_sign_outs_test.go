@@ -13,9 +13,9 @@ import (
 )
 
 // Sign-outs, a sign-in's removal of the user's other sessions, and a reused authorization code, as
-// an app sees them at its back-channel logout URI (#784 decisions 1 and 2). Each case signs a real
-// browser in through the fixture's client, whose URI points at a receiver, and ends the session
-// through the endpoint that ends it.
+// an app sees them at its back-channel logout URI (#784 decisions 1 and 2, #949 decision 1). Each
+// case signs a real browser in through the fixture's client, whose URI points at a receiver, and
+// drives the endpoint (a reused code ends only its grant and sends no logout token).
 
 // quietPeriod is how long a case waits before it says nothing arrived: a delivery's first attempt
 // starts at once, so one that was going to come has come by then.
@@ -202,9 +202,9 @@ func TestBackchannelLogout_ASignInOverTheCapEndingAnExpiredSessionTellsNobody(t 
 	assert.Empty(t, rc.received())
 }
 
-// An authorization code redeemed twice ends the session it was issued through, and the session's app
-// is told (#784 decision 1).
-func TestBackchannelLogout_AReusedCodeTellsTheSessionsApps(t *testing.T) {
+// An authorization code redeemed twice revokes only its own grant, leaves the session in place, and
+// sends no back-channel logout token (#949 decision 1).
+func TestBackchannelLogout_AReusedCodeTellsNobody(t *testing.T) {
 	f := newDeviceFixture(t)
 	rc := tellFixtureClient(t, f)
 	browser := newDeviceBrowser(t)
@@ -224,15 +224,19 @@ func TestBackchannelLogout_AReusedCodeTellsTheSessionsApps(t *testing.T) {
 	}
 	tokenURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 	first := postToTokenEndpoint(t, browser.Client, tokenURL, form)
-	require.NotEmpty(t, first["refresh_token"], "the first redemption issues a refresh token: %v", first)
+	refreshToken, _ := first["refresh_token"].(string)
+	require.NotEmpty(t, refreshToken, "the first redemption issues a refresh token: %v", first)
 	time.Sleep(quietPeriod)
 	require.Empty(t, rc.received(), "redeeming the code once ends nothing")
 
 	second := postToTokenEndpoint(t, browser.Client, tokenURL, form)
 	require.Equal(t, "invalid_grant", second["error"])
 
-	posts := rc.waitFor(t, 1, 10*time.Second)
-	require.Len(t, posts, 1)
-	assertLogoutToken(t, posts[0], f.client.ClientIdentifier, f.user.Subject, sessions[0].SessionIdentifier)
-	assert.Empty(t, f.storedSessions(t), "the reuse ended the session")
+	refusedStatus, refusedBody := replayRefreshToken(t, browser.Client, f.client.ClientIdentifier, f.clientSecret, refreshToken)
+	assertRefusedAsInvalidGrant(t, refusedStatus, refusedBody, "the replayed code's refresh token")
+	assert.Equal(t, "This refresh token has been revoked.", refusedBody["error_description"])
+
+	assert.Len(t, f.storedSessions(t), 1, "the reuse leaves the session in place")
+	time.Sleep(quietPeriod)
+	assert.Empty(t, rc.received(), "no back-channel logout token is sent when no session ends")
 }

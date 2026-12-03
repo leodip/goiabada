@@ -23,7 +23,7 @@ Or every refresh token your app got from the password grant fails at once, for e
 
 ## Why it happens
 
-There are six causes: a refresh token that came back after it was rotated, which is the usual one, your app disconnected from the user, a changed client identifier, a client made public, your app revoking the grant, and your app signing the user out.
+There are seven causes: a refresh token that came back after it was rotated, which is the usual one, a replayed authorization code, your app disconnected from the user, a changed client identifier, a client made public, your app revoking the grant, and your app signing the user out.
 
 A refresh token is good for one refresh. Each refresh returns a new one and retires the old one, and that's called rotation.
 
@@ -35,6 +35,10 @@ Your own app usually causes it in one of two ways:
 - **Retrying after a lost response.** The auth server rotated the token, but the response never reached your app. Retrying sends the retired token.
 
 There's no grace period for either: a retired token is retired the moment the refresh succeeds.
+
+### A replayed authorization code
+
+When your app sends an authorization code to [`/auth/token`](/reference/endpoints/token/#authorization-code-grant) a second time after redeeming it, the auth server revokes the [grant](/concepts/glossary/#grant) that code produced: its refresh tokens are refused with "This refresh token has been revoked.", and its access tokens are refused at the auth server's own endpoints and at introspection. The user's session and other grants keep working. Look in the [audit log](/concepts/audit-log/) for an `auth_code_reuse_detected` event naming your client, and make sure your callback doesn't exchange the same code twice. Sign the user in again.
 
 ### A disconnected app
 

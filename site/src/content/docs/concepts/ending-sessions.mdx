@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you end a user's session or cut one client off from a user, and know what each cuts off.
 
-A [session](/concepts/sessions/) ends in one of four ways: someone ends it from the admin console or the API, the user signs out, the user's credentials change, or a different user signs in on the same browser. And when an app redeems an authorization code twice, the auth server ends the session the code came from if it had refresh tokens to revoke: see `auth_code_reuse_detected` in the [audit log](/concepts/audit-log/#signs-of-an-attack). Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
+A [session](/concepts/sessions/) ends in one of four ways: someone ends it from the admin console or the API, the user signs out, the user's credentials change, or a different user signs in on the same browser. Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
 
 ## End a session
 
@@ -83,7 +83,6 @@ Ending a session also tells the apps the session was signed in to. Each app whos
 - the user [signs out](#signing-out). With an `id_token_hint` the auth server confirms, only the app that signed the user out is told;
 - a [different user signs in](#a-different-user-signs-in-on-the-same-browser) on the browser;
 - a sign-in ends it: the user's own session the browser had, their other sessions [from the same browser](/concepts/sessions/#how-the-auth-server-recognizes-a-browser), or the ones over [the cap](/concepts/sessions/#how-many-sessions-a-user-can-hold);
-- an app redeems an authorization code from it twice;
 - the user changes their own password, which ends their other sessions.
 
 A session that has expired tells nobody, whatever removes it. Disabling or deleting a user, a password reset, an administrator setting the password and the `recover` command tell every app that knew the user instead, expired sessions or not: see [Credential changes](#credential-changes).

@@ -61,7 +61,7 @@ func newDPoPTokenInstanceWithKeys(t *testing.T, replays *sqlitedb.Database, curr
 	}
 	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(currentKey, previousKey), Replays: replays, Now: func() time.Time { return e.now }}
 	e.handler = TokenDPoPNonce(proofs)(HandleTokenPost(render.New(nil, nil, nil), e.database, e.issuer, e.validator, e.auditLogger,
-		&countingCredentialFailures{}, tokenmetrics.Register(e.registry), &recordingLogoutTokens{}, proofs)).ServeHTTP
+		&countingCredentialFailures{}, tokenmetrics.Register(e.registry), proofs)).ServeHTTP
 	e.validator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).
 		Return(&protocolvalidation.ClientCredentialsGrant{Client: &record.Client{ID: 1}, Scope: "r:p"}, nil)
 	e.auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return()

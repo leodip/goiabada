@@ -67,6 +67,12 @@ Preserve the row locks that make security decisions atomic:
   MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above).
   A credential change and a user's deletion that tell apps take each of the user's session rows
   this way, in id order, after the user's row: the deletion takes it with `GetUserByIDForUpdate`.
+- The response to a reused authorization code (`revocation.RevokeOnAuthCodeReuseTx`) takes no
+  session row: it reads only the tokens descended from that code (`GetRefreshTokensByCodeID`),
+  records that grant's family revoked and revokes its tokens inside
+  `RunInTransactionRetryingConflict`, touching no session. When it overlaps a termination of the same
+  session, both can read the family record absent and collide on its key, and the loser's retry
+  resolves the conflict (`replay_ordering_test.go`, #949 decision 7).
 - On MySQL, both deletions of a user, the administrator's and the account's own, and the
   administrator's disable make no ordinary read before they hold the user's row: the sessions and
   refresh tokens they read after the wait must include what a sign-in committed during it (#796).

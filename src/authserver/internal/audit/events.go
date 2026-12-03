@@ -101,8 +101,8 @@ const (
 	// EventAuthCodeReuseDetected is logged when an authorization code is replayed
 	// at the token endpoint by an authenticated requester (correct client_id,
 	// redirect_uri, client_secret/PKCE). Per RFC 6749 Section 4.1.2 the server
-	// then revokes refresh tokens issued from that code and terminates the
-	// associated user session.
+	// revokes the grant descended from that code alone and leaves the user
+	// session and other grants untouched (#949 decision 1).
 	EventAuthCodeReuseDetected = "auth_code_reuse_detected"
 	// EventRefreshTokenReplayDetected records an authenticated presentation of an
 	// already-revoked refresh token that caused at least one live member of the

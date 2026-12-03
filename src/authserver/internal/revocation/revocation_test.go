@@ -1273,165 +1273,132 @@ func TestRevokeUserAuthState_TakesTheSessionRowsBeforeTheTokenSweep(t *testing.T
 // reuseSid is the session a replayed code in the cases below was issued through.
 const reuseSid = "sid-reused"
 
-// TestRevokeOnAuthCodeReuse_TakesTheSessionRowFirst pins the one order the replay response keeps
-// on purpose: the session row is taken before any grant that hangs off it.
-//
-// The reason is local to this transaction and obliges no other site. A termination of the same
-// session deletes that row as its first statement, so with the acquisition leading the two
-// serialize on the row and one waits; written the other way round this transaction takes
-// refresh_tokens and then user_sessions while the termination takes them in the opposite order,
-// and the pair deadlocks on MySQL and SQL Server with the replay the victim. The retry would
-// answer that by rerunning it, at the cost of a rerun on every such race, and the replayed request
-// would answer 500 once the retries were spent (#139, #301).
-//
-// Order is the only thing a mock can answer here, and it is the thing that matters: what two real
-// transactions of these shapes do to each other is the data tier's, in
-// TestLockOrder_ReplayResponseAgainstTermination, which calls RevokeOnAuthCodeReuse itself.
-func TestRevokeOnAuthCodeReuse_TakesTheSessionRowFirst(t *testing.T) {
-	t.Run("the session row is taken before any grant is read", func(t *testing.T) {
+// TestRevokeOnAuthCodeReuse_RevokesOnlyTheCodesGrant pins what the response to a replayed
+// authorization code reads and writes (#949 decisions 1, 2, 3 and 7): in one transaction it reads
+// only the refresh tokens descended from that code, records their family revoked before flipping
+// any row, and touches no session row at all.
+func TestRevokeOnAuthCodeReuse_RevokesOnlyTheCodesGrant(t *testing.T) {
+	t.Run("reads by code id, records the family before revoking, and touches no session", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
 
 		datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 			Return([]*record.RefreshToken{token}, nil).Once()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
 			Return(true, nil).Once()
 		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(nil).Once()
-		db.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
-			Return(&record.UserSession{ID: 9, SessionIdentifier: reuseSid}, nil).Once()
-		db.On("DeleteUserSession", mock.Anything, revokeTx, int64(9)).Return(nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"rt-1"}, result.RevokedRefreshTokenJTIs)
-		// RunInTransaction is recorded at entry, before the body runs, so it stands for the
-		// transaction's opening; the commit and the rollback are the helper's and never reach
-		// the mock.
+		assert.True(t, token.Revoked)
 		assert.Equal(t, []string{
 			"RunInTransaction",
-			"AcquireUserSessionRow",
-			"GetRefreshTokensBySessionIdentifier",
+			"GetRefreshTokensByCodeID",
 			"RecordRefreshTokenFamilyRevoked",
 			"UpdateRefreshToken",
-			"GetUserSessionBySessionIdentifier",
-			"DeleteUserSession",
-		}, methodOrder(db), "the acquisition must be the transaction's first statement")
+		}, methodOrder(db), "the response reads only the code's tokens, records the family, and revokes them")
+		assertNotAttempted(t, db, "AcquireUserSessionRow", "GetRefreshTokensBySessionIdentifier",
+			"GetUserSessionBySessionIdentifier", "DeleteUserSession", "GetCommittedUserSessionClients")
 	})
 
-	t.Run("the acquisition's answer is not a branch", func(t *testing.T) {
+	t.Run("a replay reading before the first refresh token is stored yields an empty list", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
-		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1"}
 
 		datamocks.ExpectRunInTransaction(db, revokeTx)
-		// The row is already gone, which is ordinary: an offline grant's tokens are designed
-		// to outlive their session, and the background reapers remove idle sessions routinely.
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(false, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
-			Return([]*record.RefreshToken{token}, nil).Once()
-		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(nil).Once()
-		db.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, reuseSid).Return(nil, nil).Once()
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
+			Return([]*record.RefreshToken{}, nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"rt-1"}, result.RevokedRefreshTokenJTIs,
-			"the replay must still revoke the grant's tokens when the session row has gone")
-		assert.True(t, token.Revoked)
-		db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
+		// Empty, and a list rather than nil, so the audit payload carries [] (#949 decision 3).
+		require.NotNil(t, result.RevokedRefreshTokenJTIs)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+		assertNotAttempted(t, db, "RecordRefreshTokenFamilyRevoked", "UpdateRefreshToken",
+			"AcquireUserSessionRow", "DeleteUserSession")
 	})
 
-	t.Run("an acquisition that errors stops before any grant is read", func(t *testing.T) {
+	t.Run("already-revoked tokens still record the family and yield an empty list", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
-		boom := errors.New("connection refused")
 
-		stub := datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(false, boom).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
+			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1", Revoked: true}}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
+			Return(false, nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
-		require.ErrorIs(t, err, boom,
-			"a statement that did not run has not established anything, so the caller gets a 500")
-		assert.Nil(t, result.RevokedRefreshTokenJTIs, "the zero result on a failure")
-		db.AssertNotCalled(t, "GetRefreshTokensBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
-		assert.ErrorIs(t, stub.BodyErr, boom, "the body hands its error to the helper, which rolls back")
+		require.NoError(t, err)
+		require.NotNil(t, result.RevokedRefreshTokenJTIs)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+		assertNotAttempted(t, db, "UpdateRefreshToken", "AcquireUserSessionRow", "DeleteUserSession")
 	})
 
-	t.Run("a code with no session identifier acquires nothing", func(t *testing.T) {
+	t.Run("a code with no session identifier uses the same code-id path", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
-		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1"}
+		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
 
 		datamocks.ExpectRunInTransaction(db, revokeTx)
 		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 			Return([]*record.RefreshToken{token}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
+			Return(true, nil).Once()
 		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"rt-1"}, result.RevokedRefreshTokenJTIs)
-		// No row carries an empty session identifier, so the statement would refuse the
-		// argument, and the code-id-scoped fallback writes no session row to order against.
-		db.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
-		db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
+		assertNotAttempted(t, db, "AcquireUserSessionRow", "DeleteUserSession")
 	})
 
-	t.Run("#77's guard survives the acquisition", func(t *testing.T) {
+	t.Run("a read error stops before any write and yields the zero result", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
+		boom := errors.New("connection refused")
 
-		datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
-			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", Revoked: true}}, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).Return(nil, boom).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
-		require.NoError(t, err)
-		// Empty, and a list rather than nil, so the audit payload carries [].
-		require.NotNil(t, result.RevokedRefreshTokenJTIs)
-		assert.Empty(t, result.RevokedRefreshTokenJTIs)
-		// The losing racer of a concurrent redemption finds nothing to revoke and must leave
-		// the winner's session row in place. It HOLDS that row for the rest of the
-		// transaction, which is what the acquisition's comment is about, but it still must
-		// not delete it.
-		db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
-		db.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
+		require.ErrorIs(t, err, boom)
+		assert.Nil(t, result.RevokedRefreshTokenJTIs, "the zero result on a failure")
+		assertNotAttempted(t, db, "RecordRefreshTokenFamilyRevoked", "UpdateRefreshToken")
+		assert.ErrorIs(t, stub.BodyErr, boom, "the body hands its error to the helper, which rolls back")
 	})
 
-	t.Run("a failure after the sweep yields the zero result", func(t *testing.T) {
+	t.Run("a failure during the sweep yields the zero result", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
-		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1"}
-		boom := errors.New("the delete failed")
+		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
+		boom := errors.New("the update failed")
 
 		datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 			Return([]*record.RefreshToken{token}, nil).Once()
-		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(nil).Once()
-		db.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
-			Return(&record.UserSession{ID: 9, SessionIdentifier: reuseSid}, nil).Once()
-		db.On("DeleteUserSession", mock.Anything, revokeTx, int64(9)).Return(boom).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
+			Return(true, nil).Once()
+		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(boom).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
-		// The sweep succeeded and the transaction rolled back, so a caller auditing this result
-		// would list a revocation that never happened.
 		require.ErrorIs(t, err, boom)
 		assert.Nil(t, result.RevokedRefreshTokenJTIs)
 	})
 }
 
 // TestRevokeOnAuthCodeReuse_RefusesAnUnusableCall holds the two preconditions at entry, where
-// RevokeUserAuthState holds its own: without a transaction the acquisition autocommits and releases
-// the row before the sweep, and without a code there is nothing to respond to. Neither reaches a
+// RevokeUserAuthState holds its own: without a transaction recording the family and revoking its
+// tokens are separable, and without a code there is nothing to respond to. Neither reaches a
 // statement, and the wrapper opens no transaction for a nil code.
 func TestRevokeOnAuthCodeReuse_RefusesAnUnusableCall(t *testing.T) {
 	t.Run("a nil transaction", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 
-		result, err := RevokeOnAuthCodeReuse(context.Background(), db, nil, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuse(context.Background(), db, nil, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "requires a transaction")
@@ -1442,7 +1409,7 @@ func TestRevokeOnAuthCodeReuse_RefusesAnUnusableCall(t *testing.T) {
 	t.Run("a nil code", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 
-		result, err := RevokeOnAuthCodeReuse(context.Background(), db, revokeTx, nil, nil)
+		result, err := RevokeOnAuthCodeReuse(context.Background(), db, revokeTx, nil)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "requires the reused code")
@@ -1453,7 +1420,7 @@ func TestRevokeOnAuthCodeReuse_RefusesAnUnusableCall(t *testing.T) {
 	t.Run("a nil code handed to the wrapper opens no transaction", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, nil, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, nil)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "requires the reused code")

@@ -111,7 +111,7 @@ A request with no `Authorization: Basic` header and no `client_id` in the body i
 
 There's no `scope` parameter: the tokens get the scope the user granted when the code was issued, and one sent here is ignored.
 
-A code is spent the first time it's redeemed. Redeeming it again is refused, and revokes the tokens the first redemption issued, since a code presented twice may have been stolen, as RFC 6749 section 4.1.2 recommends.
+A code is spent the first time it's redeemed. Redeeming it again, however old the code is, is refused and revokes the [grant](/concepts/glossary/#grant) that code produced, leaving the user's session and other grants untouched, as RFC 6749 section 4.1.2 recommends.
 
 A code the auth server doesn't know, one already redeemed or revoked, and one whose user has since been disabled or had their credentials changed are all refused with `invalid_grant`, "Code is invalid.", so the answer says nothing more about the code. The other refusals:
 
