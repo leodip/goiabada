@@ -12,6 +12,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -129,6 +130,7 @@ var committedClientWrites = []committedClientWrite{
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
 				`{"tokenExpirationInSeconds":300,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
 				"authserver:manage")
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 			rr := httptest.NewRecorder()
 			HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr

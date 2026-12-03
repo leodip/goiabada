@@ -1,6 +1,7 @@
 package dpop
 
 import (
+	"bytes"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -27,35 +28,49 @@ const nonceLength = 8 + sha256.Size
 // Nonces mints and judges the server nonces RFC 9449 section 8 has a client put in its proofs. A
 // nonce is the moment it was minted, in Unix seconds, authenticated with HMAC-SHA256 under a key
 // derived from the auth server's session authentication key, base64url without padding: it cannot
-// be predicted without the key (section 8 MUST), it needs no table, and every instance sharing the
-// configuration accepts the nonces of the others (#42 decision 7). After the key is rotated a
-// client's old nonce is refused, which costs it one use_dpop_nonce retry.
+// be predicted without a configured key (section 8 MUST), it needs no table, and every instance
+// sharing the configuration accepts the nonces of the others (#42 decision 7). While a session key
+// rotation is under way, nonces are minted under the current key and accepted under either the
+// current or the previous key, within each nonce's own NonceLifetime, so instances on opposite
+// sides of the swap round accept each other's nonces (#893).
 type Nonces struct {
-	key []byte
+	key         []byte
+	previousKey []byte // nil unless a previous session authentication key is configured
 }
 
-// NewNonces returns the nonces of a server whose session authentication key is given, read as the
-// session store reads it.
-func NewNonces(sessionAuthenticationKey []byte) *Nonces {
+// NewNonces returns the nonces of a server whose current session authentication key, and optional
+// previous one while a rotation is under way, are given, read as the session store reads them.
+// Nonces are minted under current and accepted under current or previous; an absent previous key,
+// or one equal to current, takes no part.
+func NewNonces(current, previous []byte) *Nonces {
+	n := &Nonces{key: deriveNonceKey(current)}
+	if len(previous) > 0 && !bytes.Equal(previous, current) {
+		n.previousKey = deriveNonceKey(previous)
+	}
+	return n
+}
+
+func deriveNonceKey(sessionAuthenticationKey []byte) []byte {
 	key, err := hkdf.Key(sha256.New, sessionAuthenticationKey, nil, nonceKeyInfo, sha256.Size)
 	if err != nil {
 		// hkdf.Key fails only for a key length beyond 255 hashes, never for this one.
 		panic(err)
 	}
-	return &Nonces{key: key}
+	return key
 }
 
-// Mint returns a fresh nonce minted at now. Its characters are base64url's, all of them NQCHAR
-// (RFC 9449 section 8.1).
+// Mint returns a fresh nonce minted at now under the current key. Its characters are base64url's,
+// all of them NQCHAR (RFC 9449 section 8.1).
 func (n *Nonces) Mint(now time.Time) string {
 	raw := make([]byte, 8, nonceLength)
 	//nolint:gosec // G115: the timestamp's bit pattern, which Accepts reads back by the inverse conversion
 	binary.BigEndian.PutUint64(raw, uint64(now.Unix()))
-	return base64.RawURLEncoding.EncodeToString(append(raw, n.tag(raw)...))
+	return base64.RawURLEncoding.EncodeToString(append(raw, nonceTag(n.key, raw)...))
 }
 
-// Accepts reports whether nonce is one minted under this key that has not expired at now: minted
-// no more than NonceLifetime before now, and no more than a minute after it.
+// Accepts reports whether nonce is one minted under the current or previous key that has not
+// expired at now: minted no more than NonceLifetime before now, and no more than a minute after
+// it.
 func (n *Nonces) Accepts(nonce string, now time.Time) bool {
 	minted, ok := n.minted(nonce)
 	if !ok {
@@ -65,8 +80,8 @@ func (n *Nonces) Accepts(nonce string, now time.Time) bool {
 }
 
 // ExpiresAt returns the last moment Accepts takes nonce, NonceLifetime after it was minted, for a
-// nonce minted under this key: how long the replay store keeps a proof carrying it (#42 decision
-// 8). It reports false for any other value.
+// nonce minted under the current or previous key (#42 decision 8, #893). Callers recording a proof
+// in the replay store add ReplayRecordGrace to this instant. It reports false for any other value.
 func (n *Nonces) ExpiresAt(nonce string) (time.Time, bool) {
 	minted, ok := n.minted(nonce)
 	if !ok {
@@ -75,7 +90,8 @@ func (n *Nonces) ExpiresAt(nonce string) (time.Time, bool) {
 	return minted.Add(NonceLifetime), true
 }
 
-// minted returns the moment nonce was minted, in whole seconds, when it was minted under this key.
+// minted returns the moment nonce was minted, in whole seconds, when it was minted under the
+// current or previous key.
 func (n *Nonces) minted(nonce string) (time.Time, bool) {
 	// Length and alphabet before decoding: the strict decoder still skips CR and LF.
 	if len(nonce) != base64.RawURLEncoding.EncodedLen(nonceLength) || !isBase64URL(nonce) {
@@ -85,15 +101,22 @@ func (n *Nonces) minted(nonce string) (time.Time, bool) {
 	if err != nil || len(raw) != nonceLength {
 		return time.Time{}, false
 	}
-	if !hmac.Equal(raw[8:], n.tag(raw[:8])) {
+	if !n.matchesTag(raw[:8], raw[8:]) {
 		return time.Time{}, false
 	}
-	//nolint:gosec // G115: the bit pattern Mint wrote, read back as the timestamp it was; a tag under this key proves Mint wrote it
+	//nolint:gosec // G115: the bit pattern Mint wrote, read back as the timestamp it was; a tag under a configured key proves Mint wrote it
 	return time.Unix(int64(binary.BigEndian.Uint64(raw[:8])), 0), true
 }
 
-func (n *Nonces) tag(timestamp []byte) []byte {
-	mac := hmac.New(sha256.New, n.key)
+func (n *Nonces) matchesTag(timestamp, got []byte) bool {
+	if hmac.Equal(got, nonceTag(n.key, timestamp)) {
+		return true
+	}
+	return len(n.previousKey) > 0 && hmac.Equal(got, nonceTag(n.previousKey, timestamp))
+}
+
+func nonceTag(key, timestamp []byte) []byte {
+	mac := hmac.New(sha256.New, key)
 	mac.Write(timestamp)
 	return mac.Sum(nil)
 }

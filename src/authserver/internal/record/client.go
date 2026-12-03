@@ -277,3 +277,25 @@ func (c *Client) IsRefreshIssuingFlowEnabled(isROPC bool, globalROPCEnabled bool
 func (c *Client) HasBrowserSignIn(globalImplicitFlowEnabled bool) bool {
 	return c.AuthorizationCodeEnabled || c.IsImplicitGrantEnabled(globalImplicitFlowEnabled)
 }
+
+// resolveOfflineLifetime returns the client's own lifetime in seconds when above 0, or the global
+// setting otherwise (#911). Both offline refresh token lifetimes follow this rule, so issuance and
+// the client tokens save read them through the methods below rather than repeating it.
+func resolveOfflineLifetime(clientValue int, globalValue int) int {
+	if clientValue > 0 {
+		return clientValue
+	}
+	return globalValue
+}
+
+// OfflineIdleTimeoutInSeconds returns this client's effective offline refresh token idle timeout
+// in seconds: the client's own value when above 0, or the global setting otherwise (#911).
+func (c *Client) OfflineIdleTimeoutInSeconds(globalIdleTimeoutInSeconds int) int {
+	return resolveOfflineLifetime(c.RefreshTokenOfflineIdleTimeoutInSeconds, globalIdleTimeoutInSeconds)
+}
+
+// OfflineMaxLifetimeInSeconds returns this client's effective offline refresh token maximum
+// lifetime in seconds: the client's own value when above 0, or the global setting otherwise (#911).
+func (c *Client) OfflineMaxLifetimeInSeconds(globalMaxLifetimeInSeconds int) int {
+	return resolveOfflineLifetime(c.RefreshTokenOfflineMaxLifetimeInSeconds, globalMaxLifetimeInSeconds)
+}

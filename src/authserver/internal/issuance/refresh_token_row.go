@@ -58,14 +58,16 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 			return "", 0, err
 		}
 
-		maxLifetime, err := t.getRefreshTokenMaxLifetime(ctx, tx, TokenTypeOffline, now, settings,
-			&code.Client, code.SessionIdentifier)
-		if err != nil {
-			return "", 0, err
-		}
+		var maxLifetime int64
 		if refreshToken != nil {
 			// if we are refreshing a refresh token, we need to use the max lifetime of the original refresh token
 			maxLifetime = refreshToken.MaxLifetime.Time.Unix()
+		} else {
+			maxLifetime, err = t.getRefreshTokenMaxLifetime(ctx, tx, TokenTypeOffline, now, settings,
+				&code.Client, code.SessionIdentifier)
+			if err != nil {
+				return "", 0, err
+			}
 		}
 		claims["offline_access_max_lifetime"] = maxLifetime
 
@@ -98,7 +100,6 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 	}
 	claims["scope"] = scope
 
-	// save 1st refresh token
 	refreshTokenEntity := &record.RefreshToken{
 		RefreshTokenJTI:  jti,
 		IssuedAt:         sql.NullTime{Time: now, Valid: true},
@@ -170,10 +171,7 @@ func (t *TokenIssuer) getRefreshTokenExpiration(refreshTokenType TokenType, now 
 	client *record.Client) (int64, error) {
 	switch refreshTokenType {
 	case TokenTypeOffline:
-		refreshTokenExpirationInSeconds := settings.RefreshTokenOfflineIdleTimeoutInSeconds
-		if client.RefreshTokenOfflineIdleTimeoutInSeconds > 0 {
-			refreshTokenExpirationInSeconds = client.RefreshTokenOfflineIdleTimeoutInSeconds
-		}
+		refreshTokenExpirationInSeconds := client.OfflineIdleTimeoutInSeconds(settings.RefreshTokenOfflineIdleTimeoutInSeconds)
 		exp := now.Add(time.Second * time.Duration(refreshTokenExpirationInSeconds)).Unix()
 		return exp, nil
 	case TokenTypeRefresh:
@@ -199,10 +197,7 @@ func (t *TokenIssuer) getRefreshTokenMaxLifetime(ctx context.Context, tx *sql.Tx
 	client *record.Client, sessionIdentifier string) (int64, error) {
 	switch refreshTokenType {
 	case TokenTypeOffline:
-		maxLifetimeInSeconds := settings.RefreshTokenOfflineMaxLifetimeInSeconds
-		if client.RefreshTokenOfflineMaxLifetimeInSeconds > 0 {
-			maxLifetimeInSeconds = client.RefreshTokenOfflineMaxLifetimeInSeconds
-		}
+		maxLifetimeInSeconds := client.OfflineMaxLifetimeInSeconds(settings.RefreshTokenOfflineMaxLifetimeInSeconds)
 		maxLifetime := now.Add(time.Second * time.Duration(maxLifetimeInSeconds)).Unix()
 		return maxLifetime, nil
 	case TokenTypeRefresh:
@@ -249,10 +244,13 @@ func (t *TokenIssuer) generateRefreshTokenForROPC(ctx context.Context, tx *sql.T
 		return "", 0, err
 	}
 
-	maxLifetime := t.getRefreshTokenMaxLifetimeForROPC(now, settings, input.Client)
+	var maxLifetime int64
 	if previousRefreshToken != nil {
 		// if we are refreshing a refresh token, we need to use the max lifetime of the original refresh token
 		maxLifetime = previousRefreshToken.MaxLifetime.Time.Unix()
+	} else {
+		maxLifetime = now.Add(time.Second * time.Duration(
+			input.Client.OfflineMaxLifetimeInSeconds(settings.RefreshTokenOfflineMaxLifetimeInSeconds))).Unix()
 	}
 	claims["offline_access_max_lifetime"] = maxLifetime
 
@@ -310,15 +308,4 @@ func (t *TokenIssuer) generateRefreshTokenForROPC(ctx context.Context, tx *sql.T
 	refreshExpiresIn := claims["exp"].(int64) - now.Unix()
 
 	return rt, refreshExpiresIn, nil
-}
-
-// getRefreshTokenMaxLifetimeForROPC calculates max lifetime for ROPC refresh tokens.
-// ROPC tokens don't have user sessions, so we use the offline access max lifetime settings.
-func (t *TokenIssuer) getRefreshTokenMaxLifetimeForROPC(now time.Time, settings *record.Settings, client *record.Client) int64 {
-	// ROPC always uses offline access settings since there's no browser session
-	maxLifetimeInSeconds := settings.RefreshTokenOfflineMaxLifetimeInSeconds
-	if client.RefreshTokenOfflineMaxLifetimeInSeconds > 0 {
-		maxLifetimeInSeconds = client.RefreshTokenOfflineMaxLifetimeInSeconds
-	}
-	return now.Add(time.Second * time.Duration(maxLifetimeInSeconds)).Unix()
 }

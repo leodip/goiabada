@@ -603,3 +603,101 @@ func TestClient_HasBrowserSignIn(t *testing.T) {
 		})
 	}
 }
+
+// TestClient_OfflineIdleTimeoutInSeconds holds the one rule for a client's effective offline
+// refresh token idle timeout (#911): the client's own value wins when above 0, and 0 (or below)
+// uses the global setting. The client's maximum lifetime field does not affect the idle timeout.
+func TestClient_OfflineIdleTimeoutInSeconds(t *testing.T) {
+	tests := []struct {
+		name   string
+		client Client
+		global int
+		want   int
+	}{
+		{
+			name:   "client override shorter than global wins",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 604800, RefreshTokenOfflineMaxLifetimeInSeconds: 0},
+			global: 2592000,
+			want:   604800,
+		},
+		{
+			name:   "client override longer than global wins",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 5184000, RefreshTokenOfflineMaxLifetimeInSeconds: 31536000},
+			global: 2592000,
+			want:   5184000,
+		},
+		{
+			name:   "client override of 1 second wins over global",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 1},
+			global: 2592000,
+			want:   1,
+		},
+		{
+			name:   "client zero inherits global setting",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 0, RefreshTokenOfflineMaxLifetimeInSeconds: 86400},
+			global: 2592000,
+			want:   2592000,
+		},
+		{
+			name:   "client negative value falls back to global setting",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: -1},
+			global: 2592000,
+			want:   2592000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.client.OfflineIdleTimeoutInSeconds(tt.global))
+		})
+	}
+}
+
+// TestClient_OfflineMaxLifetimeInSeconds holds the one rule for a client's effective offline
+// refresh token maximum lifetime (#911): the client's own value wins when above 0, and 0 (or below)
+// uses the global setting. The client's idle timeout field does not affect the maximum lifetime.
+func TestClient_OfflineMaxLifetimeInSeconds(t *testing.T) {
+	tests := []struct {
+		name   string
+		client Client
+		global int
+		want   int
+	}{
+		{
+			name:   "client override shorter than global wins",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 0, RefreshTokenOfflineMaxLifetimeInSeconds: 86400},
+			global: 31536000,
+			want:   86400,
+		},
+		{
+			name:   "client override longer than global wins",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 604800, RefreshTokenOfflineMaxLifetimeInSeconds: 63072000},
+			global: 31536000,
+			want:   63072000,
+		},
+		{
+			name:   "client override of 1 second wins over global",
+			client: Client{RefreshTokenOfflineMaxLifetimeInSeconds: 1},
+			global: 31536000,
+			want:   1,
+		},
+		{
+			name:   "client zero inherits global setting",
+			client: Client{RefreshTokenOfflineIdleTimeoutInSeconds: 604800, RefreshTokenOfflineMaxLifetimeInSeconds: 0},
+			global: 31536000,
+			want:   31536000,
+		},
+		{
+			name:   "client negative value falls back to global setting",
+			client: Client{RefreshTokenOfflineMaxLifetimeInSeconds: -1},
+			global: 31536000,
+			want:   31536000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.client.OfflineMaxLifetimeInSeconds(tt.global))
+		})
+	}
+}
