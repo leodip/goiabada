@@ -1059,8 +1059,9 @@ type Database interface {
 	// IsAccessTokenRevoked reports whether an access token's jti is stored as revoked. An empty jti
 	// is an error.
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
-	// DeleteExpiredRevokedAccessTokens reaps on expires_at alone: past it the token is refused for
-	// its expiry, so its row has nothing left to refuse.
+	// DeleteExpiredRevokedAccessTokens reaps on expires_at alone, deleting rows whose expires_at is
+	// before now (the caller's cutoff, which the cleanup worker sets
+	// record.InstanceClockSkewAllowance behind its clock).
 	DeleteExpiredRevokedAccessTokens(ctx context.Context, tx *sql.Tx, now time.Time) error
 	// RecordDPoPProof stores an accepted DPoP proof's replay key, the SHA-256 hex digest of its
 	// normalized htu and its jti, until expiresAt, and reports whether this call stored it: false is

@@ -152,9 +152,10 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
 - Each proof is accepted once (section 11.1, #42 decision 9). Once `ValidateTokenRequest` has
   accepted the grant, just before the issuer mints, `TokenProofs.Replays` inserts the proof's
   `dpop.Proof.ReplayKey`, the SHA-256 hex of its normalized `htu`, a space and its `jti`, into
-  `dpop_proofs` with its nonce's expiry (`dpop.Nonces.ExpiresAt`) plus `dpop.ReplayRecordGrace`,
-  five minutes, so a sweep by one instance's clock never removes a record while an instance whose
-  clock runs behind could still accept the proof. The nonce is judged again at that moment, by the
+  `dpop_proofs` with its nonce's expiry (`dpop.Nonces.ExpiresAt`) plus
+  `record.InstanceClockSkewAllowance`, five minutes, so a sweep by one instance's clock never
+  removes a record while an instance whose clock runs behind could still accept the proof (shared
+  with the revoked-access-token sweep, #949 decision 6). The nonce is judged again at that moment, by the
   clock then: one that expired while the grant was validated is `use_dpop_nonce`, so a request in
   flight across a sweep cannot record a spent proof as new. The primary key makes the insert atomic
   across requests and instances: a taken key is a replay, `invalid_dpop_proof` with the same Warn
@@ -205,7 +206,7 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
   `reqctx.WithDPoPProof`, which is what makes the guards behind challenge in the DPoP scheme.
 - The guard spends an accepted proof at once, into `dpop_proofs` until
   `dpop.Proof.IssuedAtWindowEnds` (`iat` plus 60 seconds, rounded up to the second) plus
-  `dpop.ReplayRecordGrace`, before any other guard, rate limiter or handler runs. A replay is
+  `record.InstanceClockSkewAllowance`, before any other guard, rate limiter or handler runs. A replay is
   `invalid_dpop_proof`, a store failure a 500. The proof stays spent whatever the request is then
   answered: a proof covers the method, URL and token but not the body (section 11.7), so a refused
   request's proof left unspent could be resent with another body. A client corrects a refused
@@ -393,8 +394,10 @@ A client ends one of its grants by sending a token of it.
   on no transaction (a lookup, then an insert a concurrent revocation's row refuses as a duplicate),
   and `revoked_access_token` is written only by the call that stored it. `liveness.AccessToken` refuses a token without `grant_id` while its jti is stored, or
   when it carries none, so a second revocation answers 200 as an invalid token; a token with
-  `grant_id` never reads the table. The cleanup worker deletes a stored jti once its token has
-  expired
+  `grant_id` never reads the table. The cleanup worker deletes a stored jti once its token expired
+  more than `record.InstanceClockSkewAllowance` (five minutes) ago — the stored `expires_at` stays
+  the token's own `exp`, and the shared allowance covers instances whose clocks run behind the
+  sweeper's (#949 decision 6)
 - A fault reading the database or the keys answers 503 `temporarily_unavailable`, never 200.
   `goiabada_revocation_requests_total` counts each answer by outcome (#676)
 - Implementation: `handler_revoke.go`, `revocation/revocation.go`, `revocationmetrics`

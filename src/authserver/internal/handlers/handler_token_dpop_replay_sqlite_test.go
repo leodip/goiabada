@@ -148,7 +148,7 @@ func TestTokenDPoP_TheSweepNeverLetsAProofBeAcceptedTwice(t *testing.T) {
 	e.issues(key, 1)
 	proof := key.Proof(t, "POST", dpopTokenHTU, e.now, nonce)
 	expiresAt := dpopNow.Add(10 * time.Minute)
-	recordExpiresAt := expiresAt.Add(dpop.ReplayRecordGrace)
+	recordExpiresAt := expiresAt.Add(record.InstanceClockSkewAllowance)
 
 	require.Equal(t, http.StatusOK, e.post(t, "/auth/token", clientCredentialsForm, proof).Code)
 

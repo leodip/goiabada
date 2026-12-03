@@ -13,6 +13,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/builtin"
@@ -243,7 +244,8 @@ func (m *BearerToken) JWTAuthorizationHeaderToContext() func(http.Handler) http.
 //
 // The proof it accepts it spends at once, recording it in the replay store until its iat plus a
 // minute, the last moment the resources could accept it again (decisions 8 and 9, section 11.1),
-// and dpop.ReplayRecordGrace beyond, for the instances whose clocks run behind the one that sweeps.
+// and record.InstanceClockSkewAllowance beyond, for the instances whose clocks run behind the one
+// that sweeps (#949 decision 6).
 // Every accepted proof is spent, whatever the guards behind, the route's rate limiters and the
 // handler answer: a proof names the method, the URL and the token, not the body (section 11.7), so
 // a proof whose request was refused, sent again, could carry any other body. A client sends a new
@@ -279,7 +281,7 @@ func (m *BearerToken) dpopProof(w http.ResponseWriter, r *http.Request, token *o
 		m.refusals.invalidToken(w, r, keyBindingDescription, schemeDPoP)
 		return nil, false
 	}
-	recorded, err := m.proofs.Replays.RecordDPoPProof(r.Context(), nil, proof.ReplayKey(), proof.IssuedAtWindowEnds().Add(dpop.ReplayRecordGrace))
+	recorded, err := m.proofs.Replays.RecordDPoPProof(r.Context(), nil, proof.ReplayKey(), proof.IssuedAtWindowEnds().Add(record.InstanceClockSkewAllowance))
 	if err != nil {
 		m.refusals.internalError(w, r, errs.Wrap(err, "unable to record the DPoP proof in the replay store"), "")
 		return nil, false
