@@ -403,6 +403,7 @@ func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t 
 //     address pending), and redeeming it resets only that owner's account.
 func TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress(t *testing.T) {
 	useMailpitSMTP(t)
+	requireDatabaseAuditLogs(t)
 	ctx := context.Background()
 
 	// Create a confidential OIDC client whose access tokens also carry OIDC claims, so we can
@@ -573,9 +574,13 @@ func TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress(t *
 	assertEmailClaims(t, "unverified account userinfo", uiClaims2, competitorCurrentEmail, false)
 
 	// Request password recovery for ownerPendingEmail (only pending on Account 1, not any current
-	// address): no password-reset email is sent (only the 1 verification email from the PUT exists).
+	// address): wait for the after-response handler work to record its terminal outcome, then check
+	// that no password-reset email was sent (only the 1 verification email from the PUT exists).
 	requestPasswordReset(t, createHTTPClient(t), ownerPendingEmail)
-	time.Sleep(200 * time.Millisecond)
+	pendingResetRecords := awaitRequestedPasswordResetRecords(t, ownerPendingEmail)
+	require.Len(t, pendingResetRecords, 1, "the after-response lookup for the pending-only address must finish once")
+	assert.Equal(t, "unknown_address", pendingResetRecords[0]["outcome"])
+	assert.Empty(t, emailedResetLinks(t, ownerPendingEmail), "requesting recovery for a pending-only address must not send a reset link")
 	pendingMsgs := sentTo(t, ownerPendingEmail)
 	require.Len(t, pendingMsgs, 1, "requesting recovery for a pending-only address must not send a reset email")
 	assert.Contains(t, pendingMsgs[0].Subject, "Email verification")

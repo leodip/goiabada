@@ -15,7 +15,7 @@ import (
 )
 
 // emailVerificationScriptHarness runs pages/account-email-verification.js under Node with a
-// lightweight DOM stub, exercising both the Send code AJAX callback and post-reload notice
+// lightweight DOM stub, exercising both the Send code AJAX callback and post-navigation notice
 // restoration when another tab changed the verification target.
 const emailVerificationScriptHarness = `"use strict";
 const vm = require("vm");
@@ -27,6 +27,7 @@ process.stdin.on("end", function () {
   const store = Object.assign({}, req.initialStorage || {});
   const notices = [];
   let reloaded = false;
+  let navigatedTo = "";
   let focused = false;
   let clickHandler = null;
 
@@ -64,7 +65,9 @@ process.stdin.on("end", function () {
     },
     window: {
       location: {
-        reload: function () { reloaded = true; }
+        reload: function () { reloaded = true; },
+        assign: function (url) { navigatedTo = String(url); },
+        replace: function (url) { navigatedTo = String(url); }
       }
     },
     sessionStorage: {
@@ -93,6 +96,7 @@ process.stdin.on("end", function () {
   process.stdout.write(JSON.stringify({
     notices: notices,
     reloaded: reloaded,
+    navigatedTo: navigatedTo,
     focused: focused,
     storage: store
   }));
@@ -108,10 +112,11 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 	require.NoError(t, os.WriteFile(program, []byte(emailVerificationScriptHarness), 0o600))
 
 	type harnessOut struct {
-		Notices  []struct{ Tone, Text string } `json:"notices"`
-		Reloaded bool                          `json:"reloaded"`
-		Focused  bool                          `json:"focused"`
-		Storage  map[string]string             `json:"storage"`
+		Notices     []struct{ Tone, Text string } `json:"notices"`
+		Reloaded    bool                          `json:"reloaded"`
+		NavigatedTo string                        `json:"navigatedTo"`
+		Focused     bool                          `json:"focused"`
+		Storage     map[string]string             `json:"storage"`
 	}
 
 	run := func(t *testing.T, payload map[string]any) harnessOut {
@@ -130,7 +135,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 		return out
 	}
 
-	t.Run("matching destination shows sent notice without reloading", func(t *testing.T) {
+	t.Run("matching destination shows sent notice without navigating", func(t *testing.T) {
 		out := run(t, map[string]any{
 			"buttonTarget": "pending@example.com",
 			"buttonSent":   "A verification code was sent to pending@example.com.",
@@ -141,13 +146,14 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 			},
 		})
 		assert.False(t, out.Reloaded)
+		assert.Empty(t, out.NavigatedTo)
 		assert.True(t, out.Focused)
 		require.Len(t, out.Notices, 1)
 		assert.Equal(t, "positive", out.Notices[0].Tone)
 		assert.Equal(t, "A verification code was sent to pending@example.com.", out.Notices[0].Text)
 	})
 
-	t.Run("stale tab with a different returned destination reloads instead of naming the old address", func(t *testing.T) {
+	t.Run("stale tab with a different returned destination navigates via GET instead of reloading", func(t *testing.T) {
 		out := run(t, map[string]any{
 			"buttonTarget": "stale-pending@example.com",
 			"buttonSent":   "A verification code was sent to stale-pending@example.com.",
@@ -157,26 +163,42 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 				"EmailDestination":      "replacement@example.org",
 			},
 		})
-		assert.True(t, out.Reloaded, "a stale tab whose destination changed must reload to reconcile the page")
+		assert.False(t, out.Reloaded, "must not call location.reload(), which would replay a refused POST")
+		assert.Equal(t, "/account/email-verification", out.NavigatedTo, "a stale tab whose destination changed must navigate via GET to reconcile the page")
 		assert.Empty(t, out.Notices, "must not display the stale address")
 		assert.Equal(t, "replacement@example.org", out.Storage["emailVerificationSentTo"])
 
-		// After reload, the fresh page matches replacement@example.org and displays the sent notice.
-		afterReload := run(t, map[string]any{
+		// After navigation, the fresh page matches replacement@example.org and displays the sent notice.
+		afterNav := run(t, map[string]any{
 			"buttonTarget":   "replacement@example.org",
 			"buttonSent":     "A verification code was sent to replacement@example.org.",
 			"initialStorage": out.Storage,
 			"click":          false,
 		})
-		assert.False(t, afterReload.Reloaded)
-		assert.True(t, afterReload.Focused)
-		require.Len(t, afterReload.Notices, 1)
-		assert.Equal(t, "positive", afterReload.Notices[0].Tone)
-		assert.Equal(t, "A verification code was sent to replacement@example.org.", afterReload.Notices[0].Text)
-		assert.Empty(t, afterReload.Storage, "stored destination must be cleared once shown")
+		assert.False(t, afterNav.Reloaded)
+		assert.Empty(t, afterNav.NavigatedTo)
+		assert.True(t, afterNav.Focused)
+		require.Len(t, afterNav.Notices, 1)
+		assert.Equal(t, "positive", afterNav.Notices[0].Tone)
+		assert.Equal(t, "A verification code was sent to replacement@example.org.", afterNav.Notices[0].Text)
+		assert.Empty(t, afterNav.Storage, "stored destination must be cleared once shown")
 	})
 
-	t.Run("post-reload stored destination is ignored if the page target changed again", func(t *testing.T) {
+	t.Run("already verified in another tab navigates via GET instead of reloading", func(t *testing.T) {
+		out := run(t, map[string]any{
+			"buttonTarget": "stale@example.com",
+			"buttonSent":   "A verification code was sent to stale@example.com.",
+			"click":        true,
+			"ajaxResult": map[string]any{
+				"EmailVerified": true,
+			},
+		})
+		assert.False(t, out.Reloaded, "must not call location.reload(), which would replay a refused POST")
+		assert.Equal(t, "/account/email-verification", out.NavigatedTo)
+		assert.Empty(t, out.Notices)
+	})
+
+	t.Run("post-navigation stored destination is ignored if the page target changed again", func(t *testing.T) {
 		out := run(t, map[string]any{
 			"buttonTarget":   "third@example.org",
 			"buttonSent":     "A verification code was sent to third@example.org.",
@@ -184,6 +206,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 			"click":          false,
 		})
 		assert.False(t, out.Reloaded)
+		assert.Empty(t, out.NavigatedTo)
 		assert.Empty(t, out.Notices)
 		assert.Empty(t, out.Storage)
 	})
