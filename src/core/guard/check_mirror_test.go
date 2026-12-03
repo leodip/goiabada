@@ -736,7 +736,10 @@ func TestWorkflowGuards_Reporting(t *testing.T) {
 			func(r Reporter, root string) {
 				assertWorkflowFindings(r, "base registry", root, checkWorkflow, docsJobFindings)
 			},
-			[2]string{"node-version: ${{ needs.versions.outputs.node }}", "node-version: '24'"},
+			[2]string{
+				"          node-version: ${{ needs.versions.outputs.node }}\n      - name: Install Playwright's Chromium",
+				"          node-version: '24'\n      - name: Install Playwright's Chromium",
+			},
 			"runs the docs browser test on Node 24",
 		},
 		{

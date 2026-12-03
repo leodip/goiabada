@@ -685,6 +685,26 @@ jobs:
       - name: Build the test app image
         run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t goiabada-testapp:ci e2e/testapp
 
+  # The browser e2e suites' TypeScript types. Playwright strips the types and runs the suites
+  # unchecked against the maintainer's VPS, so without this job a pull request's spec or a
+  # Dependabot bump of Playwright or TypeScript is never type-checked until a maintainer runs
+  # the suite. It pulls no image and installs no browser.
+  e2e-types:
+    name: E2E types
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.versions.outputs.node }}
+      - name: Install packages
+        working-directory: e2e/playwright
+        run: npm ci
+      - name: Type-check the browser e2e suites
+        working-directory: e2e/playwright
+        run: npm run typecheck
+
   # The four database jobs are written out rather than expressed as a matrix over
   # the database. `matrix` IS available to `services`, so a matrix is possible --
   # this is a readability choice. Each database needs its own env block, health
@@ -703,7 +723,7 @@ jobs:
   # job's definition. Only the integration legs build, because only their
   # server runs the binary; the data tier compiles what it tests itself.
   #
-  # That makes 25 jobs a run, past the 20 an account on GitHub's Free plan runs
+  # That makes 26 jobs a run, past the 20 an account on GitHub's Free plan runs
   # at once, so the last few to be scheduled wait for the quickest jobs to end.
   #
   # All of them skip while the pull request is a draft, and all of them run when
