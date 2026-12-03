@@ -15,11 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A brand's custom CSS in the admin API (#816 decision 4), through the create, update and read
-// handlers with the generated database mock: customCss stored as written with its line endings
-// made uniform, blank CSS as none, each refusal with error_field /customCss and a sentence naming
-// the line, the 64 KB cap measured on what is stored, the CSS on every answer, a brand read and
-// sent back unchanged, and the audit events recording its size and never its text.
+// A brand's custom CSS in the admin API (#816 decision 4, #946 decision 5), through the create,
+// update and read handlers with the generated database mock: customCss stored as written with its
+// line endings made uniform, blank CSS as none, each refusal with error_field /customCss and a
+// sentence naming the line, the 64 KB cap measured on what is stored, the CSS on every answer, a
+// brand read and sent back unchanged, and the audit events recording its size and SHA-256 and never
+// its text.
 //
 // The check itself, rule by rule, is customcss's table of cases; here each rule is reached once
 // through the API, to hold the code, the field and the sentence it answers.
@@ -221,18 +222,24 @@ func TestBrandCustomCSS_ABrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 	assert.Equal(t, css, written.CustomCSS)
 }
 
-// The audit events record the CSS's size in bytes after the save, and never its text; a brand
-// with none records nothing about it.
-func TestBrandCustomCSS_TheAuditEventsRecordTheSizeAndNotTheText(t *testing.T) {
+// The audit events record the CSS's size in bytes and full hex SHA-256 as stored, and never its
+// text; a brand with none records neither detail (#816 decision 4, #946 decision 5).
+func TestBrandCustomCSS_TheAuditEventsRecordTheSizeAndDigestAndNotTheText(t *testing.T) {
 	// 26 bytes as stored: each CRLF is one byte once made uniform, and é is two.
-	const written = ".x {\r\n  content: \"café\";\r\n}"
+	// The digest is `printf '.x {\n  content: "café";\n}' | sha256sum`.
+	const (
+		written = ".x {\r\n  content: \"café\";\r\n}"
+		digest  = "17f1c890289fce6e5f6ee43f8efb35b8096dc2124ea997183aec994ea870c6e2"
+	)
 	t.Run("create", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		var stored record.Brand
 		expectCreate(database, &stored)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, map[string]interface{}{
-			"brand_id": int64(7), "brand_name": "Acme", "custom_css_bytes": 26, "logged_in_user": brandCaller,
+			"brand_id": int64(7), "brand_name": "Acme",
+			"custom_css_bytes": 26, "custom_css_sha256": digest,
+			"logged_in_user": brandCaller,
 		}).Once()
 
 		status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
@@ -252,11 +259,47 @@ func TestBrandCustomCSS_TheAuditEventsRecordTheSizeAndNotTheText(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, map[string]interface{}{
 			"brand_id": int64(3), "brand_name": "Acme", "appearance": "dark", "theme": "plum",
 			"corners": "pill", "font": "serif", "background_fit": "contain", "hide_app_name": false,
-			"custom_css_bytes": 26, "logged_in_user": brandCaller,
+			"custom_css_bytes": 26, "custom_css_sha256": digest,
+			"logged_in_user": brandCaller,
 		}).Once()
 
 		status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
 			brandManageRequest(t, http.MethodPut, withCustomCSS(written), "id", "3"))
+
+		require.Equal(t, http.StatusOK, status, "%v", answer)
+	})
+	t.Run("create with no custom CSS records neither detail", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		var stored record.Brand
+		expectCreate(database, &stored)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, map[string]interface{}{
+			"brand_id": int64(7), "brand_name": "Acme", "logged_in_user": brandCaller,
+		}).Once()
+
+		status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
+			brandManageRequest(t, http.MethodPost, withCustomCSS(" \r\n\t ")))
+
+		require.Equal(t, http.StatusCreated, status, "%v", answer)
+	})
+	t.Run("update clearing custom CSS records neither detail", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		before := storedBrand(3, "Acme", record.BrandAppearanceDark, "plum")
+		before.CustomCSS = ".auth-card { color: red; }"
+		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(before, nil).Once()
+		expectBrandUpdateTx(database, before, nil, nil)
+		database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
+			Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
+		database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, map[string]interface{}{
+			"brand_id": int64(3), "brand_name": "Acme", "appearance": "dark", "theme": "plum",
+			"corners": "pill", "font": "serif", "background_fit": "contain", "hide_app_name": false,
+			"logged_in_user": brandCaller,
+		}).Once()
+
+		status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
+			brandManageRequest(t, http.MethodPut, validBrandBody(), "id", "3"))
 
 		require.Equal(t, http.StatusOK, status, "%v", answer)
 	})

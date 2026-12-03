@@ -141,6 +141,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `consent_id` | The row id of a consent a user gave a client. |
 | `corners` | A brand's corners after the save: `square`, `rounded` or `pill`. |
 | `custom_css_bytes` | The size of a brand's custom CSS after the save, in bytes, left out when the brand has none. The CSS itself is not recorded. |
+| `custom_css_sha256` | The full lowercase SHA-256 hex digest of a brand's custom CSS as stored after the save, left out when the brand has none. The CSS itself is not recorded. |
 | `dark_logo_asset_id` | The row id of the brand asset in a brand's dark logo slot after the save, left out when the slot is empty. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
@@ -452,8 +453,8 @@ These come from the Account API, which users reach through the admin console's a
 
 | Event | Meaning |
 |---|---|
-| `created_brand` | An administrator created a brand. The entry names it, and holds its support contact, its footer links' URLs, in order, and the size of its custom CSS. On a custom palette, it also holds its theme and the palette's mode. |
-| `updated_brand` | An administrator saved a brand's name, appearance, theme, corners, font, background fit, whether the app name is hidden, the assets in its logo, dark logo, favicon, background and font slots, its support contact, its footer links' URLs, in order, its custom palette's mode, and the size of its custom CSS. |
+| `created_brand` | An administrator created a brand. The entry names it, and holds its support contact, its footer links' URLs, in order, and the size and SHA-256 digest of its custom CSS. On a custom palette, it also holds its theme and the palette's mode. |
+| `updated_brand` | An administrator saved a brand's name, appearance, theme, corners, font, background fit, whether the app name is hidden, the assets in its logo, dark logo, favicon, background and font slots, its support contact, its footer links' URLs, in order, its custom palette's mode, and the size and SHA-256 digest of its custom CSS. |
 | `deleted_brand` | An administrator deleted a brand. The entry says how many clients moved to the default brand. |
 | `updated_default_brand` | An administrator made another brand the default. The entry names the new and the old default. |
 | `uploaded_brand_asset` | An administrator uploaded a file for a brand's logo, favicon, background or font. No brand uses it until one is saved naming it. |

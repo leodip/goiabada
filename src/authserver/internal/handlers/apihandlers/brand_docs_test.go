@@ -365,3 +365,21 @@ func TestBrandDocs_TheCustomCSSSectionStatesTheFieldAndTheRules(t *testing.T) {
 		t.Errorf("the guide states 64 KB, but customcss.MaxBytes is %d", customcss.MaxBytes)
 	}
 }
+
+// The audit log's two brand writes say they record the size and SHA-256 digest of a brand's custom
+// CSS (#816 decision 4, #946 decision 5), so an auditor knows how to tell two saves apart and verify
+// a CSS text against an entry.
+func TestBrandDocs_TheAuditLogsBrandEventsNameTheCustomCSSSizeAndDigest(t *testing.T) {
+	for _, event := range []string{audit.EventCreatedBrand, audit.EventUpdatedBrand} {
+		row := auditEventRow(t, "### Brands", event)
+		if row == nil {
+			t.Errorf("%s: ### Brands has no row for `%s`", auditLogDocsPage, event)
+			continue
+		}
+		joined := strings.Join(row, " | ")
+		if !strings.Contains(joined, "size and SHA-256 digest of its custom CSS") {
+			t.Errorf("%s: the row for `%s` does not name the custom CSS size and SHA-256 digest: %s",
+				auditLogDocsPage, event, joined)
+		}
+	}
+}
