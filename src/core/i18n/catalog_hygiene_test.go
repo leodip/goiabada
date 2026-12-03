@@ -1551,6 +1551,35 @@ func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
 	}
 }
 
+// TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace holds the five French entries that
+// end in a colon to the typography rule active.fr.toml states at the top of the file: French puts
+// a U+00A0 NO-BREAK SPACE before ":", so a line that wraps cannot orphan the colon onto the next
+// line (#1006). The sweep fails an ASCII space before any trailing colon, so an entry that copies
+// the English spacing is caught here rather than by a French reader.
+func TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace(t *testing.T) {
+	const noBreakColon = "\u00a0:"
+	keys := []string{
+		"account.register.legal_documents",
+		"reset_password.return_to_app_body",
+		"adminconsole.account.delete.deleted_label",
+		"adminconsole.account.delete.kept_label",
+		"adminconsole.account.data.included_label",
+	}
+	m := loadCatalogFlat(t, "active.fr.toml")
+	for _, key := range keys {
+		got, ok := m[key]
+		if !assert.Truef(t, ok, "active.fr.toml carries no %s", key) {
+			continue
+		}
+		assert.Truef(t, strings.HasSuffix(got, noBreakColon),
+			"active.fr.toml: %s = %q should end with a no-break space and a colon", key, got)
+	}
+	for key, got := range m {
+		assert.Falsef(t, strings.HasSuffix(got, " :"),
+			"active.fr.toml: %s = %q should not put an ASCII space before the colon", key, got)
+	}
+}
+
 // TestCatalog_MergedParagraphsKeepTheirLanguagesSentenceJoin holds the fixed-sentence paragraphs
 // merged into single catalog entries (#931 decision 2) to their full wording with each language's
 // own internal join — no space after 。 in Japanese and Simplified Chinese, and a single space
