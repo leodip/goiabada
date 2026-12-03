@@ -527,6 +527,80 @@ func TestReencryptStoredSecrets_RefusesKeysOfTheWrongLength(t *testing.T) {
 	}
 }
 
+// A data-key rotation leaves settings.aes_encryption_key untouched (#897): the column is the
+// legacy key column, not a stored secret on aesProtectedColumns, and a database that skipped 1.6.x
+// may still hold its old key there. Two rows sit in the same database so one rotation sweep checks
+// both failure modes:
+//   - rawSeed is 32 raw bytes equal to neither rotation key, the shape of a leftover key; adding
+//     the column to aesProtectedColumns makes the sweep count and name it as unreadable, and a
+//     write that blanks the column overwrites it.
+//   - sealedSeed is ciphertext sealed under the previous key alone; adding the column to
+//     aesProtectedColumns makes the sweep re-encrypt it (changing its bytes and the report), and a
+//     write that blanks the column overwrites it too.
+//
+// Each row also holds an SMTP password and Turnstile secret key under the previous key, so the
+// sweep writes both rows while leaving aes_encryption_key alone.
+func TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone(t *testing.T) {
+	t.Parallel()
+	h := migratedIsolatedDB(t)
+	ctx := context.Background()
+
+	// 32 raw bytes that equal neither rotation key (sweepOldKey, sweepNewKey).
+	rawSeed := append([]byte(nil), sweepOtherKey...)
+	sealedSeed, err := oldKeyAlone.Encrypt("legacy-aes-encryption-key-sealed")
+	require.NoError(t, err)
+
+	seedSettingsRow := func(tag string, legacyKey []byte) *record.Settings {
+		smtpPassword, encErr := oldKeyAlone.Encrypt("smtp-password-" + tag)
+		require.NoError(t, encErr)
+		turnstileSecret, encErr := oldKeyAlone.Encrypt("turnstile-secret-" + tag)
+		require.NoError(t, encErr)
+
+		s := initialSettings("Sweep legacy key " + tag)
+		s.AESEncryptionKeyLegacy = append([]byte(nil), legacyKey...)
+		s.SMTPPasswordEncrypted = smtpPassword
+		s.TurnstileSecretKeyEncrypted = turnstileSecret
+		require.NoError(t, h.DB.CreateSettings(ctx, nil, s))
+		return s
+	}
+
+	rawRow := seedSettingsRow("raw", rawSeed)
+	sealedRow := seedSettingsRow("sealed", sealedSeed)
+
+	report, named := sweepNaming(t, h.DB, sweepNewKey, sweepOldKey)
+
+	assert.Equal(t, record.Reencryption{Reencrypted: 4}, report,
+		"only the two rows' four stored secrets (SMTP password and Turnstile secret key) are counted")
+	assert.Empty(t, named, "the sweep names nothing as unreadable")
+
+	gotRaw, err := h.DB.GetSettingsByID(ctx, nil, rawRow.ID)
+	require.NoError(t, err)
+	assert.Truef(t, bytes.Equal(rawSeed, gotRaw.AESEncryptionKeyLegacy),
+		"raw-seeded settings.aes_encryption_key changed: got %x, want %x", gotRaw.AESEncryptionKeyLegacy, rawSeed)
+
+	gotSealed, err := h.DB.GetSettingsByID(ctx, nil, sealedRow.ID)
+	require.NoError(t, err)
+	assert.Truef(t, bytes.Equal(sealedSeed, gotSealed.AESEncryptionKeyLegacy),
+		"sealed-seeded settings.aes_encryption_key changed: got %x, want %x", gotSealed.AESEncryptionKeyLegacy, sealedSeed)
+
+	for _, tc := range []struct {
+		tag string
+		got *record.Settings
+	}{
+		{"raw", gotRaw},
+		{"sealed", gotSealed},
+	} {
+		smtp, decErr := newKeyAlone.Decrypt(tc.got.SMTPPasswordEncrypted)
+		if assert.NoErrorf(t, decErr, "%s row SMTP password is not under the new key", tc.tag) {
+			assert.Equal(t, "smtp-password-"+tc.tag, smtp)
+		}
+		turnstileSecret, decErr := newKeyAlone.Decrypt(tc.got.TurnstileSecretKeyEncrypted)
+		if assert.NoErrorf(t, decErr, "%s row Turnstile secret key is not under the new key", tc.tag) {
+			assert.Equal(t, "turnstile-secret-"+tc.tag, turnstileSecret)
+		}
+	}
+}
+
 // --- The sweep beside a server's writes -------------------------------------------------------
 
 // sweepPoint is where, in a server write, the sweep is made to run.
