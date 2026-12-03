@@ -12492,6 +12492,78 @@ func (_c *Database_GetRefreshTokenByJTI_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
+// GetRefreshTokenFamilyLiveness provides a mock function for the type Database
+func (_mock *Database) GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error) {
+	ret := _mock.Called(ctx, tx, firstRefreshTokenJTI)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRefreshTokenFamilyLiveness")
+	}
+
+	var r0 record.RefreshTokenFamilyLiveness
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (record.RefreshTokenFamilyLiveness, error)); ok {
+		return returnFunc(ctx, tx, firstRefreshTokenJTI)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) record.RefreshTokenFamilyLiveness); ok {
+		r0 = returnFunc(ctx, tx, firstRefreshTokenJTI)
+	} else {
+		r0 = ret.Get(0).(record.RefreshTokenFamilyLiveness)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) error); ok {
+		r1 = returnFunc(ctx, tx, firstRefreshTokenJTI)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRefreshTokenFamilyLiveness_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRefreshTokenFamilyLiveness'
+type Database_GetRefreshTokenFamilyLiveness_Call struct {
+	*mock.Call
+}
+
+// GetRefreshTokenFamilyLiveness is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - firstRefreshTokenJTI string
+func (_e *Database_Expecter) GetRefreshTokenFamilyLiveness(ctx any, tx any, firstRefreshTokenJTI any) *Database_GetRefreshTokenFamilyLiveness_Call {
+	return &Database_GetRefreshTokenFamilyLiveness_Call{Call: _e.mock.On("GetRefreshTokenFamilyLiveness", ctx, tx, firstRefreshTokenJTI)}
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) Run(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string)) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) Return(refreshTokenFamilyLiveness record.RefreshTokenFamilyLiveness, err error) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Return(refreshTokenFamilyLiveness, err)
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRefreshTokensByClientID provides a mock function for the type Database
 func (_mock *Database) GetRefreshTokensByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]*record.RefreshToken, error) {
 	ret := _mock.Called(ctx, tx, clientID)
@@ -16285,78 +16357,6 @@ func (_c *Database_IsEmpty_Call) Return(b bool, err error) *Database_IsEmpty_Cal
 }
 
 func (_c *Database_IsEmpty_Call) RunAndReturn(run func(ctx context.Context) (bool, error)) *Database_IsEmpty_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// IsRefreshTokenFamilyLive provides a mock function for the type Database
-func (_mock *Database) IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error) {
-	ret := _mock.Called(ctx, tx, firstRefreshTokenJTI)
-
-	if len(ret) == 0 {
-		panic("no return value specified for IsRefreshTokenFamilyLive")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (bool, error)); ok {
-		return returnFunc(ctx, tx, firstRefreshTokenJTI)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) bool); ok {
-		r0 = returnFunc(ctx, tx, firstRefreshTokenJTI)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) error); ok {
-		r1 = returnFunc(ctx, tx, firstRefreshTokenJTI)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// Database_IsRefreshTokenFamilyLive_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsRefreshTokenFamilyLive'
-type Database_IsRefreshTokenFamilyLive_Call struct {
-	*mock.Call
-}
-
-// IsRefreshTokenFamilyLive is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - firstRefreshTokenJTI string
-func (_e *Database_Expecter) IsRefreshTokenFamilyLive(ctx any, tx any, firstRefreshTokenJTI any) *Database_IsRefreshTokenFamilyLive_Call {
-	return &Database_IsRefreshTokenFamilyLive_Call{Call: _e.mock.On("IsRefreshTokenFamilyLive", ctx, tx, firstRefreshTokenJTI)}
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) Run(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string)) *Database_IsRefreshTokenFamilyLive_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) Return(b bool, err error) *Database_IsRefreshTokenFamilyLive_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)) *Database_IsRefreshTokenFamilyLive_Call {
 	_c.Call.Return(run)
 	return _c
 }

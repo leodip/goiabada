@@ -113,12 +113,13 @@ func TestRequireValidSession_AdministrativeAuthorityRefusals(t *testing.T) {
 						ID:                          7,
 						ClientIdentifier:            guardClientIdentifier,
 						Enabled:                     true,
+						AuthorizationCodeEnabled:    true,
 						AdministrativeScopesAllowed: cause.allowed,
 					}, nil).Once()
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).
 					Return(user, nil).Once()
-				mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).
-					Return(true, nil).Once()
+				mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), grantID).
+					Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 				if cause.allowed {
 					mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 						Return([]string{"manage-account"}, nil).Once()
@@ -166,10 +167,12 @@ func TestRequireValidSession_LiveAdministrativeTokenPassesAndSetsActingUser(t *t
 			ID:                          7,
 			ClientIdentifier:            guardClientIdentifier,
 			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
 			AdministrativeScopesAllowed: true,
 		}, nil).Once()
 	mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-	mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-ok").Return(true, nil).Once()
+	mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-ok").
+		Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 	mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 		Return([]string{"manage"}, nil).Once()
 
@@ -204,10 +207,12 @@ func TestRequireValidSession_AdministrativePermissionLookupFaultAnswers500(t *te
 			ID:                          7,
 			ClientIdentifier:            guardClientIdentifier,
 			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
 			AdministrativeScopesAllowed: true,
 		}, nil).Once()
 	mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-	mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-err").Return(true, nil).Once()
+	mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-err").
+		Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 	mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 		Return(nil, errors.New("database unreachable")).Once()
 

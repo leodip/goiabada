@@ -37,12 +37,13 @@ const (
 	testJTI = "at-of-the-test"
 )
 
-// enabledClient is the client every token names: it exists, is enabled, and allows the grantless
-// flows (client credentials and implicit) these tests present tokens for.
+// enabledClient is the client every token names: it exists, is enabled, and allows the flows
+// these tests present tokens for.
 var enabledClient = &record.Client{
 	ID:                       7,
 	ClientIdentifier:         clientIdentifier,
 	Enabled:                  true,
+	AuthorizationCodeEnabled: true,
 	ClientCredentialsEnabled: true,
 	ImplicitGrantEnabled:     boolPtr(true),
 }
@@ -558,9 +559,11 @@ func TestAccessToken_Grant(t *testing.T) {
 			}
 			switch tc.grant {
 			case live:
-				database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).Return(true, nil).Once()
+				database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), grantID).
+					Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			case dead:
-				database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).Return(false, nil).Once()
+				database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), grantID).
+					Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 			}
 			if tc.wantRefusal == Live && tc.grant == notRead {
 				// A live token without grant_id is judged last by its jti (#676 decision 1).
@@ -589,7 +592,8 @@ func TestAccessToken_GrantFault(t *testing.T) {
 	expectEnabledClient(database)
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, "user-1").
 		Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil)
-	database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, "grant-1").Return(false, errors.New("the database is down"))
+	database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, "grant-1").
+		Return(record.RefreshTokenFamilyLiveness{}, errors.New("the database is down"))
 
 	verdict, err := AccessToken(context.Background(), database,
 		accessToken(map[string]interface{}{"auth_time": float64(1), "sub": "user-1", "grant_id": "grant-1"}), settings, checkedAt)
@@ -678,7 +682,8 @@ func TestAccessToken_RevokedJTI(t *testing.T) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-1").Return(tc.user, nil).Once()
 			}
 			if tc.grantLive {
-				database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+				database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").
+					Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			}
 			switch tc.jti {
 			case notStored:

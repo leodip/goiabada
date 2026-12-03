@@ -121,6 +121,7 @@ func TestHandleRevokePost_RefusesAnotherClientDuringAdministrativeAuthorityRefus
 		ID:                          revokeOwnerID,
 		ClientIdentifier:            revokeOwnerName,
 		Enabled:                     true,
+		AuthorizationCodeEnabled:    true,
 		AdministrativeScopesAllowed: true,
 	}
 	token := grantAccessToken(revokeOwnerName)

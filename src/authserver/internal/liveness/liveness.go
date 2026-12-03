@@ -93,10 +93,14 @@ const (
 )
 
 const (
+	// FlowAuthorizationCode names the authorization code flow on a FlowDisabled verdict.
+	FlowAuthorizationCode = "authorization_code"
 	// FlowClientCredentials names the client credentials flow on a FlowDisabled verdict.
 	FlowClientCredentials = "client_credentials"
 	// FlowImplicit names the implicit flow on a FlowDisabled verdict.
 	FlowImplicit = "implicit"
+	// FlowPassword names the password (ROPC) flow on a FlowDisabled verdict.
+	FlowPassword = "password"
 )
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
@@ -108,7 +112,7 @@ type Database interface {
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
-	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
+	GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
 	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
 	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
@@ -177,10 +181,12 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
 // Next, its issuing flow (#968 decisions 1 to 4 and 6): a client's own token (no auth_time) is
-// live only while its client's client credentials flow is on, and a user's token without grant_id
+// live only while its client's client credentials flow is on; a user's token without grant_id
 // only while the implicit flow is on for its client by the resolved setting (the client's own, or
-// the global setting when the client follows it). The admin console's own client has no exemption.
-// See flowAccessToken.
+// the global setting when the client follows it); and a user's token with grant_id only while the
+// flow of its grant — read in the single grant query above — is on for its client (authorization
+// code by Client.AuthorizationCodeEnabled, or password by the resolved password setting). The
+// admin console's own client has no exemption. See flowAccessToken.
 //
 // Last, for a token carrying any of the six administrative scopes on the authserver resource, its
 // holder must still hold each of those permissions: for a user's token, its client must still be
@@ -276,11 +282,12 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	verdict, err = grantAccessToken(ctx, database, token, verdict)
+	var grantFamily record.RefreshTokenFamilyLiveness
+	verdict, grantFamily, err = grantAccessToken(ctx, database, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	verdict = flowAccessToken(token, settings, verdict)
+	verdict = flowAccessToken(token, settings, grantFamily, verdict)
 	if !verdict.Live() {
 		return verdict, nil
 	}
@@ -403,25 +410,26 @@ func issuedToClient(ctx context.Context, database Database, token oauth.JWTToken
 // A token without grant_id, a client's or one from the implicit flow, has no grant to check, and is
 // judged by its own jti instead: see revokedAccessToken. One whose grant_id is present but empty or
 // not a string is one the auth server never signs, and is refused without a read.
-func grantAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+func grantAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, record.RefreshTokenFamilyLiveness, error) {
 	if _, hasGrant := token.Claims["grant_id"]; !hasGrant {
-		return revokedAccessToken(ctx, database, token, verdict)
+		revokedVerdict, err := revokedAccessToken(ctx, database, token, verdict)
+		return revokedVerdict, record.RefreshTokenFamilyLiveness{}, err
 	}
 	grantID := token.StringClaim("grant_id")
 	if grantID == "" {
 		verdict.Refusal = GrantRevoked
-		return verdict, nil
+		return verdict, record.RefreshTokenFamilyLiveness{}, nil
 	}
 
-	live, err := database.IsRefreshTokenFamilyLive(ctx, nil, grantID)
+	family, err := database.GetRefreshTokenFamilyLiveness(ctx, nil, grantID)
 	if err != nil {
 		verdict.Refusal = 0
-		return verdict, errs.Wrap(err, "failed to look up the grant for bearer token validation")
+		return verdict, record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "failed to look up the grant for bearer token validation")
 	}
-	if !live {
+	if !family.Live {
 		verdict.Refusal = GrantRevoked
 	}
-	return verdict, nil
+	return verdict, family, nil
 }
 
 // revokedAccessToken checks a token without grant_id by its jti, whose verdict so far is passed in
@@ -460,8 +468,10 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 // A token without auth_time (verdict.User == nil) is a client's own token from the client
 // credentials flow, live only while its client is confidential and ClientCredentialsEnabled is
 // true. A user's token without grant_id is from the implicit flow, live only while the client's
-// resolved implicit setting (client override or global setting) is on.
-func flowAccessToken(token oauth.JWTToken, settings *record.Settings, verdict Verdict) Verdict {
+// resolved implicit setting (client override or global setting) is on. A user's token with
+// grant_id is judged by the flow grantAccessToken's single grant read reported: authorization code
+// by Client.AuthorizationCodeEnabled, or password by the client's resolved password setting.
+func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamily record.RefreshTokenFamilyLiveness, verdict Verdict) Verdict {
 	if verdict.User == nil {
 		if verdict.Client.IsPublic || !verdict.Client.ClientCredentialsEnabled {
 			verdict.Refusal = FlowDisabled
@@ -473,6 +483,15 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, verdict Ve
 		if !verdict.Client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled) {
 			verdict.Refusal = FlowDisabled
 			verdict.Flow = FlowImplicit
+		}
+		return verdict
+	}
+	if !verdict.Client.IsRefreshIssuingFlowEnabled(grantFamily.IsROPC, settings.ResourceOwnerPasswordCredentialsEnabled) {
+		verdict.Refusal = FlowDisabled
+		if grantFamily.IsROPC {
+			verdict.Flow = FlowPassword
+		} else {
+			verdict.Flow = FlowAuthorizationCode
 		}
 	}
 	return verdict

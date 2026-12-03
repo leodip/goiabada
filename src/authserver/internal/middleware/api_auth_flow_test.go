@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// RequireValidSession refuses a client's own token or an implicit-flow token while its issuing
-// flow is off for its client (#968 decisions 1 to 5): 401 with the invalid_token challenge and
-// "The access token is invalid." in each surface's existing body, plus one Warn record saying the
-// token's flow is off for its client and naming client_id and flow, never an email or a name.
+// RequireValidSession refuses any access token while its issuing flow is off for its client
+// (#968 decisions 1 to 5): 401 with the invalid_token challenge and "The access token is invalid."
+// in each surface's existing body, plus one Warn record saying the token's flow is off for its
+// client and naming client_id and flow, never an email or a name.
 func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 	user := &record.User{
 		ID:        51,
@@ -69,6 +69,8 @@ func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 		name     string
 		claims   map[string]interface{}
 		isUser   bool
+		grantID  string
+		isROPC   bool
 		wantFlow string
 	}{
 		{
@@ -83,6 +85,22 @@ func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 			isUser:   true,
 			wantFlow: "implicit",
 		},
+		{
+			name:     "authorization code off",
+			claims:   map[string]interface{}{"auth_time": float64(1), "sub": user.Subject, "grant_id": "grant-ac", "scope": "openid"},
+			isUser:   true,
+			grantID:  "grant-ac",
+			isROPC:   false,
+			wantFlow: "authorization_code",
+		},
+		{
+			name:     "password off",
+			claims:   map[string]interface{}{"auth_time": float64(1), "sub": user.Subject, "grant_id": "grant-pwd", "scope": "openid"},
+			isUser:   true,
+			grantID:  "grant-pwd",
+			isROPC:   true,
+			wantFlow: "password",
+		},
 	}
 
 	for _, surface := range surfaces {
@@ -91,12 +109,14 @@ func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 				logs := logtest.CaptureSlog(t)
 				mockDB := datamocks.NewDatabase(t)
 				client := &record.Client{
-					ID:                       7,
-					ClientIdentifier:         guardClientIdentifier,
-					DisplayName:              "Secret Client Display Name",
-					Enabled:                  true,
-					ClientCredentialsEnabled: false,
-					ImplicitGrantEnabled:     nil,
+					ID:                                      7,
+					ClientIdentifier:                        guardClientIdentifier,
+					DisplayName:                             "Secret Client Display Name",
+					Enabled:                                 true,
+					AuthorizationCodeEnabled:                false,
+					ClientCredentialsEnabled:                false,
+					ImplicitGrantEnabled:                    nil,
+					ResourceOwnerPasswordCredentialsEnabled: nil,
 				}
 				mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
 					Return(client, nil).Once()
@@ -104,8 +124,13 @@ func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 					mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).
 						Return(user, nil).Once()
 				}
-				mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
-					Return(false, nil).Once()
+				if flow.grantID != "" {
+					mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), flow.grantID).
+						Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: flow.isROPC}, nil).Once()
+				} else {
+					mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
+						Return(false, nil).Once()
+				}
 
 				token := issuedAccessToken(flow.claims)
 				req := httptest.NewRequest(http.MethodGet, "/test", nil)

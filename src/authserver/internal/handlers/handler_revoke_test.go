@@ -85,7 +85,7 @@ func confidentialCaller(t *testing.T) *record.Client {
 	encrypted, err := testDataCipher.Encrypt("caller-secret")
 	require.NoError(t, err)
 	return &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true,
-		ClientSecretEncrypted: encrypted}
+		AuthorizationCodeEnabled: true, ClientSecretEncrypted: encrypted}
 }
 
 // callerFound has the caller's lookup by its identifier answer client.
@@ -180,7 +180,8 @@ func (e *revokeEndpoint) accessTokenLive(owner *record.Client) {
 		Return(owner, nil).Once()
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()
-	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, revokeGrantID).Return(true, nil).Once()
+	e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
+		Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 }
 
 // refreshTokenLive arms the reads the refresh-token check makes of a live password grant token of
@@ -502,7 +503,8 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 				Return(confidentialCaller(t), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, revokeGrantID).Return(false, nil).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 		}},
 		{"another client's access token whose grant was revoked already", func(e *revokeEndpoint) {
 			e.parses(grantAccessToken(revokeOwnerName))
@@ -510,7 +512,8 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 				Return(owner, nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, revokeGrantID).Return(false, nil).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 		}},
 		{"an access token without a grant, revoked already", func(e *revokeEndpoint) {
 			e.parses(grantlessAccessToken(revokeCallerName, false, time.Now().Add(time.Hour)))
@@ -608,7 +611,8 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 				Return(confidentialCaller(t), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, revokeGrantID).Return(false, boom).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, boom).Once()
 		}},
 		{"an access token's stored jti cannot be read", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))

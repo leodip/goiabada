@@ -55,7 +55,7 @@ func guardSettings() *record.Settings {
 var guardImplicitEnabled = true
 
 // armGuardClient has the session guard's client lookup find guardClientIdentifier enabled with its
-// grant-less flows on, and the lookup of guardJTI find it not revoked, which a live token without
+// flows on, and the lookup of guardJTI find it not revoked, which a live token without
 // grant_id reads last (#676 decision 1). Maybe, since a row refused before the client is read
 // never reads it, and a token of a grant never reads the jti.
 func armGuardClient(mockDB *datamocks.Database) {
@@ -64,6 +64,7 @@ func armGuardClient(mockDB *datamocks.Database) {
 			ID:                       7,
 			ClientIdentifier:         guardClientIdentifier,
 			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
 			ClientCredentialsEnabled: true,
 			ImplicitGrantEnabled:     &guardImplicitEnabled,
 		}, nil).Maybe()
