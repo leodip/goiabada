@@ -268,35 +268,41 @@ One check decides whether an access token is one under RFC 9068 and still stands
   request and reads the client then, while the settings holding the global switches are read once
   per request before the guard runs, so a request that read the client or the settings before a
   save committed is judged by what it read, and requests starting after the commit see the new value
-- Last, for an access token carrying any of the six administrative scopes on `authserver`
-  (`permissions.IsAdministrativeScope`: `manage`, `admin-read`, `manage-users`, `manage-clients`,
-  `manage-settings` and `browser-sessions`), its holder must still hold each administrative
-  permission the token carries: for a user's token, its client must still be allowed to request
-  administrative scopes (`record.Client.MayRequestAdministrativeScopes`, which always admits the
-  admin console's own client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and
-  the user must hold each permission directly or through a group
-  (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
-  `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`); for a
-  client's own token (client credentials), the allowance switch does not apply and the client must
-  still hold each permission (`GetClientPermissionIdentifiersForResource`, one indexed read on
-  `clients_permissions`; refusing with `AdministrativePermissionNotHeld`). A token carrying no
-  administrative scope pays no extra read. Restoring the authority before the token expires makes it
-  live again if every other check still passes. Known limit: the check runs once per request, before
-  any handler or transaction runs, so requests that passed it before the authority removal commits
-  may still complete and write, including granting the permission back (#944 decisions 1 to 3 and 5)
+- Last, permission authority (`permissionAccessToken`, #944 decisions 1 to 3 and 5, #969 decisions
+  1 to 6): for every access token carrying any `resource:permission` scope
+  (`permissions.IsResourceScope`: custom resource permissions, the six administrative scopes on
+  `authserver`, `authserver:manage-account` and any permission an operator added to `authserver`),
+  its holder must still hold every `resource:permission` scope the token carries. For a user's
+  token, if it carries any of the six administrative scopes (`permissions.IsAdministrativeScope`:
+  `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and
+  `browser-sessions`), its client must first still be allowed to request administrative scopes
+  (`record.Client.MayRequestAdministrativeScopes`, which always admits the admin console's own
+  client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and then the user must
+  still hold every `resource:permission` scope the token carries, directly or through a group
+  (`GetUserPermissionScopes`, one indexed read across `users_permissions`, `users_groups` and
+  `groups_permissions`; refusing with `PermissionNotHeld`). For a client's own token (client
+  credentials), the allowance switch does not apply and the client must still hold every
+  `resource:permission` scope the token carries (`GetClientPermissionScopes`, one indexed read on
+  `clients_permissions`; refusing with `PermissionNotHeld`). A token carrying no
+  `resource:permission` scope (OpenID Connect scopes or `offline_access` only, or an empty scope)
+  pays no extra read. Restoring the authority before the token expires makes it live again if every
+  other check still passes. Known limit: the check runs once per request, before any handler or
+  transaction runs, so requests that passed it before the authority removal commits may still
+  complete and write, including granting the permission back
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
   admin console's browser session API (`/api/v1/sessions`), and owns
   the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
   revoked jti, a disabled issuing flow, a withdrawn client administrative-scope allowance and a
-  lost administrative permission each answer "The access token is invalid." as a refusal of the
-  token or its client does, with no audit entry. `GrantRevoked` logs `grant_id`,
-  `AccessTokenRevoked` logs `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
-  `client_credentials`, `implicit` or `password`), while the two administrative refusals log one Warn record naming the holder's
-  identifier (`user_id` or `client_id`) and `scope` (plus `client_id` when the client's allowance
-  was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4, #968
-  decision 5)
+  lost permission each answer "The access token is invalid." as a refusal of the token or its
+  client does, with no audit entry. `GrantRevoked` logs `grant_id`, `AccessTokenRevoked` logs
+  `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
+  `client_credentials`, `implicit` or `password`), while the allowance and permission refusals
+  (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
+  identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
+  allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
+  #968 decision 5, #969 decision 6)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -343,11 +349,12 @@ A client ends one of its grants by sending a token of it.
 - Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
   by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
   refused only because its issuing flow is off (`FlowDisabled`, alone or together with lost
-  administrative authority) or because its holder lost an administrative permission or, for a
-  user's token, its client's administrative scope allowance was withdrawn (`verdict.Revocable()`,
-  every other check having passed) is still revoked under the same ownership rules so turning the
-  flow back on or restoring the authority afterwards leaves the token refused (#944 decision 10,
-  #968 decision 4). Any other non-live token is answered 200 with nothing revoked or
+  permission authority), its holder lacks a permission it carries (`PermissionNotHeld`), or, for a
+  user's token, its client's administrative scope allowance was withdrawn
+  (`AdministrativeScopeNotAllowed`) (`verdict.Revocable()`, every other check having passed) is
+  still revoked under the same ownership rules so turning the flow back on or restoring the
+  authority afterwards leaves the token refused (#944 decision 10, #968 decision 4, #969 decision
+  6). Any other non-live token is answered 200 with nothing revoked or
   recorded, whatever client it names. A revocable token of another client is
   400 `invalid_grant`, "The token was issued to another client.", and `token_revocation_refused`;
   a refresh token's owner is read to tell a disabled or deleted owner's token (invalid) from a live
@@ -457,15 +464,16 @@ An API, calling as a confidential client, asks whether a token is active.
   refuses a public client 401 `invalid_client` whatever it sent (section 4); the token parser
   refuses a malformed or non-RS256 token before reading a key; `token_type_hint` is never read
 - An access token is active when `liveness.AccessToken` finds it live — including that its issuing
-  flow is still on for its client (#968) — and its `aud` names a resource on the caller's
-  introspection resources
-  (`clients_introspection_resources`, compared exactly); a refresh token only to its own client,
-  compared before `liveness.RefreshToken` runs, so another client's token reads nothing of its
-  grant, and while its issuing flow is enabled (`record.Client.IsRefreshIssuingFlowEnabled`).
-  Active means live, not that a refresh would pass:
-  the grant's consent, permission and scope-allowance re-checks run only at the token endpoint.
-  Introspection has no side effect: a rotated refresh token is answered inactive and triggers no
-  replay containment
+  flow is still on for its client (#968) and the permission checks above, so an access token whose
+  holder (user or client) lacks any permission it carries is answered `{"active": false}` to every
+  caller, never narrowed (#969 decisions 1 and 2) — and its `aud` names a resource on the caller's
+  introspection resources (`clients_introspection_resources`, compared exactly); a refresh token
+  only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
+  reads nothing of its grant, and while its issuing flow is enabled
+  (`record.Client.IsRefreshIssuingFlowEnabled`). For a refresh token, active means live, not that a
+  refresh would pass: the grant's consent, permission and scope-allowance re-checks run only at the
+  token endpoint. Introspection has no side effect: a rotated refresh token is answered inactive
+  and triggers no replay containment
 - Every other token is exactly `{"active": false}`. An active access token carries the token's own
   `scope`, `client_id`, `sub`, `aud`, `iss`, `exp`, `iat`, `nbf`, `jti` and `token_type`, which is
   `DPoP` beside a `cnf` with the token's `jkt` when the token carries `cnf.jkt`

@@ -150,7 +150,7 @@ The admin console answers it by sending the user through the sign-in page again 
 
 ## When a token stops working
 
-An access token stops working before it expires once its client or user is disabled, the session it was issued through ends, it or its grant is revoked, or the [flow](/concepts/clients/#flows) that issued it is off for its client. A token carrying an [administrative scope](/concepts/clients/#administrative-scopes) also stops working while the token's holder lacks that permission, or, for a user's token, while its client isn't allowed to request administrative scopes. A refusal for any of these carries `401` with `INVALID_TOKEN`. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+An access token stops working before it expires once its client or user is disabled, the session it was issued through ends, it or its grant is revoked, or the [flow](/concepts/clients/#flows) that issued it is off for its client. It also stops working while its holder lacks any permission the token carries, or, for a user's token carrying an [administrative scope](/concepts/clients/#administrative-scopes), while its client isn't allowed to request administrative scopes. A refusal for any of these carries `401` with `INVALID_TOKEN`. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 Every `401` carries a `WWW-Authenticate` header with a `Bearer` challenge, then a `DPoP` challenge listing the proof algorithms, the error in the challenge of the scheme your call used. A `403` carries only that scheme's challenge. The [errors](/reference/api/errors/#error-codes) page lists every refusal, and the format of every error answer.
 

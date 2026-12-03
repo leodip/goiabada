@@ -187,6 +187,10 @@ func TestRequireValidSession_FlowDisabledGuardOrder(t *testing.T) {
 					Return(client, nil).Once()
 				mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
 					Return(false, nil).Once()
+				if flowOn {
+					mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), client.ID).
+						Return([]string{"other-api:read"}, nil).Once()
+				}
 
 				// Token lacks the route's required scope (authserver:manage-users).
 				token := issuedAccessToken(map[string]interface{}{
