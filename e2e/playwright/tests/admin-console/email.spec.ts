@@ -349,7 +349,8 @@ test("forgot password for an unverified address sends nothing", async ({ browser
   expect(await mailTo(request, user.email)).toHaveLength(0);
 });
 
-test("changing a verified email sends a notice to the previous address, which does not name the new one", async ({
+test("confirming a pending email change with the mailed code changes the address, marks it verified, and tells the previous address", async ({
+  page,
   browser,
   request,
   users,
@@ -361,13 +362,91 @@ test("changing a verified email sends a notice to the previous address, which do
   await own.page.locator("#emailConfirmation").fill(newEmail);
   await own.page.locator("#currentPassword").fill(user.password);
   await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
+  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
+  await expect(own.page.getByText("Pending", { exact: true })).toBeVisible();
+
+  // The verification code goes to the pending address, greeting that address itself; the previous
+  // address receives nothing until the change is confirmed.
+  const mail = await waitForMail(request, newEmail);
+  const code = mail.html.match(/verification code:<\/p>\s*<p style="[^"]*font-size: 28px;[^"]*">([^<\s]+)<\/p>/)?.[1];
+  expect(code, mail.html).toBeTruthy();
+  expect(mail.text).toContain(newEmail);
+  expect(mail.text).not.toContain(user.email);
+  expect(await mailTo(request, user.email)).toHaveLength(0);
+
+  await own.page.locator("#verificationCode").fill(code!);
+  await own.page.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(own.page.getByText("Email changed.", { exact: true })).toBeVisible();
+  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
+  await expect(own.page.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
   await own.context.close();
 
+  // Now that the change is confirmed, the previous verified address receives its notice, never
+  // naming the new address, and the administrator sees the new address verified.
   const notice = await waitForMail(request, user.email);
   expect(notice.subject).toBeTruthy();
-  // Whoever reads the old mailbox has no business learning the new address.
   expect(notice.text + notice.html).not.toContain(newEmail);
+
+  await page.goto(`${env.adminUrl}/admin/users/${user.id}/email`);
+  await expect(page.locator("#email")).toHaveValue(newEmail);
+  await expect(page.locator("#emailVerified")).toBeChecked();
+});
+
+test("cancelling a pending email change keeps the current address", async ({ page, browser, users }) => {
+  const user = await users.create({ emailVerified: true });
+  const newEmail = `${uniqueIdentifier("u")}@example.com`;
+  const own = await signInToConsole(browser, user, "/account/email");
+  await own.page.locator("#email").fill(newEmail);
+  await own.page.locator("#emailConfirmation").fill(newEmail);
+  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
+
+  await own.page.getByRole("button", { name: "Cancel change", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page.getByText("Email change cancelled.", { exact: true })).toBeVisible();
+  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toHaveCount(0);
+  await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
+  await expect(own.page.locator("#verificationCode")).toHaveCount(0);
+
+  await own.page.goto(`${env.adminUrl}/account/email`);
+  await expect(own.page.locator(".notice-note")).toHaveCount(0);
+  await own.context.close();
+
+  await page.goto(`${env.adminUrl}/admin/users/${user.id}/email`);
+  await expect(page.locator("#email")).toHaveValue(user.email);
+  await expect(page.locator("#emailVerified")).toBeChecked();
+});
+
+test("confirming a pending email change to an address another account holds is refused and drops it", async ({
+  browser,
+  request,
+  users,
+}) => {
+  const user = await users.create({ emailVerified: true });
+  const other = await users.create({ emailVerified: true });
+  const own = await signInToConsole(browser, user, "/account/email");
+  await own.page.locator("#email").fill(other.email);
+  await own.page.locator("#emailConfirmation").fill(other.email);
+  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+
+  const mail = await waitForMail(request, other.email);
+  const code = mail.html.match(/verification code:<\/p>\s*<p style="[^"]*font-size: 28px;[^"]*">([^<\s]+)<\/p>/)?.[1];
+  expect(code, mail.html).toBeTruthy();
+
+  await own.page.locator("#verificationCode").fill(code!);
+  await own.page.getByRole("button", { name: "Verify", exact: true }).click();
+  await expect(own.page.locator("#verification-error")).toHaveText("This email address is already registered");
+  await expect(own.page.locator("main").getByText(other.email, { exact: true })).toHaveCount(0);
+  await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
+  await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
+  await own.context.close();
 });
 
 test("the sign-in page's register link appears only while self-registration is on", async ({ browser }) => {

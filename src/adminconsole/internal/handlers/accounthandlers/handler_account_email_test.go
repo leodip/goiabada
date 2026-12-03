@@ -26,11 +26,16 @@ const accountEmailFormPassword = "My-Current-P4ss"
 // emailRecordingAPIClient records the email change the handler sent and answers it with refusal,
 // or with success when refusal is nil.
 type emailRecordingAPIClient struct {
+	profile *api.UserResponse
 	sent    []*api.UpdateAccountEmailRequest
 	refusal error
 }
 
-func (*emailRecordingAPIClient) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+func (c *emailRecordingAPIClient) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	if c.profile != nil {
+		u := *c.profile
+		return &u, nil
+	}
 	return &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true}, nil
 }
 
@@ -40,7 +45,15 @@ func (c *emailRecordingAPIClient) UpdateAccountEmail(_ context.Context, _ string
 	if c.refusal != nil {
 		return nil, c.refusal
 	}
-	return &api.UserResponse{ID: 11, Email: request.Email}, nil
+	u := &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true}
+	if c.profile != nil {
+		copyUser := *c.profile
+		u = &copyUser
+	}
+	if request.Email != u.Email {
+		u.PendingEmail = request.Email
+	}
+	return u, nil
 }
 
 // requireNoPasswordInBind fails when any value the page was rendered with carries the password.
@@ -60,12 +73,13 @@ func TestHandleEmailPost_SendsTheCurrentPasswordFromTheFormBody(t *testing.T) {
 		"currentPassword":   {accountEmailFormPassword},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 	rr := httptest.NewRecorder()
 
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code, "a successful change redirects")
+	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
 	require.Len(t, apiClient.sent, 1)
 	assert.Equal(t, "new@example.com", apiClient.sent[0].Email)
 	assert.Equal(t, accountEmailFormPassword, apiClient.sent[0].CurrentPassword)
@@ -83,10 +97,10 @@ func TestHandleEmailPost_SendsTheCurrentPasswordAsTyped(t *testing.T) {
 		"currentPassword":   {password},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 	rr := httptest.NewRecorder()
 
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code, "a successful change redirects")
 	require.Len(t, apiClient.sent, 1)
@@ -103,9 +117,9 @@ func TestHandleEmailPost_IgnoresACurrentPasswordInTheQuery(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
 	form := url.Values{"email": {"new@example.com"}, "emailConfirmation": {"new@example.com"}}
 	req := handlertest.Request(http.MethodPost, "/account/email?currentPassword="+accountEmailFormPassword,
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.Len(t, apiClient.sent, 1)
 	assert.Empty(t, apiClient.sent[0].CurrentPassword, "a password in the query must not be read")
@@ -124,9 +138,9 @@ func TestHandleEmailPost_ARefusedPasswordReRendersWithoutIt(t *testing.T) {
 		"currentPassword":   {accountEmailFormPassword},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "That password isn't right. Try again.", bind["error"])
@@ -151,9 +165,9 @@ func TestHandleEmailPost_TooManyAttemptsReRendersWithTheSentence(t *testing.T) {
 		"currentPassword":   {accountEmailFormPassword},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "Too many requests have come from this browser, or for this account, in a short time. Please wait a few minutes and try again.", bind["error"])
@@ -171,9 +185,9 @@ func TestHandleEmailPost_AConfirmationMismatchReRendersWithoutThePassword(t *tes
 		"currentPassword":   {accountEmailFormPassword},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithForm(form))
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	assert.Empty(t, apiClient.sent, "a mismatch is refused before the API is called")
 	requireNoPasswordInBind(t, httpHelper)
@@ -198,10 +212,10 @@ func TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged(t *testing.
 				"currentPassword":   {tc.password},
 			}
 			req := handlertest.Request(http.MethodPost, "/account/email",
-				handlertest.WithAccessToken(), handlertest.WithForm(form))
+				handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 			rr := httptest.NewRecorder()
 
-			HandleEmailPost(handlersmocks.NewHTTPHelper(t), newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+			HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusFound, rr.Code)
 			require.Len(t, apiClient.sent, 1)
@@ -220,10 +234,186 @@ func TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged(t *testing.
 			"currentPassword":   {"               "},
 		}
 		req := handlertest.Request(http.MethodPost, "/account/email",
-			handlertest.WithAccessToken(), handlertest.WithForm(form))
+			handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-		HandleEmailPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Empty(t, handlertest.Bind(t, httpHelper)["errorField"])
 	})
+}
+
+func TestHandleEmailGet_BindsPendingEmail(t *testing.T) {
+	apiClient := &emailRecordingAPIClient{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "pending@example.com"},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
+
+	req := handlertest.Request(http.MethodGet, "/account/email",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)))
+
+	HandleEmailGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "pending@example.com", bind["pendingEmail"])
+	assert.Equal(t, "old@example.com", bind["accountEmail"])
+}
+
+func TestHandleEmailPost_RedirectsToEmailVerificationWhenChangingAddress(t *testing.T) {
+	apiClient := &emailRecordingAPIClient{}
+	form := url.Values{
+		"email":             {"new@example.com"},
+		"emailConfirmation": {"new@example.com"},
+		"currentPassword":   {accountEmailFormPassword},
+	}
+	req := handlertest.Request(http.MethodPost, "/account/email",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(form))
+	rr := httptest.NewRecorder()
+
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
+}
+
+func TestHandleEmailPost_StaysOnEmailPageWhenSubmittingCurrentAddress(t *testing.T) {
+	apiClient := &emailRecordingAPIClient{}
+	store := newFlashTestStore()
+	jar := seedAccountSession(t, store, nil)
+	form := url.Values{
+		"email":             {"old@example.com"},
+		"emailConfirmation": {"old@example.com"},
+		"currentPassword":   {accountEmailFormPassword},
+	}
+	req := jar.send(handlertest.Request(http.MethodPost, "/account/email",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(form)))
+	rr := httptest.NewRecorder()
+
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	jar.keep(rr)
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, consoleBaseURL+"/account/email", rr.Header().Get("Location"))
+
+	// Submitting the current address changes nothing, so no "Email changed." flash is left.
+	sess := readAccountSession(t, store, jar)
+	_, saved := sess.TakeFlash("/account/email", "savedSuccessfully")
+	assert.False(t, saved, "submitting the current address must not leave a savedSuccessfully flash")
+}
+
+func TestHandleEmailPost_WithSMTPOffClearsErrorFieldAndKeepsPendingEmail(t *testing.T) {
+	apiClient := &emailRecordingAPIClient{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "pending@example.com"},
+		refusal: &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "SMTP_NOT_ENABLED", Message: "SMTP is not enabled"},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
+	form := url.Values{
+		"email":             {"new@example.com"},
+		"emailConfirmation": {"new@example.com"},
+		"currentPassword":   {accountEmailFormPassword},
+	}
+	req := handlertest.Request(http.MethodPost, "/account/email",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(false)),
+		handlertest.WithForm(form))
+
+	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "SMTP is not enabled", bind["error"])
+	assert.Empty(t, bind["errorField"])
+	assert.Equal(t, false, bind["smtpEnabled"])
+	assert.Equal(t, "pending@example.com", bind["pendingEmail"])
+}
+
+type emailPendingCancelAPIClient struct {
+	profile   *api.UserResponse
+	cancelled int
+	cancelErr error
+}
+
+func (c *emailPendingCancelAPIClient) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	if c.profile != nil {
+		u := *c.profile
+		return &u, nil
+	}
+	return &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "pending@example.com"}, nil
+}
+
+func (c *emailPendingCancelAPIClient) CancelAccountPendingEmail(context.Context, string) (*api.UserResponse, error) {
+	c.cancelled++
+	if c.cancelErr != nil {
+		return nil, c.cancelErr
+	}
+	return &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true}, nil
+}
+
+func TestHandleEmailPendingCancelPost_RedirectsToReturnTargetWithFlash(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		smtpEnabled bool
+		returnTo    string
+		wantPath    string
+	}{
+		{"from email verification while SMTP on", true, "/account/email-verification", "/account/email-verification"},
+		{"from email page while SMTP off", false, "/account/email", "/account/email"},
+		{"from email verification after SMTP turned off falls back to email", false, "/account/email-verification", "/account/email"},
+		{"unlisted returnTo falls back to email", true, "https://evil.example/phish", "/account/email"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &emailPendingCancelAPIClient{}
+			store := newFlashTestStore()
+			jar := seedAccountSession(t, store, nil)
+			req := jar.send(handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
+				handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
+				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}})))
+			rr := httptest.NewRecorder()
+
+			HandleEmailPendingCancelPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+			jar.keep(rr)
+
+			assert.Equal(t, 1, apiClient.cancelled)
+			require.Equal(t, http.StatusFound, rr.Code)
+			assert.Equal(t, consoleBaseURL+tc.wantPath, rr.Header().Get("Location"))
+
+			sess := readAccountSession(t, store, jar)
+			_, cancelled := sess.TakeFlash(tc.wantPath, "emailChangeCancelled")
+			assert.True(t, cancelled, "cancellation leaves its flash on %s", tc.wantPath)
+		})
+	}
+}
+
+func TestHandleEmailPendingCancelPost_RefusalRedrawsTargetPage(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		smtpEnabled  bool
+		returnTo     string
+		wantTemplate string
+	}{
+		{"email verification", true, "/account/email-verification", "/account_email_verification.html"},
+		{"email with SMTP off", false, "/account/email", "/account_email.html"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &emailPendingCancelAPIClient{
+				cancelErr: &apiclient.APIError{StatusCode: http.StatusConflict, Code: "CONCURRENT_UPDATE", Message: "Your account changed."},
+			}
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", tc.wantTemplate).Once()
+			req := handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
+				handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
+				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}}))
+
+			HandleEmailPendingCancelPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, "Your account changed.", bind["error"])
+			assert.Equal(t, "pending@example.com", bind["pendingEmail"])
+			assert.Equal(t, tc.smtpEnabled, bind["smtpEnabled"])
+		})
+	}
 }

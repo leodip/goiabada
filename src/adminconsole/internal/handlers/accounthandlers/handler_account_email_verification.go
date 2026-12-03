@@ -61,7 +61,9 @@ func HandleEmailVerificationGet(
 		}
 
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
-		if savedSuccessfully {
+		_, emailChanged := sess.TakeFlash(r.URL.Path, "emailChanged")
+		_, emailChangeCancelled := sess.TakeFlash(r.URL.Path, "emailChangeCancelled")
+		if savedSuccessfully || emailChanged || emailChangeCancelled {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -70,10 +72,13 @@ func HandleEmailVerificationGet(
 		}
 
 		bind := map[string]interface{}{
-			"savedSuccessfully": savedSuccessfully,
-			"email":             user.Email,
-			"emailVerified":     user.EmailVerified,
-			"smtpEnabled":       settings.SMTPEnabled,
+			"savedSuccessfully":    savedSuccessfully,
+			"emailChanged":         emailChanged,
+			"emailChangeCancelled": emailChangeCancelled,
+			"email":                user.Email,
+			"emailVerified":        user.EmailVerified,
+			"pendingEmail":         user.PendingEmail,
+			"smtpEnabled":          settings.SMTPEnabled,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_email_verification.html", bind)
@@ -154,15 +159,18 @@ func HandleEmailVerificationPost(
 				httpHelper.InternalServerError(w, r, reqctx.ErrNoSettings)
 				return
 			}
-			// If the code form is no longer drawn (SMTP off, email verified, or no email), treat
-			// the refusal as form-level so the top notice shows the API's sentence (#845).
-			if errorField == "verificationCode" && (!settings.SMTPEnabled || user.EmailVerified || user.Email == "") {
+			// If the code form is no longer drawn (SMTP off, or neither a pending email change nor
+			// an unverified current email), treat the refusal as form-level so the top notice shows
+			// the API's sentence (#845, #947).
+			codeForm := settings.SMTPEnabled && (user.PendingEmail != "" || (!user.EmailVerified && user.Email != ""))
+			if errorField == "verificationCode" && !codeForm {
 				errorField = ""
 			}
 			bind := map[string]interface{}{
 				"savedSuccessfully": false,
 				"email":             user.Email,
 				"emailVerified":     user.EmailVerified,
+				"pendingEmail":      user.PendingEmail,
 				"smtpEnabled":       settings.SMTPEnabled,
 				"error":             message,
 				"errorField":        errorField,
@@ -174,16 +182,21 @@ func HandleEmailVerificationPost(
 		}
 
 		if _, verifyErr := apiClient.VerifyAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req); verifyErr != nil {
-			// Handle invalid/expired code gracefully as validation error
-			var apiErr *apiclient.APIError
-			if errors.As(verifyErr, &apiErr) && apiErr.Code == "INVALID_OR_EXPIRED_VERIFICATION_CODE" {
-				renderRefused(apiErr.Message, "verificationCode")
-				return
-			}
-
-			// Delegate other errors to generic handler
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, verifyErr, func(message string) {
-				renderRefused(message, "")
+				errorField := ""
+				var apiErr *apiclient.APIError
+				if errors.As(verifyErr, &apiErr) {
+					switch apiErr.Code {
+					case "INVALID_OR_EXPIRED_VERIFICATION_CODE":
+						errorField = "verificationCode"
+					case "EMAIL_ALREADY_EXISTS":
+						// The auth server dropped the pending change when confirmation lost to the
+						// unique rule (#947 decision 6), so redraw without it and clear its code.
+						user.PendingEmail = ""
+						verificationCode = ""
+					}
+				}
+				renderRefused(message, errorField)
 			})
 			return
 		}
@@ -194,7 +207,11 @@ func HandleEmailVerificationPost(
 			return
 		}
 		pagePath := "/account/email-verification"
-		sess.SetFlash(pagePath, "savedSuccessfully", "true")
+		if user.PendingEmail != "" {
+			sess.SetFlash(pagePath, "emailChanged", "true")
+		} else {
+			sess.SetFlash(pagePath, "savedSuccessfully", "true")
+		}
 		if err := httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return

@@ -39,12 +39,28 @@ func (c *AuthServerClient) UpdateAccountProfile(ctx context.Context, accessToken
 	return &response.User, nil
 }
 
-// UpdateAccountEmail updates the current user's email
+// UpdateAccountEmail requests a self-service email change for the current user, storing the new
+// address as pending and mailing it a verification code (#947 decisions 1 and 7).
 func (c *AuthServerClient) UpdateAccountEmail(ctx context.Context, accessToken string, request *api.UpdateAccountEmailRequest) (*api.UserResponse, error) {
 	response, err := execute[api.UpdateUserResponse](ctx, c, accessToken, apiRequest{
 		method:        "PUT",
 		url:           c.baseURL + "/api/v1/account/email",
 		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		sendsMail:     true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &response.User, nil
+}
+
+// CancelAccountPendingEmail cancels any pending self-service email change for the current user.
+func (c *AuthServerClient) CancelAccountPendingEmail(ctx context.Context, accessToken string) (*api.UserResponse, error) {
+	response, err := execute[api.UpdateUserResponse](ctx, c, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           c.baseURL + "/api/v1/account/email/pending",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
 	})

@@ -274,29 +274,30 @@ func TestRender_AccountPhone_RefusedFieldsAndNoField(t *testing.T) {
 // Refusals about emailConfirmation and currentPassword draw under their own fields, and a no-field
 // refusal keeps focus on #currentPassword (#845).
 func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
-	post := func(t *testing.T, refusal error, form url.Values) string {
+	post := func(t *testing.T, smtpEnabled bool, refusal error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &refusingEmailAPI{refusal: refusal}, "https://console.example"),
-			"/account/email", form)
+			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), &refusingEmailAPI{refusal: refusal}, "https://console.example"),
+			"/account/email", form,
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: smtpEnabled}))
 	}
 
 	t.Run("email refused uses shared id as field-error", func(t *testing.T) {
-		out := post(t, &apiclient.APIError{
-			Code: "EMAIL_ALREADY_EXISTS", Message: "Este e-mail já está em uso.", StatusCode: http.StatusConflict,
-		}, url.Values{"email": {"taken@example.com"}, "emailConfirmation": {"taken@example.com"}, "currentPassword": {"secret"}})
+		out := post(t, true, &apiclient.APIError{
+			Code: i18n.ErrCodeEmailInvalidFormat, Message: "Informe um endereço de e-mail válido.", StatusCode: http.StatusBadRequest,
+		}, url.Values{"email": {"not-an-email"}, "emailConfirmation": {"not-an-email"}, "currentPassword": {"secret"}})
 
 		assert.Equal(t, 1, strings.Count(out, `id="email-error"`), "exactly one element carries the shared id")
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="email"[^>]* aria-invalid="true" aria-describedby="email-error" autofocus>\s*<p class="field-error" id="email-error">Este e-mail já está em uso\.</p>`, out)
+		assert.Regexp(t, `<input [^>]*id="email"[^>]* aria-invalid="true" aria-describedby="email-error" autofocus>\s*<p class="field-error" id="email-error">Informe um endereço de e-mail válido\.</p>`, out)
 		assert.NotContains(t, inputRe("currentPassword").FindString(out), `autofocus`)
 		assert.NotContains(t, inputRe("currentPassword").FindString(out), `value=`)
-		assert.Equal(t, 1, strings.Count(out, "Este e-mail já está em uso."))
+		assert.Equal(t, 1, strings.Count(out, "Informe um endereço de e-mail válido."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
 	t.Run("emailConfirmation mismatch", func(t *testing.T) {
-		out := post(t, nil, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"b@example.com"}, "currentPassword": {"secret"}})
+		out := post(t, true, nil, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"b@example.com"}, "currentPassword": {"secret"}})
 
 		assert.NotContains(t, out, `id="email-error"`)
 		assert.NotContains(t, out, `notice-danger`)
@@ -308,7 +309,7 @@ func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
 	})
 
 	t.Run("currentPassword refused", func(t *testing.T) {
-		out := post(t, &apiclient.APIError{
+		out := post(t, true, &apiclient.APIError{
 			Code: "AUTHENTICATION_FAILED", Message: "Senha incorreta.", StatusCode: http.StatusBadRequest,
 		}, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"a@example.com"}, "currentPassword": {"wrong"}})
 
@@ -321,7 +322,7 @@ func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
 	})
 
 	t.Run("no field uses shared id as notice-danger and focuses currentPassword", func(t *testing.T) {
-		out := post(t, tooManyRequests, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"a@example.com"}, "currentPassword": {"secret"}})
+		out := post(t, true, tooManyRequests, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"a@example.com"}, "currentPassword": {"secret"}})
 
 		assert.Equal(t, 1, strings.Count(out, `id="email-error"`), "exactly one element carries the shared id")
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="email-error">`)
@@ -330,6 +331,18 @@ func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
 		assert.Contains(t, inputRe("currentPassword").FindString(out), `autofocus`)
 		assert.NotContains(t, inputRe("currentPassword").FindString(out), `value=`)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("SMTP turned off draws top notice with no form", func(t *testing.T) {
+		out := post(t, false, &apiclient.APIError{
+			Code: "SMTP_NOT_ENABLED", Message: "SMTP is not enabled", StatusCode: http.StatusBadRequest,
+		}, url.Values{"email": {"a@example.com"}, "emailConfirmation": {"a@example.com"}, "currentPassword": {"secret"}})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="email-error">`)
+		assert.Contains(t, out, `<p>SMTP is not enabled</p>`)
+		assert.NotContains(t, out, `id="email"`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
 	})
 }
 
@@ -383,6 +396,25 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `id="verificationCode"`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
+
+	t.Run("pending change address already exists draws top notice and drops pending state", func(t *testing.T) {
+		apiClient := &emailVerificationAPI{
+			profile: &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			refusal: &apiclient.APIError{
+				Code: "EMAIL_ALREADY_EXISTS", Message: "Este e-mail já está em uso.", StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="verification-error">`)
+		assert.Contains(t, out, `<p>Este e-mail já está em uso.</p>`)
+		assert.NotContains(t, out, "taken@example.com")
+		assert.NotContains(t, out, "cancelEmailChangeForm")
+		assert.NotContains(t, out, `id="verificationCode"`)
 	})
 }
 

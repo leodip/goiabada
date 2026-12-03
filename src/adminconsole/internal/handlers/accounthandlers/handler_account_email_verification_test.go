@@ -1,16 +1,19 @@
 package accounthandlers
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/core/api"
 )
 
 // A refused code is drawn on the verification form with its sentence and the code as typed,
@@ -67,4 +70,125 @@ func TestHandleEmailVerificationPost_ARefusalIsDrawnWithItsSentence(t *testing.T
 			assert.Empty(t, rec.Header().Get("Location"), "drawn again, not redirected")
 		})
 	}
+}
+
+type emailVerificationStubAPI struct {
+	profile   *api.UserResponse
+	verifyErr error
+}
+
+func (c *emailVerificationStubAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	u := *c.profile
+	return &u, nil
+}
+
+func (*emailVerificationStubAPI) SendAccountEmailVerification(context.Context, string) (*api.AccountEmailVerificationSendResponse, error) {
+	panic("unexpected call to SendAccountEmailVerification")
+}
+
+func (c *emailVerificationStubAPI) VerifyAccountEmail(context.Context, string, *api.VerifyAccountEmailRequest) (*api.UserResponse, error) {
+	if c.verifyErr != nil {
+		return nil, c.verifyErr
+	}
+	u := *c.profile
+	if u.PendingEmail != "" {
+		u.Email = u.PendingEmail
+		u.PendingEmail = ""
+	}
+	u.EmailVerified = true
+	return &u, nil
+}
+
+func TestHandleEmailVerificationGet_BindsPendingEmail(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email_verification.html").Once()
+
+	req := handlertest.Request(http.MethodGet, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)))
+
+	HandleEmailVerificationGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "old@example.com", bind["email"])
+	assert.Equal(t, true, bind["emailVerified"])
+	assert.Equal(t, "new@example.com", bind["pendingEmail"])
+}
+
+func TestHandleEmailVerificationPost_PendingChangeKeepsCodeFieldErrorWhenCurrentEmailIsVerified(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
+		verifyErr: &apiclient.APIError{
+			StatusCode: http.StatusBadRequest,
+			Code:       "INVALID_OR_EXPIRED_VERIFICATION_CODE",
+			Message:    "That code isn't right, or it has expired. Send a new one if you need to.",
+		},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email_verification.html").Once()
+
+	req := handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"WRONG123"}}))
+
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "verificationCode", bind["errorField"], "the code form is drawn for a pending change even when current email is verified")
+	assert.Equal(t, "new@example.com", bind["pendingEmail"])
+	assert.Equal(t, "WRONG123", bind["verificationCode"])
+}
+
+func TestHandleEmailVerificationPost_EmailAlreadyExistsClearsPendingEmailAndCode(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+		verifyErr: &apiclient.APIError{
+			StatusCode: http.StatusConflict,
+			Code:       "EMAIL_ALREADY_EXISTS",
+			Message:    "Apologies, but this email address is already registered.",
+		},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email_verification.html").Once()
+
+	req := handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}}))
+
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "Apologies, but this email address is already registered.", bind["error"])
+	assert.Empty(t, bind["errorField"])
+	assert.Empty(t, bind["pendingEmail"], "a confirmation refused as taken drops the pending change")
+	assert.Empty(t, bind["verificationCode"], "the code for the dropped change is cleared")
+}
+
+func TestHandleEmailVerificationPost_ConfirmingPendingChangeSetsEmailChangedFlash(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
+	}
+	store := newFlashTestStore()
+	jar := seedAccountSession(t, store, nil)
+	req := jar.send(handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}})))
+	rr := httptest.NewRecorder()
+
+	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	jar.keep(rr)
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
+
+	sess := readAccountSession(t, store, jar)
+	_, emailChanged := sess.TakeFlash("/account/email-verification", "emailChanged")
+	_, savedSuccessfully := sess.TakeFlash("/account/email-verification", "savedSuccessfully")
+	assert.True(t, emailChanged, "confirming a pending change sets the emailChanged flash")
+	assert.False(t, savedSuccessfully)
 }
