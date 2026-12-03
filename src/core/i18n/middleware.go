@@ -18,7 +18,7 @@ type UILocalesReader interface {
 }
 
 const (
-	bcp47ShapePattern = `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`
+	bcp47ShapePattern = `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`
 	maxUILocaleTags   = 10
 	maxUILocaleBytes  = 256
 )
@@ -38,6 +38,11 @@ var bcp47ShapeRe = regexp.MustCompile(bcp47ShapePattern)
 // supported", and the parameter is a preference the server may ignore. A tab or
 // a no-break space between two tags joins them into one entry the shape filter
 // drops.
+//
+// The shape allows a one-character subtag because a singleton is how RFC 5646 2.1
+// starts an extension or a private-use sequence, so de-u-co-phonebk and de-x-acme are
+// well-formed preferences the matcher can read and the filter used to drop whole
+// (#717).
 //
 // Returning nil means "no usable ui_locales was supplied" — callers should
 // treat that as if the parameter was absent.

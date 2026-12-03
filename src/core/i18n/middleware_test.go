@@ -59,11 +59,32 @@ func TestSanitizeUILocales(t *testing.T) {
 		// admit both of these as "pt-BR".
 		{"a no-break space after a tag", "pt-BR\u00a0", nil},
 		{"a tab before a tag", "\tpt-BR es", []string{"es"}},
+
+		// A one-character subtag is a singleton, which RFC 5646 2.1 uses to start an extension
+		// or a private-use sequence. Both of these are well-formed preferences the matcher reads
+		// as German; the shape filter used to drop them whole (#717).
+		{"a private-use sequence is kept", "de-x-acme", []string{"de-x-acme"}},
+		{"a Unicode extension is kept", "de-u-co-phonebk", []string{"de-u-co-phonebk"}},
+		{"extensions survive beside a plain tag", "de-u-co-phonebk fr", []string{"de-u-co-phonebk", "fr"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := SanitizeUILocales(c.in)
 			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+// TestSanitizeUILocales_ExtensionsReachTheMatcher is the point of the filter: a tag it keeps
+// still has to resolve. A singleton subtag starts an extension or a private-use sequence
+// (RFC 5646 2.1), and the matcher reads both of these as German rather than falling back to
+// English, which is what dropped tags used to do (#717).
+func TestSanitizeUILocales_ExtensionsReachTheMatcher(t *testing.T) {
+	for _, tag := range []string{"de-u-co-phonebk", "de-x-acme"} {
+		t.Run(tag, func(t *testing.T) {
+			ctx := WithLocale(context.Background(), true, SanitizeUILocales(tag)...)
+			assert.Equal(t, "de", CatalogTag(ctx))
+			assert.Equal(t, "Anmelden", T(ctx, "auth.pwd.title"))
 		})
 	}
 }
