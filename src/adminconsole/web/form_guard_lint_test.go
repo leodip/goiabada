@@ -71,13 +71,18 @@ func fgCondsCompatible(a, b []fgCond) bool {
 	return true
 }
 
-func fgParseIfCond(pipe *parse.PipeNode, nextID *int) fgCond {
+func fgParseIfCond(pipe *parse.PipeNode, dotRebound bool, nextID *int) fgCond {
 	if pipe != nil && len(pipe.Decl) == 0 && len(pipe.Cmds) == 1 {
 		args := pipe.Cmds[0].Args
-		isPath := func(n parse.Node) bool {
-			switch n.(type) {
-			case *parse.FieldNode, *parse.VariableNode, *parse.ChainNode:
-				return true
+		var isPath func(n parse.Node) bool
+		isPath = func(n parse.Node) bool {
+			switch n := n.(type) {
+			case *parse.FieldNode:
+				return !dotRebound
+			case *parse.VariableNode:
+				return len(n.Ident) > 0 && n.Ident[0] == "$"
+			case *parse.ChainNode:
+				return isPath(n.Node)
 			}
 			return false
 		}
@@ -173,7 +178,8 @@ const (
 // conditions. HTML comments and <script> element bodies are skipped.
 type fgTemplateWalker struct {
 	out          fgParsedTree
-	nextCondID   int
+	nextCondID   *int
+	dotDepth     int
 	inHead       bool
 	seenHeadSlot bool
 	inComment    bool
@@ -226,18 +232,18 @@ func (w *fgTemplateWalker) walkList(list *parse.ListNode, conds []fgCond) {
 				w.seenHeadSlot = true
 			}
 		case *parse.IfNode:
-			w.walkBranch(n.BranchNode, fgParseIfCond(n.Pipe, &w.nextCondID), conds)
+			w.walkBranch(n.BranchNode, fgParseIfCond(n.Pipe, w.dotDepth > 0, w.nextCondID), conds, false)
 		case *parse.WithNode:
-			w.nextCondID++
-			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", w.nextCondID), want: true}, conds)
+			*w.nextCondID++
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, true)
 		case *parse.RangeNode:
-			w.nextCondID++
-			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", w.nextCondID), want: true}, conds)
+			*w.nextCondID++
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, true)
 		}
 	}
 }
 
-func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCond) {
+func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCond, rebindDot bool) {
 	if w.inComment || w.inScriptBody {
 		return
 	}
@@ -259,7 +265,13 @@ func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCo
 		return
 	}
 	thenConds := append(slices.Clone(conds), c)
+	if rebindDot {
+		w.dotDepth++
+	}
 	w.walkList(b.List, thenConds)
+	if rebindDot {
+		w.dotDepth--
+	}
 	if w.inTag {
 		w.out.parseFault = append(w.out.parseFault, "template branch leaves an HTML start tag open; keep start tags whole")
 		w.inTag = false
@@ -594,11 +606,15 @@ func parseTemplateTrees(filePath, src string) (map[string]*parse.Tree, error) {
 	return trees, nil
 }
 
-func walkTemplateTree(tree *parse.Tree) fgParsedTree {
+func walkTemplateTree(tree *parse.Tree, nextCondID *int) fgParsedTree {
 	if tree == nil || tree.Root == nil {
 		return fgParsedTree{}
 	}
-	var w fgTemplateWalker
+	if nextCondID == nil {
+		var local int
+		nextCondID = &local
+	}
+	w := fgTemplateWalker{nextCondID: nextCondID}
 	w.walkList(tree.Root, nil)
 	if w.inTag {
 		w.out.parseFault = append(w.out.parseFault, "unclosed HTML start tag in template")
@@ -1038,6 +1054,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		parsed  fgParsedTree
 	}
 	var pages []pageDoc
+	var nextCondID int
 	err := fs.WalkDir(templates, ".", func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil || d.IsDir() || !strings.HasSuffix(p, ".html") {
 			return walkErr
@@ -1061,7 +1078,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		switch {
 		case strings.HasSuffix(dir, "/layouts") || dir == "layouts":
 			counts.layouts++
-			parsed := walkTemplateTree(trees[p])
+			parsed := walkTemplateTree(trees[p], &nextCondID)
 			for _, pf := range parsed.parseFault {
 				add(p, pf)
 			}
@@ -1074,7 +1091,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				if name == p && parse.IsEmptyTree(trees[name].Root) {
 					continue
 				}
-				parsed := walkTemplateTree(trees[name])
+				parsed := walkTemplateTree(trees[name], &nextCondID)
 				for _, pf := range parsed.parseFault {
 					add(p, pf)
 				}
@@ -1094,7 +1111,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				} else if parse.IsEmptyTree(trees[name].Root) {
 					continue
 				}
-				parsed := walkTemplateTree(trees[name])
+				parsed := walkTemplateTree(trees[name], &nextCondID)
 				for _, pf := range parsed.parseFault {
 					add(p, pf)
 				}
@@ -1129,15 +1146,37 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				}
 				visited[call.name] = true
 				prefix := append(slices.Clone(outer), call.conds...)
+				remap := map[string]string{}
+				remapConds := func(cs []fgCond) []fgCond {
+					out := make([]fgCond, len(cs))
+					for i, c := range cs {
+						if strings.HasPrefix(c.expr, "#") {
+							mapped, ok := remap[c.expr]
+							if !ok {
+								nextCondID++
+								mapped = fmt.Sprintf("#%d", nextCondID)
+								remap[c.expr] = mapped
+							}
+							c.expr = mapped
+						}
+						out[i] = c
+					}
+					return out
+				}
 				for _, f := range part.forms {
-					f.conds = append(slices.Clone(prefix), f.conds...)
+					f.conds = append(slices.Clone(prefix), remapConds(f.conds)...)
 					allForms = append(allForms, f)
 				}
 				for _, s := range part.scripts {
-					s.conds = append(slices.Clone(prefix), s.conds...)
+					s.conds = append(slices.Clone(prefix), remapConds(s.conds)...)
 					allScripts = append(allScripts, s)
 				}
-				expandCalls(part.calls, prefix)
+				subCalls := make([]fgTemplateCall, len(part.calls))
+				for i, sc := range part.calls {
+					sc.conds = remapConds(sc.conds)
+					subCalls[i] = sc
+				}
+				expandCalls(subCalls, prefix)
 				delete(visited, call.name)
 			}
 		}
@@ -1443,6 +1482,7 @@ func TestFormGuard_FailsOnAFault(t *testing.T) {
 		name      string
 		overrides map[string]string
 		want      string
+		alsoWant  string
 	}{
 		{
 			name: "layout missing form-guard.js",
@@ -1851,6 +1891,43 @@ extraForm.addEventListener("submit", function (event) {
 			},
 			want: "uses a template action in attribute position",
 		},
+		{
+			name: "unrelated opaque conditions in head and page do not match",
+			overrides: map[string]string{
+				"template/admin_conditional_list.html": `{{define "head"}}
+{{ if eq .Mode "edit" }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ if eq .Mode "view" }}
+<form id="listForm" novalidate data-script-submit></form>
+{{ else }}
+<form id="listForm" novalidate></form>
+{{ end }}
+{{end}}`,
+			},
+			want:     "form #listForm is taken over by /static/pages/list.js but lacks data-script-submit",
+			alsoWant: "is not loaded on every branch where the form renders",
+		},
+		{
+			name: "unrelated opaque conditions in head and partial do not match",
+			overrides: map[string]string{
+				"template/partials/conditional_list.html": `{{define "conditional_list"}}
+{{ if eq .Mode "view" }}
+<form id="listForm" novalidate data-script-submit></form>
+{{ else }}
+<form id="listForm" novalidate></form>
+{{ end }}
+{{end}}`,
+				"template/admin_conditional_list.html": `{{define "head"}}
+{{ if eq .Mode "edit" }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ template "conditional_list" . }}
+{{end}}`,
+			},
+			want:     "form #listForm is taken over by /static/pages/list.js but lacks data-script-submit",
+			alsoWant: "is not loaded on every branch where the form renders",
+		},
 	}
 
 	for _, tc := range cases {
@@ -1862,6 +1939,9 @@ extraForm.addEventListener("submit", function (event) {
 			assert.False(t, report.Stopped, report.Text())
 			require.NotEmpty(t, report.Errors, "expected a finding for %s", tc.name)
 			assert.Contains(t, report.Text(), tc.want)
+			if tc.alsoWant != "" {
+				assert.Contains(t, report.Text(), tc.alsoWant)
+			}
 		})
 	}
 }
