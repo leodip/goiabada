@@ -428,6 +428,21 @@ func TestNotCalledArity_AWalkThatReachesNoAssertionIsNotAPass(t *testing.T) {
 
 // A walked directory that ./... skips, one whose name begins with ., holds sites the load would
 // never read, so the walk refuses it, naming it.
+// TestNotCalledArity_ADirectoryBelowTestdataIsRefused is the same refusal as the wildcard test
+// beside it, for the name skippedDir leaves out rather than a prefix: a directory requested below
+// testdata enters declaringDirs on its own path, so the walk never meets the parent (#898).
+func TestNotCalledArity_ADirectoryBelowTestdataIsRefused(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/held/held_test.go", "package held\n")
+	writeFixture(t, root, "mod/testdata/scratch/scratch_test.go", "package scratch\n")
+
+	_, _, _, err := findNotCalledArity(root, []string{"mod", "mod/testdata/scratch"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "holds Go files, but ./... skips a directory named testdata")
+}
+
 func TestNotCalledArity_ADirectoryTheWildcardSkipsIsRefused(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")

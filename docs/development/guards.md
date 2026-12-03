@@ -40,8 +40,8 @@ test build. A package that does not load or type-check stops it with one message
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
 package that imports one of its own module's packages that `./...` skips, in a directory whose name
 begins with `_` or `.` or is `testdata`, which the build compiles and no guard would read; the
-dead-interface and vacuous-assertion guards also refuse a directory beginning with `_` or `.` among
-those they walk. A guard that reads only syntax, such as an import list, parses with `go/parser`
+dead-interface and vacuous-assertion guards also refuse a directory beginning with `_` or `.`, or
+named `testdata`, among those they walk. A guard that reads only syntax, such as an import list, parses with `go/parser`
 rather than matching text: an alias binds a different name to the same path.
 
 Before writing a guard, look for a `golangci-lint` check that already holds the rule, as #443 did

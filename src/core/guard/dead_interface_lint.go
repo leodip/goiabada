@@ -192,7 +192,8 @@ func declaringDirs(root string, dirs []string) ([]string, error) {
 				}
 				if elem := wildcardSkipped(modRoot, dir); elem != "" {
 					return errs.Errorf("%s holds Go files, but ./... skips a directory named %s, as it skips any whose "+
-						"name begins with _ or ., so this guard would read none of them; move them to a directory it reads",
+						"name begins with _ or . or is testdata, so this guard would read none of them; move them to a "+
+						"directory it reads",
 						relativeTo(root, dir), elem)
 				}
 				seen[dir] = true
@@ -232,15 +233,18 @@ func dirsByModule(root string, dirs []string) ([]string, map[string]map[string]b
 // skippedDir names the directories no Go package this repository builds can live under. They are
 // skipped rather than parsed because a vendored tree would otherwise be searched for references,
 // and a reference from vendored code is not a consumer of anything this repository declares.
-// wildcardSkipped returns the first name in dir's path below modRoot that begins with _ or ., which
-// makes ./... run there skip the directory, or "" when there is none.
+// wildcardSkipped returns the first name in dir's path below modRoot that ./... run there
+// skips, or "" when there is none: one that begins with _ or ., or one named testdata.
 func wildcardSkipped(modRoot, dir string) string {
 	rel, err := filepath.Rel(modRoot, dir)
 	if err != nil {
 		return ""
 	}
 	for _, elem := range strings.Split(filepath.ToSlash(rel), "/") {
-		if elem != "." && elem != ".." && (strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".")) {
+		if elem == "." || elem == ".." {
+			continue
+		}
+		if strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".") || elem == "testdata" {
 			return elem
 		}
 	}
