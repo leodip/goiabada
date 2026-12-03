@@ -1307,7 +1307,7 @@ func TestLoad_SaysNothingWhenNoRemovedSettingIsSet(t *testing.T) {
 // TestLoad_TrustProxyHeadersHelpNamesTheHeadersRead: the switch's help named True-Client-IP,
 // which the real-IP middleware never reads, a header a CDN can pass through from the client
 // untouched. It names what is read, X-Forwarded-For, and X-Real-IP after it, read only when
-// X-Forwarded-For has no address (#727).
+// X-Forwarded-For has no entry (#727, #950).
 func TestLoad_TrustProxyHeadersHelpNamesTheHeadersRead(t *testing.T) {
 	fs, _ := loadMatrix(t, nil, nil)
 

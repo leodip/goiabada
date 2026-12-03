@@ -120,10 +120,11 @@ const (
 	EventRefreshTokenReplayDetected = "refresh_token_replay_detected"
 	// EventOTPCodeReplayDetected records a TOTP code that validated against the user's
 	// secret but whose time step could not be claimed, which per RFC 6238 Section 5.2
-	// means the code had already been used. Emitted alongside EventAuthFailedOTP rather
-	// than instead of it: a replayed code is a far stronger signal than a mistyped one,
-	// usually a real-time phishing proxy, and it deserves to be alertable on its own
-	// (#111 decision 5).
+	// means the code had already been used. At browser sign-in (including enrollment) it is
+	// emitted alongside EventAuthFailedOTP rather than instead of it, whereas Account API
+	// enablement and account deletion emit no EventAuthFailedOTP for a replay: a replayed
+	// code is a far stronger signal than a mistyped one, usually a real-time phishing proxy,
+	// and it deserves to be alertable on its own (#111 decision 5).
 	//
 	// It does NOT assert malicious intent, and it is not proof of replay. The claim is a
 	// compare-and-set, so a false return only says no row transitioned, which is either
@@ -138,16 +139,19 @@ const (
 	EventOTPCodeReplayDetected = "otp_code_replay_detected"
 	// EventOTPAuthenticatorDisabled records the refused code that brought a user's
 	// consecutive failed attempts against their authenticator to
-	// record.OTPConsecutiveFailureLimit, disabling it until a new one is set up (NIST SP
-	// 800-63B section 3.2.2, #489). Emitted once per disable, beside that attempt's
-	// EventAuthFailedOTP: the count's statement reports the one call that reached the
-	// limit, and the codes refused after it move nothing and raise nothing more.
+	// record.OTPConsecutiveFailureLimit (at sign-in or account deletion), disabling it until
+	// a new one is set up (NIST SP 800-63B section 3.2.2, #489). Emitted once per disable:
+	// the count's statement reports the one call that reached the limit, and the codes
+	// refused after it move nothing and raise nothing more. At sign-in (and for a next-step
+	// code at account deletion) it accompanies EventAuthFailedOTP; an ordinary wrong code or
+	// replay at account deletion writes no EventAuthFailedOTP.
 	//
 	// It is the evidence that someone holds the user's password or one of their sessions,
-	// since the code form sits behind the password or a step-up from a session, and the reason the user's correct codes are refused from then on, which
-	// the submitter is never told (#489 decision 2).
+	// since the code form sits behind the password or a step-up from a session, and the
+	// reason the user's correct codes are refused from then on, which the submitter is never
+	// told (#489 decision 2).
 	//
-	// Payload: user_id.
+	// Payload: user_id, plus logged_in_user when the account API raised it.
 	EventOTPAuthenticatorDisabled = "otp_authenticator_disabled"
 	// EventRateLimitExceeded records that a rate limiter refused a request. It exists
 	// because a rejected request never reaches the handler, so a sustained guessing run
@@ -168,6 +172,10 @@ const (
 	// forgot-password form or named by the password grant, never the address itself (#522
 	// decision 10), with the client block beside it on the password tiers; the user id for
 	// the OTP tier; the caller for the account API's tiers; and the client block for IP tiers.
+	// When a capped per-email limiter (forgot_pwd_email or register_email) refuses an
+	// uncounted address at its 100,000-entry per-window cap, it writes limiter and reason
+	// limiter_full with no email_digest or ip, at most once per limiter per window on each
+	// instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
 	EventCreatedUser              = "created_user"
@@ -750,15 +758,26 @@ const (
 	DeletedUserSessionEndedByAdministrator = "ended_by_administrator"
 )
 
-// The reason field of EventAuthFailedOTP, written only on a refusal that is not a wrong or a
-// replayed code, so an operator can tell a device's clock from someone guessing. Stored data like
-// the event names: a consumer filters on these strings, so a value here cannot change.
+// The reason field of EventAuthFailedOTP, written when the submitted code matched the step after
+// the accepted window (and no accepted step). Stored data like the event names: a consumer filters
+// on these strings, so a value here cannot change.
 const (
-	// AuthFailedOTPClockAhead is an authenticator code from the time step after the server's
-	// current one, which only an authenticator whose clock runs ahead shows. It is refused with a
-	// message to check the device's time, and neither charged to the otp rate tier nor counted
-	// against the authenticator (#142).
+	// AuthFailedOTPClockAhead records that a refused authenticator code matched the time step
+	// after the server's current one, which a fast clock produces and one guess in a million lands
+	// on (#142, #950). Against a stored authenticator (sign-in and account deletion), it is
+	// answered, charged and counted as any wrong code; while setting up an authenticator, it is
+	// answered with the clock message and spends no failure budget.
 	AuthFailedOTPClockAhead = "clock_ahead"
+)
+
+// The reason field of EventRateLimitExceeded, written when a capped per-email limiter refuses an
+// uncounted address because its current window is full. Stored data like the event names: a
+// consumer filters on these strings, so a value here cannot change.
+const (
+	// RateLimitExceededLimiterFull records that a capped per-email limiter (forgot_pwd_email or
+	// register_email) already holds its per-window entry cap (100,000 distinct addresses) and
+	// refused a request for an address not yet counted in the current window (#950 decision 5).
+	RateLimitExceededLimiterFull = "limiter_full"
 )
 
 // EventTypes returns the canonical list of audit event names, which the admin console's

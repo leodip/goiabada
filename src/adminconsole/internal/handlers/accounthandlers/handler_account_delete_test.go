@@ -195,8 +195,6 @@ func TestHandleDeleteAccountPost_EachRefusalIsShownOnTheForm(t *testing.T) {
 			url.Values{"password": {"P4ss!word"}, "recoveryCode": {""}}, "recoveryCode", true},
 		{"a wrong authentication code", "INVALID_OTP_CODE", http.StatusBadRequest,
 			url.Values{"password": {"P4ss!word"}, "otp": {"000000"}}, "otp", false},
-		{"a code from the next step", "OTP_CLOCK_AHEAD", http.StatusBadRequest,
-			url.Values{"password": {"P4ss!word"}, "otp": {"123456"}}, "otp", false},
 		{"a wrong or used recovery code", "INVALID_RECOVERY_CODE", http.StatusBadRequest,
 			url.Values{"password": {"P4ss!word"}, "recoveryCode": {"aaaa-bbbb-cccc-dddd-eeee-ffff"}}, "recoveryCode", true},
 		{"both codes", "VALIDATION_ERROR", http.StatusBadRequest,
@@ -245,25 +243,37 @@ func TestHandleDeleteAccountPost_ARateLimitIsShownOnTheForm(t *testing.T) {
 		handlertest.Bind(t, httpHelper)["error"])
 }
 
-// A refusal the user can't act on, such as the auth server refusing the console's own client, is
-// a fault: it goes to the error classifier and the form is not drawn with it.
+// A refusal the user can't act on, such as the auth server refusing the console's own client or
+// an error code deletion no longer answers (OTP_CLOCK_AHEAD, #950 decision 1), is a fault: it goes
+// to the error classifier and the form is not drawn with it.
 func TestHandleDeleteAccountPost_AnyOtherRefusalIsNotDrawnOnTheForm(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
-	httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	for _, tc := range []struct {
+		name    string
+		refusal *apiclient.APIError
+	}{
+		{"client not allowed", &apiclient.APIError{Code: "CLIENT_NOT_ALLOWED",
+			Message: "This operation is not available to this client.", StatusCode: http.StatusForbidden}},
+		{"clock ahead no longer answered by deletion", &apiclient.APIError{Code: "OTP_CLOCK_AHEAD",
+			Message: "Your device's clock seems to be ahead.", StatusCode: http.StatusBadRequest}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
+			httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	client := &deleteAccountAPI{refusal: &apiclient.APIError{Code: "CLIENT_NOT_ALLOWED",
-		Message: "This operation is not available to this client.", StatusCode: http.StatusForbidden}}
-	rec := httptest.NewRecorder()
-	HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
-		deletePostRequest(url.Values{"password": {"P4ss!word"}}))
+			client := &deleteAccountAPI{refusal: tc.refusal}
+			rec := httptest.NewRecorder()
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
+				deletePostRequest(url.Values{"password": {"P4ss!word"}}))
 
-	for _, call := range httpHelper.Calls {
-		if call.Method == "RenderTemplate" {
-			assert.NotEqual(t, "/account_delete.html", call.Arguments.Get(3), "the form is not drawn with a fault")
-		}
+			for _, call := range httpHelper.Calls {
+				if call.Method == "RenderTemplate" {
+					assert.NotEqual(t, "/account_delete.html", call.Arguments.Get(3), "the form is not drawn with a fault")
+				}
+			}
+			assert.Empty(t, rec.Header().Get("Location"))
+		})
 	}
-	assert.Empty(t, rec.Header().Get("Location"))
 }
 
 // /account/deleted is the same page for anyone who opens it, on the layout without a menu: it reads

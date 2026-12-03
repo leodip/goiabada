@@ -109,7 +109,7 @@ the validator layer.
 | Code | Args | English message |
 |---|---|---|
 | `handler.otp.code_required` | (none) | Enter the 6-digit code from your authenticator app. |
-| `handler.otp.incorrect_code` | (none) | That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. |
+| `handler.otp.incorrect_code` | (none) | That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. If your codes keep being refused, check that your device sets its date and time automatically. |
 | `handler.otp.clock_ahead` | (none) | Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows. |
 | `handler.otp.recovery_code_required` | (none) | Enter one of your recovery codes. |
 | `handler.otp.incorrect_recovery_code` | (none) | That recovery code isn't right, or it was already used. |
@@ -149,8 +149,10 @@ status (`VALIDATION_ERROR`, `CONCURRENT_UPDATE`,
 `error_description` comes from here, in the request's language.
 The account API's
 disable of an authenticator it does not have reuses `handler.user.otp_not_enabled`,
-its wrong code on enabling one `handler.otp.incorrect_code` and a code from the
-next time step `handler.otp.clock_ahead`, its email
+its wrong code on enabling one or deleting an account `handler.otp.incorrect_code`
+and a code from the next time step while enabling one `handler.otp.clock_ahead`
+(on account deletion, as at sign-in against a stored authenticator, a next-step
+code reuses `handler.otp.incorrect_code`), its email
 verification send's conflict `handler.email_verification.account_changed`, and
 its phone country refusal `validator.phone.country_invalid`. The test email's
 SMTP being off reuses `handler.smtp.not_enabled`. The SMTP send failures are one

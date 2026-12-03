@@ -209,7 +209,7 @@ func assertOTPRefused(t *testing.T, resp *http.Response) {
 // spending the previous step's (otptest.PreviousStepCode): when the check below passes, it
 // canonicalizes strictly above the step the consumed code claimed. The window accepts the previous
 // and the current step only (#142), so spending the previous step's code is what leaves an unspent
-// code above it; the next step's code is refused as a clock running ahead.
+// code above it; the next step's code is refused.
 //
 // **The skip is expressed in the steps MatchStep reports, not in the two codes differing.** A
 // passcode does not name a time step: MatchStep answers with the bottom of the chain of steps

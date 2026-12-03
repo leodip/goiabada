@@ -77,8 +77,9 @@ type Database interface {
 // VerifyOutcome is what a passcode check concluded. The first three values are the three arms
 // every verification site already had, and they are distinguished because the audit sets differ: a
 // replay raises an event of its own at both sites, where a wrong code raises one at the browser
-// and nothing at the account API. The fourth, a code from the next step, gets a refusal of its own
-// at every site (#142).
+// and nothing at the account API. The fourth, a code from the next step, lets setup sites show the
+// clock message without charging, while stored-authenticator sites answer, charge and count it as a
+// wrong code and still audit reason clock_ahead (#142, #950).
 type VerifyOutcome int
 
 const (
@@ -95,10 +96,11 @@ const (
 	// is why the two arms write the same body at every caller.
 	OutcomeReplayed
 	// OutcomeClockAhead means the passcode is the code of the step after the server's current
-	// one and of no accepted step, which only an authenticator whose clock runs ahead shows
-	// (#142). Nothing was claimed and nothing counted: every caller tells the user to check the
-	// device's time rather than that the code is wrong, audits it with the reason clock_ahead,
-	// and charges no rate limit for it, since nobody guessing is helped by it.
+	// one and of no accepted step (#142). No step is claimed. Against a stored authenticator
+	// (VerifyStored), it counts toward consecutive failures like any other wrong code, and callers
+	// answer and charge it as a wrong code while auditing auth_failed_otp with reason clock_ahead
+	// (#950). Against a supplied seed during setup (VerifySupplied), nothing is counted and callers
+	// show the clock message without spending failed-code or failed-password budget.
 	OutcomeClockAhead
 )
 
@@ -379,17 +381,15 @@ func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (
 // the browser handler as record.User.GetOTPSecret, which is what #387's rule about a plaintext seed
 // not leaving the minimum is about.
 //
-// VerifyStored also counts. Every attempt it refuses as a wrong code or a replayed one
-// advances the consecutive-failure count that disables the authenticator at
-// record.OTPConsecutiveFailureLimit, and an authenticator already at the limit is
-// disabled: it answers as a wrong code does, and the claim's own predicate holds the
-// row's count under the limit, so the disable answers the row rather than the caller's
-// snapshot of it (NIST SP 800-63B section 3.2.2, #489). The refusal that moved the count
-// to the limit reports Disabled, so the caller audits the disable once. The clear on a
-// success is in the claim's statement, not here, and the count a fresh enrolment clears
-// is cleared in Establish's transaction: rebinding is the one path back. A code from the next
-// step, OutcomeClockAhead, is not counted: only the authenticator can produce it, so it is no
-// guess against it (#142).
+// VerifyStored also counts. Every attempt it refuses — a wrong code, a replayed one, or a code from
+// the next step (OutcomeClockAhead) — advances the consecutive-failure count that disables the
+// authenticator at record.OTPConsecutiveFailureLimit, and an authenticator already at the limit is
+// disabled: it answers as a wrong code does, and the claim's own predicate holds the row's count
+// under the limit, so the disable answers the row rather than the caller's snapshot of it (NIST SP
+// 800-63B section 3.2.2, #489, #950). The refusal that moved the count to the limit reports
+// Disabled, so the caller audits the disable once. The clear on a success is in the claim's
+// statement, not here, and the count a fresh enrolment clears is cleared in Establish's
+// transaction: rebinding is the one path back.
 //
 // Two callers today: authflow.OTPSubmission's already-enrolled arm and the Account API's
 // account deletion.
@@ -419,7 +419,7 @@ func VerifyStored(ctx context.Context, db Database, dataCipher *encryption.DataC
 	// In a transaction of its own so the refusal that disables the authenticator reads the user's
 	// row under the lock its write holds, for the lockout notice's address (#724 decision 7).
 	// Safe to rerun: disabled and current are the committing attempt's.
-	if result.Outcome == OutcomeWrong || result.Outcome == OutcomeReplayed {
+	if result.Outcome != OutcomeMatched {
 		var disabled bool
 		var current *record.User
 		err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {

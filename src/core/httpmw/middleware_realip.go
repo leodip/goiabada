@@ -3,6 +3,7 @@ package httpmw
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -12,7 +13,10 @@ import (
 // RealIP resolves the real client IP for each request and writes it
 // into r.RemoteAddr (as a bare IP, without a port), so that every downstream
 // consumer (rate limiter, session/audit IP, request logger) shares one
-// trustworthy value.
+// trustworthy value. An address read from X-Forwarded-For or X-Real-IP is
+// written in canonical text: IPv6 in RFC 5952 §4 form, with an IPv4-mapped
+// IPv6 address unmapped to IPv4 dotted decimal (as the rate limiter and the
+// connection's own address already are).
 //
 // It replaces chi's middleware.RealIP, which trusts the leftmost
 // X-Forwarded-For entry and is therefore spoofable: a client can put anything
@@ -23,14 +27,21 @@ import (
 //   - false (default): headers are ignored and the socket peer is used. Secure
 //     default, correct when there is no reverse proxy.
 //   - true, trustedProxies empty: a single proxy hop is trusted (the rightmost
-//     X-Forwarded-For entry, or X-Real-IP when there is none). Sound behind one
-//     proxy that sets or appends to X-Forwarded-For the address it received the
-//     connection from, so that the rightmost entry is the one it wrote, as long
-//     as every caller passes through that proxy: a caller reaching the server
-//     without passing it chooses the address it is resolved to.
+//     non-empty X-Forwarded-For entry, or X-Real-IP when X-Forwarded-For has no
+//     non-empty entry). Sound behind one proxy that sets or appends to
+//     X-Forwarded-For the address it received the connection from, so that the
+//     rightmost entry is the one it wrote, as long as every caller passes
+//     through that proxy: a caller reaching the server without passing it
+//     chooses the address it is resolved to.
 //   - true, trustedProxies set (the ranges ParseTrustedProxies returns): the
 //     forwarded chain is walked from the right, crossing only trusted hops,
 //     which is spoof-resistant across multiple proxies / a CDN.
+//
+// In both trusted modes, an X-Forwarded-For entry that does not parse as an IP
+// address (with or without a port) stops the walk: nothing to its left is read,
+// X-Real-IP does not overrule it, and the client is the last listed proxy
+// passed or the socket peer when none was passed. Empty entries are ignored, as
+// RFC 9110 §5.6.1.2 requires of a list recipient.
 //
 // X-Forwarded-For is read across every field line it arrives on, joined in
 // order into one list, as RFC 9110 §5.3 lets a recipient combine a list field.
@@ -38,9 +49,9 @@ import (
 // forwardfor does, therefore still writes the rightmost entry, and a value split
 // over several lines resolves as it would on one. X-Real-IP holds one address:
 // sent on more than one line it is ignored, and the peer used when
-// X-Forwarded-For has no address, as for a value that is not an IP address. A
-// field that is not a list must not be repeated, so one of the lines did not
-// come from the proxy.
+// X-Forwarded-For has no non-empty entry, as for a value that is not an IP
+// address. A field that is not a list must not be repeated, so one of the lines
+// did not come from the proxy.
 func RealIP(trustProxyHeaders bool, trustedProxies []*net.IPNet) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +84,13 @@ func singleFieldLine(h http.Header, name string) string {
 // control append on the right. So trust flows from the socket peer (the right)
 // inward: we anchor to the peer and walk X-Forwarded-For right-to-left, crossing
 // only hops that are themselves trusted proxies, and stop at the first untrusted
-// entry, which is the real client. A forged leftmost entry is never reached.
+// entry, which is the real client. An entry that does not parse as an IP address
+// (with or without a port) is an unidentified hop (RFC 7239 §8.1): the walk
+// stops there, returning the last listed proxy passed or the peer when none was
+// passed, without reading anything to its left or falling back to X-Real-IP. A
+// forged leftmost entry is never reached. Any address taken from
+// X-Forwarded-For or X-Real-IP is returned in canonical text (RFC 5952 §4 for
+// IPv6, with IPv4-mapped IPv6 unmapped to IPv4).
 func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, trusted []*net.IPNet) string {
 	peer := hostOnly(remoteAddr)
 
@@ -90,22 +107,33 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 
 	entries := splitXFF(xff)
 	if len(entries) == 0 {
-		// Same check splitXFF applies: a header that does not carry an IP is not
-		// evidence of anything, and adopting it would put a bucket, an audit entry
-		// and a session record under a caller-chosen string (#219).
-		if ip := hostOnly(xRealIP); net.ParseIP(ip) != nil {
-			return ip
+		// X-Real-IP is read only when X-Forwarded-For has no non-empty entry.
+		// A header that does not carry an IP is not evidence of anything, and
+		// adopting it would put a bucket, an audit entry and a session record
+		// under a caller-chosen string (#219). Return canonical text (RFC 5952
+		// §4 for IPv6, IPv4-mapped unmapped) (#717, #950).
+		if parsed := parseHeaderIP(xRealIP); parsed != nil {
+			return parsed.String()
 		}
 		return peer
 	}
 
 	// The socket peer is our proxy (implied by trustProxyHeaders, and verified
-	// above when an allowlist is configured), so adopt the rightmost entry and
-	// keep walking left only while each adopted entry is itself a trusted proxy.
+	// above when an allowlist is configured), so walk right-to-left while each
+	// entry is a listed proxy. An entry that does not parse as an IP (with or
+	// without a valid numeric port) ends the walk at the last listed proxy
+	// passed, or at peer when none was passed, so an unparseable value written
+	// by a proxy never exposes entries to its left (#950). Each parsed address
+	// is formatted in canonical text (RFC 5952 §4 for IPv6, IPv4-mapped
+	// unmapped) (#717, #950).
 	client := peer
 	for i := len(entries) - 1; i >= 0; i-- {
-		client = entries[i]
-		if !ipInAny(client, trusted) {
+		parsed := parseHeaderIP(entries[i])
+		if parsed == nil {
+			break
+		}
+		client = parsed.String()
+		if !parsedInAny(parsed, trusted) {
 			break
 		}
 	}
@@ -163,31 +191,69 @@ func ParseTrustedProxies(entries []string) ([]*net.IPNet, error) {
 	return out, nil
 }
 
-// splitXFF splits an X-Forwarded-For header into normalized, non-empty IPs.
+// splitXFF splits an X-Forwarded-For header on commas into non-empty entries
+// after trimming HTTP optional whitespace (OWS = *( SP / HTAB ), RFC 9110
+// §5.6.3), ignoring empty list elements as RFC 9110 §5.6.1.2 requires of a list
+// recipient.
 //
-// Entries that net.ParseIP rejects are dropped rather than carried through: the header
-// is caller-controlled, so without this a value like "<script>" becomes a rate-limit
-// bucket, an audit field and a session record. Dropping an entry does not reject the
-// whole header, so a chain whose garbage is followed by a real client still resolves to
-// that client (#219).
-//
-// This drops an address carrying an IPv6 zone (fe80::1%eth0), which net.ParseIP rejects:
-// a link-local address with a zone is not a client this server can be reached from.
+// Entries that do not parse as an IP address — including elements holding only
+// non-HTTP whitespace — are kept here rather than dropped so resolveClientIP
+// encounters them in order and stops the walk there: a proxy entry such as
+// "unknown", an obfuscated identifier, or an IPv6 address with a zone
+// (fe80::1%eth0, which parseHeaderIP rejects) must halt the walk rather than
+// exposing caller-controlled entries to its left or falling back to X-Real-IP
+// (#219, #950).
 func splitXFF(xff string) []string {
-	if strings.TrimSpace(xff) == "" {
+	if trimOWS(xff) == "" {
 		return nil
 	}
 	parts := strings.Split(xff, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if ip := hostOnly(p); net.ParseIP(ip) != nil {
-			out = append(out, ip)
+		if entry := trimOWS(p); entry != "" {
+			out = append(out, entry)
 		}
 	}
 	return out
 }
 
-// hostOnly strips a :port suffix if present, returning the bare host/IP.
+// trimOWS strips leading and trailing HTTP optional whitespace (SP and HTAB,
+// RFC 9110 §5.6.3).
+func trimOWS(s string) string {
+	return strings.Trim(s, " \t")
+}
+
+// parseHeaderIP parses a forwarded-header entry (an X-Forwarded-For element or
+// X-Real-IP value) as a complete bare IP address or an IP address with a valid
+// numeric port, trimming only HTTP optional whitespace and rejecting IPv6 zone
+// identifiers. Anything else returns nil so the walk stops rather than
+// discarding a malformed suffix (#950).
+//
+// IPv4-mapped IPv6 addresses are unmapped so String() emits canonical text
+// (RFC 5952 §4 for IPv6, dotted decimal for IPv4) and matches trusted ranges.
+func parseHeaderIP(entry string) net.IP {
+	entry = trimOWS(entry)
+	if entry == "" {
+		return nil
+	}
+	if addr, err := netip.ParseAddr(entry); err == nil {
+		if addr.Zone() != "" {
+			return nil
+		}
+		return net.IP(addr.Unmap().AsSlice())
+	}
+	if ap, err := netip.ParseAddrPort(entry); err == nil {
+		addr := ap.Addr()
+		if addr.Zone() != "" {
+			return nil
+		}
+		return net.IP(addr.Unmap().AsSlice())
+	}
+	return nil
+}
+
+// hostOnly strips a :port suffix from a socket peer address (r.RemoteAddr),
+// returning the bare host/IP. Header entries use parseHeaderIP instead.
 func hostOnly(addr string) string {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
@@ -205,6 +271,11 @@ func ipInAny(ip string, ranges []*net.IPNet) bool {
 	if parsed == nil {
 		return false
 	}
+	return parsedInAny(parsed, ranges)
+}
+
+// parsedInAny reports whether parsed falls inside any of the ranges.
+func parsedInAny(parsed net.IP, ranges []*net.IPNet) bool {
 	for _, r := range ranges {
 		if r.Contains(parsed) {
 			return true

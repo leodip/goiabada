@@ -172,14 +172,45 @@ func (k countedBy) String() string {
 	return "no kind (" + strconv.Itoa(int(k)) + ")"
 }
 
-// requestTier is a tier every request spends, admitted or refused by Allow before the
+// perEmailMaxKeysPerWindow caps the distinct email addresses forgot_pwd_email and
+// register_email track in one 5-minute window on each auth server instance (#950
+// decisions 3 and 4).
+const perEmailMaxKeysPerWindow = 100_000
+
+// requestTier is a tier every request spends, admitted or refused by Check before the
 // handler runs.
 type requestTier struct {
 	tier
 	limiter *ratelimit.Limiter
+	limit   int
+	// fullAuditGate bounds rate_limit_exceeded events with reason limiter_full to at most
+	// one per limiter per window on this instance, synchronized with limiter's window and
+	// phase. Kept apart from auditGate so a flood past the cap remembers nothing per
+	// refused address (#950 decision 5).
+	fullAuditGate *ratelimit.Gate
 }
 
-// newTier builds the limiter and takes its gate from it, which is the only way the two share
+// capKeys returns a copy of t bounded to at most maxKeys distinct keys per window in its
+// in-process store, with both audit gates anchored to the capped limiter's phase (#950
+// decisions 3 to 5). Returning a composite literal rather than mutating and returning t
+// lets the OpenAPI status contract lint read the struct it constructs.
+func capKeys(t *requestTier, maxKeys int) *requestTier {
+	limiter := ratelimit.NewCapped(t.limit, t.window, maxKeys)
+	return &requestTier{
+		tier: tier{
+			name:      t.name,
+			countedBy: t.countedBy,
+			keyField:  t.keyField,
+			auditGate: limiter.Gate(),
+			window:    t.window,
+		},
+		limiter:       limiter,
+		limit:         t.limit,
+		fullAuditGate: limiter.Gate(),
+	}
+}
+
+// newTier builds the limiter and takes its gates from it, which is the only way they share
 // a phase: a limiter anchors its windows at its own construction instant, so a gate built
 // independently would roll at a different one and the guarantee above would weaken to at most
 // two events per window length in the worst phase (#276).
@@ -188,7 +219,7 @@ type requestTier struct {
 // successful ones, so any caller could read the exact budget, how much of it was left and
 // whether the limiter was switched on at all without tripping anything; and on a two-tier
 // limiter the second write overwrote the first, so /auth/pwd reported the per-email budget as
-// though it were the per-IP one (#219). Retry-After is written by refuse and stays, because
+// though it were the per-IP one (#219). Retry-After is written by reject and stays, because
 // RFC 6585 Section 4 names it as what a 429 MAY carry.
 func newTier(name string, counted countedBy, keyField string, limit int, window time.Duration) *requestTier {
 	limiter := ratelimit.New(limit, window)
@@ -200,7 +231,9 @@ func newTier(name string, counted countedBy, keyField string, limit int, window 
 			auditGate: limiter.Gate(),
 			window:    window,
 		},
-		limiter: limiter,
+		limiter:       limiter,
+		limit:         limit,
+		fullAuditGate: limiter.Gate(),
 	}
 }
 
@@ -590,14 +623,18 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// it a notice, so without this tier one host could mail any account holder 20 notices
 		// every 5 minutes, and many hosts without bound. It used to be argued unneeded, when a
 		// second submission for an address stopped at "already registered" before any mail; the
-		// notice ended that (#207 decision 5).
-		registerEmail: request("register_email", countedByAccount, "", 5, 5*time.Minute),
+		// notice ended that (#207 decision 5). Capped at 100,000 distinct addresses per window
+		// so a flood of made-up addresses cannot grow process memory without bound (#950
+		// decisions 3 and 4).
+		registerEmail: capKeys(request("register_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: 10 reset operations per 5 minutes, at the three requests a reset now
 		// costs (the link's GET, the clean GET, the clean POST). Half of what
 		// forgotPwdIP allows, which is the only other endpoint with an IP tier (#112)
 		resetPwd: request("reset_pwd", countedByIP, "ip", 30, 5*time.Minute),
-		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1)
-		forgotPwd: request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute),
+		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1). Capped
+		// at 100,000 distinct addresses per window so a flood of made-up addresses cannot grow
+		// process memory without bound (#950 decisions 3 and 4).
+		forgotPwd: capKeys(request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: resource DoS protection
 		forgotPwdIP: request("forgot_pwd_ip", countedByIP, "ip", 20, 5*time.Minute),
 		// RFC 7591 §3 DoS protection
@@ -650,44 +687,76 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 	return m
 }
 
-// tripped charges one request against the tier's bucket and, when that trips the budget,
-// reports the trip and writes the rejection. It returns true when the caller must stop.
+// tripped charges one request against the tier's bucket and, when that trips the budget
+// or hits a capped tier's per-window entry cap, reports the refusal and writes the
+// rejection. It returns true when the caller must stop.
 //
-// Allow is check-and-charge under the limiter's own lock, so two concurrent requests on one
-// key cannot both read a budget with one left and both spend it. It answers true when the
+// Check is check-and-charge under the limiter's own lock, so two concurrent requests on one
+// key cannot both read a budget with one left and both spend it. VerdictAllowed means the
 // request is within budget, which is the case where this function has nothing to do; the
 // refusal is everything below.
 //
-// details carries the identifier the audit event records, which is the one this limiter's
-// neighbours in the audit log already carry for the same event: the digest of the typed
-// address for the address tiers, the user id for the OTP tier, the client block for IP tiers.
+// details carries the identifier the audit event records on a per-key budget refusal, which
+// is the one this limiter's neighbours in the audit log already carry for the same event:
+// the digest of the typed address for the address tiers, the user id for the OTP tier, the
+// client block for IP tiers. A limiter-full refusal reports per limiter instead and ignores
+// details (#950 decision 5).
 func (m *RateLimiter) tripped(w http.ResponseWriter, r *http.Request, t *requestTier, key string,
 	class rejectClass, details map[string]interface{}) bool {
 
-	if t.limiter.Allow(key) {
+	switch t.limiter.Check(key) {
+	case ratelimit.VerdictAllowed:
 		return false
+	case ratelimit.VerdictLimiterFull:
+		m.refuseLimiterFull(w, r, t, class)
+		return true
+	default:
+		m.refuse(w, r, &t.tier, key, class, details)
+		return true
 	}
-	m.refuse(w, r, &t.tier, key, class, details)
-	return true
 }
 
-// refuse writes everything a rejection consists of: the Retry-After RFC 6585 Section 4
-// names, the two records the trip leaves, and the body the route's caller parses.
+// refuseLimiterFull answers a refusal at a capped tier's per-window entry cap, reporting
+// per limiter rather than per address and writing the tier's usual 429 and Retry-After
+// through reject (#950 decision 5).
+func (m *RateLimiter) refuseLimiterFull(w http.ResponseWriter, r *http.Request, t *requestTier, class rejectClass) {
+	m.reportLimiterFull(r.Context(), t)
+	m.reject(w, r, t.window, class)
+}
+
+// reportLimiterFull records a refusal at a capped tier's entry cap: counts in
+// goiabada_rate_limit_refusals_total, logs the "rate limit reached" warning with
+// reason limiter_full on every refusal, and writes rate_limit_exceeded with limiter and
+// reason limiter_full (and no email_digest or ip) at most once per limiter per window on
+// this instance, remembering nothing per refused address (#950 decision 5).
+func (m *RateLimiter) reportLimiterFull(ctx context.Context, t *requestTier) {
+	m.refusals.Inc(t.name)
+	slog.WarnContext(ctx, "rate limit reached", "limiter", t.name, "reason", audit.RateLimitExceededLimiterFull)
+
+	if m.auditLogger == nil {
+		return
+	}
+	if !t.fullAuditGate.First(t.name) {
+		return
+	}
+	m.auditLogger.Log(ctx, audit.EventRateLimitExceeded, map[string]interface{}{
+		"limiter": t.name,
+		"reason":  audit.RateLimitExceededLimiterFull,
+	})
+}
+
+// refuse reports a per-key budget trip (from tripped for every-request tiers, or from a
+// failures-only tier's own gate) and delegates writing the 429 response and Retry-After
+// header to reject.
 //
-// Both paths reach it, and the header is written here for both: a tier that counts every
-// request arrives from tripped and a failures-only tier from its own gate, and neither the
-// limiter nor the gate touches the response at all. One function rather than two is what
-// keeps a rejection from either path from arriving with everything around it apparently
-// wired up and the header missing (#219).
 // class comes from the caller rather than from the tier because one bucket can serve two
 // routes: pwdAccount is shared by the browser password form and the ROPC grant, and each has
 // to answer in the shape its own caller parses.
 func (m *RateLimiter) refuse(w http.ResponseWriter, r *http.Request, t *tier, key string,
 	class rejectClass, details map[string]interface{}) {
 
-	w.Header().Set("Retry-After", strconv.Itoa(int(t.window.Seconds())))
 	m.reportTrip(r.Context(), t, key, details)
-	m.reject(w, r, class)
+	m.reject(w, r, t.window, class)
 }
 
 // reportTrip writes the two records a rejection leaves: a warning line every time, and an
@@ -747,8 +816,13 @@ func (m *RateLimiter) fault(w http.ResponseWriter, r *http.Request, class reject
 	}
 }
 
-// reject writes the 429 in the shape the route's caller parses.
-func (m *RateLimiter) reject(w http.ResponseWriter, r *http.Request, class rejectClass) {
+// reject writes every 429 refusal response: the Retry-After header RFC 6585 Section 4
+// names, Cache-Control: no-store, and the status and body in the shape the route's caller
+// parses. Every refusal path — every-request budget trips, capped-tier capacity refusals,
+// and failures-only trips — writes its response here, so no path can omit Retry-After
+// (#219, #950).
+func (m *RateLimiter) reject(w http.ResponseWriter, r *http.Request, window time.Duration, class rejectClass) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
 	// RFC 6585 Section 4's "Responses with the 429 status code MUST NOT be stored by a
 	// cache" binds caches rather than this origin. Saying it in the response is free and
 	// makes the intent explicit to an intermediary that ignores the status code.
@@ -1259,17 +1333,18 @@ func typedAddressDigest(normalized string) string {
 // feeds the audit sinks and the recorded addresses, which need the address an administrator
 // can act on rather than the block it sits in.
 //
-// httpmw.RealIP guarantees the input is a real IP: it drops X-Forwarded-For entries
-// and an X-Real-IP that net.ParseIP rejects, and net/http guarantees RemoteAddr is
-// host:port. That matters because CanonicalizeIP returns anything that is not an IP
-// unchanged, "" included, which would put every such request in one global bucket.
+// httpmw.RealIP guarantees the input is a real IP: it stops the X-Forwarded-For walk
+// at any entry net.ParseIP rejects, ignores an X-Real-IP that net.ParseIP rejects, and
+// net/http guarantees RemoteAddr is host:port. That matters because CanonicalizeIP
+// returns anything that is not an IP unchanged, "" included, which would put every such
+// request in one global bucket.
 //
 // Two keys differ from what the retired library produced (#276). An IPv4-mapped address is
 // unmapped first, so a dual-stack proxy reporting ::ffff:203.0.113.7 spends the same bucket
 // as one reporting 203.0.113.7, where before every such client shared one bucket with
 // loopback and with each other. And a zone is dropped, so fe80::1%eth0 keys as its /64
 // rather than getting a bucket of its own; that is reachable only for a direct link-local
-// peer, since httpmw.RealIP drops a zoned entry in a forwarded header.
+// peer, since httpmw.RealIP stops the walk at a zoned entry in a forwarded header.
 func clientIPRateLimitKey(r *http.Request) string {
 	return ratelimit.CanonicalizeIP(ClientIP(r))
 }
