@@ -71,32 +71,30 @@ var deleteClientPermission = statement{
 	mssql:    "DELETE FROM clients_permissions WHERE id = @p1",
 }
 
-// selectClientPermissionIdentifiersForResource reads the distinct permission identifiers a client
-// holds on one resource (#944 decision 1). Filtering by client_id first seeks
-// idx_clients_permissions_client_id rather than scanning other clients' grants. The resource
-// identifier is selected beside the permission identifier so the caller can drop any row an
-// engine's `=` folded (engineFoldedTheMatch).
-var selectClientPermissionIdentifiersForResource = statement{
-	sqlite: "SELECT DISTINCT permissions.permission_identifier, resources.resource_identifier " +
+// selectClientPermissionScopes reads the distinct (resource_identifier, permission_identifier)
+// pairs a client holds across all resources (#969 decision 5). Filtering by client_id seeks
+// idx_clients_permissions_client_id rather than scanning other clients' grants.
+var selectClientPermissionScopes = statement{
+	sqlite: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = ? AND resources.resource_identifier = ?",
-	mysql: "SELECT DISTINCT permissions.permission_identifier, resources.resource_identifier " +
+		"WHERE clients_permissions.client_id = ?",
+	mysql: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = ? AND resources.resource_identifier = ?",
-	postgres: "SELECT DISTINCT permissions.permission_identifier, resources.resource_identifier " +
+		"WHERE clients_permissions.client_id = ?",
+	postgres: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = $1 AND resources.resource_identifier = $2",
-	mssql: "SELECT DISTINCT permissions.permission_identifier, resources.resource_identifier " +
+		"WHERE clients_permissions.client_id = $1",
+	mssql: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = @p1 AND resources.resource_identifier = @p2",
+		"WHERE clients_permissions.client_id = @p1",
 }
 
 func (d *Database) CreateClientPermission(ctx context.Context, tx *sql.Tx, clientPermission *record.ClientPermission) error {
@@ -173,37 +171,30 @@ func (d *Database) DeleteClientPermission(ctx context.Context, tx *sql.Tx, clien
 	return nil
 }
 
-// GetClientPermissionIdentifiersForResource returns the distinct permission identifiers clientID
-// holds on resourceIdentifier, in one indexed read (#944 decision 1).
-func (d *Database) GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error) {
+// GetClientPermissionScopes returns the distinct permission scopes (resource:permission) clientID
+// holds across all resources, in one indexed read (#969 decision 5).
+func (d *Database) GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error) {
 	if clientID <= 0 {
 		return nil, errs.New("client id must be greater than 0")
 	}
-	if resourceIdentifier == "" {
-		return nil, errs.New("resource identifier must not be empty")
-	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectClientPermissionIdentifiersForResource.text(d.Dialect),
-		clientID, resourceIdentifier)
+	rows, err := d.QuerySQL(ctx, tx, selectClientPermissionScopes.text(d.Dialect), clientID)
 	if err != nil {
-		return nil, errs.Wrap(err, "unable to load the client's permission identifiers for the resource")
+		return nil, errs.Wrap(err, "unable to load the client's permission scopes")
 	}
 	defer func() { _ = rows.Close() }()
 
-	var identifiers []string
+	var scopes []string
 	for rows.Next() {
-		var permissionIdentifier, gotResource string
-		if err := rows.Scan(&permissionIdentifier, &gotResource); err != nil {
-			return nil, errs.Wrap(err, "unable to scan the client's permission identifier")
+		var resourceIdentifier, permissionIdentifier string
+		if err := rows.Scan(&resourceIdentifier, &permissionIdentifier); err != nil {
+			return nil, errs.Wrap(err, "unable to scan the client's permission scope")
 		}
-		if engineFoldedTheMatch(gotResource, resourceIdentifier) {
-			continue
-		}
-		identifiers = append(identifiers, permissionIdentifier)
+		scopes = append(scopes, resourceIdentifier+":"+permissionIdentifier)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errs.Wrap(err, "unable to read query results")
 	}
 
-	return identifiers, nil
+	return scopes, nil
 }

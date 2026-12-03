@@ -251,10 +251,10 @@ One check decides whether an access token is one under RFC 9068 and still stands
   administrative scopes (`record.Client.MayRequestAdministrativeScopes`, which always admits the
   admin console's own client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and
   the user must hold each permission directly or through a group
-  (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
+  (`GetUserPermissionScopes`, one indexed read across `users_permissions`,
   `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`); for a
   client's own token (client credentials), the allowance switch does not apply and the client must
-  still hold each permission (`GetClientPermissionIdentifiersForResource`, one indexed read on
+  still hold each permission (`GetClientPermissionScopes`, one indexed read on
   `clients_permissions`; refusing with `AdministrativePermissionNotHeld`). A token carrying no
   administrative scope pays no extra read. Restoring the authority before the token expires makes it
   live again if every other check still passes. Known limit: the check runs once per request, before

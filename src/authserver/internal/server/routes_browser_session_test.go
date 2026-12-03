@@ -250,8 +250,8 @@ func armGuardBearerToken(database *datamocks.Database) {
 		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true, AdministrativeScopesAllowed: true}, nil).Maybe()
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).
 		Return(&record.User{ID: 7, Subject: routesTestSubject, Enabled: true}, nil).Maybe()
-	database.On("GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, int64(7), builtin.AuthServerResourceIdentifier).
-		Return([]string{builtin.BrowserSessionsPermissionIdentifier}, nil).Maybe()
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(7)).
+		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.BrowserSessionsPermissionIdentifier}, nil).Maybe()
 }
 
 // guardRequest is the request the guard sends a route, by the method and the name the walk gives it.

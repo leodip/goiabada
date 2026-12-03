@@ -14,7 +14,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -120,8 +119,8 @@ func TestRequireValidSession_AdministrativeAuthorityRefusals(t *testing.T) {
 				mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).
 					Return(true, nil).Once()
 				if cause.allowed {
-					mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-						Return([]string{"manage-account"}, nil).Once()
+					mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+						Return([]string{"authserver:manage-account"}, nil).Once()
 				}
 
 				token := issuedAccessToken(map[string]interface{}{
@@ -170,8 +169,8 @@ func TestRequireValidSession_LiveAdministrativeTokenPassesAndSetsActingUser(t *t
 		}, nil).Once()
 	mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
 	mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-ok").Return(true, nil).Once()
-	mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-		Return([]string{"manage"}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+		Return([]string{"authserver:manage"}, nil).Once()
 
 	token := issuedAccessToken(map[string]interface{}{
 		"auth_time": float64(1),
@@ -208,7 +207,7 @@ func TestRequireValidSession_AdministrativePermissionLookupFaultAnswers500(t *te
 		}, nil).Once()
 	mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
 	mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-err").Return(true, nil).Once()
-	mockDB.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
 		Return(nil, errors.New("database unreachable")).Once()
 
 	token := issuedAccessToken(map[string]interface{}{
@@ -273,7 +272,7 @@ func TestRequireValidSession_ClientCredentialsAdministrativePermissionRefusal(t 
 		Return(client, nil).Once()
 	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
 		Return(false, nil).Once()
-	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
+	mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), client.ID).
 		Return([]string{}, nil).Once()
 
 	token := issuedAccessToken(map[string]interface{}{
@@ -322,8 +321,8 @@ func TestRequireValidSession_LiveClientCredentialsAdministrativeTokenPasses(t *t
 		Return(client, nil).Once()
 	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
 		Return(false, nil).Once()
-	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
-		Return([]string{"manage"}, nil).Once()
+	mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), client.ID).
+		Return([]string{"authserver:manage"}, nil).Once()
 
 	token := issuedAccessToken(map[string]interface{}{
 		"sub":   guardClientIdentifier,
@@ -355,7 +354,7 @@ func TestRequireValidSession_ClientCredentialsPermissionLookupFaultAnswers500(t 
 		Return(client, nil).Once()
 	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).
 		Return(false, nil).Once()
-	mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), client.ID, builtin.AuthServerResourceIdentifier).
+	mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), client.ID).
 		Return(nil, errors.New("database unreachable")).Once()
 
 	token := issuedAccessToken(map[string]interface{}{

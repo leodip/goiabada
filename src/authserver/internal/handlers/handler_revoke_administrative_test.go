@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -27,8 +26,8 @@ func TestHandleRevokePost_RevokesGrantWhenUserLostAdministrativePermission(t *te
 	token.Claims["scope"] = "openid authserver:manage"
 	e.parses(token)
 	e.accessTokenLive(caller)
-	e.database.On("GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, revokeUserID, builtin.AuthServerResourceIdentifier).
-		Return([]string{"manage-account"}, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{"authserver:manage-account"}, nil).Once()
 	e.grantRevoked()
 	e.auditLogger.On("Log", mock.Anything, "revoked_grant", map[string]interface{}{
 		"client_id":                  revokeCallerID,
@@ -91,8 +90,8 @@ func TestHandleRevokePost_RevokesGrantlessUserTokenByJTIWhenPermissionLost(t *te
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()
 	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
-	e.database.On("GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, revokeUserID, builtin.AuthServerResourceIdentifier).
-		Return([]string{"manage-account"}, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{"authserver:manage-account"}, nil).Once()
 	e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, expires).
 		Return(true, nil).Once()
 	e.auditLogger.On("Log", mock.Anything, "revoked_access_token", map[string]interface{}{
@@ -122,8 +121,8 @@ func TestHandleRevokePost_RefusesAnotherClientDuringAdministrativeAuthorityRefus
 	token.Claims["scope"] = "openid authserver:manage"
 	e.parses(token)
 	e.accessTokenLive(owner)
-	e.database.On("GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, revokeUserID, builtin.AuthServerResourceIdentifier).
-		Return([]string{"manage-account"}, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{"authserver:manage-account"}, nil).Once()
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 		"client_id":       revokeCallerID,
 		"token_client_id": revokeOwnerID,
@@ -155,7 +154,7 @@ func TestHandleRevokePost_RevokesClientCredentialsTokenByJTIWhenPermissionLost(t
 	e.parses(token)
 	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
 	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
-	e.database.On("GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, revokeCallerID, builtin.AuthServerResourceIdentifier).
+	e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, revokeCallerID).
 		Return([]string{}, nil).Once()
 	e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, expires).
 		Return(true, nil).Once()
@@ -194,7 +193,7 @@ func TestHandleRevokePost_RefusesAnotherClientForClientCredentialsTokenDuringPer
 	e.parses(token)
 	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).Return(owner, nil).Once()
 	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
-	e.database.On("GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, revokeOwnerID, builtin.AuthServerResourceIdentifier).
+	e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, revokeOwnerID).
 		Return([]string{}, nil).Once()
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 		"client_id":       revokeCallerID,

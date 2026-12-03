@@ -26,7 +26,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -91,8 +90,8 @@ const (
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
 // the session its sid names, the grant its grant_id names, for a token without one whether its jti
-// is stored as revoked, and for an administrative token which permissions the user or client holds
-// on the authserver resource.
+// is stored as revoked, and for an administrative token which permission scopes the user or client
+// holds across all resources.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
@@ -100,8 +99,8 @@ type Database interface {
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
-	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
-	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
+	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 }
 
 // Verdict is the check's answer, with what it read on the way so a caller can log it: the client,
@@ -455,13 +454,13 @@ func administrativeAccessToken(ctx context.Context, database Database, token oau
 			verdict.Scope = adminScopes[0]
 			return verdict, nil
 		}
-		held, err = database.GetUserPermissionIdentifiersForResource(ctx, nil, verdict.User.ID, builtin.AuthServerResourceIdentifier)
+		held, err = database.GetUserPermissionScopes(ctx, nil, verdict.User.ID)
 		if err != nil {
 			verdict.Refusal = 0
 			return verdict, errs.Wrap(err, "failed to look up the user's administrative permissions for bearer token validation")
 		}
 	} else {
-		held, err = database.GetClientPermissionIdentifiersForResource(ctx, nil, verdict.Client.ID, builtin.AuthServerResourceIdentifier)
+		held, err = database.GetClientPermissionScopes(ctx, nil, verdict.Client.ID)
 		if err != nil {
 			verdict.Refusal = 0
 			return verdict, errs.Wrap(err, "failed to look up the client's administrative permissions for bearer token validation")
@@ -469,12 +468,11 @@ func administrativeAccessToken(ctx context.Context, database Database, token oau
 	}
 
 	heldSet := make(map[string]bool, len(held))
-	for _, identifier := range held {
-		heldSet[identifier] = true
+	for _, scope := range held {
+		heldSet[scope] = true
 	}
 	for _, scope := range adminScopes {
-		_, permissionIdentifier, _ := strings.Cut(scope, ":")
-		if !heldSet[permissionIdentifier] {
+		if !heldSet[scope] {
 			verdict.Refusal = AdministrativePermissionNotHeld
 			verdict.Scope = scope
 			return verdict, nil
