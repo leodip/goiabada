@@ -53,7 +53,8 @@ permissions:
 # Every image this workflow pulls from Docker Hub's catalogue comes from CI's mirror, public
 # packages under ghcr.io/leodip/goiabada-ci/ that pull with no login (#867): the golang job
 # containers, the Mailpit, MySQL and PostgreSQL services, the node and nginx bases of the docs
-# build, the release images' bases in Build validation, and the BuildKit image Buildx starts from.
+# build, the node base of the test app build, the release images' bases in Build validation, and
+# the BuildKit image Buildx starts from.
 # Docker Hub allows an account 200 pulls in 6 hours and GitHub's runners a share by address, and
 # a few runs in one hour used that up, failing jobs at "Set up job" with "429 Too Many Requests".
 # The Mirror workflow copies the tags .github/mirror/images lists, their versions pinned in
@@ -662,6 +663,28 @@ jobs:
           path: site/playwright-report/
           retention-days: 7
 
+  # The e2e test app: its unit tests (back-channel logout token and DPoP checks) and its image
+  # build. Everything runs in the image's own stages, as in Docs, so `npm test` runs on the Node
+  # version the image is built with, dependencies are installed once, and the full build catches
+  # type errors and Dockerfile regressions that `npm test` (with types stripped) cannot see.
+  #
+  # Both builds name e2e/testapp/Dockerfile and pass baseRegistry, so its Node base comes from CI's
+  # mirror and not from Docker Hub (#867); anyone's own build passes nothing and builds on Docker
+  # Hub's. The job waits for Versions, which checks that the mirror holds the tag.
+  test-app:
+    name: Test app
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test app unit tests
+        run: |
+          set -euo pipefail
+          docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --target sources -f e2e/testapp/Dockerfile -t goiabada-testapp-sources:ci e2e/testapp
+          docker run --rm goiabada-testapp-sources:ci npm test
+      - name: Build the test app image
+        run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t goiabada-testapp:ci e2e/testapp
+
   # The four database jobs are written out rather than expressed as a matrix over
   # the database. `matrix` IS available to `services`, so a matrix is possible --
   # this is a readability choice. Each database needs its own env block, health
@@ -680,7 +703,7 @@ jobs:
   # job's definition. Only the integration legs build, because only their
   # server runs the binary; the data tier compiles what it tests itself.
   #
-  # That makes 24 jobs a run, past the 20 an account on GitHub's Free plan runs
+  # That makes 25 jobs a run, past the 20 an account on GitHub's Free plan runs
   # at once, so the last few to be scheduled wait for the quickest jobs to end.
   #
   # All of them skip while the pull request is a draft, and all of them run when

@@ -337,8 +337,12 @@ func TestE2EServer_Reporting(t *testing.T) {
 // other line of either.
 func TestVersionManagerUpdate_WritesThePinsIntoTheE2EServersBuilds(t *testing.T) {
 	assertUpdateWritesFromLines(t, map[string][]string{
-		e2ePrepare:        {"FROM \\${baseRegistry}/golang:1.28.0-alpine AS build"},
-		testappDockerfile: {"FROM ${baseRegistry}/node:27.0.1-alpine AS build", "FROM ${baseRegistry}/node:27.0.1-alpine"},
+		e2ePrepare: {"FROM \\${baseRegistry}/golang:1.28.0-alpine AS build"},
+		testappDockerfile: {
+			"FROM ${baseRegistry}/node:27.0.1-alpine AS sources",
+			"FROM sources AS build",
+			"FROM ${baseRegistry}/node:27.0.1-alpine",
+		},
 	})
 }
 

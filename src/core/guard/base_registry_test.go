@@ -1,12 +1,14 @@
 package guard
 
-// The release Dockerfiles and the docs Dockerfile take their bases' registry from one build
-// argument, baseRegistry, which defaults to Docker Hub's library, docker.io/library (#867 decision
-// 6). A build that passes nothing, a release's, the Docs workflow's or a user's own docker build,
-// builds on the images it always has. Check's builds pass the mirror, ghcr.io/leodip/goiabada-ci,
-// so they pull nothing from Docker Hub: the docs job in both its builds, and Build validation. The
-// builds that ship pass nothing: what users run is built on upstream's tag as it is when it is
-// built, and trusts no registry but Docker Hub.
+// The release Dockerfiles, the docs Dockerfile and the test app's Dockerfile take their bases'
+// registry from one build argument, baseRegistry, which defaults to Docker Hub's library,
+// docker.io/library (#867 decision 6). A build that passes nothing, a release's, the Docs
+// workflow's or a user's own docker build, builds on the images it always has. Check's builds pass
+// the mirror, ghcr.io/leodip/goiabada-ci, so they pull nothing from Docker Hub: the docs job in
+// both its builds, the Test app job in both its builds, and Build validation. Every build in Check
+// names the Dockerfile it builds with -f or --file, so none can fall back to a folder's default
+// Dockerfile and slip past the check. The builds that ship pass nothing: what users run is built on
+// upstream's tag as it is when it is built, and trusts no registry but Docker Hub.
 //
 // The docs job waits for the Versions job, and runs its browser test on Node at tools.node, the
 // version the docs image is built with, which version-manager.sh update writes into the docs
@@ -38,7 +40,12 @@ const (
 
 // baseRegistryDockerfiles are the Dockerfiles that take baseRegistry, relative to the repository
 // root.
-var baseRegistryDockerfiles = []string{"src/build/Dockerfile-authserver", "src/build/Dockerfile-adminconsole", "site/Dockerfile"}
+var baseRegistryDockerfiles = []string{
+	"src/build/Dockerfile-authserver",
+	"src/build/Dockerfile-adminconsole",
+	"site/Dockerfile",
+	testappDockerfile,
+}
 
 // baseRegistryBuilder is a file that builds some of baseRegistryDockerfiles, each named by its path
 // relative to the repository root: Check, whose builds pass the mirror, or a build that ships,
@@ -52,9 +59,9 @@ type baseRegistryBuilder struct {
 var baseRegistryBuilders = []baseRegistryBuilder{
 	{file: checkWorkflow, dockerfiles: baseRegistryDockerfiles, mirror: true},
 	// The Release workflow's Images job builds and pushes the release images with this script.
-	{file: "src/build/build-docker-images.sh", dockerfiles: baseRegistryDockerfiles[:2]},
+	{file: "src/build/build-docker-images.sh", dockerfiles: []string{"src/build/Dockerfile-authserver", "src/build/Dockerfile-adminconsole"}},
 	// The Docs workflow builds and pushes the docs image with this script.
-	{file: docsScript, dockerfiles: baseRegistryDockerfiles[2:]},
+	{file: docsScript, dockerfiles: []string{"site/Dockerfile"}},
 }
 
 // baseRegistryDockerfileFindings holds one Dockerfile to taking its bases' registry from
@@ -138,8 +145,9 @@ func builtDockerfile(named []string, dockerfiles []string) string {
 // baseRegistryBuildFindings reads one builder's shell scripts and holds each build of its
 // Dockerfiles to the registry it must pass: Check's to --build-arg baseRegistry=<the mirror>,
 // written out, and a build that ships to none, the file's scripts naming baseRegistry nowhere. It
-// reports every build whose Dockerfile it cannot read, and each of the builder's Dockerfiles it
-// finds no build of, since a check that read nothing would pass on any file.
+// reports every build whose Dockerfile it cannot read, every build in Check that names no
+// Dockerfile with -f or --file, and each of the builder's Dockerfiles it finds no build of, since
+// a check that read nothing would pass on any file.
 func baseRegistryBuildFindings(b baseRegistryBuilder, scripts []shellSource) []string {
 	var findings []string
 	built := map[string]bool{}
@@ -168,7 +176,12 @@ func baseRegistryBuildFindings(b baseRegistryBuilder, scripts []shellSource) []s
 				findings = append(findings, at+" names the Dockerfile it builds through an expansion, so this check cannot tell which it builds")
 				continue
 			}
-			dockerfile := builtDockerfile(append(named, long...), b.dockerfiles)
+			named = append(named, long...)
+			if b.mirror && len(named) == 0 {
+				findings = append(findings, at+" names no Dockerfile with -f or --file, so this check cannot tell which it builds")
+				continue
+			}
+			dockerfile := builtDockerfile(named, b.dockerfiles)
 			if dockerfile == "" {
 				continue
 			}
@@ -425,7 +438,7 @@ func TestBaseRegistry_DockerfileFindings(t *testing.T) {
 }
 
 func TestBaseRegistry_BuildFindings(t *testing.T) {
-	check := baseRegistryBuilder{file: "check.yml", dockerfiles: []string{"build/Dockerfile-one", "site/Dockerfile"}, mirror: true}
+	check := baseRegistryBuilder{file: "check.yml", dockerfiles: []string{"build/Dockerfile-one", "site/Dockerfile", "e2e/testapp/Dockerfile"}, mirror: true}
 	ships := baseRegistryBuilder{file: "build.sh", dockerfiles: []string{"build/Dockerfile-one", "site/Dockerfile"}}
 	const workflow = "jobs:\n" + // 1
 		"  docs:\n" + // 2
@@ -435,7 +448,13 @@ func TestBaseRegistry_BuildFindings(t *testing.T) {
 		"      - working-directory: build\n" + // 6
 		"        run: |\n" + // 7
 		"          args=(--build-arg \"version=$V\")\n" + // 8
-		"          docker buildx build --load \"${args[@]}\" --build-arg \"baseRegistry=ghcr.io/leodip/goiabada-ci\" --file Dockerfile-one -t one ..\n" // 9
+		"          docker buildx build --load \"${args[@]}\" --build-arg \"baseRegistry=ghcr.io/leodip/goiabada-ci\" --file Dockerfile-one -t one ..\n" + // 9
+		"  test-app:\n" + // 10
+		"    steps:\n" + // 11
+		"      - run: |\n" + // 12
+		"          docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --target sources -f e2e/testapp/Dockerfile -t testapp-sources:ci e2e/testapp\n" + // 13
+		"          docker run --rm testapp-sources:ci npm test\n" + // 14
+		"      - run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t testapp:ci e2e/testapp\n" // 15
 	const script = "#!/bin/bash\n" + // 1
 		"docker buildx build --build-arg version=$VERSION \\\n" + // 2
 		"  -f ./build/Dockerfile-one --push .\n" + // 3
@@ -455,9 +474,32 @@ func TestBaseRegistry_BuildFindings(t *testing.T) {
 	t.Run("a build that ships naming no baseRegistry passes", func(t *testing.T) {
 		assertFindings(t, scriptFindings(script))
 	})
+	t.Run("a build that ships naming no Dockerfile passes", func(t *testing.T) {
+		assertFindings(t, scriptFindings(script+"docker build e2e/testapp\n"))
+	})
 	t.Run("a Check build passing no baseRegistry", func(t *testing.T) {
-		assertFindings(t, workflowFindings(edit(t, workflow, "--build-arg baseRegistry=ghcr.io/leodip/goiabada-ci ", "")),
+		assertFindings(t, workflowFindings(edit(t, workflow, "--build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f site/Dockerfile", "-f site/Dockerfile")),
 			"base registry: check.yml:4 builds site/Dockerfile without --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, so its bases come from Docker Hub")
+	})
+	t.Run("a Test app build passing no baseRegistry", func(t *testing.T) {
+		assertFindings(t, workflowFindings(edit(t, workflow, "--build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --target sources", "--target sources")),
+			"base registry: check.yml:13 builds e2e/testapp/Dockerfile without --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, so its bases come from Docker Hub")
+	})
+	t.Run("a Test app build passing the mirror through a shell expansion", func(t *testing.T) {
+		assertFindings(t, workflowFindings(edit(t, workflow, "baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile", "\"baseRegistry=$MIRROR\" -f e2e/testapp/Dockerfile")),
+			"base registry: check.yml:15 builds e2e/testapp/Dockerfile with baseRegistry=$MIRROR, where Check's builds pass --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, written out")
+	})
+	t.Run("of two Test app builds, one that names no Dockerfile and passes no mirror", func(t *testing.T) {
+		assertFindings(t, workflowFindings(edit(t, workflow,
+			"docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t testapp:ci e2e/testapp",
+			"docker build -t testapp:ci e2e/testapp")),
+			"base registry: check.yml:15 names no Dockerfile with -f or --file, so this check cannot tell which it builds")
+	})
+	t.Run("a workflow with no build of the test app's Dockerfile", func(t *testing.T) {
+		withoutTestApp, _, ok := strings.Cut(workflow, "  test-app:\n")
+		require.True(t, ok)
+		assertFindings(t, workflowFindings(withoutTestApp),
+			"base registry: check.yml holds no build of e2e/testapp/Dockerfile this check can read")
 	})
 	t.Run("a Check build passing Docker Hub", func(t *testing.T) {
 		assertFindings(t, workflowFindings(edit(t, workflow, "\"baseRegistry=ghcr.io/leodip/goiabada-ci\"", "baseRegistry=docker.io/library")),
@@ -489,10 +531,11 @@ func TestBaseRegistry_BuildFindings(t *testing.T) {
 		assertFindings(t, scriptFindings(script+"docker build -f \"$dockerfile\" .\n"),
 			"base registry: build.sh:6 names the Dockerfile it builds through an expansion")
 	})
-	t.Run("a file building neither Dockerfile read nothing", func(t *testing.T) {
+	t.Run("a file building none of its Dockerfiles read nothing", func(t *testing.T) {
 		assertFindings(t, workflowFindings("jobs:\n  b:\n    steps:\n      - run: ./build.sh\n"),
 			"base registry: check.yml holds no build of build/Dockerfile-one this check can read",
-			"base registry: check.yml holds no build of site/Dockerfile this check can read")
+			"base registry: check.yml holds no build of site/Dockerfile this check can read",
+			"base registry: check.yml holds no build of e2e/testapp/Dockerfile this check can read")
 	})
 	t.Run("a script the reader cannot read", func(t *testing.T) {
 		got := scriptFindings(script + "echo \"unclosed\n")
