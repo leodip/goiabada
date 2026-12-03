@@ -650,10 +650,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		// log, which records the digest rather than the handle (#266).
 		r.Use(apiBearer.JWTAuthorizationHeaderToContext())
 		// The same token lifecycle as the admin API: a token with the pre-#676 header, from
-		// another issuer, of a disabled or deleted client, or revoked by its jti at
-		// /auth/revoke is refused here too, rather than holding the console's sessions
-		// until it expires. The console fetches a fresh token on a 401, so only a client
-		// that can no longer get one stays out.
+		// another issuer, of a disabled or deleted client, revoked by its jti at /auth/revoke,
+		// whose client credentials flow is off (#968), or whose client lost browser-sessions
+		// (#944) is refused here too, rather than holding the console's sessions until it expires.
+		// The console fetches a fresh token on a 401, so only a client that can no longer get one
+		// stays out.
 		r.Use(apiBearer.RequireValidSession(s.database))
 		// One narrow permission of its own, deliberately not one of the manage-* admin
 		// API scopes: holding the admin console's client secret must not be a way to

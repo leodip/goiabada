@@ -93,7 +93,13 @@ func TestRequireValidSession_RevokedJTI(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
 			mockDB := datamocks.NewDatabase(t)
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
-				Return(&record.Client{ID: 7, ClientIdentifier: guardClientIdentifier, Enabled: true}, nil).Once()
+				Return(&record.Client{
+					ID:                       7,
+					ClientIdentifier:         guardClientIdentifier,
+					Enabled:                  true,
+					ClientCredentialsEnabled: true,
+					ImplicitGrantEnabled:     &guardImplicitEnabled,
+				}, nil).Once()
 			if _, isUsers := tc.claims["auth_time"]; isUsers {
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-1").
 					Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil).Once()

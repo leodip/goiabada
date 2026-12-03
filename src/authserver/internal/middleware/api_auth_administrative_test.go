@@ -267,6 +267,7 @@ func TestRequireValidSession_ClientCredentialsAdministrativePermissionRefusal(t 
 		ClientIdentifier:            guardClientIdentifier,
 		Description:                 "Admin Console Session Store",
 		Enabled:                     true,
+		ClientCredentialsEnabled:    true,
 		AdministrativeScopesAllowed: false,
 	}
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
@@ -316,6 +317,7 @@ func TestRequireValidSession_LiveClientCredentialsAdministrativeTokenPasses(t *t
 		ID:                          10,
 		ClientIdentifier:            guardClientIdentifier,
 		Enabled:                     true,
+		ClientCredentialsEnabled:    true,
 		AdministrativeScopesAllowed: false,
 	}
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
@@ -347,9 +349,10 @@ func TestRequireValidSession_LiveClientCredentialsAdministrativeTokenPasses(t *t
 func TestRequireValidSession_ClientCredentialsPermissionLookupFaultAnswers500(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	client := &record.Client{
-		ID:               11,
-		ClientIdentifier: guardClientIdentifier,
-		Enabled:          true,
+		ID:                       11,
+		ClientIdentifier:         guardClientIdentifier,
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
 	}
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
 		Return(client, nil).Once()

@@ -1,12 +1,12 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation, the grant and, for an
-// administrative token, the holder's administrative permissions (and, for a user's token, the
+// client, the user, the session, the authentication generation, the grant, the issuing flow and,
+// for an administrative token, the holder's administrative permissions (and, for a user's token, the
 // client's allowance) still hold, and, for an access token, whether it is one at all under RFC 9068
 // and, without a grant, whether its jti was revoked. It reads the stored state and returns a
 // verdict; what to answer and what to log are the caller's. The bearer guard in front of /userinfo,
 // the admin and account APIs and the browser session API calls AccessToken, the refresh grant calls
 // RefreshToken, and revocation and introspection call the same checks, so they can never disagree
-// about a token (#676 decisions 1 and 7, #944 decisions 1 to 3).
+// about a token (#676 decisions 1 and 7, #944 decisions 1 to 3, #968 decisions 1 to 6).
 package liveness
 
 import (
@@ -81,12 +81,22 @@ const (
 	// AccessTokenRevoked is a token without grant_id whose jti is stored as revoked, or that carries
 	// no jti, which the auth server never signs (#676 decision 1).
 	AccessTokenRevoked
+	// FlowDisabled is an access token whose issuing flow is currently turned off for its client
+	// (#968 decisions 1 to 4 and 6).
+	FlowDisabled
 	// AdministrativeScopeNotAllowed is a user's token carrying an administrative scope whose client
 	// may no longer request administrative scopes (#944 decision 3).
 	AdministrativeScopeNotAllowed
 	// AdministrativePermissionNotHeld is a token carrying an administrative scope whose holder no
 	// longer holds that permission (#944 decision 1).
 	AdministrativePermissionNotHeld
+)
+
+const (
+	// FlowClientCredentials names the client credentials flow on a FlowDisabled verdict.
+	FlowClientCredentials = "client_credentials"
+	// FlowImplicit names the implicit flow on a FlowDisabled verdict.
+	FlowImplicit = "implicit"
 )
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
@@ -107,14 +117,15 @@ type Database interface {
 // Verdict is the check's answer, with what it read on the way so a caller can log it: the client,
 // once the token's client_id resolved to one; the user, once the subject resolved to one; the
 // session identifier, once the check reached the token's session; the session, once it was found;
-// and Scope, the administrative scope refused by AdministrativeScopeNotAllowed or
-// AdministrativePermissionNotHeld.
+// Flow, the issuing flow refused by FlowDisabled; and Scope, the administrative scope refused by
+// AdministrativeScopeNotAllowed or AdministrativePermissionNotHeld.
 type Verdict struct {
 	Refusal           Refusal
 	Client            *record.Client
 	User              *record.User
 	SessionIdentifier string
 	Session           *record.UserSession
+	Flow              string
 	Scope             string
 }
 
@@ -124,12 +135,14 @@ func (v Verdict) Live() bool {
 }
 
 // Revocable reports whether an explicit revocation at /auth/revoke should be carried out for a
-// token with this verdict (#944 decision 10). A live token is revocable, and so is one refused
-// only because its holder lost an administrative permission or its client's allowance was switched
-// off: every other check has already passed, so restoring the authority before expiry would
-// otherwise make the token live again.
+// token with this verdict (#944 decision 10, #968 decision 4). A live token is revocable, and so
+// is one refused only because its issuing flow is off (alone or together with lost administrative
+// authority) or because its holder lost an administrative permission or its client's allowance was
+// switched off: every other check has already passed, so turning the flow back on or restoring the
+// authority before expiry would otherwise make the token live again.
 func (v Verdict) Revocable() bool {
 	return v.Refusal == Live ||
+		v.Refusal == FlowDisabled ||
 		v.Refusal == AdministrativeScopeNotAllowed ||
 		v.Refusal == AdministrativePermissionNotHeld
 }
@@ -163,6 +176,12 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // token carrying grant_id is live only while its grant is, and a token without one only while its
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
+// Next, its issuing flow (#968 decisions 1 to 4 and 6): a client's own token (no auth_time) is
+// live only while its client's client credentials flow is on, and a user's token without grant_id
+// only while the implicit flow is on for its client by the resolved setting (the client's own, or
+// the global setting when the client follows it). The admin console's own client has no exemption.
+// See flowAccessToken.
+//
 // Last, for a token carrying any of the six administrative scopes on the authserver resource, its
 // holder must still hold each of those permissions: for a user's token, its client must still be
 // allowed to request administrative scopes and the user must hold each permission directly or
@@ -172,9 +191,10 @@ func Subject(token oauth.JWTToken) (string, bool) {
 //
 // A token with no `auth_time` claim is a client's, from the client credentials grant: it has no
 // user to check anything about, and is live once its client is, its jti is not stored as revoked,
-// and the client still holds any administrative permissions the token carries. `auth_time`, not
-// `sid`, is the "this is a user token" discriminator. sid is conditional: password-grant and
-// offline tokens have none, so keying on it would let exactly those tokens past every check below.
+// its client's client credentials flow is on, and the client still holds any administrative
+// permissions the token carries. `auth_time`, not `sid`, is the "this is a user token"
+// discriminator. sid is conditional: password-grant and offline tokens have none, so keying on it
+// would let exactly those tokens past every check below.
 //
 // A user's token is checked for four things, and which apply depends on the token:
 //
@@ -259,6 +279,10 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	verdict, err = grantAccessToken(ctx, database, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
+	}
+	verdict = flowAccessToken(token, settings, verdict)
+	if !verdict.Live() {
+		return verdict, nil
 	}
 	return administrativeAccessToken(ctx, database, token, verdict)
 }
@@ -424,6 +448,34 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 		verdict.Refusal = AccessTokenRevoked
 	}
 	return verdict, nil
+}
+
+// flowAccessToken checks whether the flow that issued the token is still on for its client (#968
+// decisions 1 to 4 and 6). It runs after the token, client, user, session, generation and grant/jti
+// checks and before the administrative check, at no extra database read: a token refused for an
+// earlier reason keeps that refusal and is not revocable, whereas a token refused here pays no
+// administrative permission read and remains revocable at /auth/revoke. The admin console's own
+// client has no exemption.
+//
+// A token without auth_time (verdict.User == nil) is a client's own token from the client
+// credentials flow, live only while its client is confidential and ClientCredentialsEnabled is
+// true. A user's token without grant_id is from the implicit flow, live only while the client's
+// resolved implicit setting (client override or global setting) is on.
+func flowAccessToken(token oauth.JWTToken, settings *record.Settings, verdict Verdict) Verdict {
+	if verdict.User == nil {
+		if verdict.Client.IsPublic || !verdict.Client.ClientCredentialsEnabled {
+			verdict.Refusal = FlowDisabled
+			verdict.Flow = FlowClientCredentials
+		}
+		return verdict
+	}
+	if _, hasGrant := token.Claims["grant_id"]; !hasGrant {
+		if !verdict.Client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled) {
+			verdict.Refusal = FlowDisabled
+			verdict.Flow = FlowImplicit
+		}
+	}
+	return verdict
 }
 
 // administrativeAccessToken is AccessToken's last check, of administrative authority (#944

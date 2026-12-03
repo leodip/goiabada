@@ -37,8 +37,15 @@ const (
 	testJTI = "at-of-the-test"
 )
 
-// enabledClient is the client every token names: it exists and is enabled.
-var enabledClient = &record.Client{ID: 7, ClientIdentifier: clientIdentifier, Enabled: true}
+// enabledClient is the client every token names: it exists, is enabled, and allows the grantless
+// flows (client credentials and implicit) these tests present tokens for.
+var enabledClient = &record.Client{
+	ID:                       7,
+	ClientIdentifier:         clientIdentifier,
+	Enabled:                  true,
+	ClientCredentialsEnabled: true,
+	ImplicitGrantEnabled:     boolPtr(true),
+}
 
 // accessToken is an access token as issuance mints it since #676: the at+jwt header, the configured
 // issuer, the client it was issued to and its jti, with claims on top, which may replace any of the
@@ -721,7 +728,7 @@ func TestAccessToken_AClientCreatedAfterTheToken(t *testing.T) {
 	created := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC).Add(400 * time.Millisecond)
 	createdSecond := float64(created.Unix())
 	recreated := &record.Client{ID: 8, ClientIdentifier: clientIdentifier, Enabled: true,
-		CreatedAt: sql.NullTime{Time: created, Valid: true}}
+		ClientCredentialsEnabled: true, CreatedAt: sql.NullTime{Time: created, Valid: true}}
 
 	type deletionRead int
 	const (
@@ -790,7 +797,7 @@ func TestAccessToken_AClientCreatedAfterTheToken(t *testing.T) {
 func TestAccessToken_DeletedClientFault(t *testing.T) {
 	created := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC)
 	recreated := &record.Client{ID: 8, ClientIdentifier: clientIdentifier, Enabled: true,
-		CreatedAt: sql.NullTime{Time: created, Valid: true}}
+		ClientCredentialsEnabled: true, CreatedAt: sql.NullTime{Time: created, Valid: true}}
 	database := datamocks.NewDatabase(t)
 	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).Return(recreated, nil).Once()
 	database.On("GetDeletedClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
@@ -818,7 +825,7 @@ func TestAccessToken_ClientRow(t *testing.T) {
 	// The client holding the identifier now: row 8, created long before every token here, so the
 	// creation-time rule never refuses a token of this test that the row binding does not.
 	holder := &record.Client{ID: 8, ClientIdentifier: clientIdentifier, Enabled: true,
-		CreatedAt: sql.NullTime{Time: created, Valid: true}}
+		ClientCredentialsEnabled: true, CreatedAt: sql.NullTime{Time: created, Valid: true}}
 
 	tests := []struct {
 		label       string

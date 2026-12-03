@@ -411,7 +411,7 @@ func TestHandleRevokePost_ForeignTokenAuditKeepsIndependentOwners(t *testing.T) 
 	e := newRevokeEndpoint(t)
 	caller := &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true, IsPublic: true}
 	for i := range 2 {
-		owner := &record.Client{ID: int64(2001 + i), ClientIdentifier: fmt.Sprintf("owner-%d", i), Enabled: true}
+		owner := &record.Client{ID: int64(2001 + i), ClientIdentifier: fmt.Sprintf("owner-%d", i), Enabled: true, ClientCredentialsEnabled: true}
 		token := grantlessAccessToken(owner.ClientIdentifier, false, time.Now().Add(time.Hour))
 		token.Claims["jti"] = fmt.Sprintf("owner-token-%d", i)
 		e.callerFound(caller)
@@ -431,7 +431,7 @@ func TestHandleRevokePost_ForeignTokenAuditKeepsIndependentOwners(t *testing.T) 
 func TestHandleRevokePost_ConcurrentForeignTokenAuditIsBounded(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true, IsPublic: true}
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true}
+	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true, ClientCredentialsEnabled: true}
 	token := grantlessAccessToken(revokeOwnerName, false, time.Now().Add(time.Hour))
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", mock.Anything).Return().Once()
 
@@ -619,6 +619,7 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 		}},
 		{"an access token's jti cannot be stored", func(e *revokeEndpoint) {
 			caller := confidentialCaller(t)
+			caller.ClientCredentialsEnabled = true
 			e.callerFound(caller)
 			e.parses(grantlessAccessToken(revokeCallerName, false, time.Now().Add(time.Hour)))
 			e.grantlessAccessTokenLive(caller, false)
@@ -862,6 +863,9 @@ func TestHandleRevokePost_RevokesAnAccessTokenWithoutAGrant(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newRevokeEndpoint(t)
 			caller := confidentialCaller(t)
+			caller.ClientCredentialsEnabled = true
+			implicitOn := true
+			caller.ImplicitGrantEnabled = &implicitOn
 			e.callerFound(caller)
 			e.parses(grantlessAccessToken(revokeCallerName, tc.user, expiresAt))
 			e.grantlessAccessTokenLive(caller, tc.user)
@@ -885,6 +889,7 @@ func TestHandleRevokePost_AnAccessTokenRevokedMeanwhileIsAnsweredOK(t *testing.T
 	expiresAt := time.Now().Add(time.Hour).Truncate(time.Second).UTC()
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
+	caller.ClientCredentialsEnabled = true
 	e.callerFound(caller)
 	e.parses(grantlessAccessToken(revokeCallerName, false, expiresAt))
 	e.grantlessAccessTokenLive(caller, false)
@@ -900,7 +905,7 @@ func TestHandleRevokePost_AnAccessTokenRevokedMeanwhileIsAnsweredOK(t *testing.T
 // Another client's live access token without a grant is refused as another client's grant token is
 // (decision 8): 400 invalid_grant, token_revocation_refused, and no jti stored.
 func TestHandleRevokePost_RefusesAnotherClientsAccessTokenWithoutAGrant(t *testing.T) {
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true}
+	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true, ClientCredentialsEnabled: true}
 	e := newRevokeEndpoint(t)
 	e.callerFound(confidentialCaller(t))
 	e.parses(grantlessAccessToken(revokeOwnerName, false, time.Now().Add(time.Hour)))
