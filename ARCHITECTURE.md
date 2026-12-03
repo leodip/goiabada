@@ -126,6 +126,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/phonecountries` | kernel | — |
 | `core/pkgload` | kernel | — |
 | `core/requestid` | kernel | — |
+| `core/rfc3986` | kernel | — |
 | `core/routing` | kernel | — |
 | `core/securerandom` | kernel | — |
 | `core/sessionstore` | kernel | — |
@@ -229,6 +230,11 @@ Notes on rows that are not self-evident:
   auth server's redirect-URI matching, intakes and admin-console URL start check and for the setup
   wizard's URL checks, so they cannot disagree on which URLs are loopback. `core/guard`'s
   `imports_only_lint_test.go` holds it to the standard library (#590, #712).
+- `core/rfc3986` is kernel for `core/adminpassword`'s reason: it holds the strict, position-aware
+  RFC 3986 section 4.3 `absolute-URI` grammar check (`IsAbsoluteURI`), once for the auth server's
+  redirect-URI and back-channel logout checks and for the shared base-URL and issuer rules the two
+  servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `core/guard`'s
+  `imports_only_lint_test.go` holds it to the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

@@ -1,4 +1,4 @@
-package urlmatch
+package rfc3986
 
 import (
 	"testing"
@@ -6,10 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestIsRFC3986AbsoluteURI owns the strict, position-aware RFC 3986 section 4.3 absolute-URI
-// grammar check (#712). Every intake and marker calls this predicate rather than reimplementing
-// the grammar.
-func TestIsRFC3986AbsoluteURI(t *testing.T) {
+// TestIsAbsoluteURI owns the strict, position-aware RFC 3986 section 4.3 absolute-URI grammar
+// check (#712, #713). The table moved here from authserver/internal/urlmatch with the check,
+// keeping every expectation, including percent-encoded reg-name hosts and IPvFuture literals.
+func TestIsAbsoluteURI(t *testing.T) {
 	tests := []struct {
 		name string
 		uri  string
@@ -32,9 +32,11 @@ func TestIsRFC3986AbsoluteURI(t *testing.T) {
 		{"URI with userinfo is valid RFC 3986", "https://user:pw@app.example/cb", true},
 		{"URI with empty userinfo is valid RFC 3986", "https://@app.example/cb", true},
 		{"URI with userinfo carrying sub-delims and pct-encoded", "https://u!$&'()*+,;=%20:p@app.example/cb", true},
+		{"IPvFuture literal without path", "https://[v1.x]", true},
 		{"IPvFuture literal", "https://[v1.x]/cb", true},
 		{"IPvFuture uppercase V and multi-hex version", "https://[V1A.a:b!$&'()*+,;=-._~]/cb", true},
 		{"IPvFuture with port", "https://[v1.x]:8443/cb", true},
+		{"percent-encoded reg-name host", "https://%61uth.example", true},
 
 		// Accepted: hier-part forms (path-abempty, path-absolute, path-rootless, path-empty).
 		{"path-abempty empty", "https://app.example", true},
@@ -68,7 +70,7 @@ func TestIsRFC3986AbsoluteURI(t *testing.T) {
 		{"IPv6 embedded IPv4 dec-octet boundaries high", "http://[::ffff:100.199.200.249]/cb", true},
 		{"IPv6 embedded IPv4 dec-octet boundaries top", "http://[::ffff:250.255.0.1]/cb", true},
 
-		// Refused: issue and agreement probes.
+		// Refused: issue and specification probes.
 		{"open bracket in path-rootless", "com.example.app:[", false},
 		{"non-ASCII in path-rootless", "com.example.app:你好", false},
 		{"brackets in path", "https://app.example/cb[bad]", false},
@@ -162,7 +164,7 @@ func TestIsRFC3986AbsoluteURI(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, IsRFC3986AbsoluteURI(tc.uri))
+			assert.Equal(t, tc.want, IsAbsoluteURI(tc.uri))
 		})
 	}
 }

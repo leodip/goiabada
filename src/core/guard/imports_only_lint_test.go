@@ -70,3 +70,14 @@ func TestPasswordBlocklist_ImportsNothingButTheStandardLibrary(t *testing.T) {
 			"message, or anything else that needs a dependency, belongs with the caller that "+
 			"renders it (#550).")
 }
+
+// TestRFC3986_ImportsNothingButTheStandardLibrary holds core/rfc3986 to being a leaf, for
+// core/adminpassword's reason: the setup wizard reaches the RFC 3986 grammar check through the
+// base-URL rule, and links whatever this package imports (#713).
+func TestRFC3986_ImportsNothingButTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/rfc3986", map[string]string{},
+		"The setup wizard links whatever this package imports, through the base-URL rule. "+
+			"The RFC 3986 absolute-URI grammar check is a pure scan over strings and needs "+
+			"nothing more; a refusal message, or anything else that needs a dependency, belongs "+
+			"with the caller that renders it (#713).")
+}

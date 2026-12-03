@@ -235,6 +235,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   verbatim or mints `<hostname>/<10 base62>-<counter>`, exactly as chi's middleware did, and writes
   no response header; `FromContext` is how the log handler, the audit log, the error pages and the
   500's `error_description` read it, and `NewContext` how a test plants one (#462)
+- `rfc3986/` - The general RFC 3986 section 4.3 `absolute-URI` grammar check, `IsAbsoluteURI`:
+  reads the raw string directly without parsing and re-rendering, checking scheme, authority
+  (userinfo, IPv6address, IPvFuture, IPv4address, reg-name, port), hier-part and query, and
+  refusing fragments, malformed percent-escapes, IPv6 zone identifiers and characters outside each
+  component's production. Moved from `authserver/internal/urlmatch` so redirect-URI and
+  back-channel logout checks share one grammar with the base-URL and issuer rules across the
+  servers and the setup wizard (#712, #713). A standard-library leaf, for `adminpassword/`'s
+  reason, held there by `AssertImportsOnly` from `core/guard`'s `imports_only_lint_test.go`
 - `routing/` - The router both servers register their routes on, built on `net/http.ServeMux`:
   `Use`, `With`, `Route`, the method verbs, `NotFound` and `Walk`, as chi's route tables used them.
   It decides once what every route follows: a group's middleware meets an unmatched path under it
@@ -495,11 +503,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake
-  and delivery checks (#784), the general RFC 3986 `absolute-URI` grammar check
-  (`IsRFC3986AbsoluteURI`), the redirect-URI rule check (`CheckRedirectURIRules`), and the
-  authorization response's reserved query parameter names (`AuthorizationResponseParamNames`), shared
-  with the response builder (#712); `oidc` also holds the grant type list every grant-type reader
-  consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
+  and delivery checks (#784), the redirect-URI rule check (`CheckRedirectURIRules`, which calls
+  `core/rfc3986`), and the authorization response's reserved query parameter names
+  (`AuthorizationResponseParamNames`), shared with the response builder (#712, #713); `oidc` also
+  holds the grant type list every grant-type reader consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, etc.), one struct

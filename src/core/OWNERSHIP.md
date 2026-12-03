@@ -875,6 +875,7 @@ command itself and fails on a tree it changed.
 | `core/requestid` | `Header` | own-package | — |
 | `core/requestid` | `Middleware` | both-apps | — |
 | `core/requestid` | `NewContext` | own-package | — |
+| `core/rfc3986` | `IsAbsoluteURI` | contract | The general RFC 3986 section 4.3 `absolute-URI` grammar check, shared by the auth server's redirect-URI and back-channel logout checks and the base-URL and issuer rules across both servers and the setup wizard (#713 decision 3). Only the auth server calls it in production until the shared base-URL rule lands in `core`. |
 | `core/routing` | `New` | both-apps | — |
 | `core/routing` | `RouteName` | kernel | — |
 | `core/routing` | `Router` | kernel | — |

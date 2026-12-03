@@ -117,7 +117,7 @@ func TestIsAbsoluteRedirectURI(t *testing.T) {
 
 		// Documented limits rather than assertions of correctness: this is a form check, not
 		// a grammar validator. Both violate RFC 3986 and both are reported as absolute URIs
-		// here so stored rows keep working; IsRFC3986AbsoluteURI is what refuses them (#712).
+		// here so stored rows keep working; rfc3986.IsAbsoluteURI is what refuses them (#712, #713).
 		{"x:[", true},
 		{"x:你好", true},
 	}
