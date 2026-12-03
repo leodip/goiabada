@@ -575,11 +575,13 @@ func TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone(t *testing.T
 
 	gotRaw, err := h.DB.GetSettingsByID(ctx, nil, rawRow.ID)
 	require.NoError(t, err)
+	require.NotNil(t, gotRaw, "raw-seeded settings row missing after rotation")
 	assert.Truef(t, bytes.Equal(rawSeed, gotRaw.AESEncryptionKeyLegacy),
 		"raw-seeded settings.aes_encryption_key changed: got %x, want %x", gotRaw.AESEncryptionKeyLegacy, rawSeed)
 
 	gotSealed, err := h.DB.GetSettingsByID(ctx, nil, sealedRow.ID)
 	require.NoError(t, err)
+	require.NotNil(t, gotSealed, "sealed-seeded settings row missing after rotation")
 	assert.Truef(t, bytes.Equal(sealedSeed, gotSealed.AESEncryptionKeyLegacy),
 		"sealed-seeded settings.aes_encryption_key changed: got %x, want %x", gotSealed.AESEncryptionKeyLegacy, sealedSeed)
 

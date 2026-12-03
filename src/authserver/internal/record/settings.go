@@ -48,10 +48,11 @@ type Settings struct {
 	// all encryption and decryption use the environment key.
 	//
 	// The field and the column stay because aes_encryption_key is NOT NULL with
-	// no default on all four engines. It is tagged dont-update so UpdateSettings
-	// never writes it (and a driver reading an empty value back as nil cannot
-	// turn a settings update into a NULL write). Only an insert writes this
-	// column, and ReencryptStoredSecrets leaves it alone (held by
+	// no default on all four engines. UpdateSettings omits the column from its
+	// SQL (so a driver reading an empty value back as nil cannot turn a settings
+	// update into a NULL write), and the dont-update tag records this contract
+	// for the mapping test. Only an insert writes this column, and
+	// ReencryptStoredSecrets leaves it alone (held by
 	// TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone).
 	AESEncryptionKeyLegacy []byte `db:"aes_encryption_key" fieldtag:"dont-update"`
 	SMTPHost               string `db:"smtp_host"`
