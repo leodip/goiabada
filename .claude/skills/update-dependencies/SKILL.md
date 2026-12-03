@@ -1,11 +1,11 @@
 ---
-name: leo-update-all
+name: update-dependencies
 description: Update everything src/authserver/version-manager.sh manages to its newest settled release, regenerate every committed generated file, and verify the result in a throwaway dev stack built from the new pins. That covers the toolchain and vendored pins in versions.yaml, the Go modules of all four modules, the npm packages of both e2e projects, every npm package of the docs site to its latest release (majors included), Playwright's browsers and the data generators' upstream sources.
 disable-model-invocation: true
 argument-hint: "[--dry-run] [--now]"
 ---
 
-# Update all
+# Update dependencies
 
 Arguments: `$ARGUMENTS`
 - `--dry-run`: run the check, show what would change, then stop. No file is touched.
@@ -15,18 +15,18 @@ Scope: every pin and dependency `version-manager.sh` manages, and every generato
 
 Where things run:
 - **Host**: `check`, `update` and `deps`, the script's own workflow. They edit files and fetch releases, and `deps` installs Playwright's browsers for the host, where the e2e suites run from. The npm projects' checks also run on the host (step 9).
-- **A throwaway stack, `goiabada-update-all`**, built from the bumped dev container Dockerfile: every generator, the quick Go test tiers and govulncheck, so they run with exactly the new pins, as `CLAUDE.md` asks. The human stack (`goiabada`) is never touched.
-- **CI**: the long tiers. CI runs every check on a push to `main` and on a pull request that is ready for review, so step 9 runs only the quick ones, and step 13 watches CI for the rest.
+- **A throwaway stack, `goiabada-update-dependencies`**, built from the bumped dev container Dockerfile: every generator, the quick Go test tiers and govulncheck, so they run with exactly the new pins, as `CLAUDE.md` asks. The human stack (`goiabada`) is never touched.
+- **CI**: the long tiers. CI runs every check on a push to `main`, and all but the release images' build validation on a pull request that is ready for review, so step 9 runs only the quick ones, and step 13 watches CI for the rest: the Check run, and the Docs and Mirror runs the same push starts.
 
 Do every step yourself. The user answers only the questions below and says whether to commit. Shell variables do not persist between Bash calls, so spell out absolute paths: `$ROOT` below is the repository root, `$ENVF` a file in your scratchpad directory, and `$X` the exec prefix from step 6. Before each step that takes more than a minute, tell the user in one line what is running and roughly how long it takes.
 
 ## 1. Preflight (host)
 
-1. `ROOT=$(git rev-parse --show-toplevel)`. It must contain `src/authserver/version-manager.sh`. Outside a Goiabada checkout, use `~/code/goiabada`.
+1. `ROOT=$(git rev-parse --show-toplevel)`. It must contain `src/authserver/version-manager.sh`. Outside a Goiabada checkout, stop: the skill updates the checkout it runs in.
 2. `git status --porcelain` must be empty, so that the diff holds only the update. If it is not empty, stop and ask.
-3. On `main`, run `git fetch origin main`, then `git pull --ff-only`. On any other branch, leave it alone and say which branch the update lands on.
+3. On `main`, run `git fetch origin main`, then `git pull --ff-only`, and note the commit it leaves `HEAD` at, which step 12 compares. On any other branch, leave it alone and say which branch the update lands on.
 4. `yq --version` must name `mikefarah/yq`, because the script refuses any other yq. `go`, `node`, `npm`, `curl` and `docker` must be on `PATH`, and `docker compose version` must be 2.24 or later, which the worktree override's `!reset` needs.
-5. If `docker compose ls --all` lists `goiabada-update-all`, it is left over from an earlier run of this skill. Take it down first, as in step 11.
+5. If `docker compose ls --all` lists `goiabada-update-dependencies`, it is left over from an earlier run of this skill. Take it down first, as in step 11.
 
 ## 2. Check (host)
 
@@ -62,6 +62,8 @@ With nothing reported, continue anyway: the Go modules and the npm packages' tra
 
 ## 3. Apply the pins (host)
 
+With no routine pin to move, go to step 4.
+
 Edit `versions.yaml` with the Edit tool. Change only the version line of each routine bump. Leave the comments alone, and leave every `*-sha256` line alone, because `update` writes those.
 
 ```bash
@@ -80,13 +82,21 @@ The summary must show no `Failed updates`. Check that `git diff --stat` touched 
 
 For each bumped key, `git grep -nF '<old version>' -- ':!*go.sum' ':!*package-lock.json'` finds anything else that still states the old pin. Fix a hit that states the current pin, such as a doc saying "requires Go X". Leave test fixtures and historical statements alone, a comment citing the version whose documentation it quotes among them. After a mockery bump the mocks' headers still name the old version: step 8 rewrites them.
 
+A Go, Node.js or Mailpit bump also changes an image tag CI pulls (`.github/mirror/images`), and Docker Hub can publish an image after the release it carries. Check that every tag exists:
+
+```bash
+"$ROOT/.github/mirror/mirror.sh" list | while read -r hub _; do docker manifest inspect "$hub" >/dev/null 2>&1 || echo "missing: $hub"; done
+```
+
+If a tag is missing, set that pin back, run `update` again and report the pin as held back: without its image, CI cannot go green.
+
 ## 4. Start the stack (background)
 
 The Dockerfile is final now, so build the stack while `deps` runs. Use `run_in_background`; a changed Dockerfile takes several minutes to build.
 
 ```bash
 sh "$ROOT/src/.devcontainer/generate-env.sh" &&
-BUILDX_BUILDER=default docker compose -p goiabada-update-all \
+BUILDX_BUILDER=default docker compose -p goiabada-update-dependencies \
   --project-directory "$ROOT/src/.devcontainer" \
   -f "$ROOT/src/.devcontainer/docker-compose.yml" \
   -f "$ROOT/src/.devcontainer/docker-compose.worktree.yml" \
@@ -118,14 +128,14 @@ Collect the upgrades for the report: `git diff -U0 -- 'src/**/go.mod'` per Go mo
 ## 6. Prepare the stack
 
 Wait for step 4's background task, then in one Bash call:
-1. Check that `docker inspect goiabada-update-all-devcontainer-1 --format '{{range .Mounts}}{{.Source}} {{end}}'` names `$ROOT`.
-2. Wait for the three databases with the `wait_for` probes in `src/.devcontainer/README.md` ("Wait for readiness"), with `NAME=goiabada-update-all`. A running database is not yet accepting logins, and step 8's `schemadump` reads all four engines.
+1. Check that `docker inspect goiabada-update-dependencies-devcontainer-1 --format '{{range .Mounts}}{{.Source}} {{end}}'` names `$ROOT`.
+2. Wait for the three databases with the `wait_for` probes in `src/.devcontainer/README.md` ("Wait for readiness"), with `NAME=goiabada-update-dependencies`. A running database is not yet accepting logins, and step 8's `schemadump` reads all four engines.
 3. Write the tests' environment. Compose never reads `containerEnv`, so take CI's: `yq -r '.env | to_entries | .[] | .key + "=" + .value' "$ROOT/.github/workflows/check.yml" > "$ENVF" && echo CGO_ENABLED=0 >> "$ENVF"`.
 
 Every command in the stack then runs as:
 
 ```bash
-docker exec -u vscode --env-file "$ENVF" -w /workspaces/goiabada/<dir> goiabada-update-all-devcontainer-1 <command>
+docker exec -u vscode --env-file "$ENVF" -w /workspaces/goiabada/<dir> goiabada-update-dependencies-devcontainer-1 <command>
 ```
 
 Below, this prefix is `$X <dir>`. `-u vscode` (uid 1000) makes anything the command writes into the checkout belong to the host user. As root it would leave files the host cannot edit. In this stack Mailpit and all four databases resolve, so no test failure here is environmental.
@@ -165,15 +175,16 @@ Run the quick checks, each a few minutes at most. Give each call a 10-minute tim
 2. `$X src/authserver ./run-tests.sh --type modules --no-build`, then `--type setup --no-build`.
 3. `$X src sh -c 'for m in core authserver adminconsole cmd/goiabada-setup; do echo "== $m"; (cd $m && govulncheck ./...) || exit 1; done'`.
 4. Each e2e project whose `package.json` or lock file changed, on the host, because the dev container installs Node's binary alone, without npm. `npm ci` first in each, so the check runs on exactly what the committed lock file installs: `cd "$ROOT/e2e/playwright" && npm ci && npm run typecheck`, and `cd "$ROOT/e2e/testapp" && npm ci && npm test && npm run build`. Never run the e2e suites; they run against the maintainer's VPS.
-5. When the site crossed a major or a 0.x minor: `cd "$ROOT/site" && npm ci && npm test && npm run build` on the host. Step 5's hold-back decision has to be made before anything is pushed. If a site major fails and you cannot fix it with a contained change (config, imports, a renamed option the upgrade guide names), hold that package back to its newest release in its current major (in its current minor for a 0.x package), and rerun this check.
+5. When `site/package.json` or its lock file changed: `cd "$ROOT/site" && npm ci && npm test && npm run build` on the host, about a minute. On `main` the Docs workflow publishes the site from the pushed commit, so a build the update broke has to be caught here, and step 5's hold-back decision has to be made before anything is pushed. If a site major fails and you cannot fix it with a contained change (config, imports, a renamed option the upgrade guide names), hold that package back to its newest release in its current major (in its current minor for a 0.x package), and rerun this check.
 
 Left to CI (step 13), each several minutes or more:
 - the data tier on all four engines, and the integration tier on all four;
 - the race-detector runs of the module tiers;
 - the docs job's image, nginx and browser checks;
-- the release images' build validation.
+- the test app's image build;
+- the release images' build validation, which runs on a push to `main` alone.
 
-CI's four database jobs skip while a pull request is a draft, so an update relies on them only on `main` or on a pull request that is ready for review.
+CI's database and race-detector jobs skip while a pull request is a draft, so an update relies on them only on `main` or on a pull request that is ready for review.
 
 Failures:
 - **A new golangci-lint finding**: fix the code, or suppress a false positive inline with its reason, as `.golangci.yml` asks.
@@ -190,7 +201,7 @@ Attempt them one at a time, after the routine update is green. For a pin, change
 ## 11. Tear down
 
 ```bash
-docker compose -p goiabada-update-all \
+docker compose -p goiabada-update-dependencies \
   --project-directory "$ROOT/src/.devcontainer" \
   -f "$ROOT/src/.devcontainer/docker-compose.yml" \
   -f "$ROOT/src/.devcontainer/docker-compose.worktree.yml" \
@@ -207,10 +218,18 @@ Report in this order:
 - **npm**: per project, the direct upgrades by name and a count of the transitive ones. For the site, mark the majors and 0.x minors, the changes they needed, and each package held back with its reason.
 - **Data sources**: the moved pins, what changed in each table, and the password list review.
 - **Regenerated**: CSS, mocks, `OWNERSHIP.md`, schema goldens and data tables, whichever changed.
-- **Verification**: each local check and its result, including govulncheck's and the npm checks'. Name what was left to CI. Also print the e2e suites' command, `e2e/run.sh --source`, for the user to run from a clean checkout of `main` once the update is there.
+- **Verification**: each local check and its result, including govulncheck's and the npm checks'. Name what was left to CI. Also print the e2e suites' command, `e2e/run.sh --source`. It needs the maintainer's VPS, so it is a maintainer's to run, from a clean checkout of `main` once the update is there.
 - **Dev container**: if a pin it installs moved (go, tailwind, node, golangci-lint, mockery, staticcheck, unparam, govulncheck), the human dev container needs a rebuild before the next local work there.
 
-Then ask with AskUserQuestion. The options are: commit and push to `main`, which is how earlier updates landed (`8a050570d`, `df94e5786`) and where CI runs every check; commit on a new branch; commit, push and open a pull request that is ready for review, never a draft; or leave it uncommitted. Add a question that accepts or drops any data source move or major the run made. For a branch or a pull request on `main`, first create `deps/update-<YYYY-MM-DD>`.
+Then ask with AskUserQuestion. The options are:
+- Commit and push to `main`, which is how earlier updates landed (`8a050570d`, `df94e5786`) and where CI runs every check. Offer it only to someone who can push there: `gh repo view --json viewerPermission --jq .viewerPermission` answers `ADMIN`, `MAINTAIN` or `WRITE`.
+- Commit on a new branch.
+- Commit, push and open a pull request that is ready for review, never a draft. Someone who cannot push to this repository pushes the branch to their fork.
+- Leave it uncommitted.
+
+Add a question that accepts or drops any data source move or major the run made. For a branch or a pull request on `main`, first create `deps/update-<YYYY-MM-DD>`.
+
+Before a push to `main`, run `git fetch origin main` again. If `origin/main` is no longer the commit step 1 noted, every check ran on an older tree. Say so, discard the run's changes with `git restore .` (the tree was clean when the run started, so they are all the run's, and `git status --porcelain` must be empty afterwards), and start again from step 1.
 
 Write the commits in the repository's style (`git show 8a050570d` and `git show df94e5786` are examples):
 - The routine pins and the Go and npm upgrades go in one commit. The subject is one plain sentence naming what moved, such as "Update Tailwind CSS, Grype, and the Go and npm dependencies". The body has a `versions.yaml:` paragraph and a `./version-manager.sh deps:` paragraph, naming what was held back.
@@ -221,8 +240,15 @@ A PR's title is the first commit's subject. Its body is the report, ending with 
 
 ## 13. Watch CI
 
-After a push, find the `check.yml` run for the pushed commit: `gh run list --workflow check.yml --commit <sha> --json databaseId,status`, with the full 40-character SHA, since a short one matches nothing. It can take a few seconds to appear. Watch it with `run_in_background` and `gh run watch <id> --exit-status`; a run takes roughly 10 minutes. Tell the user what is pending, then report the result per job.
+After a push, list every run the pushed commit started: `gh run list --commit <sha> --json databaseId,workflowName,status`, with the full 40-character SHA, since a short one matches nothing. They can take a few seconds to appear. An update starts up to three workflows, and the update is not done until each one listed is green:
+- **Check**, on every push: roughly 10 minutes.
+- **Docs**, on a push to `main` that touched `site/` or `src/authserver/web/openapi.yaml`, which a site package and a Node bump (`site/Dockerfile`) both do: under 2 minutes. It builds the docs image and pushes `docs-latest`.
+- **Mirror**, when a pin or a Dockerfile it reads moved: under a minute.
 
-When the update moved a pin CI's image mirror follows (`tools.go`, `tools.node` or `tools.mailpit`, the tags in `.github/mirror/images`), the run fails within seconds in its Versions job, "The mirror holds every tag", and skips every other job: the Mirror workflow copies the new tag on the same push and finishes after Versions has looked. That is not a failure of the update. Tell the user so before they see the red run, watch the Mirror run for the same commit (`gh run list --workflow mirror.yml --commit <sha>`) until it succeeds, then `gh run rerun <id>` the Check run and watch that. If the Mirror run fails, read its log: its Public job names a package that is not public yet, which is the maintainer's to change.
+Watch each with `run_in_background` and `gh run watch <id> --exit-status`. Tell the user what is pending, then report the result per workflow, and per job for Check.
 
-Treat any other failed job like a step 9 failure: read `gh run view <id> --log-failed`, then fix the cause, commit and push the fix the same way the update went, and watch the new run. A job that failed for a reason outside the update, such as a runner or network error, gets one `gh run rerun <id> --failed`. If it fails again, report it.
+The Docs run pulls its base image from Docker Hub, not from the mirror, so the mirror's timing below does not fail it. While it is red, the published `docs-latest` is still the previous image: say so. It runs only on `main`, so an update on a branch or a pull request starts it when it is merged: report that it is still to come.
+
+When the update moved a pin CI's image mirror follows (`tools.go`, `tools.node` or `tools.mailpit`, the tags in `.github/mirror/images`), the Check run fails within seconds in its Versions job, "The mirror holds every tag", and skips every other job: the Mirror workflow copies the new tag on the same push and finishes after Versions has looked. That is not a failure of the update. Tell the user so before they see the red run, watch the Mirror run for the same commit (`gh run list --workflow mirror.yml --commit <sha>`) until it succeeds, then `gh run rerun <id>` the Check run and watch that. If the Mirror run fails, read its log: its Public job names a package that is not public yet, which is the maintainer's to change. A pull request from a fork starts no Mirror run in this repository, so its Versions job stays red until a maintainer has the tag copied: say that in the pull request instead of rerunning.
+
+Treat any other failed job, in any of the three workflows, like a step 9 failure: read `gh run view <id> --log-failed`, then fix the cause, commit and push the fix the same way the update went, and watch the new runs. A job that failed for a reason outside the update, such as a runner or network error, gets one `gh run rerun <id> --failed`. If it fails again, report it.
