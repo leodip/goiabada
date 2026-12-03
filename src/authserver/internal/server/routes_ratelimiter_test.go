@@ -323,12 +323,19 @@ func routesTestAccessToken(claims jwt.MapClaims) oauth.JWTToken {
 	return oauth.JWTToken{Header: map[string]interface{}{"alg": "RS256", "typ": "at+jwt"}, Claims: all}
 }
 
-// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled,
-// routesTestAccessJTI not revoked, which it reads of a token without grant_id (#676), and
-// authserver:manage-account held by the test user (#969).
+// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled with its
+// grant-less flows on, routesTestAccessJTI not revoked, which it reads of a token without
+// grant_id (#676, #968), and authserver:manage-account held by the test user (#969).
 func armRoutesTestAPIClient(database *datamocks.Database) {
+	implicitOn := true
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true}, nil).Maybe()
+		Return(&record.Client{
+			ID:                       3,
+			ClientIdentifier:         routesTestAPIClientID,
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+			ImplicitGrantEnabled:     &implicitOn,
+		}, nil).Maybe()
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
 	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).
 		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier}, nil).Maybe()

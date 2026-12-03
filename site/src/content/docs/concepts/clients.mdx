@@ -76,7 +76,7 @@ A public client has no secret, so three rules make up for it:
 - **It can't use the client credentials flow,** since that flow is nothing but the client's own secret.
 - **A user's earlier approval doesn't skip the consent screen,** unless you turn on [**Remember consent**](#consent-required) for it.
 
-Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. Switching the other way revokes nothing.
+Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse the access tokens the client already got for itself through the client credentials flow, along with those of the revoked grants: see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued). Switching the other way revokes nothing.
 
 ## Flows
 
@@ -85,6 +85,8 @@ The **OAuth2 flows** tab turns each flow on or off for the client.
 - **Authorization code with PKCE** signs users in. Your app sends the browser to `/auth/authorize`, the user signs in, and the auth server sends back an authorization code, which your app exchanges at `/auth/token` for tokens. See [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/) and [Add sign-in to a SPA or mobile app](/guides/add-sign-in-to-a-spa-or-mobile-app/).
 - **Client credentials** lets a confidential client get an access token for itself, with no user involved. See [Protect an API](/guides/protect-an-api/#let-a-service-call-your-api).
 - **Implicit flow** and **Resource Owner Password Credentials (ROPC)** are legacy flows, deprecated in OAuth 2.1. Each one is on for a client or off, or inherits the global setting under **Admin**, **General**, which is off in a new install. Leave them off unless an old app needs one. See [Implicit](/legacy-flows/implicit/) and [ROPC](/legacy-flows/ropc/).
+
+Turning a flow off stops new tokens through it and refuses any refresh tokens it issued while it stays off. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse access tokens already issued by that flow while it stays off, whether turned off on the client or through the global setting a client follows for a legacy flow. Turning the flow back on before a token expires lets it work again, if nothing else has ended it. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 The same tab sets **PKCE** for a confidential client: **Required**, **Optional (not recommended)**, or inherit **Require PKCE** under **Admin**, **General**, which is on in a new install. New clients inherit it.
 

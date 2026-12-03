@@ -1707,7 +1707,13 @@ func TestRequireValidSession_ReadsTheUserUnderTheRequestsContext(t *testing.T) {
 	theRequestsContext := mock.MatchedBy(func(ctx context.Context) bool {
 		return requestid.FromContext(ctx) == requestID
 	})
-	enabledClient := &record.Client{ID: 7, ClientIdentifier: guardClientIdentifier, Enabled: true}
+	enabledClient := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         guardClientIdentifier,
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		ImplicitGrantEnabled:     &guardImplicitEnabled,
+	}
 
 	t.Run("a user token reads the subject under the request's own context", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)

@@ -246,8 +246,16 @@ const guardIssuer = "https://issuer.example"
 // browser-sessions, at the generation the token, carrying none, names. Registered ahead of
 // answerEveryOtherCallWithNothing, whose nothing would refuse it.
 func armGuardBearerToken(database *datamocks.Database) {
+	implicitOn := true
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true, AdministrativeScopesAllowed: true}, nil).Maybe()
+		Return(&record.Client{
+			ID:                          3,
+			ClientIdentifier:            routesTestAPIClientID,
+			Enabled:                     true,
+			ClientCredentialsEnabled:    true,
+			ImplicitGrantEnabled:        &implicitOn,
+			AdministrativeScopesAllowed: true,
+		}, nil).Maybe()
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).
 		Return(&record.User{ID: 7, Subject: routesTestSubject, Enabled: true}, nil).Maybe()
 	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(7)).

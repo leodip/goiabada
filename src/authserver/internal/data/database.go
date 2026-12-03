@@ -1043,9 +1043,11 @@ type Database interface {
 	RecordRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string, reason string) (bool, error)
 	// IsRefreshTokenFamilyRevoked reports whether a rotation family has a revocation record.
 	IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
-	// IsRefreshTokenFamilyLive reports whether a rotation family stands for a live grant: it has no
-	// revocation record and still has a member that is not revoked (#676 decision 1).
-	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
+	// GetRefreshTokenFamilyLiveness reports whether a rotation family stands for a live grant
+	// (it has no revocation record and still has a member that is not revoked) and, when live,
+	// whether the grant was issued by the password flow (whose members carry no code_id) rather
+	// than the authorization code flow (#676 decision 1, #968 decision 1).
+	GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)
 	// DeleteOrphanedRefreshTokenFamilyRevocations removes the records of families that have no
 	// refresh token left, which is when a record has nothing left to refuse.
 	DeleteOrphanedRefreshTokenFamilyRevocations(ctx context.Context, tx *sql.Tx) error

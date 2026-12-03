@@ -16,6 +16,9 @@ relative to `src/authserver/internal/handlers/`; service filenames are relative 
 Primary flow for web/mobile apps. User authenticates via browser, receives code, exchanges for
 tokens.
 - Endpoint: `GET /auth/authorize` → `POST /auth/token` (grant_type=authorization_code)
+- Requires: `Client.AuthorizationCodeEnabled = true`; existing access tokens issued through this
+  flow (initial or refreshed, session-bound or offline) are also refused by `liveness.AccessToken`
+  while the flow is off (#968)
 - PKCE: always required for a public client; otherwise configurable globally
   (`Settings.PKCERequired`) or per-client (`Client.PKCERequired`)
 - Supports `response_type=code` with optional `code_challenge` + `code_challenge_method`
@@ -36,7 +39,9 @@ tokens.
 ### Client Credentials
 Server-to-server auth. No user context, client authenticates directly for access token.
 - Endpoint: `POST /auth/token` (grant_type=client_credentials)
-- Requires: `Client.ClientCredentialsEnabled = true`
+- Requires: `Client.ClientCredentialsEnabled = true` and a confidential client; existing access
+  tokens issued through this flow are also refused by `liveness.AccessToken` while the flow is off
+  or the client is public (#968)
 - Auth methods: `client_secret_basic` (Authorization header) or `client_secret_post` (form body)
 - Implementation: `handler_token_client_credentials.go`,
   `protocolvalidation/token_grant_client_credentials.go`, `issuance/grant_client_credentials.go`
@@ -230,9 +235,10 @@ One check decides whether an access token is one under RFC 9068 and still stands
   session decides, its generation included, and the token's own generation claim is ignored; without
   `sid`, the token's claim decides, an absent one reading as 0. Every token past its header needs the
   settings, for the issuer
-- Next, a token carrying `grant_id` is live only while its grant is: `IsRefreshTokenFamilyLive`
-  answers whether the family has no revocation record and still has a member that is not revoked,
-  in one indexed read. Every revocation that ends a grant writes the record in its transaction, for
+- Next, a token carrying `grant_id` is live only while its grant is: `GetRefreshTokenFamilyLiveness`
+  answers whether the family has no revocation record and still has a member that is not revoked
+  and, when live, whether the grant was issued by the password flow (`code_id IS NULL`) rather than
+  the authorization code flow, in one indexed read. Every revocation that ends a grant writes the record in its transaction, for
   every family it reads: a disconnect, a client made public or renamed, a session's termination,
   authorization-code reuse containment, replay containment and `/auth/revoke`. A sweep alone misses
   the child of a rotation that claimed its parent before the sweep read the rows, so the record is
@@ -244,6 +250,24 @@ One check decides whether an access token is one under RFC 9068 and still stands
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
+- Next, `flowAccessToken` checks whether the flow that issued the access token is still on for its
+  client, using the client, settings and (for a token carrying `grant_id`) the grant family read
+  already in hand, at no extra database read and with no exemption for the admin console's own
+  client (#968 decisions 1 to 4 and 6): a client's own token (no `auth_time`, client credentials)
+  is live while its client is confidential and `Client.ClientCredentialsEnabled` is true
+  (`FlowDisabled`, `FlowClientCredentials`); a user's token with no `grant_id` (implicit flow) is
+  live while `Client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled)` is true — the client's
+  own setting, or the global switch when the client follows it (`FlowDisabled`, `FlowImplicit`);
+  and a user's token carrying `grant_id` (initial or refreshed) is live while
+  `Client.IsRefreshIssuingFlowEnabled(grantFamily.IsROPC, settings.ResourceOwnerPasswordCredentialsEnabled)`
+  is true — `Client.AuthorizationCodeEnabled` for an authorization code grant (`FlowDisabled`,
+  `FlowAuthorizationCode`), or the client's own password setting or the global
+  `Settings.ResourceOwnerPasswordCredentialsEnabled` switch when following it for a password grant
+  (`FlowDisabled`, `FlowPassword`). Turning the flow back on before the token expires makes it live
+  again if every other check still passes. Known limit: `liveness.AccessToken` runs once per
+  request and reads the client then, while the settings holding the global switches are read once
+  per request before the guard runs, so a request that read the client or the settings before a
+  save committed is judged by what it read, and requests starting after the commit see the new value
 - Last, permission authority (`permissionAccessToken`, #944 decisions 1 to 3 and 5, #969 decisions
   1 to 6): for every access token carrying any `resource:permission` scope
   (`permissions.IsResourceScope`: custom resource permissions, the six administrative scopes on
@@ -270,13 +294,15 @@ One check decides whether an access token is one under RFC 9068 and still stands
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
   admin console's browser session API (`/api/v1/sessions`), and owns
   the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
-  revoked jti, a withdrawn client administrative-scope allowance and a lost permission each answer
-  "The access token is invalid." as a refusal of the token or its client does, with no audit entry.
-  `GrantRevoked` logs `grant_id` and `AccessTokenRevoked` logs `jti`, while the allowance and
-  permission refusals (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record
-  naming the holder's identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id`
-  when the client's allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676,
-  #944 decision 4, #969 decision 6)
+  revoked jti, a disabled issuing flow, a withdrawn client administrative-scope allowance and a
+  lost permission each answer "The access token is invalid." as a refusal of the token or its
+  client does, with no audit entry. `GrantRevoked` logs `grant_id`, `AccessTokenRevoked` logs
+  `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
+  `client_credentials`, `implicit` or `password`), while the allowance and permission refusals
+  (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
+  identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
+  allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
+  #968 decision 5, #969 decision 6)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -322,12 +348,13 @@ A client ends one of its grants by sending a token of it.
   `token_type_hint` is never read
 - Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
   by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
-  refused only because its holder lacks a permission it carries (`PermissionNotHeld`) or, for a
+  refused only because its issuing flow is off (`FlowDisabled`, alone or together with lost
+  permission authority), its holder lacks a permission it carries (`PermissionNotHeld`), or, for a
   user's token, its client's administrative scope allowance was withdrawn
   (`AdministrativeScopeNotAllowed`) (`verdict.Revocable()`, every other check having passed) is
-  still revoked under the same ownership rules so restoring the authority afterwards leaves the
-  token refused (#944 decision 10, #969 decision 6). Any other non-live token is answered 200 with
-  nothing revoked or
+  still revoked under the same ownership rules so turning the flow back on or restoring the
+  authority afterwards leaves the token refused (#944 decision 10, #968 decision 4, #969 decision
+  6). Any other non-live token is answered 200 with nothing revoked or
   recorded, whatever client it names. A revocable token of another client is
   400 `invalid_grant`, "The token was issued to another client.", and `token_revocation_refused`;
   a refresh token's owner is read to tell a disabled or deleted owner's token (invalid) from a live
@@ -375,8 +402,9 @@ A user, or an administrator acting for them, ends everything the user holds with
   changed something; the caller sends them after the commit. See Back-channel logout below
 - Gap: a code exchange that claimed its code before the commit and writes its first refresh token
   after it finishes, and its grant is live (#135 decision 11)
-- Not reached: implicit-flow access tokens, which belong to no grant and stand until they expire
-  or their session ends (decision 8), and a password-grant client, which can get new tokens at once
+- Not reached: implicit-flow access tokens, which belong to no grant for a disconnect to revoke
+  (decision 8; they end when their session ends, their jti is revoked, or the implicit flow is
+  turned off for their client, #968), and a password-grant client, which can get new tokens at once
   with the user's password since that grant asks for no consent
 - Implementation: `handler_api_account_connected_clients.go`, `handler_api_user_connected_clients.go`,
   `handler_api_account_consents.go`, `handler_api_user_consents.go`, `revocation/revocation.go`
@@ -435,16 +463,17 @@ An API, calling as a confidential client, asks whether a token is active.
 - Order: the client authenticates first through `clientauth.AuthenticateConfidential`, which
   refuses a public client 401 `invalid_client` whatever it sent (section 4); the token parser
   refuses a malformed or non-RS256 token before reading a key; `token_type_hint` is never read
-- An access token is active when `liveness.AccessToken` finds it live — including the permission
-  checks above, so an access token whose holder (user or client) lacks any permission it carries is
-  answered `{"active": false}` to every caller, never narrowed (#969 decisions 1 and 2) — and its `aud`
-  names a resource on the caller's introspection resources (`clients_introspection_resources`,
-  compared exactly); a refresh token only to its own client, compared before
-  `liveness.RefreshToken` runs, so another client's token reads nothing of its grant, and while its
-  issuing flow is enabled (`record.Client.IsRefreshIssuingFlowEnabled`). For a refresh token,
-  active means live, not that a refresh would pass: the grant's consent, permission and
-  scope-allowance re-checks run only at the token endpoint. Introspection has no side effect: a
-  rotated refresh token is answered inactive and triggers no replay containment
+- An access token is active when `liveness.AccessToken` finds it live — including that its issuing
+  flow is still on for its client (#968) and the permission checks above, so an access token whose
+  holder (user or client) lacks any permission it carries is answered `{"active": false}` to every
+  caller, never narrowed (#969 decisions 1 and 2) — and its `aud` names a resource on the caller's
+  introspection resources (`clients_introspection_resources`, compared exactly); a refresh token
+  only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
+  reads nothing of its grant, and while its issuing flow is enabled
+  (`record.Client.IsRefreshIssuingFlowEnabled`). For a refresh token, active means live, not that a
+  refresh would pass: the grant's consent, permission and scope-allowance re-checks run only at the
+  token endpoint. Introspection has no side effect: a rotated refresh token is answered inactive
+  and triggers no replay containment
 - Every other token is exactly `{"active": false}`. An active access token carries the token's own
   `scope`, `client_id`, `sub`, `aud`, `iss`, `exp`, `iat`, `nbf`, `jti` and `token_type`, which is
   `DPoP` beside a `cnf` with the token's `jkt` when the token carries `cnf.jkt`
@@ -545,7 +574,9 @@ client's back-channel logout URI (#784).
 ### Implicit Flow (Deprecated)
 Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in OAuth 2.1.**
 - Endpoint: `GET /auth/authorize` with `response_type=token|id_token|id_token token`
-- Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`
+- Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`;
+  existing implicit-flow access tokens are also refused by `liveness.AccessToken` while the
+  client's resolved implicit setting is off (#968)
 - Security risk: Tokens exposed in browser history/Referer headers
 - Implementation: `handler_auth_issue.go`, `authflow/issuance.go`, `issuance/grant_implicit.go`,
   `protocolvalidation/authorize_validator.go`
@@ -555,6 +586,9 @@ Direct username/password exchange for tokens. **Deprecated in OAuth 2.1** due to
 exposure.
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
+  (`Client.ResourceOwnerPasswordCredentialsEnabled`); existing password-grant access tokens
+  (initial or refreshed) are also refused by `liveness.AccessToken` while the client's resolved
+  password setting is off (#968)
 - Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
   step a legal document for the client (`invalid_grant`, #622; the description depends on
   `Client.HasBrowserSignIn`, telling a client with a browser sign-in to sign in to the app and one

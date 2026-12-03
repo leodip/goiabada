@@ -184,7 +184,8 @@ func (e *introspectEndpoint) accessTokenLive() {
 		Return(tokenOwner(), nil).Once()
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: introspectUserID, Subject: "the-subject", Enabled: true}, nil).Once()
-	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(true, nil).Once()
+	e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+		Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: true}, nil).Once()
 	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, introspectUserID).
 		Return([]string{"product-api:read"}, nil).Once()
 }
@@ -452,7 +453,8 @@ func TestHandleIntrospectPost_ATokenThatIsNotLiveIsInactive(t *testing.T) {
 				Return(tokenOwner(), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: introspectUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 		}},
 		{"an access token of a disabled client", func(e *introspectEndpoint) {
 			e.parses(apiAccessToken(introspectResource))
@@ -552,7 +554,8 @@ func TestHandleIntrospectPost_AFaultAnswersInternalServerError(t *testing.T) {
 				Return(tokenOwner(), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: introspectUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(false, boom).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, boom).Once()
 		}},
 		{"the caller's list cannot be read", func(e *introspectEndpoint) {
 			e.callerFound(introspectingCaller(t))
@@ -780,7 +783,8 @@ func TestHandleIntrospectPost_AUserAccessTokenWithLostPermissionIsInactive(t *te
 		Return(tokenOwner(), nil).Once()
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: introspectUserID, Subject: "the-subject", Enabled: true}, nil).Once()
-	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(true, nil).Once()
+	e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+		Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: true}, nil).Once()
 	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, introspectUserID).
 		Return([]string{}, nil).Once()
 
@@ -813,8 +817,10 @@ func TestHandleIntrospectPost_AClientCredentialsAccessTokenChecksClientPermissio
 		e := newIntrospectEndpoint(t)
 		e.callerFound(introspectingCaller(t))
 		e.parses(clientToken())
+		owner := tokenOwner()
+		owner.ClientCredentialsEnabled = true
 		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
-			Return(tokenOwner(), nil).Once()
+			Return(owner, nil).Once()
 		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, introspectAccessJTI).Return(false, nil).Once()
 		e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, introspectOwnerID).
 			Return([]string{"product-api:read"}, nil).Once()
@@ -843,8 +849,10 @@ func TestHandleIntrospectPost_AClientCredentialsAccessTokenChecksClientPermissio
 		e := newIntrospectEndpoint(t)
 		e.callerFound(introspectingCaller(t))
 		e.parses(clientToken())
+		owner := tokenOwner()
+		owner.ClientCredentialsEnabled = true
 		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
-			Return(tokenOwner(), nil).Once()
+			Return(owner, nil).Once()
 		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, introspectAccessJTI).Return(false, nil).Once()
 		e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, introspectOwnerID).
 			Return([]string{}, nil).Once()
