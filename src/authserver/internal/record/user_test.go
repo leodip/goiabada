@@ -73,6 +73,12 @@ func TestUser_ActivePendingEmail(t *testing.T) {
 			want:         "new@example.com",
 		},
 		{
+			name:         "pending email equal to current email is absent",
+			pendingEmail: sql.NullString{String: "same@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-time.Minute), Valid: true},
+			want:         "",
+		},
+		{
 			name:         "non-UTC timestamp 1 second past 24 hours is lapsed",
 			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
 			issuedAt:     sql.NullTime{Time: now.Add(-24*time.Hour - time.Second).In(saoPaulo), Valid: true},
@@ -81,6 +87,7 @@ func TestUser_ActivePendingEmail(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := &User{
+				Email:                         "same@example.com",
 				PendingEmail:                  tc.pendingEmail,
 				EmailVerificationCodeIssuedAt: tc.issuedAt,
 			}

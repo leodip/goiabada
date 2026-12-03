@@ -5210,8 +5210,10 @@ paths:
         Request a change to the authenticated user's email address. Stores the new address as
         `pendingEmail` on the user and mails a verification code to it at once, regardless of the
         5-minute resend cooldown, restarting both the cooldown and the 24-hour pending window.
-        The account's `email` and `emailVerified` stay unchanged, and any password reset link
-        already sent keeps working, until the code is submitted with `verifyAccountEmail`.
+        The account's `email` and `emailVerified` stay unchanged, and requesting a change leaves
+        any password reset link already sent untouched; successfully confirming the change with
+        `verifyAccountEmail` moves the account to the new address and retires any outstanding reset
+        link.
 
         Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
         `SMTP_NOT_ENABLED`. Requires the current password, checked before the address: an empty
@@ -5234,7 +5236,7 @@ paths:
               $ref: '#/components/schemas/UpdateAccountEmailRequest'
       responses:
         '200':
-          description: Pending email change stored and verification code sent
+          description: User returned with the resulting pending email state
           content:
             application/json:
               schema:
@@ -5249,7 +5251,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another request changed the account's email, verification state or
+            Another request changed the account's email, verification state, password or
             pending change after this one read it: error_code is
             CONCURRENT_UPDATE, nothing was saved and no email was sent. Read
             the account again and retry.

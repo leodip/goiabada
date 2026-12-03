@@ -557,3 +557,175 @@ func TestAPIAccountEmailVerification_SendAfterLapseClearsPendingAndMailsCurrentA
 	require.Len(t, messages, 1)
 	assert.Contains(t, messages[0].HTML, "Hello Ana Silva,")
 }
+
+// TestAPIAccountEmailVerification_RollingUpgradeEqualAddressVerifiesAsCurrent pins the
+// mixed-version rolling-upgrade case (#947 decision 13): a new pod stores pending_email, then an
+// older pod handling a retry moves email to that same address (unverified, clearing the code while
+// leaving pending_email and issued-at in place). On the new pod, the equal-address state is
+// handled as current-address verification: the resend cooldown is preserved, a fresh send after the
+// cooldown retires the redundant pending_email and mails a current-address code, and submitting
+// that code returns 200, verifies the address and sends no address-change notice.
+func TestAPIAccountEmailVerification_RollingUpgradeEqualAddressVerifiesAsCurrent(t *testing.T) {
+	useMailpitSMTP(t)
+	accessToken, u := accountEmailUserWithPassword(t)
+
+	stored, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	originalEmail := "roll.orig." + strings.ToLower(fake.LetterN(10)) + "@example.com"
+	stored.Email = originalEmail
+	stored.EmailVerified = true
+	stored.GivenName = "Ana"
+	stored.FamilyName = "Silva"
+	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
+
+	targetEmail := "roll.next." + strings.ToLower(fake.LetterN(10)) + "@example.com"
+	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+		api.UpdateAccountEmailRequest{Email: targetEmail, CurrentPassword: accountEmailPassword})
+	_ = askResp.Body.Close()
+	require.Equal(t, http.StatusOK, askResp.StatusCode)
+	_ = latestEmailedVerificationCode(t, targetEmail, 1)
+
+	// Simulate an older pod handling a retry of PUT /api/v1/account/email to targetEmail: it
+	// updates email and clears email_verified and the code while leaving pending_email and
+	// email_verification_code_issued_at untouched (pending_email is tagged dont-update, so
+	// UpdateUser reproduces the older pod's write cleanly).
+	afterAsk, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	afterAsk.Email = targetEmail
+	afterAsk.EmailVerified = false
+	afterAsk.EmailVerificationCodeEncrypted = nil
+	require.NoError(t, database.UpdateUser(context.Background(), nil, afterAsk))
+
+	// Profile hides the redundant pending_email.
+	profResp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/profile", accessToken, nil)
+	defer func() { _ = profResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, profResp.StatusCode)
+	var prof api.GetUserResponse
+	require.NoError(t, json.NewDecoder(profResp.Body).Decode(&prof))
+	assert.Equal(t, targetEmail, prof.User.Email)
+	assert.False(t, prof.User.EmailVerified)
+	assert.Empty(t, prof.User.PendingEmail)
+
+	// Cooldown from the initial code is still preserved.
+	sendURL := appConfig.AuthServer.BaseURL + "/api/v1/account/email/verification/send"
+	cooldownResp := makeAPIRequest(t, "POST", sendURL, accessToken, map[string]string{})
+	defer func() { _ = cooldownResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, cooldownResp.StatusCode)
+	var cooldownBody api.AccountEmailVerificationSendResponse
+	require.NoError(t, json.NewDecoder(cooldownResp.Body).Decode(&cooldownBody))
+	assert.True(t, cooldownBody.TooManyRequests)
+	assert.Positive(t, cooldownBody.WaitInSeconds)
+
+	// Advance past the 5-minute cooldown and request a fresh code.
+	reloaded, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	reloaded.EmailVerificationCodeIssuedAt = sql.NullTime{Time: time.Now().UTC().Add(-6 * time.Minute), Valid: true}
+	require.NoError(t, database.UpdateUser(context.Background(), nil, reloaded))
+
+	sendResp := makeAPIRequest(t, "POST", sendURL, accessToken, map[string]string{})
+	defer func() { _ = sendResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, sendResp.StatusCode)
+	var sendBody api.AccountEmailVerificationSendResponse
+	require.NoError(t, json.NewDecoder(sendResp.Body).Decode(&sendBody))
+	assert.True(t, sendBody.EmailVerificationSent)
+	assert.Equal(t, targetEmail, sendBody.EmailDestination)
+
+	afterSend, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	assert.False(t, afterSend.PendingEmail.Valid, "redundant pending_email must be retired on send")
+
+	freshCode := latestEmailedVerificationCode(t, targetEmail, 2)
+	verifyResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", accessToken,
+		api.VerifyAccountEmailRequest{VerificationCode: freshCode})
+	defer func() { _ = verifyResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, verifyResp.StatusCode)
+	var verified api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(verifyResp.Body).Decode(&verified))
+	assert.Equal(t, targetEmail, verified.User.Email)
+	assert.True(t, verified.User.EmailVerified)
+	assert.Empty(t, verified.User.PendingEmail)
+
+	// No address-change notice was sent to the previous address.
+	time.Sleep(150 * time.Millisecond)
+	assert.Empty(t, sentTo(t, originalEmail), "current-address verification must not send an address-change notice")
+}
+
+// TestAPIAccountEmail_ResponseUpdatedAtMatchesImmediateProfileRead pins decision 5 across all
+// user-returning account email mutations: requesting a pending change, cancelling it, confirming
+// it, and verifying the current address each return the exact persisted updatedAt that an
+// immediate GET /api/v1/account/profile reads back.
+func TestAPIAccountEmail_ResponseUpdatedAtMatchesImmediateProfileRead(t *testing.T) {
+	useMailpitSMTP(t)
+	accessToken, u := accountEmailUserWithPassword(t)
+
+	readProfile := func(t *testing.T) api.UserResponse {
+		t.Helper()
+		resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/profile", accessToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var out api.GetUserResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out.User
+	}
+
+	assertMatchesProfile := func(t *testing.T, op string, got api.UserResponse) {
+		t.Helper()
+		profile := readProfile(t)
+		require.NotNil(t, got.UpdatedAt, "%s: response UpdatedAt must be set", op)
+		require.NotNil(t, profile.UpdatedAt, "%s: profile UpdatedAt must be set", op)
+		assert.Truef(t, got.UpdatedAt.Equal(*profile.UpdatedAt),
+			"%s: response updatedAt %v != stored profile updatedAt %v", op, *got.UpdatedAt, *profile.UpdatedAt)
+		assert.Equal(t, profile, got, "%s: returned user must match the stored profile", op)
+	}
+
+	// 1. Plain verification of the unverified current address.
+	sendResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification/send", accessToken, map[string]string{})
+	_ = sendResp.Body.Close()
+	require.Equal(t, http.StatusOK, sendResp.StatusCode)
+	currentCode := latestEmailedVerificationCode(t, u.Email, 1)
+
+	verifyCurrentResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", accessToken,
+		api.VerifyAccountEmailRequest{VerificationCode: currentCode})
+	defer func() { _ = verifyCurrentResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, verifyCurrentResp.StatusCode)
+	var verifiedCurrent api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(verifyCurrentResp.Body).Decode(&verifiedCurrent))
+	assertMatchesProfile(t, "verify current email", verifiedCurrent.User)
+
+	// 2. Request a pending email change.
+	pending1 := "ts1." + strings.ToLower(fake.LetterN(8)) + "@example.com"
+	ask1Resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+		api.UpdateAccountEmailRequest{Email: pending1, CurrentPassword: accountEmailPassword})
+	defer func() { _ = ask1Resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, ask1Resp.StatusCode)
+	var asked1 api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(ask1Resp.Body).Decode(&asked1))
+	assertMatchesProfile(t, "request pending email change", asked1.User)
+
+	// 3. Cancel the pending email change.
+	cancelResp := makeAPIRequest(t, "DELETE", appConfig.AuthServer.BaseURL+"/api/v1/account/email/pending", accessToken, nil)
+	defer func() { _ = cancelResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, cancelResp.StatusCode)
+	var cancelled api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(cancelResp.Body).Decode(&cancelled))
+	assertMatchesProfile(t, "cancel pending email change", cancelled.User)
+
+	// 4. Request another pending email change and confirm it.
+	pending2 := "ts2." + strings.ToLower(fake.LetterN(8)) + "@example.com"
+	ask2Resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+		api.UpdateAccountEmailRequest{Email: pending2, CurrentPassword: accountEmailPassword})
+	defer func() { _ = ask2Resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, ask2Resp.StatusCode)
+	var asked2 api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(ask2Resp.Body).Decode(&asked2))
+	assertMatchesProfile(t, "second pending email change", asked2.User)
+
+	confirmCode := latestEmailedVerificationCode(t, pending2, 1)
+	confirmResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", accessToken,
+		api.VerifyAccountEmailRequest{VerificationCode: confirmCode})
+	defer func() { _ = confirmResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, confirmResp.StatusCode)
+	var confirmed api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(confirmResp.Body).Decode(&confirmed))
+	assertMatchesProfile(t, "confirm pending email change", confirmed.User)
+}

@@ -27,8 +27,8 @@ import (
 type accountEmailDatabase interface {
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
-		fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
-		pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error)
+		fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
+		pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error)
 }
 
 // accountEmailValidator is the self-service change check: presence, format and max length,
@@ -131,11 +131,12 @@ func HandleAccountEmailPut(
 		}
 
 		// A narrow conditional write: stores pending_email with the sealed code and fresh issued-at
-		// only while the row still holds what this request read, leaving email, email_verified and
-		// any password reset link untouched (#947 decisions 1, 3, 7).
-		issuedAt := time.Now().UTC()
-		stored, err := database.TryStorePendingEmailChange(r.Context(), nil, user.ID,
-			user.Email, user.EmailVerified, user.PendingEmail, user.EmailVerificationCodeEncrypted,
+		// only while the row still holds what this request read (including the password hash
+		// verified above, so a concurrent password reset invalidates this snapshot), leaving
+		// email, email_verified and any password reset link untouched (#947 decisions 1, 3, 7 and 14).
+		issuedAt := time.Now().UTC().Truncate(time.Microsecond)
+		stored, updatedAt, err := database.TryStorePendingEmailChange(r.Context(), nil, user.ID,
+			user.Email, user.EmailVerified, user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted,
 			email, encrypted, issuedAt)
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "Failed to store pending email change"), "user_id", user.ID)
@@ -189,7 +190,7 @@ func HandleAccountEmailPut(
 		user.PendingEmail = sql.NullString{String: email, Valid: true}
 		user.EmailVerificationCodeEncrypted = encrypted
 		user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: issuedAt, Valid: true}
-		user.UpdatedAt = sql.NullTime{Time: issuedAt, Valid: true}
+		user.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
 
 		resp := api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)}
 		writeJSON(w, r, http.StatusOK, resp)
@@ -201,7 +202,7 @@ func HandleAccountEmailPut(
 type accountEmailPendingDatabase interface {
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string,
-		pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error)
+		pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, time.Time, error)
 }
 
 // HandleAccountEmailPendingDelete - DELETE /api/v1/account/email/pending
@@ -237,7 +238,7 @@ func HandleAccountEmailPendingDelete(
 			return
 		}
 
-		cancelled, err := database.TryCancelPendingEmailChange(r.Context(), nil, user.ID, user.Email,
+		cancelled, updatedAt, err := database.TryCancelPendingEmailChange(r.Context(), nil, user.ID, user.Email,
 			pendingEmail, user.EmailVerificationCodeEncrypted, record.PendingEmailChangeLapsedBefore(now))
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "Failed to cancel pending email change"), "user_id", user.ID)
@@ -268,7 +269,7 @@ func HandleAccountEmailPendingDelete(
 
 		user.PendingEmail = sql.NullString{}
 		user.EmailVerificationCodeEncrypted = nil
-		user.UpdatedAt = sql.NullTime{Time: now, Valid: true}
+		user.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
 
 		writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)})
 	}

@@ -73,12 +73,12 @@
 
     {{ if $codeForm }}
     {{ if .pendingEmail }}
-    <p>{{ T $.ctx "adminconsole.account.email_verification.pending_instructions" "email" .pendingEmail }}</p>
+    <p class="wrap-anywhere">{{ T $.ctx "adminconsole.account.email_verification.pending_instructions" "email" .pendingEmail }}</p>
     {{ else }}
     <p>{{ T $.ctx "adminconsole.account.email_verification.instructions" }}</p>
     {{ end }}
     <div>
-      <button class="button" type="button" data-send-verification data-sent="{{ T $.ctx "adminconsole.account.email_verification.code_sent" "email" $codeTarget }}">{{ T $.ctx "adminconsole.account.email_verification.send_button" }}</button>
+      <button class="button" type="button" data-send-verification data-target="{{ $codeTarget }}" data-sent="{{ T $.ctx "adminconsole.account.email_verification.code_sent" "email" $codeTarget }}">{{ T $.ctx "adminconsole.account.email_verification.send_button" }}</button>
       <div class="not-empty:mt-4" id="verification-status" role="status"></div>
     </div>
     <div class="form-grid">

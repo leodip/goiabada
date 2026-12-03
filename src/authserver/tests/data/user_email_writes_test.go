@@ -152,9 +152,18 @@ var emailChanges = []emailChange{
 		name: "the account's own",
 		change: func(t *testing.T, read *record.User, toEmail string) {
 			t.Helper()
-			changed, err := database.TrySetUserEmail(context.Background(), nil, read.ID, read.Email, read.EmailVerified, toEmail)
-			if err != nil || !changed {
-				t.Fatalf("TrySetUserEmail: changed=%v err=%v, want true and no error", changed, err)
+			ctx := context.Background()
+			code := []byte("confirm-reset-clear-cipher")
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, read.ID, read.Email, read.EmailVerified,
+				read.PasswordHash, read.PendingEmail, read.EmailVerificationCodeEncrypted,
+				toEmail, code, time.Now().UTC().Truncate(time.Microsecond))
+			if err != nil || !stored {
+				t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v, want true and no error", stored, err)
+			}
+			confirmed, _, err := database.TryConfirmPendingEmailChange(ctx, nil, read.ID, read.Email, read.EmailVerified,
+				toEmail, code)
+			if err != nil || !confirmed {
+				t.Fatalf("TryConfirmPendingEmailChange: confirmed=%v err=%v, want true and no error", confirmed, err)
 			}
 		},
 	},
@@ -317,9 +326,11 @@ func TestTryIssueEmailVerificationCode(t *testing.T) {
 		readEmail := user.Email
 
 		// Another request moves the address while this one is issuing.
-		changed, err := database.TrySetUserEmail(ctx, nil, user.ID, user.Email, user.EmailVerified, "moved_"+fake.Email())
-		if err != nil || !changed {
-			t.Fatalf("the concurrent email change must take effect: changed=%v err=%v", changed, err)
+		readdressed := *user
+		readdressed.Email = "moved_" + fake.Email()
+		readdressed.EmailVerified = false
+		if err := database.SetUserEmail(ctx, nil, &readdressed); err != nil {
+			t.Fatalf("the concurrent email change must take effect: %v", err)
 		}
 		moved, err := database.GetUserByID(ctx, nil, user.ID)
 		if err != nil {
@@ -377,8 +388,8 @@ func TestTryIssueEmailVerificationCode(t *testing.T) {
 
 	t.Run("clears a pending email change when issuing a code for the current address", func(t *testing.T) {
 		user := seedEmailState(t, true, nil, sql.NullTime{})
-		storedPending, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
-			sql.NullString{}, nil, "pending_"+fake.Email(), []byte("pending-sealed-code"),
+		storedPending, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+			user.PasswordHash, sql.NullString{}, nil, "pending_"+fake.Email(), []byte("pending-sealed-code"),
 			time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !storedPending {
 			t.Fatalf("seed pending: stored=%v err=%v", storedPending, err)
@@ -430,8 +441,8 @@ func TestSetUserEmail_ClearsPendingEmailChange(t *testing.T) {
 			if err := database.UpdateUser(ctx, nil, user); err != nil {
 				t.Fatalf("seed verified: %v", err)
 			}
-			stored, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
-				user.PendingEmail, user.EmailVerificationCodeEncrypted, "pending_"+fake.Email(), []byte("pending-code"),
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+				user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted, "pending_"+fake.Email(), []byte("pending-code"),
 				time.Now().UTC().Truncate(time.Microsecond))
 			if err != nil || !stored {
 				t.Fatalf("seed pending: stored=%v err=%v", stored, err)

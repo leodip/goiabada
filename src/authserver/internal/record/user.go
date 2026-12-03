@@ -167,11 +167,13 @@ func (u *User) OTPAuthenticatorDisabled() bool {
 }
 
 // ActivePendingEmail returns the user's pending email address at now, or "" when no change is
-// pending or the change has lapsed: its latest verification code is older than
-// PendingEmailChangeLifetime or has no issued-at timestamp (#947 decision 4). Every reader judges
-// a pending change through this comparison so none can disagree with the cleanup worker's sweep.
+// pending, the pending address already equals the current address (as an older pod can leave behind
+// during a rolling upgrade), or the change has lapsed: its latest verification code is older than
+// PendingEmailChangeLifetime or has no issued-at timestamp (#947 decisions 4 and 13). Every reader
+// judges a pending change through this comparison so none can disagree with the cleanup worker's
+// sweep.
 func (u *User) ActivePendingEmail(now time.Time) string {
-	if !u.PendingEmail.Valid || u.PendingEmail.String == "" {
+	if !u.PendingEmail.Valid || u.PendingEmail.String == "" || u.PendingEmail.String == u.Email {
 		return ""
 	}
 	if !u.EmailVerificationCodeIssuedAt.Valid {

@@ -181,7 +181,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingChangeAuditsNewAddress
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
 	database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
 		"current@example.com", true, "pending@example.com", user.EmailVerificationCodeEncrypted).
-		Return(true, nil).Once()
+		Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 	updatedDetails := captureAuditDetails(auditLogger, audit.EventUpdatedOwnEmail)
 	verifiedDetails := captureAuditDetails(auditLogger, audit.EventVerifiedEmail)
 
@@ -216,8 +216,8 @@ func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {
 	}
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
 	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-		"old@example.com", true, sql.NullString{}, []byte(nil), "pending@example.com",
-		mock.Anything, mock.Anything).Return(true, nil).Once()
+		"old@example.com", true, user.PasswordHash, sql.NullString{}, []byte(nil), "pending@example.com",
+		mock.Anything, mock.Anything).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
 		Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>x</p>"}, nil).Once()
 	emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).Return(emaildelivery.SendResult{}, nil).Once()

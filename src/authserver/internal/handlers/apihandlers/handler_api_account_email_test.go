@@ -166,14 +166,15 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 
 	var storedCiphertext []byte
 	var storedIssuedAt time.Time
-	before := time.Now().UTC()
+	persistedUpdatedAt := time.Date(2026, 12, 3, 15, 0, 0, 123456000, time.UTC)
+	before := time.Now().UTC().Truncate(time.Microsecond)
 	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-		"old@example.com", true, sql.NullString{}, priorCode, "new@example.com",
+		"old@example.com", true, user.PasswordHash, sql.NullString{}, priorCode, "new@example.com",
 		mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			storedCiphertext = args.Get(8).([]byte)
-			storedIssuedAt = args.Get(9).(time.Time)
-		}).Return(true, nil).Once()
+			storedCiphertext = args.Get(9).([]byte)
+			storedIssuedAt = args.Get(10).(time.Time)
+		}).Return(true, persistedUpdatedAt, nil).Once()
 
 	var renderedValues emailtemplate.Values
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
@@ -211,6 +212,7 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 	assert.True(t, resp.User.EmailVerified, "current address keeps its verified flag")
 	assert.Equal(t, "new@example.com", resp.User.PendingEmail, "pendingEmail holds the requested address")
 	require.NotNil(t, resp.User.UpdatedAt)
+	assert.True(t, persistedUpdatedAt.Equal(*resp.User.UpdatedAt), "response updatedAt must match the persisted timestamp")
 	assert.Equal(t, 0, credentials.failures, "the right password spends nothing")
 
 	// Restarted cooldown: issuedAt is fresh, past the prior timestamp.
@@ -275,8 +277,8 @@ func TestHandleAccountEmailPut_GreetsThePendingAddressInRenderedMail(t *testing.
 
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
 			database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-				"old@example.com", true, sql.NullString{}, []byte(nil), "new@example.com",
-				mock.Anything, mock.Anything).Return(true, nil).Once()
+				"old@example.com", true, user.PasswordHash, sql.NullString{}, []byte(nil), "new@example.com",
+				mock.Anything, mock.Anything).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 			var sent *emaildelivery.SendEmailInput
 			emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) { sent = args.Get(2).(*emaildelivery.SendEmailInput) }).
@@ -332,7 +334,7 @@ func TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten(t
 	assert.Equal(t, 0, credentials.failures, "SMTP off refuses before comparing the password")
 	database.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -369,7 +371,7 @@ func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T)
 			assert.Equal(t, tc.wantCode, errorCodeOf(t, rr))
 			database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -380,12 +382,13 @@ func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T)
 func TestHandleAccountEmailPut_WriteFailureAnswers500AndAuditsNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
+	user := accountEmailTestUser(t)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
-		Return(accountEmailTestUser(t), nil).Once()
+		Return(user, nil).Once()
 	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-		"old@example.com", true, sql.NullString{}, []byte(nil), emailTestAddress,
+		"old@example.com", true, user.PasswordHash, sql.NullString{}, []byte(nil), emailTestAddress,
 		mock.Anything, mock.Anything).
-		Return(false, errs.New("the connection was reset")).Once()
+		Return(false, time.Time{}, errs.New("the connection was reset")).Once()
 
 	rr := httptest.NewRecorder()
 	accountEmailHandler(t, database, auditLogger, unlimitedCredentials{}).
@@ -414,11 +417,12 @@ func TestHandleAccountEmailPut_AMailFailureAnswers500AndKeepsTheRequestAudit(t *
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			emailSender := accounthandlersmocks.NewEmailSender(t)
 
+			user := accountEmailTestUser(t)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
-				Return(accountEmailTestUser(t), nil).Once()
+				Return(user, nil).Once()
 			database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-				"old@example.com", true, sql.NullString{}, []byte(nil), "new@example.com",
-				mock.Anything, mock.Anything).Return(true, nil).Once()
+				"old@example.com", true, user.PasswordHash, sql.NullString{}, []byte(nil), "new@example.com",
+				mock.Anything, mock.Anything).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventRequestedOwnEmailChange, map[string]interface{}{
 				"user_id":        emailTestUserID,
 				"email_digest":   lowercaseAddressDigest("new@example.com"),
@@ -477,7 +481,7 @@ func TestHandleAccountEmailPut_AnEmptyCurrentPasswordIsRefusedAndChargesNothing(
 			assert.Equal(t, "Current password is required.", descriptionOf(t, rr))
 			assert.Equal(t, 0, credentials.failures, "no password was compared, so nothing is charged")
 			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -517,8 +521,8 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 				}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
 				database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-					"old@example.com", false, sql.NullString{}, []byte(nil), "new@example.com",
-					mock.Anything, mock.Anything).Return(true, nil).Once()
+					"old@example.com", false, hash, sql.NullString{}, []byte(nil), "new@example.com",
+					mock.Anything, mock.Anything).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 				pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
 					Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>code</p>"}, nil).Once()
 				emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
@@ -579,7 +583,7 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 				assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
 				database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
 	})
@@ -623,7 +627,7 @@ func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt
 			assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 			assert.Equal(t, 1, credentials.failures, "a wrong password is charged exactly once")
 			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -663,7 +667,7 @@ func TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing(t *te
 	assert.Equal(t, "other@example.com", resp.User.PendingEmail, "submitting the current address leaves a pending change pending")
 	assert.Equal(t, 0, credentials.failures)
 	database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -679,9 +683,9 @@ func TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndSendsNothing(t 
 	user.EmailVerificationCodeEncrypted = []byte("first-cipher")
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
 	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
-		"old@example.com", true, sql.NullString{String: "first@example.com", Valid: true},
+		"old@example.com", true, user.PasswordHash, sql.NullString{String: "first@example.com", Valid: true},
 		[]byte("first-cipher"), "new@example.com", mock.Anything, mock.Anything).
-		Return(false, nil).Once()
+		Return(false, time.Time{}, nil).Once()
 	credentials := &countingCredentials{}
 
 	rr := httptest.NewRecorder()

@@ -181,7 +181,8 @@ func HandleEmailVerificationPost(
 			}
 		}
 
-		if _, verifyErr := apiClient.VerifyAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req); verifyErr != nil {
+		verifiedUser, verifyErr := apiClient.VerifyAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
+		if verifyErr != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, verifyErr, func(message string) {
 				errorField := ""
 				var apiErr *apiclient.APIError
@@ -190,9 +191,15 @@ func HandleEmailVerificationPost(
 					case "INVALID_OR_EXPIRED_VERIFICATION_CODE":
 						errorField = "verificationCode"
 					case "EMAIL_ALREADY_EXISTS":
-						// The auth server dropped the pending change when confirmation lost to the
-						// unique rule (#947 decision 6), so redraw without it and clear its code.
-						user.PendingEmail = ""
+						// Confirmation lost to the unique rule (#947 decision 6): re-read the
+						// profile so a dropped change disappears while any replacement asked for
+						// in between stays shown, and clear the submitted code.
+						freshUser, profileErr := apiClient.GetAccountProfile(r.Context(), jwtInfo.TokenResponse.AccessToken)
+						if profileErr != nil {
+							render.HandleAPIError(httpHelper, w, r, profileErr)
+							return
+						}
+						user = freshUser
 						verificationCode = ""
 					}
 				}
@@ -201,20 +208,26 @@ func HandleEmailVerificationPost(
 			return
 		}
 
-		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
-		if err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
-		}
 		pagePath := "/account/email-verification"
+		flashKey := ""
 		if user.PendingEmail != "" {
-			sess.SetFlash(pagePath, "emailChanged", "true")
-		} else {
-			sess.SetFlash(pagePath, "savedSuccessfully", "true")
+			if verifiedUser != nil && verifiedUser.Email == user.PendingEmail && verifiedUser.EmailVerified {
+				flashKey = "emailChanged"
+			}
+		} else if !user.EmailVerified && verifiedUser != nil && verifiedUser.Email == user.Email && verifiedUser.EmailVerified {
+			flashKey = "savedSuccessfully"
 		}
-		if err := httpSession.Save(r, w, sess); err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
+		if flashKey != "" {
+			sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
+			if err != nil {
+				httpHelper.InternalServerError(w, r, err)
+				return
+			}
+			sess.SetFlash(pagePath, flashKey, "true")
+			if err := httpSession.Save(r, w, sess); err != nil {
+				httpHelper.InternalServerError(w, r, err)
+				return
+			}
 		}
 
 		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)

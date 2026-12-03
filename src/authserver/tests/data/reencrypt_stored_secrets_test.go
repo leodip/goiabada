@@ -616,6 +616,9 @@ const (
 	// sweepBeforeVerification: the sweep runs to its end between the verification's comparison
 	// and its conditional write.
 	sweepBeforeVerification
+	// sweepBeforePendingDrop: the sweep runs to its end between TryConfirmPendingEmailChange's
+	// ErrUniqueViolation and TryDropPendingEmailChange.
+	sweepBeforePendingDrop
 	// The sweep starts while the server holds the row in an open transaction, after the named
 	// call, and must wait for the server's commit.
 	sweepWhileAcquireClientRowHolds
@@ -707,7 +710,7 @@ func (d *sweepDuring) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) 
 }
 
 func (d *sweepDuring) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string,
-	codeEncrypted []byte) (bool, error) {
+	codeEncrypted []byte) (bool, time.Time, error) {
 	if d.firesAt(sweepBeforeVerification) {
 		d.sweepToTheEnd()
 		if d.gap != nil {
@@ -718,7 +721,7 @@ func (d *sweepDuring) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID
 }
 
 func (d *sweepDuring) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
-	fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, error) {
+	fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error) {
 	if d.firesAt(sweepBeforeVerification) {
 		d.sweepToTheEnd()
 		if d.gap != nil {
@@ -726,6 +729,17 @@ func (d *sweepDuring) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.
 		}
 	}
 	return d.Database.TryConfirmPendingEmailChange(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+}
+
+func (d *sweepDuring) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
+	codeEncrypted []byte) (bool, error) {
+	if d.firesAt(sweepBeforePendingDrop) {
+		d.sweepToTheEnd()
+		if d.gap != nil {
+			d.gap()
+		}
+	}
+	return d.Database.TryDropPendingEmailChange(ctx, tx, userID, pendingEmail, codeEncrypted)
 }
 
 func (d *sweepDuring) AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID int64) error {
@@ -1135,9 +1149,10 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 		user := pendingUser(t)
 		moved := fake.Email()
 		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforeVerification, gap: func() {
-			changed, changeErr := h.DB.TrySetUserEmail(ctx, nil, user.ID, user.Email, false, moved)
-			require.NoError(t, changeErr)
-			require.True(t, changed, "the email change committed")
+			updated := *user
+			updated.Email = moved
+			updated.EmailVerified = false
+			require.NoError(t, h.DB.SetUserEmail(ctx, nil, &updated), "the email change committed")
 		}}
 
 		rr := verify(t, db, user)
@@ -1172,6 +1187,82 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 		assert.True(t, stored.EmailVerified, "the new address is verified")
 		assert.False(t, stored.PendingEmail.Valid, "pending_email is cleared")
 		assert.Empty(t, stored.EmailVerificationCodeEncrypted, "the code is spent")
+	})
+
+	t.Run("a conflicting pending change resealed before drop is retired on 409", func(t *testing.T) {
+		takenEmail := "taken_" + fake.Email()
+		holder := &record.User{
+			Subject: fake.UUID(), Username: fake.Username(), Email: takenEmail, EmailVerified: true,
+			PasswordHash: "x", Enabled: true,
+		}
+		require.NoError(t, h.DB.CreateUser(ctx, nil, holder))
+
+		sealed, err := oldKeyAlone.Encrypt("pending:" + takenEmail + "\n" + code)
+		require.NoError(t, err)
+		user := &record.User{
+			Subject: fake.UUID(), Username: fake.Username(), Email: fake.Email(), EmailVerified: true,
+			PasswordHash: "x", Enabled: true,
+			PendingEmail:                   sql.NullString{String: takenEmail, Valid: true},
+			EmailVerificationCodeEncrypted: sealed,
+			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+		}
+		require.NoError(t, h.DB.CreateUser(ctx, nil, user))
+		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforePendingDrop}
+
+		rr := verify(t, db, user)
+
+		assert.Equal(t, 1, db.finished().Reencrypted, "the sweep resealed the pending change's code before the drop")
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		stored := storedUser(t, user)
+		assert.Equal(t, user.Email, stored.Email)
+		assert.False(t, stored.PendingEmail.Valid, "the resealed conflicting pending change must be retired")
+		assert.Empty(t, stored.EmailVerificationCodeEncrypted)
+	})
+
+	t.Run("a replacement for the same conflicting address before drop is preserved on 409", func(t *testing.T) {
+		takenEmail := "taken_replace_" + fake.Email()
+		holder := &record.User{
+			Subject: fake.UUID(), Username: fake.Username(), Email: takenEmail, EmailVerified: true,
+			PasswordHash: "x", Enabled: true,
+		}
+		require.NoError(t, h.DB.CreateUser(ctx, nil, holder))
+
+		sealed, err := oldKeyAlone.Encrypt("pending:" + takenEmail + "\n" + code)
+		require.NoError(t, err)
+		initialIssued := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+		user := &record.User{
+			Subject: fake.UUID(), Username: fake.Username(), Email: fake.Email(), EmailVerified: true,
+			PasswordHash: "x", Enabled: true,
+			PendingEmail:                   sql.NullString{String: takenEmail, Valid: true},
+			EmailVerificationCodeEncrypted: sealed,
+			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: initialIssued, Valid: true},
+		}
+		require.NoError(t, h.DB.CreateUser(ctx, nil, user))
+
+		replacementCipher, err := configSwapped.Encrypt("pending:" + takenEmail + "\nWXYZ6789")
+		require.NoError(t, err)
+		replacementIssued := initialIssued.Add(10 * time.Second)
+		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforePendingDrop, gap: func() {
+			current, readErr := h.DB.GetUserByID(ctx, nil, user.ID)
+			require.NoError(t, readErr)
+			stored, _, storeErr := h.DB.TryStorePendingEmailChange(ctx, nil, user.ID, current.Email,
+				current.EmailVerified, current.PasswordHash, current.PendingEmail,
+				current.EmailVerificationCodeEncrypted, takenEmail, replacementCipher, replacementIssued)
+			require.NoError(t, storeErr)
+			require.True(t, stored, "the replacement request committed")
+		}}
+
+		rr := verify(t, db, user)
+
+		assert.Equal(t, 1, db.finished().Reencrypted, "the sweep ran before the drop")
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		stored := storedUser(t, user)
+		assert.Equal(t, user.Email, stored.Email)
+		require.True(t, stored.PendingEmail.Valid, "the newer request for the same address must stay pending")
+		assert.Equal(t, takenEmail, stored.PendingEmail.String)
+		opened, err := newKeyAlone.Decrypt(stored.EmailVerificationCodeEncrypted)
+		require.NoError(t, err)
+		assert.Equal(t, "pending:"+takenEmail+"\nWXYZ6789", opened)
 	})
 }
 

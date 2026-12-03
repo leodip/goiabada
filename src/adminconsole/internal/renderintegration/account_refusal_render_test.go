@@ -400,7 +400,8 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 
 	t.Run("pending change address already exists draws top notice and drops pending state", func(t *testing.T) {
 		apiClient := &emailVerificationAPI{
-			profile: &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			profile:      &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			profileAfter: &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true},
 			refusal: &apiclient.APIError{
 				Code: "EMAIL_ALREADY_EXISTS", Message: "Este e-mail já está em uso.", StatusCode: http.StatusConflict,
 			},
@@ -415,6 +416,27 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 		assert.NotContains(t, out, "taken@example.com")
 		assert.NotContains(t, out, "cancelEmailChangeForm")
 		assert.NotContains(t, out, `id="verificationCode"`)
+	})
+
+	t.Run("pending change address already exists preserves replacement pending state", func(t *testing.T) {
+		apiClient := &emailVerificationAPI{
+			profile:      &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			profileAfter: &api.UserResponse{ID: 11, Email: "someone@example.com", EmailVerified: true, PendingEmail: "replacement@example.com"},
+			refusal: &apiclient.APIError{
+				Code: "EMAIL_ALREADY_EXISTS", Message: "Este e-mail já está em uso.", StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="verification-error">`)
+		assert.Contains(t, out, `<p>Este e-mail já está em uso.</p>`)
+		assert.NotContains(t, out, "taken@example.com")
+		assert.Contains(t, out, "replacement@example.com")
+		assert.Contains(t, out, "cancelEmailChangeForm")
+		assert.Contains(t, out, `id="verificationCode"`)
 	})
 }
 

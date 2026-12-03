@@ -458,7 +458,7 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 | Placeholder | What it writes |
 |---|---|
 | `{{app_name}}` | The **App name** under **Admin**, **General**. |
-| `{{name}}` | The user's full name, or the address the email is sent to when they have none. |
+| `{{name}}` | The user's full name, or the address the email is sent to when they have none. For a verification code sent to a pending new address, always that pending address. |
 | `{{link}}` | The email's link. On its own, the address drawn as a link to itself. As the whole address of a link, `[Reset your password]({{link}})`, that link. |
 | `{{button}}` | The brand's button to the link, with the **Button label** on it. It goes on a line of its own. |
 | `{{code}}` | The verification code. Alone in its paragraph, it's drawn in a box. In a sentence or the subject, it's the code as text. |

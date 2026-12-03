@@ -66,8 +66,8 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 			PasswordHash:  passwordHash,
 		}, nil)
 		database.On("TryStorePendingEmailChange", mock.Anything, mock.Anything, int64(1),
-			previousEmail, true, sql.NullString{}, []byte(nil), newEmail, mock.Anything, mock.Anything).
-			Return(true, nil).Once()
+			previousEmail, true, passwordHash, sql.NullString{}, []byte(nil), newEmail, mock.Anything, mock.Anything).
+			Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 		// The verification mail is drawn in the brand of the client the token names, as an email
 		// sent through the account API is: that client is on the default, here none (#817 decision 1).
 		database.On("GetClientPageBrand", mock.Anything, mock.Anything, routesTestAPIClientID).Return((*record.Brand)(nil), nil).Once()
@@ -159,7 +159,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "email_address_changed", "en").Return((*record.EmailTemplate)(nil), nil).Once()
 		database.EXPECT().TryConfirmPendingEmailChange(mock.Anything, mock.Anything, int64(1),
 			previousEmail, true, newEmail, sealed).
-			RunAndReturn(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) (bool, error) {
+			RunAndReturn(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) (bool, time.Time, error) {
 				mu.Lock()
 				arrived++
 				if arrived == twins {
@@ -169,19 +169,21 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 				select {
 				case <-allArrived:
 				case <-time.After(10 * time.Second):
-					return false, errs.New("not every twin reached TryConfirmPendingEmailChange")
+					return false, time.Time{}, errs.New("not every twin reached TryConfirmPendingEmailChange")
 				}
 				mu.Lock()
 				defer mu.Unlock()
 				if row.Email != previousEmail || !row.EmailVerified || !row.PendingEmail.Valid ||
 					row.PendingEmail.String != newEmail || !bytes.Equal(row.EmailVerificationCodeEncrypted, sealed) {
-					return false, nil
+					return false, time.Time{}, nil
 				}
+				updatedAt := time.Now().UTC().Truncate(time.Microsecond)
 				row.Email = newEmail
 				row.EmailVerified = true
 				row.PendingEmail = sql.NullString{}
 				row.EmailVerificationCodeEncrypted = nil
-				return true, nil
+				row.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
+				return true, updatedAt, nil
 			}).Times(twins)
 
 		s := newServer(t, database)
@@ -288,9 +290,9 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 	// It is sent with the verification template's edit in its recipient's language, here none (#818).
 	database.On("GetEmailTemplate", mock.Anything, mock.Anything, "verification_code", "en").Return((*record.EmailTemplate)(nil), nil).Once()
 	database.EXPECT().TryStorePendingEmailChange(mock.Anything, mock.Anything, int64(1),
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, fromEmail string, fromVerified bool,
-			fromPending sql.NullString, fromCode []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error) {
+			fromPasswordHash string, fromPending sql.NullString, fromCode []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error) {
 			mu.Lock()
 			arrived++
 			if arrived == changes {
@@ -300,20 +302,23 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 			select {
 			case <-allArrived:
 			case <-time.After(10 * time.Second):
-				return false, errs.New("not every change reached the write")
+				return false, time.Time{}, errs.New("not every change reached the write")
 			}
 
 			mu.Lock()
 			defer mu.Unlock()
 			if row.Email != fromEmail || row.EmailVerified != fromVerified ||
-				row.PendingEmail != fromPending || !bytes.Equal(row.EmailVerificationCodeEncrypted, fromCode) {
-				return false, nil
+				row.PendingEmail != fromPending || !bytes.Equal(row.EmailVerificationCodeEncrypted, fromCode) ||
+				row.PasswordHash != fromPasswordHash {
+				return false, time.Time{}, nil
 			}
+			updatedAt := time.Now().UTC().Truncate(time.Microsecond)
 			row.PendingEmail = sql.NullString{String: pendingEmail, Valid: true}
 			row.EmailVerificationCodeEncrypted = codeEncrypted
 			row.EmailVerificationCodeIssuedAt = sql.NullTime{Time: issuedAt, Valid: true}
+			row.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
 			winnerEmail = pendingEmail
-			return true, nil
+			return true, updatedAt, nil
 		}).Times(changes)
 
 	capture := newSMTPCapture(t)

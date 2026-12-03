@@ -200,72 +200,64 @@ func narrowWrites() []narrowWrite {
 			},
 		},
 		{
-			name: "TrySetUserEmail",
-			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TrySetUserEmail(ctx, nil, narrowUserID, "from@example.com", true, "to@example.com")
-			},
-			answer: true,
-			statements: []string{
-				"UPDATE users SET email = 'to@example.com', email_verified = false, email_verification_code_encrypted = NULL, " +
-					"forgot_password_code_encrypted = NULL, forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-					"updated_at = <now> WHERE id = 7 AND email = 'from@example.com' AND email_verified = true",
-			},
-		},
-		{
 			name: "TryStorePendingEmailChange without prior pending or code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
-					sql.NullString{}, nil, "pending@example.com", []byte("cipher"), issuedAt)
+				ok, _, err := d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					"pw-hash", sql.NullString{}, nil, "pending@example.com", []byte("cipher"), issuedAt)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 			},
 		},
 		{
 			name: "TryStorePendingEmailChange without prior pending, with prior code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", false,
-					sql.NullString{}, []byte("prior-cipher"), "pending@example.com", []byte("cipher"), issuedAt)
+				ok, _, err := d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", false,
+					"pw-hash", sql.NullString{}, []byte("prior-cipher"), "pending@example.com", []byte("cipher"), issuedAt)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = false " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = false AND password_hash = 'pw-hash' " +
 					"AND pending_email IS NULL AND email_verification_code_encrypted = bytes(prior-cipher)",
 			},
 		},
 		{
 			name: "TryStorePendingEmailChange with prior pending, without prior code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
-					sql.NullString{String: "old-pending@example.com", Valid: true}, nil,
+				ok, _, err := d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					"pw-hash", sql.NullString{String: "old-pending@example.com", Valid: true}, nil,
 					"pending@example.com", []byte("cipher"), issuedAt)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted IS NULL",
 			},
 		},
 		{
 			name: "TryStorePendingEmailChange with prior pending and prior code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
-					sql.NullString{String: "old-pending@example.com", Valid: true}, []byte("prior-cipher"),
+				ok, _, err := d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					"pw-hash", sql.NullString{String: "old-pending@example.com", Valid: true}, []byte("prior-cipher"),
 					"pending@example.com", []byte("cipher"), issuedAt)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted = bytes(prior-cipher)",
 			},
 		},
@@ -281,7 +273,7 @@ func narrowWrites() []narrowWrite {
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
 					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
 					"(email_verification_code_issued_at IS NULL OR email_verification_code_issued_at <= 2002-02-02T00:00:00Z) " +
-					"AND (pending_email IS NULL OR email_verification_code_issued_at IS NULL " +
+					"AND (pending_email IS NULL OR pending_email = email OR email_verification_code_issued_at IS NULL " +
 					"OR email_verification_code_issued_at < 2000-12-31T00:00:00Z)",
 			},
 		},
@@ -315,11 +307,14 @@ func narrowWrites() []narrowWrite {
 		{
 			name: "TryVerifyUserEmail",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryVerifyUserEmail(ctx, nil, narrowUserID, "at@example.com", []byte("cipher"))
+				ok, _, err := d.TryVerifyUserEmail(ctx, nil, narrowUserID, "at@example.com", []byte("cipher"))
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
-				"UPDATE users SET email_verified = true, email_verification_code_encrypted = NULL, updated_at = <now> " +
+				"UPDATE users SET email_verified = true, email_verification_code_encrypted = NULL, " +
+					"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
+					"updated_at = <now> " +
 					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
 					"email_verification_code_encrypted = bytes(cipher)",
 			},
@@ -327,8 +322,9 @@ func narrowWrites() []narrowWrite {
 		{
 			name: "TryConfirmPendingEmailChange",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryConfirmPendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+				ok, _, err := d.TryConfirmPendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
 					"pending@example.com", []byte("cipher"))
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
@@ -353,8 +349,9 @@ func narrowWrites() []narrowWrite {
 		{
 			name: "TryCancelPendingEmailChange with code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
+				ok, _, err := d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
 					"pending@example.com", []byte("cipher"), staleBefore)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
@@ -367,8 +364,9 @@ func narrowWrites() []narrowWrite {
 		{
 			name: "TryCancelPendingEmailChange without code",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
+				ok, _, err := d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
 					"pending@example.com", nil, staleBefore)
+				return ok, err
 			},
 			answer: true,
 			statements: []string{
@@ -620,7 +618,7 @@ func assertNarrowWritesOnEveryEngine(t *testing.T, writes []narrowWrite, elideCo
 func assertNarrowWriteOn(t *testing.T, w narrowWrite, dialect data.Dialect, elideColumns bool) {
 	t.Helper()
 	script := &scriptedDriver{execs: w.execs, rows: w.rows}
-	started := time.Now().UTC()
+	started := time.Now().UTC().Truncate(time.Microsecond)
 
 	answer, err := w.run(context.Background(), scriptedDBFor(t, script, dialect))
 	require.NoError(t, err)

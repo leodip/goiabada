@@ -449,6 +449,25 @@ test("confirming a pending email change to an address another account holds is r
   await own.context.close();
 });
 
+test("a long pending email address wraps cleanly on the verification page at phone width", async ({
+  browser,
+  users,
+}) => {
+  const user = await users.create({ emailVerified: true });
+  const longPending = `alexandria.montgomery.quality.assurance.northwest.${uniqueIdentifier("r")}@example.com`;
+  const own = await signInToConsole(browser, user, "/account/email");
+  await own.page.locator("#email").fill(longPending);
+  await own.page.locator("#emailConfirmation").fill(longPending);
+  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await own.page.setViewportSize({ width: 375, height: 812 });
+  await expect(own.page.locator("main").getByText(longPending, { exact: true })).toBeVisible();
+  const overflow = await own.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await own.context.close();
+});
+
 test("the sign-in page's register link appears only while self-registration is on", async ({ browser }) => {
   // Off, as in the baseline.
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });

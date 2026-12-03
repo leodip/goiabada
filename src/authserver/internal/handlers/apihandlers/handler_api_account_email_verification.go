@@ -37,19 +37,19 @@ type accountEmailVerificationDatabase interface {
 		issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
 	TryStorePendingEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string,
 		pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
-	TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, error)
+	TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, time.Time, error)
 	TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
-		fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, error)
+		fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error)
 	TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
 		codeEncrypted []byte) (bool, error)
 }
 
 // emailVerificationCodeLifetime is how long an email verification code verifies, and also the
-// resend cooldown: an account may have a code sent once per lifetime, so it holds at most one
-// live code at a time. The cooldown bounds the mail an account can have sent beside the rate
-// limiter's per-account tier, which applies whatever its switch says (#542), and the account chooses
-// the address that mail goes to, so the two are one value rather than two that could drift apart
-// (#404).
+// resend cooldown for POST /api/v1/account/email/verification/send: resends are limited to one per
+// lifetime, beside the rate limiter's per-account tier, which applies whatever its switch says
+// (#542). Initial self-service email change requests (PUT /api/v1/account/email) mail a fresh code
+// immediately regardless of the cooldown, restart the cooldown from that mail, and are bounded by
+// their own 5-per-hour per-account budget (#404, #947 decision 7).
 const emailVerificationCodeLifetime = 5 * time.Minute
 
 // HandleAccountEmailVerificationSendPost - POST /api/v1/account/email/verification/send
@@ -313,17 +313,21 @@ func HandleAccountEmailVerificationPost(
 			// to pendingEmail, marks it verified, and clears pending_email, the code and any
 			// outstanding reset link, keeping issued-at for the resend cooldown (#947 decisions 1,
 			// 3, 6, 8 and 13).
+			var updatedAt time.Time
 			for attempt := 1; ; attempt++ {
-				confirmed, err := database.TryConfirmPendingEmailChange(r.Context(), nil, user.ID,
+				var confirmed bool
+				confirmed, updatedAt, err = database.TryConfirmPendingEmailChange(r.Context(), nil, user.ID,
 					user.Email, user.EmailVerified, pendingEmail, codeEncrypted)
 				if err != nil {
 					if errors.Is(err, data.ErrUniqueViolation) {
 						// Another account holds the pending address: retire exactly the pending
-						// change whose confirmation lost, leaving any change asked for in between
-						// and any outstanding reset link untouched (#947 decision 6).
-						if _, dropErr := database.TryDropPendingEmailChange(r.Context(), nil, user.ID,
-							pendingEmail, codeEncrypted); dropErr != nil {
-							writeInternalServerError(w, r, errs.Wrap(dropErr, "Failed to drop pending email change after unique violation"), "user_id", user.ID)
+						// change whose confirmation lost, retrying once if key rotation resealed
+						// the same issuance in between, and leaving any newer request and any
+						// outstanding reset link untouched (#947 decision 6).
+						if dropErr := dropConflictingPendingEmailChange(r.Context(), database, dataCipher,
+							subject, user.ID, pendingEmail, codeEncrypted, storedPlaintext,
+							user.EmailVerificationCodeIssuedAt.Time); dropErr != nil {
+							writeInternalServerError(w, r, dropErr, "user_id", user.ID)
 							return
 						}
 						writeEmailTakenOrInternalServerError(w, r, err)
@@ -340,9 +344,9 @@ func HandleAccountEmailVerificationPost(
 				// without spending the failure budget or sending a second notice; or a
 				// re-encryption sealed the code again mid-request, which is written once more; or
 				// another request replaced or cancelled the change, which leaves the code invalid.
-				current, err := database.GetUserBySubject(r.Context(), nil, subject)
-				if err != nil {
-					writeInternalServerError(w, r, err)
+				current, readErr := database.GetUserBySubject(r.Context(), nil, subject)
+				if readErr != nil {
+					writeInternalServerError(w, r, readErr)
 					return
 				}
 				if current != nil && current.Email == pendingEmail && current.EmailVerified {
@@ -366,7 +370,7 @@ func HandleAccountEmailVerificationPost(
 			user.EmailVerified = true
 			user.PendingEmail = sql.NullString{}
 			user.EmailVerificationCodeEncrypted = nil
-			user.UpdatedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+			user.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
 
 			auditLogger.Log(r.Context(), audit.EventUpdatedOwnEmail, map[string]interface{}{
 				"user_id":        user.ID,
@@ -407,8 +411,10 @@ func HandleAccountEmailVerificationPost(
 		// makes the write miss although the code is the one compared, so a missed write is made
 		// once more, with the bytes the row now holds, when the row still has the address and a
 		// pending code that opens to the code just compared (#492 decision 11).
+		var updatedAt time.Time
 		for attempt := 1; ; attempt++ {
-			verified, err := database.TryVerifyUserEmail(r.Context(), nil, user.ID, user.Email, codeEncrypted)
+			var verified bool
+			verified, updatedAt, err = database.TryVerifyUserEmail(r.Context(), nil, user.ID, user.Email, codeEncrypted)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return
@@ -439,7 +445,10 @@ func HandleAccountEmailVerificationPost(
 		}
 		user.EmailVerified = true
 		user.EmailVerificationCodeEncrypted = nil
-		user.UpdatedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+		if user.PendingEmail.Valid && user.PendingEmail.String == user.Email {
+			user.PendingEmail = sql.NullString{}
+		}
+		user.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
 
 		auditLogger.Log(r.Context(), audit.EventVerifiedEmail, map[string]interface{}{
 			"user_id":        user.ID,
@@ -477,6 +486,56 @@ func pendingChangeCodeSealedAgain(dataCipher *encryption.DataCipher, current *re
 	fromVerified bool, pendingEmail string, compared string, now time.Time) bool {
 	if current == nil || current.Email != email || current.EmailVerified != fromVerified ||
 		current.ActivePendingEmail(now) != pendingEmail || len(current.EmailVerificationCodeEncrypted) == 0 {
+		return false
+	}
+	pending, err := dataCipher.Decrypt(current.EmailVerificationCodeEncrypted)
+	if err != nil || len(pending) == 0 {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(pending), []byte(compared)) == 1
+}
+
+// dropConflictingPendingEmailChange retires the specific pending email change issuance whose
+// confirmation lost to ErrUniqueViolation (#947 decision 6). When the first narrow drop misses, it
+// re-reads the row to tell a key-rotation reseal of the same issuance apart from a replacement (or
+// an already-completed drop/cancel): a reseal keeps the same pending address, decrypted sealed
+// payload and issued-at timestamp and is dropped once more, while any newer request (including one
+// for the same address) is preserved untouched.
+func dropConflictingPendingEmailChange(ctx context.Context, database accountEmailVerificationDatabase,
+	dataCipher *encryption.DataCipher, subject string, userID int64, pendingEmail string,
+	codeEncrypted []byte, comparedPlaintext string, issuedAt time.Time) error {
+
+	for attempt := 1; ; attempt++ {
+		dropped, err := database.TryDropPendingEmailChange(ctx, nil, userID, pendingEmail, codeEncrypted)
+		if err != nil {
+			return errs.Wrap(err, "Failed to drop pending email change after unique violation")
+		}
+		if dropped {
+			return nil
+		}
+		current, err := database.GetUserBySubject(ctx, nil, subject)
+		if err != nil {
+			return errs.Wrap(err, "Failed to re-read user after missed pending email drop")
+		}
+		if !samePendingIssuanceResealed(dataCipher, current, pendingEmail, comparedPlaintext, issuedAt) {
+			return nil
+		}
+		if attempt >= 2 {
+			return errs.New("Failed to drop resealed pending email change after unique violation")
+		}
+		codeEncrypted = current.EmailVerificationCodeEncrypted
+	}
+}
+
+// samePendingIssuanceResealed reports whether current still holds the exact pending email change
+// issuance whose confirmation failed — same pending address, same issued-at timestamp, and a
+// verification code ciphertext that opens to compared — differing only by ciphertext because a key
+// rotation sweep resealed it in between.
+func samePendingIssuanceResealed(dataCipher *encryption.DataCipher, current *record.User,
+	pendingEmail string, compared string, issuedAt time.Time) bool {
+	if current == nil || !current.PendingEmail.Valid || current.PendingEmail.String != pendingEmail ||
+		!current.EmailVerificationCodeIssuedAt.Valid || !current.EmailVerificationCodeIssuedAt.Time.Equal(issuedAt) ||
+		len(current.EmailVerificationCodeEncrypted) == 0 {
 		return false
 	}
 	pending, err := dataCipher.Decrypt(current.EmailVerificationCodeEncrypted)

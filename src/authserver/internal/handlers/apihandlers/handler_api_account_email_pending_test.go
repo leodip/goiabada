@@ -59,13 +59,14 @@ func TestHandleAccountEmailPendingDelete_CancelsActivePendingChange(t *testing.T
 			}
 
 			var capturedLapsedBefore time.Time
+			persistedUpdatedAt := time.Date(2026, 12, 3, 15, 5, 0, 654321000, time.UTC)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 			database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(42),
 				"current@example.com", "new@example.com", sealed, mock.AnythingOfType("time.Time")).
 				Run(func(args mock.Arguments) {
 					capturedLapsedBefore = args.Get(6).(time.Time)
 				}).
-				Return(true, nil).Once()
+				Return(true, persistedUpdatedAt, nil).Once()
 
 			var audited map[string]interface{}
 			auditLogger.On("Log", mock.Anything, audit.EventCancelledOwnEmailChange, mock.Anything).
@@ -88,6 +89,8 @@ func TestHandleAccountEmailPendingDelete_CancelsActivePendingChange(t *testing.T
 			assert.Equal(t, "current@example.com", resp.User.Email)
 			assert.True(t, resp.User.EmailVerified)
 			assert.Empty(t, resp.User.PendingEmail)
+			require.NotNil(t, resp.User.UpdatedAt)
+			assert.True(t, persistedUpdatedAt.Equal(*resp.User.UpdatedAt), "response updatedAt must match the persisted timestamp")
 
 			assert.False(t, capturedLapsedBefore.Before(before.Add(-24*time.Hour)),
 				"lapsedBefore %v is older than 24 hours before request start %v", capturedLapsedBefore, before)
@@ -234,7 +237,7 @@ func TestHandleAccountEmailPendingDelete_ConcurrentMiss(t *testing.T) {
 		}
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(initialUser(), nil).Once()
 		database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(55),
-			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, nil).Once()
+			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, time.Time{}, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(afterCancel, nil).Once()
 
 		rr := httptest.NewRecorder()
@@ -268,7 +271,7 @@ func TestHandleAccountEmailPendingDelete_ConcurrentMiss(t *testing.T) {
 		}
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(initialUser(), nil).Once()
 		database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(55),
-			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, nil).Once()
+			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, time.Time{}, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(replaced, nil).Once()
 
 		rr := httptest.NewRecorder()
@@ -289,7 +292,7 @@ func TestHandleAccountEmailPendingDelete_ConcurrentMiss(t *testing.T) {
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(initialUser(), nil).Once()
 		database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(55),
-			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, nil).Once()
+			"current@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, time.Time{}, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(nil, nil).Once()
 
 		rr := httptest.NewRecorder()
@@ -337,7 +340,7 @@ func TestHandleAccountEmailPendingDelete_Errors(t *testing.T) {
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(66),
 			"current@example.com", "new@example.com", sealed, mock.AnythingOfType("time.Time")).
-			Return(false, errs.New("db down")).Once()
+			Return(false, time.Time{}, errs.New("db down")).Once()
 
 		rr := httptest.NewRecorder()
 		HandleAccountEmailPendingDelete(database, auditLogger).

@@ -49,7 +49,7 @@ This form appears only while email verification is off. It works with or without
 <Aside type="caution">
 Without email verification, anyone can find out whether an address has an account, by trying to register it. The answer can't be hidden, because the account the form creates is usable at once: signing in with the chosen password would fail for an address that was already taken. Leave email verification on, and set up email, if the list of addresses with an account shouldn't be discoverable.
 
-While **Require email verification** is off, anyone can also register an address that isn't theirs. That account keeps the address whatever you set **Require email verification** to later, until its holder changes it or deletes the account, or an administrator changes that user's email address or deletes the user. Meanwhile, the address's real owner can't register it or reset its password: while **Require email verification** is off, registration tells them it's already registered, and once it's on, they receive no email at all.
+While **Require email verification** is off, anyone can also register an address that isn't theirs. That account keeps the address whatever you set **Require email verification** to later, until its holder changes it or deletes the account, or an administrator changes that user's email address or deletes the user. Meanwhile, the address's real owner can't register it, being told it's already registered while **Require email verification** is off; as long as the address stays unverified on that account, they also can't reset its password and receive no email when trying to register it with **Require email verification** on.
 </Aside>
 
 ## With email verification

@@ -163,11 +163,12 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			name: "an email change losing to a concurrent change",
 			serve: email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
 				func(database *datamocks.Database) {
-					callerIs(accountRefusalUser(t, password))(database)
+					user := accountRefusalUser(t, password)
+					callerIs(user)(database)
 					database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(42),
-						"old@example.com", false, sql.NullString{}, []byte(nil), "new@example.com",
+						"old@example.com", false, user.PasswordHash, sql.NullString{}, []byte(nil), "new@example.com",
 						mock.Anything, mock.Anything).
-						Return(false, nil).Once()
+						Return(false, time.Time{}, nil).Once()
 				}),
 			status:     http.StatusConflict,
 			code:       "CONCURRENT_UPDATE",
@@ -250,7 +251,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				replaced.EmailVerificationCodeEncrypted = anotherCode
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(replaced, nil).Once()
 				database.On("TryVerifyUserEmail", mock.Anything, (*sql.Tx)(nil), int64(7), "someone@example.com", mock.Anything).
-					Return(false, nil).Once()
+					Return(false, time.Time{}, nil).Once()
 			}),
 			status:     http.StatusBadRequest,
 			code:       "INVALID_OR_EXPIRED_VERIFICATION_CODE",
@@ -274,7 +275,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(user, nil).Once()
 				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
-					"old@example.com", true, "taken@example.com", sealed).Return(false, data.ErrUniqueViolation).Once()
+					"old@example.com", true, "taken@example.com", sealed).Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 				database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
 					"taken@example.com", sealed).Return(true, nil).Once()
 			}),
@@ -303,7 +304,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 						EmailVerificationCodeIssuedAt:  sql.NullTime{Time: now, Valid: true},
 					}, nil).Once()
 				database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
-					"old@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, nil).Once()
+					"old@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, time.Time{}, nil).Once()
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).
 					Return(&record.User{
 						ID:                             7,

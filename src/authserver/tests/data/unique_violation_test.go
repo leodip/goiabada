@@ -74,25 +74,6 @@ func TestUpdateUser_DuplicateEmailIsErrUniqueViolation(t *testing.T) {
 	}
 }
 
-// TestTrySetUserEmail_DuplicateEmailIsErrUniqueViolation is the same refusal through the narrow
-// write the self-service email PUT saves with since #404, which answers a lost race 409 only if
-// it arrives tagged here too.
-func TestTrySetUserEmail_DuplicateEmailIsErrUniqueViolation(t *testing.T) {
-	first := createTestUser(t)
-	defer func() { _ = database.DeleteUser(context.Background(), nil, first.ID) }()
-	second := createTestUser(t)
-	defer func() { _ = database.DeleteUser(context.Background(), nil, second.ID) }()
-
-	_, err := database.TrySetUserEmail(context.Background(), nil, second.ID, second.Email, second.EmailVerified, first.Email)
-	if err == nil {
-		t.Fatal("a user was moved onto a taken email; users.email is supposed to be unique")
-	}
-	if !errors.Is(err, data.ErrUniqueViolation) {
-		t.Errorf("errors.Is(err, data.ErrUniqueViolation) = false for TrySetUserEmail on this engine, "+
-			"so the account email PUT cannot answer 409 here; err = %v", err)
-	}
-}
-
 // TestTryConfirmPendingEmailChange_DuplicateEmailIsErrUniqueViolation is the same refusal through
 // the narrow write that confirms a self-service pending email change (#947 decision 6): confirming
 // onto an address another account holds must arrive tagged as ErrUniqueViolation on every engine
@@ -105,13 +86,13 @@ func TestTryConfirmPendingEmailChange_DuplicateEmailIsErrUniqueViolation(t *test
 	defer func() { _ = database.DeleteUser(ctx, nil, second.ID) }()
 
 	code := []byte("sealed-pending-cipher")
-	stored, err := database.TryStorePendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
-		second.PendingEmail, second.EmailVerificationCodeEncrypted, first.Email, code, time.Now().UTC().Truncate(time.Microsecond))
+	stored, _, err := database.TryStorePendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
+		second.PasswordHash, second.PendingEmail, second.EmailVerificationCodeEncrypted, first.Email, code, time.Now().UTC().Truncate(time.Microsecond))
 	if err != nil || !stored {
 		t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v", stored, err)
 	}
 
-	_, err = database.TryConfirmPendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
+	_, _, err = database.TryConfirmPendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
 		first.Email, code)
 	if err == nil {
 		t.Fatal("confirming a pending change onto a taken email succeeded; users.email is supposed to be unique")

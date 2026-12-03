@@ -73,11 +73,23 @@ func TestHandleEmailVerificationPost_ARefusalIsDrawnWithItsSentence(t *testing.T
 }
 
 type emailVerificationStubAPI struct {
-	profile   *api.UserResponse
-	verifyErr error
+	profile      *api.UserResponse
+	profiles     []*api.UserResponse
+	profileCalls int
+	verifyResp   *api.UserResponse
+	verifyErr    error
 }
 
 func (c *emailVerificationStubAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	c.profileCalls++
+	if len(c.profiles) > 0 {
+		idx := c.profileCalls - 1
+		if idx >= len(c.profiles) {
+			idx = len(c.profiles) - 1
+		}
+		u := *c.profiles[idx]
+		return &u, nil
+	}
 	u := *c.profile
 	return &u, nil
 }
@@ -89,6 +101,10 @@ func (*emailVerificationStubAPI) SendAccountEmailVerification(context.Context, s
 func (c *emailVerificationStubAPI) VerifyAccountEmail(context.Context, string, *api.VerifyAccountEmailRequest) (*api.UserResponse, error) {
 	if c.verifyErr != nil {
 		return nil, c.verifyErr
+	}
+	if c.verifyResp != nil {
+		u := *c.verifyResp
+		return &u, nil
 	}
 	u := *c.profile
 	if u.PendingEmail != "" {
@@ -145,7 +161,10 @@ func TestHandleEmailVerificationPost_PendingChangeKeepsCodeFieldErrorWhenCurrent
 
 func TestHandleEmailVerificationPost_EmailAlreadyExistsClearsPendingEmailAndCode(t *testing.T) {
 	apiClient := &emailVerificationStubAPI{
-		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+		profiles: []*api.UserResponse{
+			{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: ""},
+		},
 		verifyErr: &apiclient.APIError{
 			StatusCode: http.StatusConflict,
 			Code:       "EMAIL_ALREADY_EXISTS",
@@ -167,6 +186,61 @@ func TestHandleEmailVerificationPost_EmailAlreadyExistsClearsPendingEmailAndCode
 	assert.Empty(t, bind["errorField"])
 	assert.Empty(t, bind["pendingEmail"], "a confirmation refused as taken drops the pending change")
 	assert.Empty(t, bind["verificationCode"], "the code for the dropped change is cleared")
+}
+
+func TestHandleEmailVerificationPost_EmailAlreadyExistsPreservesReplacementFromFreshProfile(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profiles: []*api.UserResponse{
+			{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "taken@example.com"},
+			{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "replacement@example.com"},
+		},
+		verifyErr: &apiclient.APIError{
+			StatusCode: http.StatusConflict,
+			Code:       "EMAIL_ALREADY_EXISTS",
+			Message:    "Apologies, but this email address is already registered.",
+		},
+	}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email_verification.html").Once()
+
+	req := handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}}))
+
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "Apologies, but this email address is already registered.", bind["error"])
+	assert.Empty(t, bind["errorField"])
+	assert.Equal(t, "replacement@example.com", bind["pendingEmail"], "a replacement pending change preserved by the API must stay shown")
+	assert.Empty(t, bind["verificationCode"], "the submitted code for the rejected change is cleared")
+	assert.Equal(t, 2, apiClient.profileCalls, "must re-read the profile after EMAIL_ALREADY_EXISTS")
+}
+
+func TestHandleEmailVerificationPost_CancelledPendingChangeReturning200DoesNotFlashChanged(t *testing.T) {
+	apiClient := &emailVerificationStubAPI{
+		profile:    &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
+		verifyResp: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: ""},
+	}
+	store := newFlashTestStore()
+	jar := seedAccountSession(t, store, nil)
+	req := jar.send(handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}})))
+	rr := httptest.NewRecorder()
+
+	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	jar.keep(rr)
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
+
+	sess := readAccountSession(t, store, jar)
+	_, emailChanged := sess.TakeFlash("/account/email-verification", "emailChanged")
+	_, savedSuccessfully := sess.TakeFlash("/account/email-verification", "savedSuccessfully")
+	assert.False(t, emailChanged, "a cancelled pending change returning 200 with the original address must not flash emailChanged")
+	assert.False(t, savedSuccessfully, "an already-verified account whose pending change was cancelled must not flash savedSuccessfully")
 }
 
 func TestHandleEmailVerificationPost_ConfirmingPendingChangeSetsEmailChangedFlash(t *testing.T) {

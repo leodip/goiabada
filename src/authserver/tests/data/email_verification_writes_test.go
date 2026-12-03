@@ -91,59 +91,6 @@ const (
 	raceRounds  = 5
 )
 
-// TestTrySetUserEmail_RefusesARowThatMovedSinceItWasRead is the predicate one condition at a time:
-// another address, or the same address with the verified flag the other way, matches nothing and
-// writes nothing.
-func TestTrySetUserEmail_RefusesARowThatMovedSinceItWasRead(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		fromEmail    func(user *record.User) string
-		fromVerified bool
-	}{
-		{"the address moved", func(*record.User) string { return "elsewhere_" + fake.Email() }, true},
-		{"the verified flag moved", func(user *record.User) string { return user.Email }, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			user := seedEmailState(t, true, []byte("pending"), issuedAgo(time.Minute))
-
-			changed, err := database.TrySetUserEmail(context.Background(), nil, user.ID, tc.fromEmail(user), tc.fromVerified,
-				"changed_"+fake.Email())
-			if err != nil {
-				t.Fatalf("TrySetUserEmail failed: %v", err)
-			}
-			if changed {
-				t.Error("TrySetUserEmail changed a row that no longer holds what the caller read")
-			}
-
-			after, err := database.GetUserByID(context.Background(), nil, user.ID)
-			if err != nil {
-				t.Fatalf("Failed to reload user: %v", err)
-			}
-			compareUsers(t, user, after)
-		})
-	}
-}
-
-// TestTrySetUserEmail_ConcurrentChangesFromOneReadProduceOneWinner is the notice's bound: of
-// concurrent changes made from one read of a verified address, exactly one changes the row, so
-// exactly one notifies the previous address.
-func TestTrySetUserEmail_ConcurrentChangesFromOneReadProduceOneWinner(t *testing.T) {
-	skipOnSQLite(t)
-
-	for round := 0; round < raceRounds; round++ {
-		user := seedEmailState(t, true, nil, sql.NullTime{})
-
-		won := raceOnce(t, raceCallers, func(i int) (bool, error) {
-			return database.TrySetUserEmail(context.Background(), nil, user.ID, user.Email, true,
-				fmt.Sprintf("race_%d_%d_%s", round, i, fake.Email()))
-		})
-		if won != 1 {
-			t.Fatalf("round %d: %d of %d concurrent changes from one read changed the row, want exactly 1",
-				round, won, raceCallers)
-		}
-	}
-}
-
 // TestTryStoreEmailVerificationCode pins the send's claim: it stores the code and its issued-at
 // only on an unverified account still holding the address, with no code issued inside the
 // cooldown, and writes nothing else.
@@ -201,8 +148,8 @@ func TestTryStoreEmailVerificationCode(t *testing.T) {
 		seedPending := func(t *testing.T, issuedAt sql.NullTime) *record.User {
 			t.Helper()
 			u := seedEmailState(t, false, nil, sql.NullTime{})
-			stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, false,
-				sql.NullString{}, nil, "pending_"+fake.Email(), []byte("pending-cipher"), now)
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, false,
+				u.PasswordHash, sql.NullString{}, nil, "pending_"+fake.Email(), []byte("pending-cipher"), now)
 			if err != nil || !stored {
 				t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 			}
@@ -259,6 +206,66 @@ func TestTryStoreEmailVerificationCode(t *testing.T) {
 		}
 	})
 
+	t.Run("redundant pending_email equal to current email is retired past cooldown and respects cooldown", func(t *testing.T) {
+		ctx := context.Background()
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		seedEqualPending := func(t *testing.T, issuedAt sql.NullTime) *record.User {
+			t.Helper()
+			u := seedEmailState(t, true, nil, sql.NullTime{})
+			moved := "rolling_" + fake.Email()
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+				u.PasswordHash, sql.NullString{}, nil, moved, []byte("sealed-cipher"), now)
+			if err != nil || !stored {
+				t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+			}
+			// Simulate an older pod moving email to pending_email and clearing the code while
+			// leaving pending_email and email_verification_code_issued_at in place.
+			reloaded, err := database.GetUserByID(ctx, nil, u.ID)
+			if err != nil {
+				t.Fatalf("reload: %v", err)
+			}
+			reloaded.Email = moved
+			reloaded.EmailVerified = false
+			reloaded.EmailVerificationCodeEncrypted = nil
+			reloaded.EmailVerificationCodeIssuedAt = issuedAt
+			if err = database.UpdateUser(ctx, nil, reloaded); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			final, err := database.GetUserByID(ctx, nil, u.ID)
+			if err != nil {
+				t.Fatalf("reload after UpdateUser: %v", err)
+			}
+			return final
+		}
+
+		inside := seedEqualPending(t, sql.NullTime{Time: now.Add(-time.Minute), Valid: true})
+		storedInside, err := database.TryStoreEmailVerificationCode(ctx, nil, inside.ID, inside.Email,
+			[]byte("inside-cooldown"), now, now.Add(-cooldown))
+		if err != nil {
+			t.Fatalf("TryStoreEmailVerificationCode inside cooldown: %v", err)
+		}
+		if storedInside {
+			t.Error("TryStoreEmailVerificationCode bypassed the resend cooldown when pending_email == email")
+		}
+
+		past := seedEqualPending(t, sql.NullTime{Time: now.Add(-cooldown - time.Minute), Valid: true})
+		freshCode := []byte("fresh-current-cipher-" + fake.LetterN(12))
+		storedPast, err := database.TryStoreEmailVerificationCode(ctx, nil, past.ID, past.Email,
+			freshCode, now, now.Add(-cooldown))
+		if err != nil || !storedPast {
+			t.Fatalf("TryStoreEmailVerificationCode past cooldown: stored=%v err=%v, want true", storedPast, err)
+		}
+		after, err := database.GetUserByID(ctx, nil, past.ID)
+		if err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		expected := *past
+		expected.PendingEmail = sql.NullString{}
+		expected.EmailVerificationCodeEncrypted = freshCode
+		expected.EmailVerificationCodeIssuedAt = sql.NullTime{Time: now, Valid: true}
+		compareUsers(t, &expected, after)
+	})
+
 	t.Run("refuses user id 0 and an empty code", func(t *testing.T) {
 		now := time.Now().UTC()
 		if _, err := database.TryStoreEmailVerificationCode(context.Background(), nil, 0, "a@example.com",
@@ -301,7 +308,7 @@ func TestTryVerifyUserEmail(t *testing.T) {
 	t.Run("the code compared is still pending", func(t *testing.T) {
 		user := seedEmailState(t, false, pending, issuedAgo(time.Minute))
 
-		verified, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
+		verified, updatedAt, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
 		if err != nil || !verified {
 			t.Fatalf("TryVerifyUserEmail: verified=%v err=%v, want true and no error", verified, err)
 		}
@@ -310,10 +317,56 @@ func TestTryVerifyUserEmail(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to reload user: %v", err)
 		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryVerifyUserEmail returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
+		}
 		expected := *user
 		expected.EmailVerified = true
 		expected.EmailVerificationCodeEncrypted = nil
 		// The issued-at stays: compareUsers holds it to the seeded value.
+		compareUsers(t, &expected, after)
+	})
+
+	t.Run("retires redundant pending_email equal to current email on verification", func(t *testing.T) {
+		ctx := context.Background()
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		u := seedEmailState(t, true, nil, sql.NullTime{})
+		moved := "verify_rolling_" + fake.Email()
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, moved, []byte("sealed-cipher"), now)
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+		reloaded, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		reloaded.Email = moved
+		reloaded.EmailVerified = false
+		reloaded.EmailVerificationCodeEncrypted = pending
+		if err = database.UpdateUser(ctx, nil, reloaded); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		before, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload before: %v", err)
+		}
+
+		verified, updatedAt, err := database.TryVerifyUserEmail(ctx, nil, before.ID, before.Email, pending)
+		if err != nil || !verified {
+			t.Fatalf("TryVerifyUserEmail: verified=%v err=%v, want true", verified, err)
+		}
+		after, err := database.GetUserByID(ctx, nil, before.ID)
+		if err != nil {
+			t.Fatalf("reload after: %v", err)
+		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryVerifyUserEmail returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
+		}
+		expected := *before
+		expected.EmailVerified = true
+		expected.PendingEmail = sql.NullString{}
+		expected.EmailVerificationCodeEncrypted = nil
 		compareUsers(t, &expected, after)
 	})
 
@@ -336,7 +389,7 @@ func TestTryVerifyUserEmail(t *testing.T) {
 				email = "elsewhere_" + fake.Email()
 			}
 
-			verified, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, email, tc.compared)
+			verified, _, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, email, tc.compared)
 			if err != nil {
 				t.Fatalf("TryVerifyUserEmail failed: %v", err)
 			}
@@ -353,10 +406,10 @@ func TestTryVerifyUserEmail(t *testing.T) {
 	}
 
 	t.Run("refuses user id 0 and an empty code", func(t *testing.T) {
-		if _, err := database.TryVerifyUserEmail(context.Background(), nil, 0, "a@example.com", []byte("x")); err == nil {
+		if _, _, err := database.TryVerifyUserEmail(context.Background(), nil, 0, "a@example.com", []byte("x")); err == nil {
 			t.Error("expected an error verifying user id 0")
 		}
-		if _, err := database.TryVerifyUserEmail(context.Background(), nil, 1, "a@example.com", nil); err == nil {
+		if _, _, err := database.TryVerifyUserEmail(context.Background(), nil, 1, "a@example.com", nil); err == nil {
 			t.Error("expected an error verifying against an empty code")
 		}
 	})
@@ -380,7 +433,7 @@ func TestTryVerifyUserEmail_AConcurrentDisableSurvives(t *testing.T) {
 		t.Fatalf("the concurrent disable must take effect: disabled=%v err=%v", disabled, err)
 	}
 
-	verified, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
+	verified, _, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
 	if err != nil || !verified {
 		t.Fatalf("TryVerifyUserEmail: verified=%v err=%v, want true and no error", verified, err)
 	}
@@ -407,7 +460,8 @@ func TestTryVerifyUserEmail_ConcurrentSubmissionsProduceOneWinner(t *testing.T) 
 		user := seedEmailState(t, false, pending, issuedAgo(time.Minute))
 
 		won := raceOnce(t, raceCallers, func(int) (bool, error) {
-			return database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
+			ok, _, err := database.TryVerifyUserEmail(context.Background(), nil, user.ID, user.Email, pending)
+			return ok, err
 		})
 		if won != 1 {
 			t.Fatalf("round %d: %d of %d concurrent submissions of one code verified, want exactly 1",
@@ -446,8 +500,8 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		pendingEmail := "pending_" + fake.Email()
 		newCode := []byte("sealed-pending-code-" + fake.LetterN(16))
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, before.ID,
-			before.Email, before.EmailVerified, before.PendingEmail, before.EmailVerificationCodeEncrypted,
+		stored, updatedAt, err := database.TryStorePendingEmailChange(ctx, nil, before.ID,
+			before.Email, before.EmailVerified, before.PasswordHash, before.PendingEmail, before.EmailVerificationCodeEncrypted,
 			pendingEmail, newCode, now)
 		if err != nil || !stored {
 			t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v, want true and no error", stored, err)
@@ -456,6 +510,9 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		after, err := database.GetUserByID(ctx, nil, before.ID)
 		if err != nil {
 			t.Fatalf("GetUserByID after store: %v", err)
+		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryStorePendingEmailChange returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
 		}
 		expected := *before
 		expected.PendingEmail = sql.NullString{String: pendingEmail, Valid: true}
@@ -467,8 +524,8 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		secondPending := "second_" + fake.Email()
 		secondCode := []byte("sealed-second-code-" + fake.LetterN(16))
 		secondNow := now.Add(time.Second)
-		stored2, err := database.TryStorePendingEmailChange(ctx, nil, after.ID,
-			after.Email, after.EmailVerified, after.PendingEmail, after.EmailVerificationCodeEncrypted,
+		stored2, updatedAt2, err := database.TryStorePendingEmailChange(ctx, nil, after.ID,
+			after.Email, after.EmailVerified, after.PasswordHash, after.PendingEmail, after.EmailVerificationCodeEncrypted,
 			secondPending, secondCode, secondNow)
 		if err != nil || !stored2 {
 			t.Fatalf("replacing pending email: stored=%v err=%v, want true and no error", stored2, err)
@@ -476,6 +533,9 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		after2, err := database.GetUserByID(ctx, nil, before.ID)
 		if err != nil {
 			t.Fatalf("GetUserByID after second store: %v", err)
+		}
+		if !after2.UpdatedAt.Valid || !after2.UpdatedAt.Time.Equal(updatedAt2) {
+			t.Errorf("replacing TryStorePendingEmailChange returned updatedAt=%v, row holds %v", updatedAt2, after2.UpdatedAt)
 		}
 		expected2 := *after
 		expected2.PendingEmail = sql.NullString{String: secondPending, Valid: true}
@@ -492,13 +552,60 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 
 		for _, u := range []*record.User{first, second} {
-			stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID,
-				u.Email, u.EmailVerified, u.PendingEmail, u.EmailVerificationCodeEncrypted,
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID,
+				u.Email, u.EmailVerified, u.PasswordHash, u.PendingEmail, u.EmailVerificationCodeEncrypted,
 				holder.Email, []byte("code-"+fake.LetterN(12)), now)
 			if err != nil || !stored {
 				t.Fatalf("TryStorePendingEmailChange for user %d: stored=%v err=%v", u.ID, stored, err)
 			}
 		}
+	})
+
+	t.Run("refuses a pre-reset snapshot on a verified account with an empty verification slot", func(t *testing.T) {
+		ctx := context.Background()
+		u := seedEmailState(t, true, nil, sql.NullTime{})
+		if !u.Enabled {
+			if _, err := database.TrySetUserEnabled(ctx, nil, u.ID, false, true); err != nil {
+				t.Fatalf("enable: %v", err)
+			}
+		}
+		resetHash := "pre-reset-hash-" + fake.LetterN(16)
+		resetStored, err := database.TryStoreForgotPasswordCode(ctx, nil, u.ID, u.Email,
+			[]byte("reset-cipher"), resetHash, time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || !resetStored {
+			t.Fatalf("TryStoreForgotPasswordCode: stored=%v err=%v", resetStored, err)
+		}
+		// Snapshot taken before the password reset completes.
+		snapshot, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload snapshot: %v", err)
+		}
+		// Password reset completes: changes password_hash and leaves email verified with an empty
+		// verification slot (matching snapshot's email, verified flag, pending_email and code).
+		consumed, err := database.TryConsumeForgotPasswordCode(ctx, nil, u.ID, resetHash, "post-reset-password-hash")
+		if err != nil || !consumed {
+			t.Fatalf("TryConsumeForgotPasswordCode: consumed=%v err=%v", consumed, err)
+		}
+		afterReset, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload after reset: %v", err)
+		}
+
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, snapshot.ID,
+			snapshot.Email, snapshot.EmailVerified, snapshot.PasswordHash,
+			snapshot.PendingEmail, snapshot.EmailVerificationCodeEncrypted,
+			"stale_after_reset_"+fake.Email(), []byte("stale-cipher"), time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil {
+			t.Fatalf("TryStorePendingEmailChange failed: %v", err)
+		}
+		if stored {
+			t.Error("TryStorePendingEmailChange accepted a pre-reset snapshot after password recovery completed")
+		}
+		final, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload final: %v", err)
+		}
+		compareUsers(t, afterReset, final)
 	})
 
 	t.Run("refuses when any condition in the predicate moved underneath", func(t *testing.T) {
@@ -507,8 +614,8 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		seedWithPending := func(t *testing.T) *record.User {
 			t.Helper()
 			u := seedEmailState(t, true, nil, sql.NullTime{})
-			stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-				sql.NullString{}, nil, "existing_pending_"+fake.Email(), priorCode, time.Now().UTC().Truncate(time.Microsecond))
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+				u.PasswordHash, sql.NullString{}, nil, "existing_pending_"+fake.Email(), priorCode, time.Now().UTC().Truncate(time.Microsecond))
 			if err != nil || !stored {
 				t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 			}
@@ -522,71 +629,78 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
 			seed   func(t *testing.T) *record.User
-			mutate func(u *record.User) (string, bool, sql.NullString, []byte)
+			mutate func(u *record.User) (string, bool, string, sql.NullString, []byte)
 		}{
 			{
 				name: "email moved",
 				seed: func(t *testing.T) *record.User { return seedEmailState(t, true, nil, sql.NullTime{}) },
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return "elsewhere_" + fake.Email(), u.EmailVerified, u.PendingEmail, u.EmailVerificationCodeEncrypted
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return "elsewhere_" + fake.Email(), u.EmailVerified, u.PasswordHash, u.PendingEmail, u.EmailVerificationCodeEncrypted
 				},
 			},
 			{
 				name: "verified flag moved",
 				seed: func(t *testing.T) *record.User { return seedEmailState(t, true, nil, sql.NullTime{}) },
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, false, u.PendingEmail, u.EmailVerificationCodeEncrypted
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, false, u.PasswordHash, u.PendingEmail, u.EmailVerificationCodeEncrypted
+				},
+			},
+			{
+				name: "password hash changed",
+				seed: func(t *testing.T) *record.User { return seedEmailState(t, true, nil, sql.NullTime{}) },
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, "stale-password-hash", u.PendingEmail, u.EmailVerificationCodeEncrypted
 				},
 			},
 			{
 				name: "expected nil pending but row has one",
 				seed: seedWithPending,
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, sql.NullString{}, u.EmailVerificationCodeEncrypted
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, sql.NullString{}, u.EmailVerificationCodeEncrypted
 				},
 			},
 			{
 				name: "expected set pending but row has none",
 				seed: func(t *testing.T) *record.User { return seedEmailState(t, true, nil, sql.NullTime{}) },
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, sql.NullString{String: "stale@example.com", Valid: true}, nil
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, sql.NullString{String: "stale@example.com", Valid: true}, nil
 				},
 			},
 			{
 				name: "pending email changed",
 				seed: seedWithPending,
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, sql.NullString{String: "other_" + fake.Email(), Valid: true}, u.EmailVerificationCodeEncrypted
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, sql.NullString{String: "other_" + fake.Email(), Valid: true}, u.EmailVerificationCodeEncrypted
 				},
 			},
 			{
 				name: "expected nil code but row has one",
 				seed: seedWithPending,
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, u.PendingEmail, nil
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, u.PendingEmail, nil
 				},
 			},
 			{
 				name: "expected set code but row has none",
 				seed: func(t *testing.T) *record.User { return seedEmailState(t, true, nil, sql.NullTime{}) },
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, u.PendingEmail, []byte("stale-cipher")
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, u.PendingEmail, []byte("stale-cipher")
 				},
 			},
 			{
 				name: "code ciphertext changed",
 				seed: seedWithPending,
-				mutate: func(u *record.User) (string, bool, sql.NullString, []byte) {
-					return u.Email, u.EmailVerified, u.PendingEmail, []byte("different-cipher")
+				mutate: func(u *record.User) (string, bool, string, sql.NullString, []byte) {
+					return u.Email, u.EmailVerified, u.PasswordHash, u.PendingEmail, []byte("different-cipher")
 				},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				u := tc.seed(t)
-				fromEmail, fromVerified, fromPending, fromCode := tc.mutate(u)
+				fromEmail, fromVerified, fromPasswordHash, fromPending, fromCode := tc.mutate(u)
 
-				stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID,
-					fromEmail, fromVerified, fromPending, fromCode,
+				stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID,
+					fromEmail, fromVerified, fromPasswordHash, fromPending, fromCode,
 					"next_"+fake.Email(), []byte("next-cipher"), time.Now().UTC().Truncate(time.Microsecond))
 				if err != nil {
 					t.Fatalf("TryStorePendingEmailChange failed: %v", err)
@@ -606,20 +720,24 @@ func TestTryStorePendingEmailChange(t *testing.T) {
 	t.Run("refuses invalid inputs", func(t *testing.T) {
 		ctx := context.Background()
 		now := time.Now().UTC()
-		if _, err := database.TryStorePendingEmailChange(ctx, nil, 0, "a@example.com", true,
-			sql.NullString{}, nil, "b@example.com", []byte("x"), now); err == nil {
+		if _, _, err := database.TryStorePendingEmailChange(ctx, nil, 0, "a@example.com", true,
+			"hash", sql.NullString{}, nil, "b@example.com", []byte("x"), now); err == nil {
 			t.Error("expected error for user id 0")
 		}
-		if _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
-			sql.NullString{}, nil, "", []byte("x"), now); err == nil {
+		if _, _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
+			"", sql.NullString{}, nil, "b@example.com", []byte("x"), now); err == nil {
+			t.Error("expected error for empty password hash")
+		}
+		if _, _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
+			"hash", sql.NullString{}, nil, "", []byte("x"), now); err == nil {
 			t.Error("expected error for empty pending email")
 		}
-		if _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
-			sql.NullString{}, nil, "a@example.com", []byte("x"), now); err == nil {
+		if _, _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
+			"hash", sql.NullString{}, nil, "a@example.com", []byte("x"), now); err == nil {
 			t.Error("expected error for pending email equal to current email")
 		}
-		if _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
-			sql.NullString{}, nil, "b@example.com", nil, now); err == nil {
+		if _, _, err := database.TryStorePendingEmailChange(ctx, nil, 1, "a@example.com", true,
+			"hash", sql.NullString{}, nil, "b@example.com", nil, now); err == nil {
 			t.Error("expected error for empty code ciphertext")
 		}
 	})
@@ -634,11 +752,12 @@ func TestTryStorePendingEmailChange_ConcurrentChangesFromOneReadProduceOneWinner
 		user := seedEmailState(t, true, nil, sql.NullTime{})
 
 		won := raceOnce(t, raceCallers, func(i int) (bool, error) {
-			return database.TryStorePendingEmailChange(context.Background(), nil, user.ID,
-				user.Email, true, sql.NullString{}, nil,
+			ok, _, err := database.TryStorePendingEmailChange(context.Background(), nil, user.ID,
+				user.Email, true, user.PasswordHash, sql.NullString{}, nil,
 				fmt.Sprintf("race_%d_%d_%s", round, i, fake.Email()),
 				[]byte(fmt.Sprintf("cipher-%d-%d", round, i)),
 				time.Now().UTC().Truncate(time.Microsecond))
+			return ok, err
 		})
 		if won != 1 {
 			t.Fatalf("round %d: %d of %d concurrent pending email changes from one read succeeded, want exactly 1",
@@ -659,8 +778,8 @@ func TestTryStorePendingEmailVerificationCode(t *testing.T) {
 		t.Helper()
 		u := seedEmailState(t, verified, nil, sql.NullTime{})
 		pending := "pending_" + fake.Email()
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
-			sql.NullString{}, nil, pending, []byte("initial-cipher"), time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
+			u.PasswordHash, sql.NullString{}, nil, pending, []byte("initial-cipher"), time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
@@ -739,6 +858,10 @@ func TestTryStorePendingEmailVerificationCode(t *testing.T) {
 			[]byte("x"), now, now); err == nil {
 			t.Error("expected error for empty pending email")
 		}
+		if _, err := database.TryStorePendingEmailVerificationCode(ctx, nil, 1, "a@example.com", "a@example.com",
+			[]byte("x"), now, now); err == nil {
+			t.Error("expected error for pending email equal to current email")
+		}
 		if _, err := database.TryStorePendingEmailVerificationCode(ctx, nil, 1, "a@example.com", "b@example.com",
 			nil, now, now); err == nil {
 			t.Error("expected error for empty code ciphertext")
@@ -756,8 +879,8 @@ func TestTryStorePendingEmailVerificationCode_ConcurrentSendsProduceOneWinner(t 
 		u := seedEmailState(t, true, nil, sql.NullTime{})
 		pending := fmt.Sprintf("race_pend_%d_%s", round, fake.Email())
 		oldIssued := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Microsecond)
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, pending, []byte("initial"), oldIssued)
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, pending, []byte("initial"), oldIssued)
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
@@ -798,8 +921,8 @@ func TestTryConfirmPendingEmailChange(t *testing.T) {
 		}
 		pending := "confirm_" + fake.Email()
 		code := []byte("confirm-cipher-" + fake.LetterN(12))
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
-			sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
+			u.PasswordHash, sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v", stored, err)
 		}
@@ -812,13 +935,16 @@ func TestTryConfirmPendingEmailChange(t *testing.T) {
 
 	t.Run("moves to pending email verified, clears pending, code and reset link, keeps issued-at and concurrent disable", func(t *testing.T) {
 		before, pending, code := seedPendingWithReset(t, true)
-		// Concurrent admin disable must survive the narrow write.
+		// Concurrent admin disable and password change must survive the narrow write.
 		disabled, err := database.TrySetUserEnabled(ctx, nil, before.ID, true, false)
 		if err != nil || !disabled {
 			t.Fatalf("TrySetUserEnabled: disabled=%v err=%v", disabled, err)
 		}
+		if err = database.SetUserPasswordHash(ctx, nil, before.ID, "concurrent-password-hash"); err != nil {
+			t.Fatalf("SetUserPasswordHash: %v", err)
+		}
 
-		confirmed, err := database.TryConfirmPendingEmailChange(ctx, nil, before.ID,
+		confirmed, updatedAt, err := database.TryConfirmPendingEmailChange(ctx, nil, before.ID,
 			before.Email, true, pending, code)
 		if err != nil || !confirmed {
 			t.Fatalf("TryConfirmPendingEmailChange: confirmed=%v err=%v, want true and no error", confirmed, err)
@@ -828,8 +954,12 @@ func TestTryConfirmPendingEmailChange(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reload: %v", err)
 		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryConfirmPendingEmailChange returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
+		}
 		expected := *before
 		expected.Enabled = false
+		expected.PasswordHash = "concurrent-password-hash"
 		expected.Email = pending
 		expected.EmailVerified = true
 		expected.PendingEmail = sql.NullString{}
@@ -881,7 +1011,7 @@ func TestTryConfirmPendingEmailChange(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				u, _, code := seedPendingWithReset(t, true)
-				confirmed, err := database.TryConfirmPendingEmailChange(ctx, nil, u.ID,
+				confirmed, _, err := database.TryConfirmPendingEmailChange(ctx, nil, u.ID,
 					tc.fromEmail(u), tc.fromVerified, tc.pending(u), tc.code(code))
 				if err != nil {
 					t.Fatalf("TryConfirmPendingEmailChange failed: %v", err)
@@ -899,16 +1029,16 @@ func TestTryConfirmPendingEmailChange(t *testing.T) {
 	})
 
 	t.Run("refuses invalid inputs", func(t *testing.T) {
-		if _, err := database.TryConfirmPendingEmailChange(ctx, nil, 0, "a@example.com", true, "b@example.com", []byte("x")); err == nil {
+		if _, _, err := database.TryConfirmPendingEmailChange(ctx, nil, 0, "a@example.com", true, "b@example.com", []byte("x")); err == nil {
 			t.Error("expected error for user id 0")
 		}
-		if _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "", []byte("x")); err == nil {
+		if _, _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "", []byte("x")); err == nil {
 			t.Error("expected error for empty pending email")
 		}
-		if _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "a@example.com", []byte("x")); err == nil {
+		if _, _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "a@example.com", []byte("x")); err == nil {
 			t.Error("expected error for pending email equal to current email")
 		}
-		if _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "b@example.com", nil); err == nil {
+		if _, _, err := database.TryConfirmPendingEmailChange(ctx, nil, 1, "a@example.com", true, "b@example.com", nil); err == nil {
 			t.Error("expected error for empty code ciphertext")
 		}
 	})
@@ -924,14 +1054,15 @@ func TestTryConfirmPendingEmailChange_ConcurrentSubmissionsProduceOneWinner(t *t
 		u := seedEmailState(t, true, nil, sql.NullTime{})
 		pending := fmt.Sprintf("race_confirm_%d_%s", round, fake.Email())
 		code := []byte(fmt.Sprintf("confirm-cipher-%d", round))
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
 
 		won := raceOnce(t, raceCallers, func(int) (bool, error) {
-			return database.TryConfirmPendingEmailChange(ctx, nil, u.ID, u.Email, true, pending, code)
+			ok, _, err := database.TryConfirmPendingEmailChange(ctx, nil, u.ID, u.Email, true, pending, code)
+			return ok, err
 		})
 		if won != 1 {
 			t.Fatalf("round %d: %d of %d concurrent confirmations succeeded, want exactly 1",
@@ -962,8 +1093,8 @@ func TestTryDropPendingEmailChange(t *testing.T) {
 		}
 		pending := "drop_" + fake.Email()
 		code := []byte("drop-cipher-" + fake.LetterN(12))
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
@@ -994,8 +1125,8 @@ func TestTryDropPendingEmailChange(t *testing.T) {
 		u := seedEmailState(t, true, nil, sql.NullTime{})
 		firstPending := "first_" + fake.Email()
 		firstCode := []byte("first-cipher")
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, firstPending, firstCode, time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, firstPending, firstCode, time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("seed first pending: stored=%v err=%v", stored, err)
 		}
@@ -1003,8 +1134,8 @@ func TestTryDropPendingEmailChange(t *testing.T) {
 		// User asked for a new pending address before the losing confirmation ran its drop.
 		secondPending := "second_" + fake.Email()
 		secondCode := []byte("second-cipher")
-		stored2, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{String: firstPending, Valid: true}, firstCode,
+		stored2, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{String: firstPending, Valid: true}, firstCode,
 			secondPending, secondCode, time.Now().UTC().Add(time.Second).Truncate(time.Microsecond))
 		if err != nil || !stored2 {
 			t.Fatalf("seed second pending: stored=%v err=%v", stored2, err)
@@ -1063,8 +1194,8 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 		u := seedEmailState(t, verified, nil, sql.NullTime{})
 		pending := "cancel_" + fake.Email()
 		code := []byte("cancel-cipher-" + fake.LetterN(12))
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
-			sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
+			u.PasswordHash, sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
@@ -1106,7 +1237,7 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 			t.Fatalf("reload before cancel: %v", err)
 		}
 
-		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, before.ID, before.Email,
+		cancelled, updatedAt, err := database.TryCancelPendingEmailChange(ctx, nil, before.ID, before.Email,
 			pending, code, record.PendingEmailChangeLapsedBefore(now))
 		if err != nil || !cancelled {
 			t.Fatalf("TryCancelPendingEmailChange: cancelled=%v err=%v, want true and no error", cancelled, err)
@@ -1115,6 +1246,9 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 		after, err := database.GetUserByID(ctx, nil, before.ID)
 		if err != nil {
 			t.Fatalf("reload after cancel: %v", err)
+		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryCancelPendingEmailChange returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
 		}
 		expected := *before
 		expected.PendingEmail = sql.NullString{}
@@ -1139,7 +1273,7 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				u, pending, code := seedPendingAt(t, true, tc.issuedAt, false)
-				cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
+				cancelled, _, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
 				if err != nil {
 					t.Fatalf("TryCancelPendingEmailChange failed: %v", err)
 				}
@@ -1164,7 +1298,7 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		u, pending, _ := seedPendingAt(t, true, sql.NullTime{Time: now.Add(-time.Hour), Valid: true}, true)
 
-		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email,
+		cancelled, updatedAt, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email,
 			pending, nil, record.PendingEmailChangeLapsedBefore(now))
 		if err != nil || !cancelled {
 			t.Fatalf("TryCancelPendingEmailChange without code: cancelled=%v err=%v, want true", cancelled, err)
@@ -1172,6 +1306,9 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 		after, err := database.GetUserByID(ctx, nil, u.ID)
 		if err != nil {
 			t.Fatalf("reload: %v", err)
+		}
+		if !after.UpdatedAt.Valid || !after.UpdatedAt.Time.Equal(updatedAt) {
+			t.Errorf("TryCancelPendingEmailChange without code returned updatedAt=%v, row holds %v", updatedAt, after.UpdatedAt)
 		}
 		expected := *u
 		expected.PendingEmail = sql.NullString{}
@@ -1184,7 +1321,7 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 
 		// Current address has an unverified code and no pending change: must not touch the code.
 		currentOnly := seedEmailState(t, false, []byte("current-code"), sql.NullTime{Time: now, Valid: true})
-		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, currentOnly.ID, currentOnly.Email,
+		cancelled, _, err := database.TryCancelPendingEmailChange(ctx, nil, currentOnly.ID, currentOnly.Email,
 			"other@example.com", currentOnly.EmailVerificationCodeEncrypted, lapsedBefore)
 		if err != nil {
 			t.Fatalf("TryCancelPendingEmailChange on non-pending row failed: %v", err)
@@ -1212,7 +1349,7 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 			{"expected nil code when row has one", u.Email, pending, nil},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				got, callErr := database.TryCancelPendingEmailChange(ctx, nil, u.ID, tc.email, tc.pendingAddr, tc.cipher, lapsedBefore)
+				got, _, callErr := database.TryCancelPendingEmailChange(ctx, nil, u.ID, tc.email, tc.pendingAddr, tc.cipher, lapsedBefore)
 				if callErr != nil {
 					t.Fatalf("TryCancelPendingEmailChange failed: %v", callErr)
 				}
@@ -1230,10 +1367,10 @@ func TestTryCancelPendingEmailChange(t *testing.T) {
 
 	t.Run("refuses invalid inputs", func(t *testing.T) {
 		now := time.Now().UTC()
-		if _, err := database.TryCancelPendingEmailChange(ctx, nil, 0, "a@example.com", "b@example.com", []byte("x"), now); err == nil {
+		if _, _, err := database.TryCancelPendingEmailChange(ctx, nil, 0, "a@example.com", "b@example.com", []byte("x"), now); err == nil {
 			t.Error("expected error for user id 0")
 		}
-		if _, err := database.TryCancelPendingEmailChange(ctx, nil, 1, "a@example.com", "", []byte("x"), now); err == nil {
+		if _, _, err := database.TryCancelPendingEmailChange(ctx, nil, 1, "a@example.com", "", []byte("x"), now); err == nil {
 			t.Error("expected error for empty pending email")
 		}
 	})
@@ -1248,15 +1385,16 @@ func TestTryCancelPendingEmailChange_ConcurrentCallersProduceOneWinner(t *testin
 		u := seedEmailState(t, true, nil, sql.NullTime{})
 		pending := fmt.Sprintf("race_cancel_%d_%s", round, fake.Email())
 		code := []byte(fmt.Sprintf("cancel-cipher-%d", round))
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, pending, code, now)
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, pending, code, now)
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
 
 		lapsedBefore := record.PendingEmailChangeLapsedBefore(now)
 		won := raceOnce(t, raceCallers, func(int) (bool, error) {
-			return database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
+			ok, _, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
+			return ok, err
 		})
 		if won != 1 {
 			t.Fatalf("round %d: %d of %d concurrent cancels succeeded, want exactly 1",
@@ -1279,8 +1417,8 @@ func TestClearLapsedPendingEmailChanges(t *testing.T) {
 	seedPending := func(t *testing.T, issuedAt sql.NullTime) *record.User {
 		t.Helper()
 		u := seedEmailState(t, true, nil, sql.NullTime{})
-		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-			sql.NullString{}, nil, "sweep_"+fake.Email(), []byte("pending-cipher-"+fake.LetterN(8)), now)
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			u.PasswordHash, sql.NullString{}, nil, "sweep_"+fake.Email(), []byte("pending-cipher-"+fake.LetterN(8)), now)
 		if err != nil || !stored {
 			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 		}
@@ -1376,8 +1514,8 @@ func TestClearLapsedPendingEmailChanges_Transaction(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	u := seedEmailState(t, true, nil, sql.NullTime{})
-	stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
-		sql.NullString{}, nil, "tx_sweep_"+fake.Email(), []byte("tx-cipher"), now)
+	stored, _, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+		u.PasswordHash, sql.NullString{}, nil, "tx_sweep_"+fake.Email(), []byte("tx-cipher"), now)
 	if err != nil || !stored {
 		t.Fatalf("seed pending: stored=%v err=%v", stored, err)
 	}
