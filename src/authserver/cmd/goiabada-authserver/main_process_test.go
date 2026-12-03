@@ -390,6 +390,109 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 	assert.Contains(t, warnings[0]["remedy"], "base URL")
 }
 
+// Startup warns once when admin-console-client lacks the configured console URL's callback or
+// sign-out address (never on a first start, which registers both), writes nothing to the database,
+// is silenced by running recover --register-admin-console-uris with the same configuration, and
+// warns without a registration remedy when admin-console-client is absent (#738 decisions 9 and 13).
+func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "console-uris.db")
+	baseEnv := func(consoleURL string) []string {
+		return []string{
+			"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+			"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("ef", 32),
+			"GOIABADA_ADMIN_EMAIL=admin@example.com",
+			"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
+			"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("ab", 64),
+			"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY=" + strings.Repeat("cd", 32),
+			"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com",
+			"GOIABADA_ADMINCONSOLE_BASEURL=" + consoleURL,
+			"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0",
+			"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
+		}
+	}
+	adminClientWarnings := func(t *testing.T, stderr string) []map[string]any {
+		t.Helper()
+		var warnings []map[string]any
+		for _, line := range strings.Split(stderr, "\n") {
+			if !strings.HasPrefix(line, "{") {
+				continue
+			}
+			var rec map[string]any
+			require.NoError(t, json.Unmarshal([]byte(line), &rec))
+			if rec["level"] == "WARN" && rec["client_identifier"] == "admin-console-client" {
+				warnings = append(warnings, rec)
+			}
+		}
+		return warnings
+	}
+
+	// First start: bootstrap registers both addresses, so no warning is written.
+	code, stderr := runMainProcessWith(t, path, baseEnv("https://admin-old.example.com"))
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	require.Contains(t, stderr, "database seeded")
+	require.Contains(t, stderr, "no listener is enabled")
+	assert.Empty(t, adminClientWarnings(t, stderr), "first start registers both addresses")
+
+	// Restart with a changed console URL: one WARN naming both lists and the recover command;
+	// startup continues and nothing is written to the database.
+	newEnv := baseEnv("https://admin-new.example.com")
+	code, stderr = runMainProcessWith(t, path, newEnv)
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "no listener is enabled", "the warning does not stop startup")
+	warnings := adminClientWarnings(t, stderr)
+	require.Len(t, warnings, 1, "stderr: %s", stderr)
+	assert.Equal(t, "https://admin-new.example.com", warnings[0]["admin_console_base_url"])
+	assert.Equal(t, []any{"redirect URIs", "sign-out redirect URIs"}, warnings[0]["missing_lists"])
+	remedy, _ := warnings[0]["remedy"].(string)
+	assert.Contains(t, remedy, "goiabada-authserver recover --register-admin-console-uris")
+	assert.Contains(t, remedy, "configuration")
+
+	ctx := context.Background()
+	db, err := sqlitedb.New(ctx, "file:"+path, false)
+	require.NoError(t, err)
+	client, err := db.GetClientByClientIdentifier(ctx, nil, "admin-console-client")
+	require.NoError(t, err)
+	require.NotNil(t, client)
+	require.NoError(t, db.ClientLoadRedirectURIs(ctx, nil, client))
+	require.NoError(t, db.ClientLoadPostLogoutRedirectURIs(ctx, nil, client))
+	require.Len(t, client.RedirectURIs, 1, "start wrote nothing to redirect URIs")
+	assert.Equal(t, "https://admin-old.example.com/auth/callback", client.RedirectURIs[0].URI)
+	require.Len(t, client.PostLogoutRedirectURIs, 1, "start wrote nothing to sign-out redirect URIs")
+	assert.Equal(t, "https://admin-old.example.com", client.PostLogoutRedirectURIs[0].URI)
+	require.NoError(t, db.DB.Close())
+
+	// Running recover --register-admin-console-uris with the same configuration silences the warning.
+	code, stderr = runMainProcessWith(t, path, newEnv, "recover", "--register-admin-console-uris")
+	require.Equal(t, 0, code, "stderr: %s", stderr)
+
+	code, stderr = runMainProcessWith(t, path, newEnv)
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "no listener is enabled")
+	assert.Empty(t, adminClientWarnings(t, stderr), "a successful recovery silences the startup warning")
+
+	// When admin-console-client is absent, start writes one WARN naming it, with no registration remedy.
+	db, err = sqlitedb.New(ctx, "file:"+path, false)
+	require.NoError(t, err)
+	client, err = db.GetClientByClientIdentifier(ctx, nil, "admin-console-client")
+	require.NoError(t, err)
+	require.NotNil(t, client)
+	require.NoError(t, db.DeleteClient(ctx, nil, client.ID))
+	require.NoError(t, db.DB.Close())
+
+	code, stderr = runMainProcessWith(t, path, newEnv)
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "no listener is enabled", "an absent client does not stop startup")
+	warnings = adminClientWarnings(t, stderr)
+	require.Len(t, warnings, 1, "stderr: %s", stderr)
+	assert.Contains(t, warnings[0]["msg"], "admin console client")
+	assert.NotContains(t, warnings[0], "remedy")
+	assert.NotContains(t, warnings[0], "missing_lists")
+	rawWarning, err := json.Marshal(warnings[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(rawWarning), "recover")
+	assert.NotContains(t, string(rawWarning), "--register-admin-console-uris")
+}
+
 // TestMain_RefusesATimeZoneItCannotLoadBeforeOpeningAnything is decisions 10 and 14 of #331 at
 // the process: a TZ naming no zone, the name Local, which the time package accepts but which names
 // no zone, and an absolute path to a zone file that does not load, with or without POSIX's leading

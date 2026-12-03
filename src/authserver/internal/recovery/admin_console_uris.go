@@ -95,6 +95,56 @@ func checkAdminConsoleURI(displayURL, uri string, list urlmatch.RedirectURIList)
 	return nil
 }
 
+// AdminConsoleURIsStatus describes whether baseURL's derived callback and sign-out addresses are
+// registered on admin-console-client, using exact byte-for-byte membership (#738 decision 9).
+// Both the recovery action and the auth server's startup check call CheckAdminConsoleClientURIs
+// so "missing" means the same thing to both and a successful recovery silences the startup warning.
+type AdminConsoleURIsStatus struct {
+	RedirectURI                  string
+	PostLogoutRedirectURI        string
+	RedirectURIMissing           bool
+	PostLogoutRedirectURIMissing bool
+	OtherRedirectURICount        int
+	OtherPostLogoutURICount      int
+}
+
+// CheckAdminConsoleClientURIs compares baseURL's derived callback (baseURL+"/auth/callback") and
+// bare sign-out URL against client's loaded RedirectURIs and PostLogoutRedirectURIs, byte for byte
+// with no trimming.
+func CheckAdminConsoleClientURIs(client *record.Client, baseURL string) AdminConsoleURIsStatus {
+	redirectURI := baseURL + "/auth/callback"
+	postLogoutURI := baseURL
+
+	hasRedirect := false
+	otherRedirects := 0
+	for _, ru := range client.RedirectURIs {
+		if ru.URI == redirectURI {
+			hasRedirect = true
+		} else {
+			otherRedirects++
+		}
+	}
+
+	hasPostLogout := false
+	otherPostLogouts := 0
+	for _, pl := range client.PostLogoutRedirectURIs {
+		if pl.URI == postLogoutURI {
+			hasPostLogout = true
+		} else {
+			otherPostLogouts++
+		}
+	}
+
+	return AdminConsoleURIsStatus{
+		RedirectURI:                  redirectURI,
+		PostLogoutRedirectURI:        postLogoutURI,
+		RedirectURIMissing:           !hasRedirect,
+		PostLogoutRedirectURIMissing: !hasPostLogout,
+		OtherRedirectURICount:        otherRedirects,
+		OtherPostLogoutURICount:      otherPostLogouts,
+	}
+}
+
 // adminConsoleURIsChange is what registerAdminConsoleURIs did inside the transaction, for the
 // post-commit audit records and the returned Outcome.
 type adminConsoleURIsChange struct {
@@ -121,34 +171,13 @@ func registerAdminConsoleURIs(ctx context.Context, database Database, tx *sql.Tx
 		return adminConsoleURIsChange{}, errs.Wrap(err, "unable to read the admin console client's sign-out redirect URIs")
 	}
 
-	redirectURI := baseURL + "/auth/callback"
-	postLogoutURI := baseURL
-
-	hasRedirect := false
-	otherRedirects := 0
-	for _, ru := range client.RedirectURIs {
-		if ru.URI == redirectURI {
-			hasRedirect = true
-		} else {
-			otherRedirects++
-		}
-	}
-
-	hasPostLogout := false
-	otherPostLogouts := 0
-	for _, pl := range client.PostLogoutRedirectURIs {
-		if pl.URI == postLogoutURI {
-			hasPostLogout = true
-		} else {
-			otherPostLogouts++
-		}
-	}
+	status := CheckAdminConsoleClientURIs(client, baseURL)
 
 	totalRedirects := len(client.RedirectURIs)
-	if !hasRedirect {
+	if status.RedirectURIMissing {
 		if err := database.CreateRedirectURI(ctx, tx, &record.RedirectURI{
 			ClientID: client.ID,
-			URI:      redirectURI,
+			URI:      status.RedirectURI,
 		}); err != nil {
 			return adminConsoleURIsChange{}, errs.Wrap(err, "unable to save the admin console redirect URI")
 		}
@@ -156,10 +185,10 @@ func registerAdminConsoleURIs(ctx context.Context, database Database, tx *sql.Tx
 	}
 
 	totalPostLogouts := len(client.PostLogoutRedirectURIs)
-	if !hasPostLogout {
+	if status.PostLogoutRedirectURIMissing {
 		if err := database.CreatePostLogoutRedirectURI(ctx, tx, &record.PostLogoutRedirectURI{
 			ClientID: client.ID,
-			URI:      postLogoutURI,
+			URI:      status.PostLogoutRedirectURI,
 		}); err != nil {
 			return adminConsoleURIsChange{}, errs.Wrap(err, "unable to save the admin console sign-out redirect URI")
 		}
@@ -170,12 +199,12 @@ func registerAdminConsoleURIs(ctx context.Context, database Database, tx *sql.Tx
 		outcome: AdminConsoleURIsOutcome{
 			ClientID:                   client.ID,
 			BaseURL:                    baseURL,
-			RedirectURI:                redirectURI,
-			PostLogoutRedirectURI:      postLogoutURI,
-			RedirectURIAdded:           !hasRedirect,
-			PostLogoutRedirectURIAdded: !hasPostLogout,
-			OtherRedirectURICount:      otherRedirects,
-			OtherPostLogoutURICount:    otherPostLogouts,
+			RedirectURI:                status.RedirectURI,
+			PostLogoutRedirectURI:      status.PostLogoutRedirectURI,
+			RedirectURIAdded:           status.RedirectURIMissing,
+			PostLogoutRedirectURIAdded: status.PostLogoutRedirectURIMissing,
+			OtherRedirectURICount:      status.OtherRedirectURICount,
+			OtherPostLogoutURICount:    status.OtherPostLogoutURICount,
 			TotalRedirectURICount:      totalRedirects,
 			TotalPostLogoutURICount:    totalPostLogouts,
 		},
