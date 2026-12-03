@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
@@ -84,8 +85,8 @@ func newCredentialEnv(t *testing.T) *credentialEnv {
 		otp: rateLimiter.LimitAccountPassword(
 			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)),
 		email: rateLimiter.LimitAccountPassword(
-			HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-				auditLogger, rateLimiter, heldNotifier(t, &heldJobs{}))),
+			HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
+				accounthandlersmocks.NewEmailSender(t), auditLogger, rateLimiter, testDataCipher, testAdminConsoleBaseURL)),
 		recoveryCodes: rateLimiter.LimitAccountPassword(
 			HandleAccountRecoveryCodesPost(database, auditLogger, rateLimiter, heldNotifier(t, &heldJobs{}))),
 		database: database,
@@ -147,7 +148,8 @@ func (e *credentialEnv) putEmail(t *testing.T, password, email string) *httptest
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/account/email", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "203.0.113.7:5000"
-	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": credentialSubject})
+	ctx := reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"})
+	req = setTokenContextWithClaims(req.WithContext(ctx), map[string]interface{}{"sub": credentialSubject})
 
 	rr := httptest.NewRecorder()
 	e.email.ServeHTTP(rr, req)

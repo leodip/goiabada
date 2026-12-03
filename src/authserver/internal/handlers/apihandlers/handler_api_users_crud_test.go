@@ -1234,3 +1234,66 @@ func TestVerifyPasswordHash_AnEmptyHashAuthenticatesNothing(t *testing.T) {
 			"an account with no password hash must not authenticate with %q", password)
 	}
 }
+
+// GET /api/v1/admin/users/{id} answers pendingEmail while a pending change is within 24 hours of
+// its latest code, and "" when absent, undated, or lapsed (#947 decisions 4 and 5).
+func TestHandleUserGet_PendingEmail(t *testing.T) {
+	now := time.Now().UTC()
+
+	for _, tc := range []struct {
+		name         string
+		pendingEmail sql.NullString
+		issuedAt     sql.NullTime
+		want         string
+	}{
+		{
+			name:         "live pending change",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
+			want:         "new@example.com",
+		},
+		{
+			name:         "lapsed pending change reads empty",
+			pendingEmail: sql.NullString{String: "lapsed@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-25 * time.Hour), Valid: true},
+			want:         "",
+		},
+		{
+			name:         "undated pending change reads empty",
+			pendingEmail: sql.NullString{String: "undated@example.com", Valid: true},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+		{
+			name:         "no pending change reads empty",
+			pendingEmail: sql.NullString{},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).
+				Return(&record.User{
+					ID:                            42,
+					Subject:                       "user-42",
+					Email:                         "current@example.com",
+					EmailVerified:                 true,
+					PendingEmail:                  tc.pendingEmail,
+					EmailVerificationCodeIssuedAt: tc.issuedAt,
+				}, nil).Once()
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/42", nil)
+			req.SetPathValue("id", "42")
+			req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject})
+
+			rr := httptest.NewRecorder()
+			HandleUserGet(database).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var body api.GetUserResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, tc.want, body.User.PendingEmail)
+		})
+	}
+}

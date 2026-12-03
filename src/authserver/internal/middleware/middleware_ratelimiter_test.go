@@ -1954,10 +1954,11 @@ func runAccountEmailChange(m *RateLimiter, subject, email string, failed bool) (
 	return rr.Code, reached, rr
 }
 
-// TestLimitAccountEmailChange_PerSubject is the email change's own tier. Past the password the
-// change says whether another account holds the address, so every change counts against the
-// account, whatever the address and whether the password was right: 5 per hour, refused in the
-// API's own envelope with the window as Retry-After, and audited once with the subject.
+// TestLimitAccountEmailChange_PerSubject is the email change's own tier. Asking for a change
+// mails a verification code to the requested address (uniqueness is checked only on confirmation
+// under #947 decision 6), so every request counts against the account, whatever the address and
+// whether the password was right: 5 per hour, refused in the API's own envelope with the window
+// as Retry-After, and audited once with the subject.
 func TestLimitAccountEmailChange_PerSubject(t *testing.T) {
 	const budget = 5
 	const subject = "66666666-6666-6666-6666-666666666666"

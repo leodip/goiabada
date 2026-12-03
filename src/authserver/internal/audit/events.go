@@ -266,6 +266,8 @@ const (
 	EventUpdatedUserDetails           = "updated_user_details"
 	EventUpdatedUserProfile           = "updated_user_profile"
 	EventUpdatedOwnProfile            = "updated_own_profile"
+	EventRequestedOwnEmailChange      = "requested_own_email_change"
+	EventCancelledOwnEmailChange      = "cancelled_own_email_change"
 	EventUpdatedOwnEmail              = "updated_own_email"
 	EventUpdatedOwnPhone              = "updated_own_phone"
 	EventUpdatedOwnAddress            = "updated_own_address"
@@ -788,6 +790,7 @@ var auditEventTypes = []string{
 	EventAuthSuccessPwd,
 	EventAuthSuccessRecoveryCode,
 	EventBumpedUserSession,
+	EventCancelledOwnEmailChange,
 	EventChangedPassword,
 	EventCreatedAuthCode,
 	EventCreatedBrand,
@@ -839,6 +842,7 @@ var auditEventTypes = []string{
 	EventRedemptionRefusedRedirectURI,
 	EventReencryptedStoredSecrets,
 	EventRefreshTokenReplayDetected,
+	EventRequestedOwnEmailChange,
 	EventRequestedPasswordReset,
 	EventRequestedRegistration,
 	EventResetEmailTemplate,

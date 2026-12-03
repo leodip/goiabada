@@ -170,7 +170,7 @@ func expectedExport(user *record.User, issuer string) string {
 			"id": %d, "createdAt": %s, "updatedAt": %s, "enabled": true, "subject": %q,
 			"username": %q, "givenName": "Ana", "middleName": "Maria", "familyName": "Silva",
 			"nickname": "Aninha", "website": "https://ana.example.com", "gender": "female",
-			"email": %q, "emailVerified": true, "zoneInfoCountryName": "Brazil",
+			"email": %q, "emailVerified": true, "pendingEmail": "", "zoneInfoCountryName": "Brazil",
 			"zoneInfo": "America/Sao_Paulo", "locale": "pt-BR", "pageLanguage": "",
 			"birthDate": %s, "phoneNumberCountryUniqueId": "BRA_0",
 			"phoneNumberCountryCallingCode": "+55", "phoneNumber": "11 91234-5678",

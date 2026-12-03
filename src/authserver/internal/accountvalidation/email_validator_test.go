@@ -96,6 +96,46 @@ func TestValidateEmailAddress_AcceptsEveryGeneratedAddress(t *testing.T) {
 	}
 }
 
+// ValidateEmail checks presence, format and the 254-character limit without touching the database
+// (#947 decision 6). Passing a strict mock with no expectations proves no lookup is made.
+func TestValidateEmail(t *testing.T) {
+	t.Run("accepts well-formed addresses up to 254 characters without any database lookup", func(t *testing.T) {
+		validator := NewEmailValidator(datamocks.NewDatabase(t))
+		atLimit := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 185) + ".com"
+		require.Len(t, atLimit, MaxEmailLength)
+
+		for _, address := range []string{"user@example.com", atLimit} {
+			assert.NoError(t, validator.ValidateEmail(address), address)
+		}
+	})
+
+	t.Run("refuses empty, malformed and over-long addresses without any database lookup", func(t *testing.T) {
+		tooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+		require.Len(t, tooLong, MaxEmailLength+1)
+
+		for _, tc := range []struct {
+			name string
+			addr string
+			code string
+		}{
+			{"empty", "", i18n.ErrCodeEmailRequired},
+			{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
+			{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
+			{"over 254 characters", tooLong, i18n.ErrCodeEmailTooLong},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				validator := NewEmailValidator(datamocks.NewDatabase(t))
+				err := validator.ValidateEmail(tc.addr)
+				require.Error(t, err)
+				var locErr *i18n.LocalizedError
+				require.ErrorAs(t, err, &locErr)
+				assert.Equal(t, tc.code, locErr.Code)
+				assert.Equal(t, emailErrorMessages[tc.code], locErr.EnglishFallback())
+			})
+		}
+	})
+}
+
 // =============================================================================
 // Tests for ValidateEmailChange
 //

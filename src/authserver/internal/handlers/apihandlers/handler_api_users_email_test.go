@@ -23,12 +23,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Seam 4 of #425 for the duplicate email (#414 item 1). Both email PUTs check the address before
-// they write, and the check answers the ordinary duplicate; these cases are the race it cannot
-// close, where the engine refuses the UPDATE on users.email. That arrives as data.ErrUniqueViolation
-// on every engine (the data tier's TestSetUserEmail_Refusals and
-// TestTrySetUserEmail_DuplicateEmailIsErrUniqueViolation), and each PUT
-// now answers it 409 EMAIL_ALREADY_EXISTS, as user creation does, where it answered 500.
+// Seam 4 of #425 for the duplicate email (#414 item 1). The administrator's email PUT checks the
+// address before it writes, and the check answers the ordinary duplicate; these cases are the race
+// it cannot close, where the engine refuses the UPDATE on users.email. That arrives as
+// data.ErrUniqueViolation on every engine (the data tier's TestSetUserEmail_Refusals and
+// TestTryConfirmPendingEmailChange_DuplicateEmailIsErrUniqueViolation; self-service email changes
+// check uniqueness only on confirmation under #947 decision 6), and the PUT answers it 409
+// EMAIL_ALREADY_EXISTS, as user creation and pending-change confirmation do, where it answered 500.
 
 const (
 	emailTestUserID  = int64(42)
@@ -120,6 +121,7 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 					Subject:                        emailTestSubject,
 					Email:                          "old@example.com",
 					EmailVerified:                  !verified,
+					PendingEmail:                   sql.NullString{String: "pending@example.com", Valid: true},
 					EmailVerificationCodeEncrypted: []byte("a-pending-code"),
 					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 					Enabled:                        true,
@@ -146,11 +148,15 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 			assert.Equal(t, emailTestUserID, (*saved).ID)
 			assert.Equal(t, emailTestAddress, (*saved).Email)
 			assert.Equal(t, verified, (*saved).EmailVerified)
+			assert.False(t, (*saved).PendingEmail.Valid, "an administrator's email save clears any pending email change")
+			assert.Empty(t, (*saved).EmailVerificationCodeEncrypted)
+			assert.False(t, (*saved).EmailVerificationCodeIssuedAt.Valid)
 
 			var resp api.UpdateUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 			assert.Equal(t, emailTestAddress, resp.User.Email)
 			assert.Equal(t, verified, resp.User.EmailVerified)
+			assert.Empty(t, resp.User.PendingEmail)
 		})
 	}
 }

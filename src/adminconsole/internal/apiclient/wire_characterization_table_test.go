@@ -134,11 +134,23 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return got.Email, nil
+				return got.PendingEmail, nil
 			},
 			verb: "PUT", path: "/api/v1/account/email", contentType: charJSON,
 			bodyOf:        charUpdateAccountEmail,
-			successStatus: 200, reply: `{"user":{"email":"jane@example.com"}}`, want: "jane@example.com",
+			successStatus: 200, reply: `{"user":{"email":"old@example.com","pendingEmail":"jane@example.com"}}`, want: "jane@example.com",
+		},
+		{
+			name: "CancelAccountPendingEmail",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.CancelAccountPendingEmail(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got.Email, nil
+			},
+			verb: "DELETE", path: "/api/v1/account/email/pending", contentType: charJSON,
+			successStatus: 200, reply: `{"user":{"email":"old@example.com","pendingEmail":""}}`, want: "old@example.com",
 		},
 		{
 			name: "UpdateAccountPhone",

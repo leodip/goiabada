@@ -694,8 +694,9 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
-		// Past the password the change says whether an address is taken, so every request
-		// counts, not only a wrong password. An empty password is refused before it is checked
+		// Past the password the change mails a verification code to whatever address the caller
+		// asks for, whatever the resend cooldown, so every request counts, not only a wrong
+		// password (#683, #947 decision 7). An empty password is refused before it is checked
 		// and spends nothing on the shared bucket, which keeps the case about this tier: the
 		// password route still reaches its handler once the email change's budget is gone.
 		server := newRoutesTestServer(t)

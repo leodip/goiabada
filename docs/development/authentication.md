@@ -1047,7 +1047,7 @@ address with no account or an account with no password yet; a password grant ref
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
 `pwd_account`, `pwd_account_net` or `ropc_ip`, though, while `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` is on, every grant spends
 `ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
-the password it says whether another account holds the address (#683), and
+the password it mails a verification code to whatever address the user asks for, whatever the resend cooldown (#683, #947 decision 7), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
 two-factor change and new set of recovery codes, mounted ahead of `account_password` so it counts
 refused requests too. Without it nothing bounds how often one account succeeds at those changes,

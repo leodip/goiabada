@@ -548,18 +548,22 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.Get("/profile", apihandlers.HandleAccountProfileGet(s.database))
 		r.Put("/profile", apihandlers.HandleAccountProfilePut(s.database, profileValidator, auditLogger))
 		// The email change verifies the account password too, so it spends the same bucket as
-		// the password and OTP changes below (#404). Past the password it says whether the address
-		// is taken, so every change counts on the account first, and a request that tier refuses
-		// never reaches the password check.
+		// the password and OTP changes below (#404). Past the password it mails a verification code
+		// to whatever address the user asks for at once, whatever the resend cooldown, so every
+		// change counts on the account first, and a request that tier refuses never reaches the
+		// password check (#683, #947 decision 7).
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
-			apihandlers.HandleAccountEmailPut(s.database, emailValidator, auditLogger, rateLimiter, notifier))
+			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+		// Cancelling a pending email change asks for no password, mails nothing and works even
+		// while email is off (#947 decisions 5 and 16).
+		r.Delete("/email/pending", apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
 		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",
 			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
 		// The verification check counts failures only, in a bucket of its own.
 		r.With(rateLimiter.LimitEmailVerification).Post("/email/verification",
-			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher))
+			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
 		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
 		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
 		// One limiter over these PUTs and the email change above, which is what makes the

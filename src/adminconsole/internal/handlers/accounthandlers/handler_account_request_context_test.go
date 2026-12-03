@@ -58,6 +58,10 @@ func (s *ctxRecordingAPIClient) UpdateAccountEmail(ctx context.Context, _ string
 	return nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) CancelAccountPendingEmail(ctx context.Context, _ string) (*api.UserResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) UpdateAccountPhone(ctx context.Context, _ string, _ *api.UpdateAccountPhoneRequest) (*api.UserResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -138,6 +142,7 @@ type accountAPI interface {
 	accountAddressAPI
 	accountApplicationsAPI
 	accountEmailAPI
+	accountEmailPendingCancelAPI
 	accountEmailVerificationAPI
 	accountLogoutAPI
 	accountOTPAPI
@@ -227,11 +232,23 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleEmailPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleEmailPost(h, newFlashTestStore(), c, consoleBaseURL)
+				return HandleEmailPost(h, c, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/email",
-					handlertest.WithAccessToken(), handlertest.WithForm(url.Values{"email": {"jane@example.com"}}))
+					handlertest.WithAccessToken(), handlertest.WithForm(url.Values{"email": {"jane@example.com"}}),
+					handlertest.WithSettings(&api.PublicSettingsResponse{SMTPEnabled: true}))
+			},
+		},
+		{
+			name: "HandleEmailPendingCancelPost",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleEmailPendingCancelPost(h, newFlashTestStore(), c, consoleBaseURL)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
+					handlertest.WithAccessToken(),
+					handlertest.WithSettings(&api.PublicSettingsResponse{SMTPEnabled: true}))
 			},
 		},
 		{

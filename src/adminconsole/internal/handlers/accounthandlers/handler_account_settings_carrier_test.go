@@ -47,6 +47,10 @@ func (settingsCarrierAPIClient) UpdateAccountEmail(context.Context, string, *api
 	panic("unexpected call to UpdateAccountEmail")
 }
 
+func (settingsCarrierAPIClient) CancelAccountPendingEmail(context.Context, string) (*api.UserResponse, error) {
+	panic("unexpected call to CancelAccountPendingEmail")
+}
+
 func (settingsCarrierAPIClient) VerifyAccountEmail(context.Context, string, *api.VerifyAccountEmailRequest) (*api.UserResponse, error) {
 	panic("unexpected call to VerifyAccountEmail")
 }
@@ -149,6 +153,21 @@ func TestAccountEmailPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 				return HandleEmailGet(h, newFlashTestStore(), settingsCarrierAPIClient{})
 			},
 			request: handlertest.Request(http.MethodGet, "/account/email", handlertest.WithAccessToken()),
+		},
+		{
+			name: "HandleEmailPost",
+			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
+				return HandleEmailPost(h, settingsCarrierAPIClient{}, consoleBaseURL)
+			},
+			request: handlertest.Request(http.MethodPost, "/account/email", handlertest.WithAccessToken(),
+				handlertest.WithForm(url.Values{"email": {"new@example.com"}, "emailConfirmation": {"new@example.com"}})),
+		},
+		{
+			name: "HandleEmailPendingCancelPost",
+			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
+				return HandleEmailPendingCancelPost(h, newFlashTestStore(), settingsCarrierAPIClient{}, consoleBaseURL)
+			},
+			request: handlertest.Request(http.MethodPost, "/account/email-cancel-pending", handlertest.WithAccessToken()),
 		},
 		{
 			name: "HandleEmailVerificationGet",

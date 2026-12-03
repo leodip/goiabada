@@ -60,8 +60,8 @@ func dbType() data.Dialect {
 // scaffoldHeadUsersColumns adds to a users table pinned below head the users columns the head
 // record names that the pinned schema does not carry: one ALTER per column, in the configured
 // dialect, mirroring the migration that added it, and none for a column the pinned version already
-// has. #489's otp_consecutive_failures is the first entry and #631's page_language the second; the
-// next migration that adds a users column joins them here.
+// has. #489's otp_consecutive_failures is the first entry, #631's page_language the second, and
+// #947's pending_email the third; the next migration that adds a users column joins them here.
 //
 // What it is for: the migration tests read their fixtures back through the ORM, at the version
 // the migration under test needs, and that read stays the ORM's because its scan is what those
@@ -95,6 +95,13 @@ func scaffoldHeadUsersColumns(t *testing.T, h *isolatedDB) {
 			data.MSSQL: "ALTER TABLE [users] ADD [page_language] NVARCHAR(32) " +
 				"COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL CONSTRAINT [df_users_page_language] DEFAULT ''",
 			data.SQLite: "ALTER TABLE users ADD COLUMN page_language TEXT NOT NULL DEFAULT ''",
+		}},
+		{"pending_email", map[data.Dialect]string{
+			data.MySQL:    "ALTER TABLE `users` ADD COLUMN `pending_email` varchar(254) NULL",
+			data.Postgres: "ALTER TABLE users ADD COLUMN pending_email varchar(254) NULL",
+			data.MSSQL: "ALTER TABLE [users] ADD [pending_email] NVARCHAR(254) " +
+				"COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NULL",
+			data.SQLite: "ALTER TABLE users ADD COLUMN pending_email TEXT NULL",
 		}},
 	}
 

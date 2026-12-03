@@ -118,22 +118,12 @@ func TestAPIAccountEmailVerificationSend_ConcurrentSendsMailOneCode(t *testing.T
 	assert.Len(t, sentTo(t, stored.Email), 1, "the address is mailed one code")
 }
 
-// TestAPIAccountEmailPut_ConcurrentChangesNotifyThePreviousAddressOnce is the notice's bound
-// under concurrency: changes sent at once from a verified address notify it once. The one change
-// that moves the row off that address sends the notice. A request that read the row before then
-// writes nothing and answers 409; one that read it after, from the new unverified address, may
-// change it again, which notifies nobody. So the invariant is one notice and no third answer, not
-// one 200.
-//
-// The notice is sent after the response by a server in another process, whose jobs this test
-// cannot wait on, so the count below is read once one notice has arrived: it sees a duplicate
-// already delivered by then, not one still in flight. The conclusive count is
-// TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce in internal/server, which runs
-// the same routes, handler, runner and sender in process and counts after the server's own
-// Jobs.Wait; the engines' compare-and-set is the data tier's
-// TestTrySetUserEmail_ConcurrentChangesFromOneReadProduceOneWinner. What this adds is the two
-// together, over a real database and real SMTP.
-func TestAPIAccountEmailPut_ConcurrentChangesNotifyThePreviousAddressOnce(t *testing.T) {
+// TestAPIAccountEmailPut_ConcurrentChangeRequestsStorePendingAddressAndMailOnlyWinners pins
+// concurrency on PUT /api/v1/account/email over a real database and real SMTP (#947). Every
+// request is either stored as pending (200) and mails its verification code to that address, or
+// loses to a concurrent update (409 CONCURRENT_UPDATE) and mails nothing. The account's current
+// address stays unchanged and receives nothing.
+func TestAPIAccountEmailPut_ConcurrentChangeRequestsStorePendingAddressAndMailOnlyWinners(t *testing.T) {
 	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 
@@ -163,21 +153,23 @@ func TestAPIAccountEmailPut_ConcurrentChangesNotifyThePreviousAddressOnce(t *tes
 		switch result.status {
 		case http.StatusOK:
 			changed++
+			assert.Len(t, sentTo(t, newEmails[i]), 1, "winning change %d mailed its pending address", i)
 		case http.StatusConflict:
 			var body map[string]string
 			require.NoError(t, json.Unmarshal(result.body, &body), "change %d", i)
 			assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"], "change %d", i)
+			assert.Empty(t, sentTo(t, newEmails[i]), "losing change %d mailed nothing", i)
 		default:
 			t.Errorf("change %d answered %d: %s", i, result.status, result.body)
 		}
 	}
-	require.GreaterOrEqual(t, changed, 1, "at least one change is made")
+	require.GreaterOrEqual(t, changed, 1, "at least one change is stored")
 
 	after, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
-	assert.Contains(t, newEmails, after.Email, "the account holds one of the requested addresses")
-	assert.False(t, after.EmailVerified)
-
-	notices := awaitMailTo(t, previous)
-	assert.Len(t, notices, 1, "the verified address is told once, however many changes were sent")
+	assert.Equal(t, previous, after.Email, "the account stays on its current address until confirmed")
+	assert.True(t, after.EmailVerified)
+	require.True(t, after.PendingEmail.Valid)
+	assert.Contains(t, newEmails, after.PendingEmail.String, "pending_email holds one of the requested addresses")
+	assert.Empty(t, sentTo(t, previous), "asking sends nothing to the previous address")
 }

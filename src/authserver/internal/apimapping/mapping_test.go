@@ -165,6 +165,8 @@ func TestToUserResponse_MapsAllFields(t *testing.T) {
 		Gender:                        "female",
 		Email:                         "jane@example.com",
 		EmailVerified:                 true,
+		EmailVerificationCodeIssuedAt: sql.NullTime{Time: time.Now().UTC().Add(-time.Hour), Valid: true},
+		PendingEmail:                  sql.NullString{String: "jane.new@example.com", Valid: true},
 		ZoneInfoCountryName:           "Brazil",
 		ZoneInfo:                      "America/Sao_Paulo",
 		Locale:                        "pt-BR",
@@ -202,6 +204,7 @@ func TestToUserResponse_MapsAllFields(t *testing.T) {
 	assert.Equal(t, "female", resp.Gender)
 	assert.Equal(t, "jane@example.com", resp.Email)
 	assert.True(t, resp.EmailVerified)
+	assert.Equal(t, "jane.new@example.com", resp.PendingEmail)
 	assert.Equal(t, "Brazil", resp.ZoneInfoCountryName)
 	assert.Equal(t, "America/Sao_Paulo", resp.ZoneInfo)
 	assert.Equal(t, "pt-BR", resp.Locale)
@@ -245,6 +248,72 @@ func TestToUserResponse_OTPAuthenticatorDisabled(t *testing.T) {
 			assert.Equal(t, tc.otpEnabled, resp.OTPEnabled)
 		})
 	}
+}
+
+// pendingEmail carries the pending address while its latest verification code is at most 24 hours
+// old, and "" when there is none, when it has no date, or once the change has lapsed (#947
+// decisions 4 and 5). The key is always present in JSON, never omitted.
+func TestToUserResponse_PendingEmail(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name         string
+		pendingEmail sql.NullString
+		issuedAt     sql.NullTime
+		want         string
+	}{
+		{
+			name:         "absent",
+			pendingEmail: sql.NullString{},
+			issuedAt:     sql.NullTime{Time: now.Add(-time.Minute), Valid: true},
+			want:         "",
+		},
+		{
+			name:         "live within 24 hours",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-23 * time.Hour), Valid: true},
+			want:         "new@example.com",
+		},
+		{
+			name:         "exactly 24 hours old is still pending",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-24 * time.Hour), Valid: true},
+			want:         "new@example.com",
+		},
+		{
+			name:         "older than 24 hours has lapsed",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-24*time.Hour - time.Second), Valid: true},
+			want:         "",
+		},
+		{
+			name:         "no issued-at date has lapsed",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := ToUserResponseAt(&record.User{
+				ID:                            1,
+				Email:                         "current@example.com",
+				PendingEmail:                  tc.pendingEmail,
+				EmailVerificationCodeIssuedAt: tc.issuedAt,
+			}, now)
+			require.NotNil(t, resp)
+			assert.Equal(t, tc.want, resp.PendingEmail)
+
+			raw, err := json.Marshal(resp)
+			require.NoError(t, err)
+			var decoded map[string]any
+			require.NoError(t, json.Unmarshal(raw, &decoded))
+			got, present := decoded["pendingEmail"]
+			assert.True(t, present, "pendingEmail must always be published on the wire")
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	assert.Nil(t, ToUserResponseAt(nil, now))
 }
 
 // Invalid sql.NullTime values must become nil pointers rather than the zero time.
@@ -359,14 +428,16 @@ func TestToSessionOwnerResponse_CarriesTheFiveFieldsAndNoOthers(t *testing.T) {
 		FamilyName: "Doe",
 
 		// Everything below is on the same row and must not reach this shape.
-		Subject:      fake.UUID(),
-		Username:     "jdoe",
-		Nickname:     "jd",
-		PhoneNumber:  "555-0100",
-		AddressLine1: "1 Somewhere Street",
-		Locale:       "en",
-		OTPEnabled:   true,
-		BirthDate:    sql.NullTime{Time: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC), Valid: true},
+		Subject:                       fake.UUID(),
+		Username:                      "jdoe",
+		Nickname:                      "jd",
+		PhoneNumber:                   "555-0100",
+		AddressLine1:                  "1 Somewhere Street",
+		Locale:                        "en",
+		OTPEnabled:                    true,
+		BirthDate:                     sql.NullTime{Time: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC), Valid: true},
+		PendingEmail:                  sql.NullString{String: "jane.pending@example.com", Valid: true},
+		EmailVerificationCodeIssuedAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
 	})
 
 	require.NotNil(t, resp)

@@ -58,7 +58,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `OTP_ALREADY_ENABLED` | `400` | Two-factor authentication is already on. |
 | `OTP_NOT_ENABLED` | `400` | Two-factor authentication is already off. |
 | `INVALID_OR_EXPIRED_VERIFICATION_CODE` | `400` | The email verification code is wrong or has expired. |
-| `SMTP_NOT_ENABLED` | `400` | The operation needs to send email, and SMTP is off: a test email, or sending or checking an email verification code. |
+| `SMTP_NOT_ENABLED` | `400` | The operation needs to send email, and SMTP is off: a test email, changing your own email address, or sending or checking an email verification code. |
 | `SEND_FAILED` | `400` | The test email couldn't be sent. `error_description` says what to check. |
 | `ACCESS_TOKEN_REQUIRED` | `401` | No access token was sent. |
 | `INVALID_TOKEN` | `401` | The token is malformed, expired, revoked, not an access token for `authserver`, from another issuer, its grant was revoked, or its client, user or session is gone or disabled. For a token carrying an [administrative scope](/concepts/clients/#administrative-scopes), its user or client lacks that permission, or, for a user's token, its client isn't allowed to request administrative scopes. Or a [DPoP](/concepts/dpop/)-bound token was sent as `Bearer`, a token bound to no key was sent with `DPoP`, or its proof is signed by another key. |

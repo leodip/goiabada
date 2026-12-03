@@ -165,13 +165,22 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			nil,
 			valueMarks{fields: []string{fieldTagOf("username"), fieldTagOf("website"), fieldTagOf("dateOfBirth")}}},
 		{"the email page", "/account/email", "/layouts/menu_layout.html", "/account_email.html",
-			map[string]interface{}{"accountEmail": "ana@example.com", "email": "ana@example.com", "emailConfirmation": ""}, nil,
+			map[string]interface{}{"accountEmail": "ana@example.com", "email": "ana@example.com", "emailConfirmation": "", "pendingEmail": "next@example.com"}, nil,
 			valueMarks{fields: []string{hiddenEmailTag, fieldTagOf("email"), fieldTagOf("emailConfirmation")}}},
 		{"the email verification page", "/account/email-verification", "/layouts/menu_layout.html", "/account_email_verification.html",
 			map[string]interface{}{"email": "ana@example.com", "emailVerified": false, "smtpEnabled": true}, nil,
 			valueMarks{
 				fields: []string{fieldTagOf("verificationCode")},
 				shown:  []string{`<span class="break-all font-medium"><bdi dir="ltr">ana@example.com</bdi></span>`},
+			}},
+		{"the email verification page, pending change", "/account/email-verification", "/layouts/menu_layout.html", "/account_email_verification.html",
+			map[string]interface{}{"email": "ana@example.com", "emailVerified": true, "pendingEmail": "next@example.com", "smtpEnabled": true}, nil,
+			valueMarks{
+				fields: []string{fieldTagOf("verificationCode")},
+				shown: []string{
+					`<span class="break-all font-medium"><bdi dir="ltr">ana@example.com</bdi></span>`,
+					`<span class="break-all font-medium"><bdi dir="ltr">next@example.com</bdi></span>`,
+				},
 			}},
 		{"the phone page", "/account/phone", "/layouts/menu_layout.html", "/account_phone.html",
 			map[string]interface{}{"selectedPhoneCountryUniqueId": "", "phoneNumber": "912 345 678", "phoneCountries": []phonecountries.PhoneCountry{}},
