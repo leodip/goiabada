@@ -72,4 +72,4 @@ npm run dev                  # http://localhost:3000
 npm test                     # the back-channel logout route's checks of a logout token, and the API's DPoP checks
 ```
 
-CI runs `npm test` and builds the test app's image on pull requests, pushes to `main` and release checks.
+CI runs `npm test` and builds the test app's image on pull requests targeting `main`, pushes to `main` and release checks.

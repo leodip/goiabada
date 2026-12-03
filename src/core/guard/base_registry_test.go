@@ -6,8 +6,9 @@ package guard
 // workflow's or a user's own docker build, builds on the images it always has. Check's builds pass
 // the mirror, ghcr.io/leodip/goiabada-ci, so they pull nothing from Docker Hub: the docs job in
 // both its builds, the Test app job in both its builds, and Build validation. Every build in Check
-// names the Dockerfile it builds with -f or --file, so none can fall back to a folder's default
-// Dockerfile and slip past the check. The builds that ship pass nothing: what users run is built on
+// names the Dockerfile it builds with -f or --file, unambiguous from the repository root (or by
+// unique basename, as Build validation's release Dockerfiles), so none can fall back to a folder's
+// default Dockerfile or a bare `-f Dockerfile` and slip past the check. The builds that ship pass nothing: what users run is built on
 // upstream's tag as it is when it is built, and trusts no registry but Docker Hub.
 //
 // The docs job waits for the Versions job, and runs its browser test on Node at tools.node, the
@@ -128,26 +129,56 @@ func baseRegistryDockerfileFindings(rel, src string) []string {
 	return findings
 }
 
-// builtDockerfile returns which of dockerfiles a build's -f or --file names: one of them, or a path
-// ending in /one of them, as a build run from another directory names it.
-func builtDockerfile(named []string, dockerfiles []string) string {
-	for _, f := range named {
-		f = path.Clean(f)
+// builtDockerfile returns which of dockerfiles a build's -f or --file names: one of them, a path
+// ending in /one of them, or an unambiguous suffix whose basename is not Dockerfile (as Build
+// validation's -f Dockerfile-authserver). When none matches unambiguously, it returns a relative
+// path and the dockerfiles it could match so Check can report an ambiguous -f rather than skip it.
+func builtDockerfile(named []string, dockerfiles []string) (dockerfile, ambiguous string, candidates []string) {
+	for _, raw := range named {
+		f := path.Clean(raw)
 		for _, d := range dockerfiles {
-			if f == d || strings.HasSuffix(f, "/"+d) || strings.HasSuffix(d, "/"+f) && path.Base(f) != "Dockerfile" {
-				return d
+			if f == d || strings.HasSuffix(f, "/"+d) {
+				return d, "", nil
 			}
 		}
+		if path.Base(f) != "Dockerfile" {
+			var suffixMatches []string
+			for _, d := range dockerfiles {
+				if strings.HasSuffix(d, "/"+f) {
+					suffixMatches = append(suffixMatches, d)
+				}
+			}
+			if len(suffixMatches) == 1 {
+				return suffixMatches[0], "", nil
+			}
+			if len(suffixMatches) > 1 {
+				return "", raw, suffixMatches
+			}
+		}
+		tail := f
+		for strings.HasPrefix(tail, "../") {
+			tail = tail[3:]
+		}
+		var possible []string
+		for _, d := range dockerfiles {
+			if tail == d || strings.HasSuffix(d, "/"+tail) {
+				possible = append(possible, d)
+			}
+		}
+		if len(possible) > 0 && ambiguous == "" {
+			ambiguous, candidates = raw, possible
+		}
 	}
-	return ""
+	return "", ambiguous, candidates
 }
 
 // baseRegistryBuildFindings reads one builder's shell scripts and holds each build of its
 // Dockerfiles to the registry it must pass: Check's to --build-arg baseRegistry=<the mirror>,
 // written out, and a build that ships to none, the file's scripts naming baseRegistry nowhere. It
 // reports every build whose Dockerfile it cannot read, every build in Check that names no
-// Dockerfile with -f or --file, and each of the builder's Dockerfiles it finds no build of, since
-// a check that read nothing would pass on any file.
+// Dockerfile with -f or --file or names a relative Dockerfile that could ambiguously match one of
+// its Dockerfiles, and each of the builder's Dockerfiles it finds no build of, since a check that
+// read nothing would pass on any file.
 func baseRegistryBuildFindings(b baseRegistryBuilder, scripts []shellSource) []string {
 	var findings []string
 	built := map[string]bool{}
@@ -181,8 +212,12 @@ func baseRegistryBuildFindings(b baseRegistryBuilder, scripts []shellSource) []s
 				findings = append(findings, at+" names no Dockerfile with -f or --file, so this check cannot tell which it builds")
 				continue
 			}
-			dockerfile := builtDockerfile(named, b.dockerfiles)
+			dockerfile, ambiguous, candidates := builtDockerfile(named, b.dockerfiles)
 			if dockerfile == "" {
+				if b.mirror && ambiguous != "" {
+					findings = append(findings, fmt.Sprintf("%s names %s with -f or --file, which could match %s; name the Dockerfile from the repository root",
+						at, ambiguous, strings.Join(candidates, " or ")))
+				}
 				continue
 			}
 			built[dockerfile] = true
@@ -335,8 +370,8 @@ func TestBaseRegistry_TheDockerfilesDefaultToDockerHubAndOnlyChecksBuildsPassThe
 }
 
 // The reporting half passes the files as they are committed, reports a docs image built on a tag
-// the mirror lacks, which Check's docs build would ask the mirror for, and is fatal on a tree it
-// read nothing of and on a list that gave no address.
+// the mirror lacks and a Check test app build without the mirror, and is fatal on a tree it read
+// nothing of and on a list that gave no address.
 func TestBaseRegistry_Reporting(t *testing.T) {
 	mirrored := committedMirrored(t)
 	assertTree := func(root string, m map[string]bool) Report {
@@ -355,6 +390,19 @@ func TestBaseRegistry_Reporting(t *testing.T) {
 		require.Len(t, report.Errors, 1, "%s", report.Text())
 		assert.Contains(t, report.Errors[0], "base registry: site/Dockerfile:")
 		assert.Contains(t, report.Errors[0], "builds on ${baseRegistry}/nginx:latest, which a build passing the mirror pulls as ghcr.io/leodip/goiabada-ci/nginx:latest, and .github/mirror/images does not hold it")
+	})
+	t.Run("a test app build in Check without the mirror fails", func(t *testing.T) {
+		root := repositoryTree(t, baseRegistryFiles(), map[string][2]string{
+			checkWorkflow: {
+				"docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t goiabada-testapp:ci e2e/testapp",
+				"docker build -f e2e/testapp/Dockerfile -t goiabada-testapp:ci e2e/testapp",
+			},
+		})
+		report := assertTree(root, mirrored)
+		assert.False(t, report.Stopped, "a finding is an error, not a fatal: %s", report.Text())
+		require.Len(t, report.Errors, 1, "%s", report.Text())
+		assert.Contains(t, report.Errors[0], "base registry: .github/workflows/check.yml:")
+		assert.Contains(t, report.Errors[0], "builds e2e/testapp/Dockerfile without --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, so its bases come from Docker Hub")
 	})
 	t.Run("a tree holding none of the files is fatal", func(t *testing.T) {
 		report := assertTree(t.TempDir(), mirrored)
@@ -477,6 +525,9 @@ func TestBaseRegistry_BuildFindings(t *testing.T) {
 	t.Run("a build that ships naming no Dockerfile passes", func(t *testing.T) {
 		assertFindings(t, scriptFindings(script+"docker build e2e/testapp\n"))
 	})
+	t.Run("a build that ships naming a bare Dockerfile passes", func(t *testing.T) {
+		assertFindings(t, scriptFindings(script+"docker build -f Dockerfile e2e/testapp\n"))
+	})
 	t.Run("a Check build passing no baseRegistry", func(t *testing.T) {
 		assertFindings(t, workflowFindings(edit(t, workflow, "--build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f site/Dockerfile", "-f site/Dockerfile")),
 			"base registry: check.yml:4 builds site/Dockerfile without --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, so its bases come from Docker Hub")
@@ -494,6 +545,18 @@ func TestBaseRegistry_BuildFindings(t *testing.T) {
 			"docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t testapp:ci e2e/testapp",
 			"docker build -t testapp:ci e2e/testapp")),
 			"base registry: check.yml:15 names no Dockerfile with -f or --file, so this check cannot tell which it builds")
+	})
+	t.Run("of two Test app builds, one from the app directory naming a bare Dockerfile and passing no mirror", func(t *testing.T) {
+		assertFindings(t, workflowFindings(edit(t, workflow,
+			"      - run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t testapp:ci e2e/testapp",
+			"      - working-directory: e2e/testapp\n        run: docker build -f Dockerfile -t testapp:ci .")),
+			"base registry: check.yml:16 names Dockerfile with -f or --file, which could match site/Dockerfile or e2e/testapp/Dockerfile; name the Dockerfile from the repository root")
+	})
+	t.Run("a Test app build naming a partial relative Dockerfile", func(t *testing.T) {
+		assertFindings(t, workflowFindings(edit(t, workflow,
+			"      - run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t testapp:ci e2e/testapp",
+			"      - working-directory: e2e\n        run: docker build -f testapp/Dockerfile -t testapp:ci testapp")),
+			"base registry: check.yml:16 names testapp/Dockerfile with -f or --file, which could match e2e/testapp/Dockerfile; name the Dockerfile from the repository root")
 	})
 	t.Run("a workflow with no build of the test app's Dockerfile", func(t *testing.T) {
 		withoutTestApp, _, ok := strings.Cut(workflow, "  test-app:\n")

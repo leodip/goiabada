@@ -44,7 +44,7 @@ npm ci
 npm run typecheck
 ```
 
-CI checks the suites' types on pull requests, pushes to `main` and release checks. In your pull
+CI checks the suites' types on pull requests targeting `main`, pushes to `main` and release checks. In your pull
 request, say that the browser suites were not run because they require the maintainer's VPS; a
 maintainer can run them. The Go unit, data and integration tiers described in the
 [contributing guide](../site/src/content/docs/about/contributing.mdx#run-the-tests) run in the
