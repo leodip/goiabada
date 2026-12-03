@@ -21,10 +21,9 @@ import (
 // carries: custom resource permissions, authserver:manage-account, operator-added authserver
 // permissions, or administrative scopes (#969 decisions 1 to 4 and 6).
 //
-// Each test removes the permission through the Admin API with an independent administrator's
-// token, proves the held token worked and introspected active before the removal, and proves it
-// is refused 401 invalid_token ("The access token is invalid.") and introspected {"active": false}
-// afterwards.
+// Each test changes permissions through the Admin API with an independent administrator's token
+// and checks a token issued beforehand against the auth server's routes and introspection both
+// before and after the change.
 
 func TestUserTokenPermissionLiveness_CustomPermissionRemovedAndRestored(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
@@ -378,16 +377,27 @@ func TestUserTokenPermissionLiveness_OIDCOnlyAndUnrelatedPermissionUnaffected(t 
 	authIntrospector := authserverAPI(t)
 
 	t.Run("OIDC-only token stays live after user loses permissions", func(t *testing.T) {
-		data, code, _, _ := userTokenResponseWithScope(t, "openid profile", nil)
+		customResource := createResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+		customPerm := createPermission(t, customResource.ID)
+
+		data, code, _, _ := userTokenResponseWithScope(t, "openid profile", func(user *record.User) {
+			existing := getUserPermissionIDs(t, adminToken, user.ID)
+			saveUserPermissions(t, adminToken, user.ID, append(append([]int64{}, existing...), customPerm.ID), existing)
+		})
 		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
 		userToken := data["access_token"].(string)
 		user := &code.User
 
+		heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
+		require.Contains(t, heldBefore, customPerm.ID)
+
 		assertUserinfoAdmits(t, userToken, user.Subject)
 		assertActive(t, authIntrospector.introspect(t, userToken))
 
-		heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
-		saveUserPermissions(t, adminToken, user.ID, []int64{}, heldBefore)
+		withoutCustom := withoutID(heldBefore, customPerm.ID)
+		saveUserPermissions(t, adminToken, user.ID, withoutCustom, heldBefore)
+		require.NotContains(t, getUserPermissionIDs(t, adminToken, user.ID), customPerm.ID)
 
 		assertUserinfoAdmits(t, userToken, user.Subject)
 		assertActive(t, authIntrospector.introspect(t, userToken))
@@ -406,11 +416,17 @@ func TestUserTokenPermissionLiveness_OIDCOnlyAndUnrelatedPermissionUnaffected(t 
 		userToken := data["access_token"].(string)
 		user := &code.User
 
-		// Grant the extra permission and then remove it.
+		// Grant the extra permission, confirm the token works before removal, and then remove it.
 		heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
 		withExtra := append(append([]int64{}, heldBefore...), extraPerm.ID)
 		saveUserPermissions(t, adminToken, user.ID, withExtra, heldBefore)
+		require.Contains(t, getUserPermissionIDs(t, adminToken, user.ID), extraPerm.ID)
+
+		assertUserinfoAdmits(t, userToken, user.Subject)
+		assertActive(t, introspector.introspect(t, userToken))
+
 		saveUserPermissions(t, adminToken, user.ID, heldBefore, withExtra)
+		require.NotContains(t, getUserPermissionIDs(t, adminToken, user.ID), extraPerm.ID)
 
 		assertUserinfoAdmits(t, userToken, user.Subject)
 		assertActive(t, introspector.introspect(t, userToken))

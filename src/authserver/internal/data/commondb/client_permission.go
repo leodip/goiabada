@@ -178,23 +178,6 @@ func (d *Database) GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, cl
 		return nil, errs.New("client id must be greater than 0")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectClientPermissionScopes.text(d.Dialect), clientID)
-	if err != nil {
-		return nil, errs.Wrap(err, "unable to load the client's permission scopes")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var scopes []string
-	for rows.Next() {
-		var resourceIdentifier, permissionIdentifier string
-		if err := rows.Scan(&resourceIdentifier, &permissionIdentifier); err != nil {
-			return nil, errs.Wrap(err, "unable to scan the client's permission scope")
-		}
-		scopes = append(scopes, resourceIdentifier+":"+permissionIdentifier)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errs.Wrap(err, "unable to read query results")
-	}
-
-	return scopes, nil
+	return queryAll(ctx, d, tx, nil, selectClientPermissionScopes.text(d.Dialect),
+		[]any{clientID}, scanPermissionScope, "client permission scope")
 }

@@ -225,7 +225,7 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 						"scope", verdict.Scope)
 				} else {
 					slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds permission",
-						"client_id", verdict.Client.ClientIdentifier,
+						"client_identifier", verdict.Client.ClientIdentifier,
 						"scope", verdict.Scope)
 				}
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))

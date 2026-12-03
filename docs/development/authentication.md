@@ -274,9 +274,9 @@ One check decides whether an access token is one under RFC 9068 and still stands
   "The access token is invalid." as a refusal of the token or its client does, with no audit entry.
   `GrantRevoked` logs `grant_id` and `AccessTokenRevoked` logs `jti`, while the allowance and
   permission refusals (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record
-  naming the holder's identifier (`user_id` or `client_id`) and `scope` (plus `client_id` when the
-  client's allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944
-  decision 4, #969 decision 6)
+  naming the holder's identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id`
+  when the client's allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676,
+  #944 decision 4, #969 decision 6)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.

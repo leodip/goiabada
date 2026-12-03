@@ -1,9 +1,9 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation, the grant, and every permission
-// scope the token carries (plus, for an administrative user token, the client's allowance) still
-// hold, and, for an access token, whether it is one at all under RFC 9068 and, without a grant,
-// whether its jti was revoked. It reads the stored state and returns a verdict; what to answer
-// and what to log are the caller's.
+// client, the user, the session, the authentication generation and the grant still hold, and,
+// for an access token, whether it is one at all under RFC 9068, whether its jti was revoked when
+// it carries no grant, and whether every permission scope it carries (plus, for an administrative
+// user token, the client's allowance) still holds. It reads the stored state and returns a
+// verdict; what to answer and what to log are the caller's.
 // The bearer guard in front of /userinfo, the admin and account APIs and the browser session API
 // calls AccessToken, the refresh grant calls RefreshToken, and revocation and introspection call
 // the same checks, so they can never disagree about a token (#676 decisions 1 and 7, #944 decisions

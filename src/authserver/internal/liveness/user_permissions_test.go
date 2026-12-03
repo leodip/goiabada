@@ -23,8 +23,9 @@ import (
 //     permission read; non-administrative scopes are never refused by it.
 //   - A token carrying permissions across several resources costs one read and is refused whole
 //     when the user lacks any one of them, naming the missing scope.
-//   - Every earlier check runs first, paying no permission read and leaving the token non-revocable,
-//     whereas a token refused only for a missing permission stays revocable.
+//   - Every earlier check runs first and pays no permission read; refusals before the allowance
+//     check leave the token non-revocable, whereas a token refused only for the allowance or a
+//     missing permission stays revocable.
 
 func TestAccessToken_UserPermissionScopes_CoveredPermissions(t *testing.T) {
 	user := &record.User{ID: 21, Subject: "user-perm-21", Enabled: true}
