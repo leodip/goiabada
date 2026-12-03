@@ -20,8 +20,11 @@ import (
 // API does (RFC 9449 section 7.1, #42 decision 10): Bearer for a bearer token, DPoP for a token
 // presented with its proof.
 func TestRefuseAdministratorChange_ChallengesInTheSchemeUsed(t *testing.T) {
-	const algs = `algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519 EdDSA"`
-	const rest = `error="insufficient_scope", error_description="` + manageScopeRequiredDescription + `", scope="authserver:manage"`
+	const (
+		algs            = `algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519 EdDSA"`
+		wantDescription = "This operation requires the authserver:manage scope."
+		rest            = `error="insufficient_scope", error_description="` + wantDescription + `", scope="authserver:manage"`
+	)
 	for scheme, challenge := range map[string]string{
 		"Bearer": `Bearer realm="goiabada", ` + rest,
 		"DPoP":   `DPoP realm="goiabada", ` + algs + `, ` + rest,
@@ -42,6 +45,7 @@ func TestRefuseAdministratorChange_ChallengesInTheSchemeUsed(t *testing.T) {
 			var body map[string]string
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, "MANAGE_SCOPE_REQUIRED", body["error_code"])
+			assert.Equal(t, wantDescription, body["error_description"])
 			assert.Equal(t, challenge, rr.Header().Get("WWW-Authenticate"))
 		})
 	}

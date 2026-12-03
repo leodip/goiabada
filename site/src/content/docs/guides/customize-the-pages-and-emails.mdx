@@ -37,6 +37,8 @@ The default brand can't be deleted, so make another one the default first.
 
 The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so a member you leave out is emptied. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
 
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` alone, you can still update a brand's appearance: start with the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) returns, keep all five reserved members unchanged, and change only the appearance fields you intend to update. Leaving any populated one out clears it and is refused with `403` `MANAGE_SCOPE_REQUIRED`.
+
 ### Custom palettes
 
 A custom palette draws a brand's pages in colors you choose, light and dark.
@@ -182,7 +184,7 @@ Animated images are refused, since a looping animation on or behind the sign-in 
 
 A file no brand uses is deleted once it's a day old, so save the brand the same day you upload it.
 
-Every file you upload is public, whether a brand uses it or not: anyone can download it from `/brand-assets/{id}` on the auth server, and the ids are sequential. Don't upload a file you aren't ready to publish.
+Uploaded files are served without authentication at `/brand-assets/{id}?v={fingerprint}`, whether a brand uses them or not. The auth server answers a request only when it names both the file's `id` and its content fingerprint. Anyone who has that address—which the upload returns—or who already has the same bytes and the `id` can download the file. Don't upload a file you aren't ready to publish.
 
 ### The kit through the Admin API
 
@@ -286,6 +288,8 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
   }'
 ```
 
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl` or `supportPhone` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). To update a brand's appearance with `authserver:manage-settings` alone, follow the full-brand update rule in [Brands and themes](#brands-and-themes) so all five reserved members stay unchanged.
+
 ## Custom CSS
 
 A brand's custom CSS restyles its pages beyond what its other choices do, such as a page's layout, a heading's size or a card's border.
@@ -340,6 +344,8 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
 ```
 
 An answer carries `customCss` as it was saved, with each line break turned into a line feed, or `""` for a brand with none, blank CSS included.
+
+Setting, changing or clearing `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). To update a brand's appearance with `authserver:manage-settings` alone, follow the full-brand update rule in [Brands and themes](#brands-and-themes) so all five reserved members stay unchanged.
 
 ## Branded emails
 

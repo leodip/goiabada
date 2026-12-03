@@ -196,6 +196,13 @@ func TestAdministrativeDocs_TheLastAdministratorSectionQuotesTheRefusal(t *testi
 		[]string{i18n.NewLocalizedError(errcode.LastAdministrator, nil).EnglishFallback()}, nil)
 }
 
+// The refusal section of the Administrators page quotes the WWW-Authenticate challenge the policy
+// sends, so its error_description stays the policy's own sentence.
+func TestAdministrativeDocs_TheRefusalSectionQuotesTheDescription(t *testing.T) {
+	guard.AssertSectionSays(t, filepath.Dir(guard.SourceRoot(t)), apiAdministratorsPage, "## The refusal",
+		[]string{`error_description="` + manageScopeRequiredDescription + `"`}, nil)
+}
+
 func TestAdministrativeDocs_ARecoveryRequestingAGranularScopeFails(t *testing.T) {
 	root := t.TempDir()
 	writeDocFixture(t, root, "site/deploy.mdx", "#### Client secret\n\n"+

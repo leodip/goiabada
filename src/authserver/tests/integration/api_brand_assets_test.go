@@ -21,10 +21,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Brand assets end to end (#813 decisions 1, 3, 8 and 10): an upload per kind through the admin API,
-// past the request-body table's row for its kind, stored unattached and audited; the asset read by
-// its id; and the public route answering its bytes to anyone, cached by its fingerprint, with
-// nosniff, and a font granted to the admin console's origin alone.
+// Brand assets end to end (#813 decisions 1, 3, 8 and 10, #946 decision 4): an upload per kind
+// through the admin API, past the request-body table's row for its kind, stored unattached and
+// audited; the asset read by its id; and the public route answering its bytes only by its current
+// fingerprint, cached for a year, with nosniff, and a font granted to the admin console's origin
+// alone. Any other request gets a no-store 404.
 
 const brandAssetsPath = "/api/v1/admin/brand-assets/"
 
@@ -160,26 +161,45 @@ func TestAPIBrandAssets_EachKindIsStoredReadAndServed(t *testing.T) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, uploaded, decodeBrandAsset(t, resp))
 
-			// The public route answers anyone, with no cookie.
-			status, body, header := getStylesheet(t, createHTTPClient(t), uploaded.URL)
-			require.Equal(t, http.StatusOK, status)
-			assert.Equal(t, string(tt.data), body)
-			assert.Equal(t, tt.contentType, header.Get("Content-Type"))
-			assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
-			assert.Equal(t, "public, max-age=31536000, immutable", header.Get("Cache-Control"))
-			assert.Empty(t, header.Values("Set-Cookie"))
-			if tt.kind == "font" {
-				assert.Equal(t, []string{consoleOrigin(t)}, header.Values("Access-Control-Allow-Origin"))
-			} else {
-				assert.Empty(t, header.Values("Access-Control-Allow-Origin"))
+			// The public route answers its current fingerprint on GET and HEAD, with no cookie.
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				status, body, header := fetchPublicResource(t, createHTTPClient(t), method, uploaded.URL)
+				require.Equal(t, http.StatusOK, status, method)
+				if method == http.MethodGet {
+					assert.Equal(t, string(tt.data), body)
+				} else {
+					assert.Empty(t, body)
+				}
+				assert.Equal(t, tt.contentType, header.Get("Content-Type"))
+				assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
+				assert.Equal(t, "public, max-age=31536000, immutable", header.Get("Cache-Control"))
+				assert.Empty(t, header.Values("Set-Cookie"))
+				if tt.kind == "font" {
+					assert.Equal(t, []string{consoleOrigin(t)}, header.Values("Access-Control-Allow-Origin"))
+				} else {
+					assert.Empty(t, header.Values("Access-Control-Allow-Origin"))
+				}
+				assert.Empty(t, header.Values("Access-Control-Allow-Credentials"))
 			}
-			assert.Empty(t, header.Values("Access-Control-Allow-Credentials"))
 
-			// Any other fingerprint is the current bytes, kept five minutes.
-			status, body, header = getStylesheet(t, createHTTPClient(t), base+"/brand-assets/"+id+"?v=000000000000")
-			require.Equal(t, http.StatusOK, status)
-			assert.Equal(t, string(tt.data), body)
-			assert.Equal(t, "public, max-age=300", header.Get("Cache-Control"))
+			// A wrong, malformed, repeated or missing fingerprint gets a no-store 404 on GET and
+			// HEAD, with no CORS grant and none of the file's bytes.
+			assetBase := base + "/brand-assets/" + id
+			for _, rejected := range []string{
+				assetBase + "?v=000000000000",
+				assetBase + "?v=not-a-hex",
+				uploaded.URL + "&v=000000000000",
+				assetBase,
+			} {
+				for _, method := range []string{http.MethodGet, http.MethodHead} {
+					status, body, header := fetchPublicResource(t, createHTTPClient(t), method, rejected)
+					assert.Equal(t, http.StatusNotFound, status, method+" "+rejected)
+					assert.Equal(t, "no-store", header.Get("Cache-Control"), method+" "+rejected)
+					assert.Equal(t, "no-cache", header.Get("Pragma"), method+" "+rejected)
+					assert.Empty(t, header.Values("Access-Control-Allow-Origin"), method+" "+rejected)
+					assert.NotEqual(t, string(tt.data), body, method+" "+rejected)
+				}
+			}
 		})
 	}
 }
@@ -267,10 +287,13 @@ func TestAPIBrandAssets_AccessAndMissingAssets(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, status)
 		assert.Equal(t, "NOT_FOUND", code)
 
-		publicResp, err := createHTTPClient(t).Get(base + "/brand-assets/999999999")
-		require.NoError(t, err)
-		_, _ = io.Copy(io.Discard, publicResp.Body)
-		_ = publicResp.Body.Close()
-		assert.Equal(t, http.StatusNotFound, publicResp.StatusCode)
+		for _, missing := range []string{base + "/brand-assets/999999999?v=0123456789ab", base + "/brand-assets/999999999"} {
+			publicResp, err := createHTTPClient(t).Get(missing)
+			require.NoError(t, err)
+			_, _ = io.Copy(io.Discard, publicResp.Body)
+			_ = publicResp.Body.Close()
+			assert.Equal(t, http.StatusNotFound, publicResp.StatusCode, missing)
+			assert.Equal(t, "no-store", publicResp.Header.Get("Cache-Control"), missing)
+		}
 	})
 }

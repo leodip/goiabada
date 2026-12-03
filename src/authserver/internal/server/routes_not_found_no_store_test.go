@@ -52,8 +52,18 @@ func TestRegisterRoutes_APublicResourceNotFoundIsNoStore(t *testing.T) {
 	noBrand := func(database *datamocks.Database) {
 		database.On("GetBrandByID", mock.Anything, mock.Anything, int64(99)).Return(nil, nil).Once()
 	}
+	existingBrand := func(database *datamocks.Database) {
+		brand := record.NewBrand("Shop", record.BrandAppearanceAuto, "plum")
+		brand.ID = 7
+		database.On("GetBrandByID", mock.Anything, mock.Anything, int64(7)).Return(&brand, nil).Once()
+	}
 	noAsset := func(database *datamocks.Database) {
 		database.On("GetBrandAssetByID", mock.Anything, mock.Anything, int64(99)).Return(nil, nil).Once()
+	}
+	existingAsset := func(database *datamocks.Database) {
+		database.On("GetBrandAssetByID", mock.Anything, mock.Anything, int64(31)).Return(&record.BrandAsset{
+			ID: 31, Kind: record.BrandAssetKindLogo, ContentType: "image/png", Fingerprint: "00112233aabb", Content: []byte("png"),
+		}, nil).Once()
 	}
 	nothing := func(*datamocks.Database) {}
 
@@ -66,9 +76,13 @@ func TestRegisterRoutes_APublicResourceNotFoundIsNoStore(t *testing.T) {
 		{"a client with no logo", "/client/logo/shop", noLogo},
 		{"a user that does not exist", "/userinfo/picture/no-such-subject", noUser},
 		{"a user with no picture", "/userinfo/picture/plain-user", noPicture},
-		{"an asset id that is not one", "/brand-assets/logo", nothing},
-		{"an asset id that is not positive", "/brand-assets/0", nothing},
-		{"an asset that does not exist", "/brand-assets/99", noAsset},
+		{"an asset id that is not one", "/brand-assets/logo?v=0123456789ab", nothing},
+		{"an asset id that is not positive", "/brand-assets/0?v=0123456789ab", nothing},
+		{"an asset without a fingerprint", "/brand-assets/31", nothing},
+		{"an asset with a malformed fingerprint", "/brand-assets/31?v=not-a-hex", nothing},
+		{"an asset with two fingerprints", "/brand-assets/31?v=00112233aabb&v=00112233aabb", nothing},
+		{"an asset with a wrong fingerprint", "/brand-assets/31?v=ffffffffffff", existingAsset},
+		{"an asset that does not exist", "/brand-assets/99?v=0123456789ab", noAsset},
 		{"a static file that does not exist", "/static/no-such-file.css", nothing},
 		{"a static file that does not exist, asked by a fingerprint", "/static/no-such-file.css?v=0123456789ab", nothing},
 		{"a static file below a file", "/static/main.css/inside", nothing},
@@ -79,9 +93,13 @@ func TestRegisterRoutes_APublicResourceNotFoundIsNoStore(t *testing.T) {
 	}
 	for _, stylesheet := range []string{"stylesheet.css", "colors.css", "safe-stylesheet.css", "safe-colors.css"} {
 		cases = append(cases,
-			notFound{"a brand id that is not one, " + stylesheet, "/brand/plum/" + stylesheet, nothing},
-			notFound{"a brand id that is not positive, " + stylesheet, "/brand/-1/" + stylesheet, nothing},
-			notFound{"a brand that does not exist, " + stylesheet, "/brand/99/" + stylesheet, noBrand},
+			notFound{"a brand id that is not one, " + stylesheet, "/brand/plum/" + stylesheet + "?v=0123456789ab", nothing},
+			notFound{"a brand id that is not positive, " + stylesheet, "/brand/-1/" + stylesheet + "?v=0123456789ab", nothing},
+			notFound{"a brand stylesheet without a fingerprint, " + stylesheet, "/brand/7/" + stylesheet, nothing},
+			notFound{"a brand stylesheet with a malformed fingerprint, " + stylesheet, "/brand/7/" + stylesheet + "?v=not-a-hex", nothing},
+			notFound{"a brand stylesheet with two fingerprints, " + stylesheet, "/brand/7/" + stylesheet + "?v=0123456789ab&v=0123456789ab", nothing},
+			notFound{"a brand stylesheet with a wrong fingerprint, " + stylesheet, "/brand/7/" + stylesheet + "?v=000000000000", existingBrand},
+			notFound{"a brand that does not exist, " + stylesheet, "/brand/99/" + stylesheet + "?v=0123456789ab", noBrand},
 		)
 	}
 

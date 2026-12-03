@@ -2,7 +2,9 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -110,11 +112,21 @@ func TestBrandPaletteStylesheets_PagesAreDrawnInTheStoredColors(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	assert.Contains(t, css, "  --color-brand: #1f6b43;\n")
 	assert.NotContains(t, css, "#777777")
+
+	// The previous fingerprints are no longer answered once the brand has changed (#946 decision 4).
+	for _, previous := range []string{full, colors} {
+		status, body, header := getStylesheet(t, browser, previous)
+		assert.Equal(t, http.StatusNotFound, status, previous)
+		assert.Equal(t, "no-store", header.Get("Cache-Control"), previous)
+		assert.Equal(t, "no-cache", header.Get("Pragma"), previous)
+		assert.NotContains(t, body, "--color-", previous)
+	}
 }
 
 // A custom brand with no palette, which only a hand edit of the database makes, is drawn as a brand
-// with an unknown theme: its pages link main.css alone, the public settings carry no brand, and its
-// stylesheets are a server fault.
+// with an unknown theme: its pages link main.css alone, the public settings carry no brand, its
+// two ordinary stylesheets answer a no-store 404 (so a damaged brand's id cannot be told from an
+// unknown one, #946 decision 4), and its safe-mode stylesheets still draw it in Blueberry.
 func TestBrandPaletteStylesheets_ACustomBrandWithNoPaletteIsAnUnknownTheme(t *testing.T) {
 	broken := record.NewBrand("Broken "+fake.LetterN(10), record.BrandAppearanceDark, record.BrandThemeCustom)
 	brand := makeDefaultBrandOf(t, &broken)
@@ -132,9 +144,21 @@ func TestBrandPaletteStylesheets_ACustomBrandWithNoPaletteIsAnUnknownTheme(t *te
 	assert.Empty(t, full)
 	assert.Empty(t, colors)
 
-	for _, path := range []string{"/brand/" + id + "/stylesheet.css", "/brand/" + id + "/colors.css"} {
-		status, css, _ := getStylesheet(t, browser, base+path)
-		assert.Equal(t, http.StatusInternalServerError, status, path)
+	for _, path := range []string{"/brand/" + id + "/stylesheet.css?v=0123456789ab", "/brand/" + id + "/colors.css?v=0123456789ab"} {
+		status, css, header := getStylesheet(t, browser, base+path)
+		assert.Equal(t, http.StatusNotFound, status, path)
+		assert.Equal(t, "no-store", header.Get("Cache-Control"), path)
+		assert.Equal(t, "no-cache", header.Get("Pragma"), path)
 		assert.NotContains(t, css, "--color-", path)
+	}
+
+	const blueberryCSS = "/* Blueberry is the palette main.css is built with: this stylesheet declares no colors. */\n"
+	digest := sha256.Sum256([]byte(blueberryCSS))
+	blueberryFP := hex.EncodeToString(digest[:6])
+	for _, path := range []string{"/brand/" + id + "/safe-stylesheet.css?v=" + blueberryFP, "/brand/" + id + "/safe-colors.css?v=" + blueberryFP} {
+		status, css, header := getStylesheet(t, browser, base+path)
+		require.Equal(t, http.StatusOK, status, path)
+		assert.Equal(t, "public, max-age=31536000, immutable", header.Get("Cache-Control"), path)
+		assert.Equal(t, blueberryCSS, css, path)
 	}
 }
