@@ -16,9 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A user's access token stops being live the moment the user lacks any resource:permission scope
-// the token carries: custom resource permissions, authserver:manage-account, operator-added
-// authserver permissions, or administrative scopes (#969 decisions 1 to 4 and 6).
+// An access token stops being live the moment its holder — the user (directly or through a group)
+// or, for a client credentials token, the client — lacks any resource:permission scope the token
+// carries: custom resource permissions, authserver:manage-account, operator-added authserver
+// permissions, or administrative scopes (#969 decisions 1 to 4 and 6).
 //
 // Each test removes the permission through the Admin API with an independent administrator's
 // token, proves the held token worked and introspected active before the removal, and proves it
@@ -463,4 +464,273 @@ func TestUserTokenPermissionLiveness_RevocationDuringNonAdminPermissionRefusalSt
 	saveUserPermissions(t, adminToken, user.ID, heldBefore, withoutCustom)
 	assertUserinfoRefusesTheToken(t, userToken)
 	assertInactive(t, introspector.introspect(t, userToken))
+}
+
+func TestClientTokenPermissionLiveness_CustomPermissionRemovedAndRestored(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+	customPerm := createPermission(t, customResource.ID)
+	scope := customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
+	introspector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{customPerm.ID})
+
+	// Control: active at introspection while the client holds the permission.
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Remove the custom permission via the Admin API.
+	saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
+	assertInactive(t, introspector.introspect(t, clientToken))
+
+	// Granting the permission back before expiry makes the token live again.
+	saveClientPermissions(t, adminToken, client.ID, []int64{customPerm.ID}, []int64{})
+	assertActive(t, introspector.introspect(t, clientToken))
+}
+
+func TestClientTokenPermissionLiveness_AdminAndCustomPermissionRefusesAdminAPIWithNoAudit(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	authIntrospector := authserverAPI(t)
+
+	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+	customPerm := createPermission(t, customResource.ID)
+	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+	manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
+	scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " +
+		customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, customPerm.ID})
+
+	usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
+	resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assertActive(t, authIntrospector.introspect(t, clientToken))
+	assertActive(t, customIntrospector.introspect(t, clientToken))
+
+	// Remove the custom permission while keeping authserver:manage-users.
+	saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, customPerm.ID})
+
+	// Refused at the Admin API with 401 invalid_token and no audit entry, and inactive to both introspectors.
+	refusedRequestID := "client-perm-refusal-" + fake.LetterN(16)
+	refusedReq, err := http.NewRequest(http.MethodGet, usersEndpoint, nil)
+	require.NoError(t, err)
+	refusedReq.Header.Set("Authorization", "Bearer "+clientToken)
+	refusedReq.Header.Set("X-Request-Id", refusedRequestID)
+	refusedResp, err := createHTTPClient(t).Do(refusedReq)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnauthorized, refusedResp.StatusCode)
+	assert.Contains(t, refusedResp.Header.Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.Contains(t, refusedResp.Header.Get("WWW-Authenticate"), `error_description="The access token is invalid."`)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(refusedResp.Body).Decode(&errResp))
+	_ = refusedResp.Body.Close()
+	assert.Equal(t, api.ErrorResponse{
+		ErrorCode:        "INVALID_TOKEN",
+		ErrorDescription: "The access token is invalid.",
+	}, errResp)
+	assert.Zero(t, requireAuditLogs(t, adminToken, "requestId="+url.QueryEscape(refusedRequestID)).Total,
+		"a bearer refusal for lost client permission writes no audit entry")
+
+	assertInactive(t, authIntrospector.introspect(t, clientToken))
+	assertInactive(t, customIntrospector.introspect(t, clientToken))
+}
+
+func TestClientTokenPermissionLiveness_TwoResourcesOnePermissionLostAndNewTokenWorks(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	resourceA := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceA.ID) })
+	permA := createPermission(t, resourceA.ID)
+	scopeA := resourceA.ResourceIdentifier + ":" + permA.PermissionIdentifier
+
+	resourceB := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceB.ID) })
+	permB := createPermission(t, resourceB.ID)
+	scopeB := resourceB.ResourceIdentifier + ":" + permB.PermissionIdentifier
+
+	introspectorA := createIntrospectingAPI(t, resourceA.ResourceIdentifier)
+	introspectorB := createIntrospectingAPI(t, resourceB.ResourceIdentifier)
+
+	oldToken, client, clientSecret := issueClientCredentialsToken(t, adminToken, scopeA+" "+scopeB, []int64{permA.ID, permB.ID})
+
+	assertActive(t, introspectorA.introspect(t, oldToken))
+	assertActive(t, introspectorB.introspect(t, oldToken))
+
+	// Remove permB while keeping permA: oldToken is inactive to both introspectors.
+	saveClientPermissions(t, adminToken, client.ID, []int64{permA.ID}, []int64{permA.ID, permB.ID})
+	assertInactive(t, introspectorA.introspect(t, oldToken))
+	assertInactive(t, introspectorB.introspect(t, oldToken))
+
+	// The service requests a new client credentials token for what it still holds; it works, while
+	// the older token stays inactive.
+	data := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"scope":         {scopeA},
+	})
+	newToken, ok := data["access_token"].(string)
+	require.True(t, ok, "new client credentials token should be issued: %v", data)
+	require.NotEmpty(t, newToken)
+
+	assertActive(t, introspectorA.introspect(t, newToken))
+	assertInactive(t, introspectorA.introspect(t, oldToken))
+	assertInactive(t, introspectorB.introspect(t, oldToken))
+}
+
+func TestClientTokenPermissionLiveness_OperatorAddedAuthServerAndDeletedPermission(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	t.Run("operator-added authserver permission removed", func(t *testing.T) {
+		introspector := authserverAPI(t)
+		authServerRes, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, authServerRes)
+
+		customPerm := createTestPermission(t, authServerRes.ID, "client-op-"+fake.LetterN(8), "Operator-added authserver permission")
+		t.Cleanup(func() { _ = database.DeletePermission(context.Background(), nil, customPerm.ID) })
+
+		scope := builtin.AuthServerResourceIdentifier + ":" + customPerm.PermissionIdentifier
+		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{customPerm.ID})
+		assertActive(t, introspector.introspect(t, clientToken))
+
+		saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
+		assertInactive(t, introspector.introspect(t, clientToken))
+	})
+
+	t.Run("custom permission deleted from resource", func(t *testing.T) {
+		customResource := createResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+		keepPerm := createTestPermission(t, customResource.ID, "keep", "Keep permission")
+		dropPerm := createTestPermission(t, customResource.ID, "drop", "Drop permission")
+		introspector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+		scope := customResource.ResourceIdentifier + ":" + dropPerm.PermissionIdentifier
+		clientToken, _, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{dropPerm.ID})
+		assertActive(t, introspector.introspect(t, clientToken))
+
+		updateReq := api.UpdateResourcePermissionsRequest{
+			Permissions: []api.ResourcePermissionUpsert{
+				{ID: keepPerm.ID, PermissionIdentifier: keepPerm.PermissionIdentifier, Description: keepPerm.Description},
+			},
+			ExpectedPermissions: storedPermissionEntries(t, customResource.ID),
+		}
+		resp := makeAPIRequest(t, http.MethodPut,
+			appConfig.AuthServer.BaseURL+"/api/v1/admin/resources/"+strconv.FormatInt(customResource.ID, 10)+"/permissions",
+			adminToken, updateReq)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		assertInactive(t, introspector.introspect(t, clientToken))
+	})
+}
+
+func TestClientTokenPermissionLiveness_GuardsAheadAnswer403BeforeAndAfterLoss(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	authIntrospector := authserverAPI(t)
+
+	manageAccountID := authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier)
+	scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageAccountID})
+
+	assertAccountAPI403 := func(t *testing.T) {
+		t.Helper()
+		resp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/account/profile", clientToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+		assert.Equal(t, "USER_CONTEXT_REQUIRED", errResp.ErrorCode)
+	}
+	assertUserinfo403 := func(t *testing.T) {
+		t.Helper()
+		resp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/userinfo", clientToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		var errResp map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+		assert.Equal(t, "insufficient_scope", errResp["error"])
+	}
+
+	// Before removal: active at introspection, 403 at Account API and /userinfo.
+	assertActive(t, authIntrospector.introspect(t, clientToken))
+	assertAccountAPI403(t)
+	assertUserinfo403(t)
+
+	// After removing authserver:manage-account: introspection turns inactive, while the guards ahead
+	// of liveness at the Account API and /userinfo still answer 403.
+	saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{manageAccountID})
+	assertInactive(t, authIntrospector.introspect(t, clientToken))
+	assertAccountAPI403(t)
+	assertUserinfo403(t)
+}
+
+func TestClientTokenPermissionLiveness_UnrelatedPermissionLossUnaffected(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+	carriedPerm := createTestPermission(t, customResource.ID, "read", "Read")
+	extraPerm := createTestPermission(t, customResource.ID, "write", "Write")
+	introspector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+	scope := customResource.ResourceIdentifier + ":" + carriedPerm.PermissionIdentifier
+	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{carriedPerm.ID, extraPerm.ID})
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Removing the extra permission the token does not carry leaves the token active.
+	saveClientPermissions(t, adminToken, client.ID, []int64{carriedPerm.ID}, []int64{carriedPerm.ID, extraPerm.ID})
+	assertActive(t, introspector.introspect(t, clientToken))
+}
+
+func TestClientTokenPermissionLiveness_RevocationDuringNonAdminPermissionRefusalStaysFinal(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
+	customPerm := createPermission(t, customResource.ID)
+	introspector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
+
+	scope := customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
+	clientToken, client, clientSecret := issueClientCredentialsToken(t, adminToken, scope, []int64{customPerm.ID})
+	payload := decodeJWTPayload(t, clientToken)
+	require.NotContains(t, payload, "grant_id", "client credentials token has no grant")
+	require.NotEmpty(t, payload["jti"])
+
+	// Another client, for the ownership refusal check.
+	otherClient, otherSecret := createClientWithSecret(t, func(*record.Client) {})
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, otherClient.ID) })
+
+	// Control: active before removal.
+	assertActive(t, introspector.introspect(t, clientToken))
+
+	// Remove the custom permission via Admin API.
+	saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
+	assertInactive(t, introspector.introspect(t, clientToken))
+
+	// Another client trying to revoke during the refusal still meets 400 invalid_grant.
+	otherAnswer := postRevoke(t, revokeRequest{form: url.Values{
+		"token":         {clientToken},
+		"client_id":     {otherClient.ClientIdentifier},
+		"client_secret": {otherSecret},
+	}})
+	assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+
+	// The token's own client revokes it during the refusal: its jti is stored.
+	revokeAs(t, client.ClientIdentifier, clientSecret, clientToken)
+
+	// Granting the permission back afterwards leaves the token inactive.
+	saveClientPermissions(t, adminToken, client.ID, []int64{customPerm.ID}, []int64{})
+	assertInactive(t, introspector.introspect(t, clientToken))
 }

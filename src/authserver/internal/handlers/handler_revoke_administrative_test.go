@@ -11,10 +11,11 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// Explicit revocation of an administrative access token refused only for the new condition (#944
-// decision 10): because restoring the permission or the client's allowance would otherwise make
-// the token live again, /auth/revoke carries out the revocation under the existing ownership
-// rules, whether the token is a user's with a grant or without one, or a client's own token.
+// Explicit revocation of an access token refused only for lost permission authority (#944
+// decision 10, #969 decision 6): because restoring the permission or the client's allowance would
+// otherwise make the token live again, /auth/revoke carries out the revocation under the existing
+// ownership rules, whether the token is a user's with a grant or without one, or a client's own
+// token.
 
 func TestHandleRevokePost_RevokesGrantWhenUserLostAdministrativePermission(t *testing.T) {
 	e := newRevokeEndpoint(t)
@@ -288,6 +289,78 @@ func TestHandleRevokePost_RefusesAnotherClientWhenUserLostNonAdministrativePermi
 	e.parses(token)
 	e.accessTokenLive(owner)
 	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{}, nil).Once()
+	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+		"client_id":       revokeCallerID,
+		"token_client_id": revokeOwnerID,
+		"token_type":      "access_token",
+	}).Return().Once()
+
+	rr := e.post(t, callerForm())
+
+	assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+	assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+}
+
+func TestHandleRevokePost_RevokesClientCredentialsTokenByJTIWhenNonAdminPermissionLost(t *testing.T) {
+	e := newRevokeEndpoint(t)
+	caller := confidentialCaller(t)
+	caller.AdministrativeScopesAllowed = false
+	e.callerFound(caller)
+
+	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
+	token := &oauth.JWTToken{
+		TokenBase64: revokeTokenString,
+		Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
+		Claims: map[string]interface{}{
+			"iss": revokeIssuer, "sub": revokeCallerName, "client_id": revokeCallerName,
+			"jti": revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
+			"scope": "product-api:read",
+		},
+	}
+	e.parses(token)
+	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
+	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
+	e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, revokeCallerID).
+		Return([]string{}, nil).Once()
+	e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, expires).
+		Return(true, nil).Once()
+	e.auditLogger.On("Log", mock.Anything, "revoked_access_token", map[string]interface{}{
+		"client_id": revokeCallerID,
+		"jti":       revokeAccessJTI,
+	}).Return().Once()
+
+	rr := e.post(t, callerForm())
+
+	assertRevokedAnswer(t, rr)
+	assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
+}
+
+func TestHandleRevokePost_RefusesAnotherClientForClientCredentialsTokenWhenNonAdminPermissionLost(t *testing.T) {
+	e := newRevokeEndpoint(t)
+	caller := confidentialCaller(t)
+	e.callerFound(caller)
+
+	owner := &record.Client{
+		ID:                          revokeOwnerID,
+		ClientIdentifier:            revokeOwnerName,
+		Enabled:                     true,
+		AdministrativeScopesAllowed: false,
+	}
+	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
+	token := &oauth.JWTToken{
+		TokenBase64: revokeTokenString,
+		Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
+		Claims: map[string]interface{}{
+			"iss": revokeIssuer, "sub": revokeOwnerName, "client_id": revokeOwnerName,
+			"jti": revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
+			"scope": "product-api:read",
+		},
+	}
+	e.parses(token)
+	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).Return(owner, nil).Once()
+	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
+	e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, revokeOwnerID).
 		Return([]string{}, nil).Once()
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 		"client_id":       revokeCallerID,

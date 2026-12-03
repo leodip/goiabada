@@ -245,25 +245,26 @@ One check decides whether an access token is one under RFC 9068 and still stands
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
 - Last, permission authority (`permissionAccessToken`, #944 decisions 1 to 3 and 5, #969 decisions
-  1 to 6): for a user's token carrying any `resource:permission` scope
+  1 to 6): for every access token carrying any `resource:permission` scope
   (`permissions.IsResourceScope`: custom resource permissions, the six administrative scopes on
   `authserver`, `authserver:manage-account` and any permission an operator added to `authserver`),
-  if it carries any of the six administrative scopes (`permissions.IsAdministrativeScope`:
+  its holder must still hold every `resource:permission` scope the token carries. For a user's
+  token, if it carries any of the six administrative scopes (`permissions.IsAdministrativeScope`:
   `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and
-  `browser-sessions`), its client must still be allowed to request administrative scopes
+  `browser-sessions`), its client must first still be allowed to request administrative scopes
   (`record.Client.MayRequestAdministrativeScopes`, which always admits the admin console's own
   client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and then the user must
   still hold every `resource:permission` scope the token carries, directly or through a group
   (`GetUserPermissionScopes`, one indexed read across `users_permissions`, `users_groups` and
-  `groups_permissions`; refusing with `PermissionNotHeld`). A user's token carrying only OpenID
-  Connect scopes or `offline_access` pays no extra read. For a client's own token (client
-  credentials) carrying any of the six administrative scopes, the allowance switch does not apply
-  and the client must still hold each administrative permission (`GetClientPermissionScopes`, one
-  indexed read on `clients_permissions`; refusing with `PermissionNotHeld`), while one carrying no
-  administrative scope pays no extra read. Restoring the authority before the token expires makes
-  it live again if every other check still passes. Known limit: the check runs once per request,
-  before any handler or transaction runs, so requests that passed it before the authority removal
-  commits may still complete and write, including granting the permission back
+  `groups_permissions`; refusing with `PermissionNotHeld`). For a client's own token (client
+  credentials), the allowance switch does not apply and the client must still hold every
+  `resource:permission` scope the token carries (`GetClientPermissionScopes`, one indexed read on
+  `clients_permissions`; refusing with `PermissionNotHeld`). A token carrying no
+  `resource:permission` scope (OpenID Connect scopes or `offline_access` only, or an empty scope)
+  pays no extra read. Restoring the authority before the token expires makes it live again if every
+  other check still passes. Known limit: the check runs once per request, before any handler or
+  transaction runs, so requests that passed it before the authority removal commits may still
+  complete and write, including granting the permission back
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
@@ -321,7 +322,7 @@ A client ends one of its grants by sending a token of it.
   `token_type_hint` is never read
 - Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
   by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
-  refused only because its holder lacks a checked permission (`PermissionNotHeld`) or, for a
+  refused only because its holder lacks a permission it carries (`PermissionNotHeld`) or, for a
   user's token, its client's administrative scope allowance was withdrawn
   (`AdministrativeScopeNotAllowed`) (`verdict.Revocable()`, every other check having passed) is
   still revoked under the same ownership rules so restoring the authority afterwards leaves the
@@ -435,8 +436,8 @@ An API, calling as a confidential client, asks whether a token is active.
   refuses a public client 401 `invalid_client` whatever it sent (section 4); the token parser
   refuses a malformed or non-RS256 token before reading a key; `token_type_hint` is never read
 - An access token is active when `liveness.AccessToken` finds it live — including the permission
-  checks above, so a user's access token whose user lacks any permission it carries is answered
-  `{"active": false}` to every caller, never narrowed (#969 decisions 1 and 2) — and its `aud`
+  checks above, so an access token whose holder (user or client) lacks any permission it carries is
+  answered `{"active": false}` to every caller, never narrowed (#969 decisions 1 and 2) — and its `aud`
   names a resource on the caller's introspection resources (`clients_introspection_resources`,
   compared exactly); a refresh token only to its own client, compared before
   `liveness.RefreshToken` runs, so another client's token reads nothing of its grant, and while its

@@ -21,9 +21,9 @@ import (
 //     longer allowed to request administrative scopes (AdministrativeScopeNotAllowed, 0 extra
 //     reads) or if the user no longer holds every permission scope the token carries
 //     (PermissionNotHeld, 1 extra read).
-//   - A client's own token (no auth_time) carrying any of the six administrative scopes is never
-//     judged by the allowance switch and is refused if the client no longer holds each
-//     administrative permission the token carries (PermissionNotHeld, 1 extra read).
+//   - A client's own token (no auth_time) is never judged by the allowance switch and is refused if
+//     the client no longer holds every permission scope the token carries (PermissionNotHeld, 1
+//     extra read).
 //   - The admin console's own client is always allowed regardless of its stored flag.
 //   - A user's token carrying only OpenID Connect scopes costs no extra read, even when the client
 //     is not allowed administrative scopes.
@@ -410,7 +410,7 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		assert.Equal(t, "authserver:manage", verdict.Scope)
 	})
 
-	t.Run("administrative scope beside lost unrelated permission stays live", func(t *testing.T) {
+	t.Run("administrative scope beside lost custom permission is refused", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
@@ -424,17 +424,19 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, Live, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "other-api:read", verdict.Scope)
+		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("non-administrative client credentials token costs no extra read", func(t *testing.T) {
+	t.Run("client credentials token with no permission scopes costs no extra read", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
-			"scope": "other-api:manage authserver:custom authserver:manage-account",
+			"scope": "",
 		})
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 

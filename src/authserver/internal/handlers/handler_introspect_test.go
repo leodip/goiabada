@@ -791,3 +791,69 @@ func TestHandleIntrospectPost_AUserAccessTokenWithLostPermissionIsInactive(t *te
 	assertNotAttempted(t, e.database, "GetClientIntrospectionResourcesByClientID")
 	assert.Empty(t, logs.Records(), "introspection logs nothing for an inactive token")
 }
+
+// A client's own access token (client credentials, no auth_time, no grant_id) is active while its
+// client holds every permission it carries, and answered exactly {"active": false} with no warning
+// log and no introspection-resource lookup once the client loses a permission (#969 decisions 1, 2,
+// 4 and 6).
+func TestHandleIntrospectPost_AClientCredentialsAccessTokenChecksClientPermissions(t *testing.T) {
+	clientToken := func() *oauth.JWTToken {
+		return &oauth.JWTToken{
+			TokenBase64: introspectTokenString,
+			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt", "kid": "key-1"},
+			Claims: map[string]interface{}{
+				"iss": introspectIssuer, "sub": introspectOwnerName, "client_id": introspectOwnerName,
+				"jti": introspectAccessJTI, "typ": "Bearer", "aud": introspectResource, "scope": "product-api:read",
+				"iat": float64(1800000000), "nbf": float64(1800000000), "exp": float64(1800000300),
+			},
+		}
+	}
+
+	t.Run("active when the client holds the permission", func(t *testing.T) {
+		e := newIntrospectEndpoint(t)
+		e.callerFound(introspectingCaller(t))
+		e.parses(clientToken())
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
+			Return(tokenOwner(), nil).Once()
+		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, introspectAccessJTI).Return(false, nil).Once()
+		e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, introspectOwnerID).
+			Return([]string{"product-api:read"}, nil).Once()
+		e.lists(introspectResource)
+
+		rr := e.post(t, apiForm())
+
+		assertIntrospection(t, rr, `{
+			"active": true,
+			"scope": "product-api:read",
+			"client_id": "the-app",
+			"sub": "the-app",
+			"aud": "product-api",
+			"iss": "https://auth.example.com",
+			"exp": 1800000300,
+			"iat": 1800000000,
+			"nbf": 1800000000,
+			"jti": "at-presented",
+			"token_type": "Bearer"
+		}`)
+		assert.Equal(t, introspectOutcome("active"), e.samples(t))
+	})
+
+	t.Run("inactive when the client lost the permission", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		e := newIntrospectEndpoint(t)
+		e.callerFound(introspectingCaller(t))
+		e.parses(clientToken())
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
+			Return(tokenOwner(), nil).Once()
+		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, introspectAccessJTI).Return(false, nil).Once()
+		e.database.On("GetClientPermissionScopes", mock.Anything, mock.Anything, introspectOwnerID).
+			Return([]string{}, nil).Once()
+
+		rr := e.post(t, apiForm())
+
+		assertIntrospection(t, rr, inactiveAnswer)
+		assert.Equal(t, introspectOutcome("inactive"), e.samples(t))
+		assertNotAttempted(t, e.database, "GetClientIntrospectionResourcesByClientID")
+		assert.Empty(t, logs.Records(), "introspection logs nothing for an inactive token")
+	})
+}

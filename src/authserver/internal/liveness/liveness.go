@@ -1,9 +1,9 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation, the grant, the user's permission
-// scopes (and, for an administrative user token, the client's allowance) and, for an administrative
-// client token, the client's administrative permissions still hold, and, for an access token,
-// whether it is one at all under RFC 9068 and, without a grant, whether its jti was revoked. It
-// reads the stored state and returns a verdict; what to answer and what to log are the caller's.
+// client, the user, the session, the authentication generation, the grant, and every permission
+// scope the token carries (plus, for an administrative user token, the client's allowance) still
+// hold, and, for an access token, whether it is one at all under RFC 9068 and, without a grant,
+// whether its jti was revoked. It reads the stored state and returns a verdict; what to answer
+// and what to log are the caller's.
 // The bearer guard in front of /userinfo, the admin and account APIs and the browser session API
 // calls AccessToken, the refresh grant calls RefreshToken, and revocation and introspection call
 // the same checks, so they can never disagree about a token (#676 decisions 1 and 7, #944 decisions
@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -161,17 +160,17 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // token carrying grant_id is live only while its grant is, and a token without one only while its
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
-// Last, permission authority (#944 decisions 1 to 3, #969 decisions 1 to 6): for a user's token
-// carrying any resource:permission scope, if it carries any of the six administrative scopes its
-// client must still be allowed to request administrative scopes, and then the user must still hold
-// every resource:permission scope the token carries directly or through a group; OpenID Connect
-// scopes and offline_access are not permissions and cost no read. For a client's own token (client
-// credentials) carrying any of the six administrative scopes, the client must still hold each
-// administrative permission, never judged by the allowance switch. See permissionAccessToken.
+// Last, permission authority (#944 decisions 1 to 3, #969 decisions 1 to 6): for every access
+// token carrying any resource:permission scope, its holder — the user, directly or through a
+// group, or for a client's own token (client credentials) the client — must still hold every
+// resource:permission scope the token carries. For a user's token carrying any of the six
+// administrative scopes, its client must first still be allowed to request administrative scopes;
+// a client's own token is never judged by that switch. OpenID Connect scopes and offline_access
+// are not permissions and cost no read. See permissionAccessToken.
 //
 // A token with no `auth_time` claim is a client's, from the client credentials grant: it has no
 // user to check anything about, and is live once its client is, its jti is not stored as revoked,
-// and the client still holds any administrative permissions the token carries. `auth_time`, not
+// and the client still holds every permission scope the token carries. `auth_time`, not
 // `sid`, is the "this is a user token" discriminator. sid is conditional: password-grant and
 // offline tokens have none, so keying on it would let exactly those tokens past every check below.
 //
@@ -429,30 +428,30 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 // 3, #969 decisions 1 to 6). Running it after every other check guarantees that a token dead for
 // another reason never pays the extra read, and that a token refused only here is still revocable.
 //
-// For a user's token (verdict.User != nil), every resource:permission scope the token carries is
-// checked: custom resource permissions, authserver:manage-account, operator-added authserver
-// permissions, and the six administrative scopes. OpenID Connect claim scopes and offline_access
-// are not permissions and cost no read. If the token carries any of the six administrative scopes,
-// its client must still be allowed to request administrative scopes
-// (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
-// client and costs no read), judged before reading permissions. Then one query
-// (GetUserPermissionScopes) reads every permission scope the user holds directly or through a
-// group, and every permission scope the token carries must appear in it.
+// Every resource:permission scope the token carries is checked: custom resource permissions,
+// authserver:manage-account, operator-added authserver permissions, and the six administrative
+// scopes. OpenID Connect claim scopes and offline_access are not permissions and cost no read.
 //
-// For a client's own token (client credentials, verdict.User == nil) carrying any of the six
-// administrative scopes, the allowance switch does not apply, and the client must still hold every
-// administrative scope the token carries, read in one query (GetClientPermissionScopes).
+// For a user's token (verdict.User != nil), if it carries any of the six administrative scopes,
+// its client must first still be allowed to request administrative scopes
+// (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
+// client and costs no read). Then one query (GetUserPermissionScopes) reads every permission
+// scope the user holds directly or through a group.
+//
+// For a client's own token (client credentials, verdict.User == nil), the allowance switch does
+// not apply, and one query (GetClientPermissionScopes) reads every permission scope the client
+// holds. In both cases every permission scope the token carries must appear in the held set.
 func permissionAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+	required := permissionScopes(token)
+	if len(required) == 0 {
+		return verdict, nil
+	}
+
 	var (
-		required []string
-		held     []string
-		err      error
+		held []string
+		err  error
 	)
 	if verdict.User != nil {
-		required = permissionScopes(token)
-		if len(required) == 0 {
-			return verdict, nil
-		}
 		if !verdict.Client.MayRequestAdministrativeScopes() {
 			for _, scope := range required {
 				if permissions.IsAdministrativeScope(scope) {
@@ -468,14 +467,10 @@ func permissionAccessToken(ctx context.Context, database Database, token oauth.J
 			return verdict, errs.Wrap(err, "failed to look up the user's permissions for bearer token validation")
 		}
 	} else {
-		required = administrativeScopes(token)
-		if len(required) == 0 {
-			return verdict, nil
-		}
 		held, err = database.GetClientPermissionScopes(ctx, nil, verdict.Client.ID)
 		if err != nil {
 			verdict.Refusal = 0
-			return verdict, errs.Wrap(err, "failed to look up the client's administrative permissions for bearer token validation")
+			return verdict, errs.Wrap(err, "failed to look up the client's permissions for bearer token validation")
 		}
 	}
 
@@ -497,23 +492,22 @@ func permissionAccessToken(ctx context.Context, database Database, token oauth.J
 // scope claim names them, deduplicated. OpenID Connect claim scopes and offline_access are not
 // permissions and are not returned. A token carrying none returns nil.
 func permissionScopes(token oauth.JWTToken) []string {
-	var scopes []string
+	var (
+		scopes []string
+		seen   map[string]struct{}
+	)
 	for _, s := range oidc.SplitScope(token.StringClaim("scope")) {
-		if permissions.IsResourceScope(s) && !slices.Contains(scopes, s) {
-			scopes = append(scopes, s)
+		if !permissions.IsResourceScope(s) {
+			continue
 		}
-	}
-	return scopes
-}
-
-// administrativeScopes returns the administrative scopes the token carries, in the order the scope
-// claim names them, deduplicated. A token carrying none returns nil.
-func administrativeScopes(token oauth.JWTToken) []string {
-	var scopes []string
-	for _, s := range oidc.SplitScope(token.StringClaim("scope")) {
-		if permissions.IsAdministrativeScope(s) && !slices.Contains(scopes, s) {
-			scopes = append(scopes, s)
+		if seen == nil {
+			seen = make(map[string]struct{})
 		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		scopes = append(scopes, s)
 	}
 	return scopes
 }
