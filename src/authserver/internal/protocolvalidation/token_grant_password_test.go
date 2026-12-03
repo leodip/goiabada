@@ -139,7 +139,7 @@ func TestValidateTokenRequest_ROPC_ALegalDocumentOwedIsRefused(t *testing.T) {
 			mockDB.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{
 				{ID: 3, ShortName: "terms", Kind: record.LegalDocumentKindMustAccept},
 			}, nil).Once()
-			mockDB.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(3)).
+			mockDB.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{3}).
 				Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Once()
 			mockDB.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, int64(1)).
 				Return([]record.LegalDocumentAcceptance{}, nil).Once()

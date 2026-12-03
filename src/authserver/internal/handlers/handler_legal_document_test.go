@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,12 +55,39 @@ func servedBind(t *testing.T, doc *record.LegalDocument, versions []record.Legal
 	return servedBindFor(t, doc, versions, legalDocumentRequest(doc.ShortName, version))
 }
 
+// versionSummaries copies versions with Markdown cleared, as
+// GetLegalDocumentVersionsByLegalDocumentID returns them (#747 decision 3).
+func versionSummaries(versions []record.LegalDocumentVersion) []record.LegalDocumentVersion {
+	if versions == nil {
+		return nil
+	}
+	out := make([]record.LegalDocumentVersion, len(versions))
+	for i, v := range versions {
+		v.Markdown = ""
+		out[i] = v
+	}
+	return out
+}
+
 // servedBindFor serves req over the document and versions given and answers what it rendered.
+// GetLegalDocumentVersionsByLegalDocumentID returns summaries without Markdown, and
+// GetLegalDocumentVersion returns the single requested (or current) version with its Markdown.
 func servedBindFor(t *testing.T, doc *record.LegalDocument, versions []record.LegalDocumentVersion, req *http.Request) map[string]interface{} {
 	t.Helper()
 	database := datamocks.NewDatabase(t)
-	database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), doc.ShortName).Return(doc, nil)
-	database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), doc.ID).Return(versions, nil)
+	database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), doc.ShortName).Return(doc, nil).Once()
+	database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), doc.ID).Return(versionSummaries(versions), nil).Once()
+	shown := versions[len(versions)-1]
+	if requested := req.PathValue("version"); requested != "" {
+		for _, v := range versions {
+			if strconv.Itoa(v.VersionNumber) == requested {
+				shown = v
+				break
+			}
+		}
+	}
+	shownCopy := shown
+	database.EXPECT().GetLegalDocumentVersion(mock.Anything, (*sql.Tx)(nil), doc.ID, shown.VersionNumber).Return(&shownCopy, nil).Once()
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	var bind map[string]interface{}
 	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/legal_document.html", mock.Anything).
@@ -156,7 +184,7 @@ func TestHandleLegalDocumentGet_WhatIsNotPublishedIsNotFound(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(tc.doc, nil)
 			if tc.doc != nil && !tc.doc.IsRetired() {
-				database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), int64(9)).Return(tc.versions, nil)
+				database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), int64(9)).Return(versionSummaries(tc.versions), nil).Once()
 			}
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			pageRenderer.On("NotFound", mock.Anything, mock.Anything).Return().Once()
@@ -168,14 +196,19 @@ func TestHandleLegalDocumentGet_WhatIsNotPublishedIsNotFound(t *testing.T) {
 
 func TestHandleLegalDocumentGet_AFailedReadIsTheErrorPage(t *testing.T) {
 	failure := errors.New("database down")
-	doc, _ := privacyNotice()
+	doc, versions := privacyNotice()
 	for name, setUp := range map[string]func(*datamocks.Database){
 		"the document": func(database *datamocks.Database) {
-			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(nil, failure)
+			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(nil, failure).Once()
 		},
 		"its versions": func(database *datamocks.Database) {
-			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(doc, nil)
-			database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), int64(9)).Return(nil, failure)
+			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(doc, nil).Once()
+			database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), int64(9)).Return(nil, failure).Once()
+		},
+		"the version": func(database *datamocks.Database) {
+			database.EXPECT().GetLegalDocumentByShortName(mock.Anything, (*sql.Tx)(nil), "privacy").Return(doc, nil).Once()
+			database.EXPECT().GetLegalDocumentVersionsByLegalDocumentID(mock.Anything, (*sql.Tx)(nil), int64(9)).Return(versionSummaries(versions), nil).Once()
+			database.EXPECT().GetLegalDocumentVersion(mock.Anything, (*sql.Tx)(nil), int64(9), 2).Return(nil, failure).Once()
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -194,7 +194,7 @@ func passwordGrantErrors(t *testing.T) map[string]string {
 				Kind: record.LegalDocumentKindMustAccept, AppliesToAllApps: true})
 		}
 		database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return(documents, nil).Maybe()
-		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(3)).
+		database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{3}).
 			Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Maybe()
 		database.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, mock.Anything).
 			Return([]record.LegalDocumentAcceptance{}, nil).Maybe()

@@ -288,6 +288,23 @@ layer stores any email and language it is given, refusing only an empty one, one
 and one that is not ASCII, which the engines' `=` would fold onto another row; holding them to the
 19 emails and the built-in languages is the caller's.
 
+## Legal document versions
+
+A published legal document version (`legal_document_versions`) never changes after it is inserted
+(`CreateLegalDocumentVersion`): there is no update statement (#622 decision 1). Its `markdown`
+column is unbounded on every engine (the admin API bounds it to 100,000 UTF-16 code units), so
+only `GetLegalDocumentVersion` (one version by document id and version number) selects and scans
+it (#747 decisions 2 and 3). The three list reads — `GetLegalDocumentVersionsByLegalDocumentID`
+(oldest first), `GetCurrentLegalDocumentVersionsByLegalDocumentIDs` and
+`GetLegalDocumentVersionsByIDs` — omit `markdown` and return `record.LegalDocumentVersion` with
+`Markdown` left empty; `TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds those
+three reads to omitting `markdown` on every engine. The two readers that show a version's
+Markdown — the public legal document page (`HandleLegalDocumentGet`) and the admin API's
+single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
+`GetLegalDocumentVersion` one version at a time. A document's unpublished draft
+(`legal_documents.draft_markdown`) is still read with `record.LegalDocument`, because
+`UpdateLegalDocument` writes `draft_markdown` back from the record.
+
 ## Schema golden files
 
 Each engine's fully migrated catalog is recorded in
