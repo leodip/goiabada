@@ -41,17 +41,19 @@ type Settings struct {
 	// The key now comes from the environment ((*config.Config).DataKeys, issue
 	// #83). Do NOT use it for encrypt/decrypt at runtime.
 	//
-	// NOTHING READS IT ANY MORE. #359 deleted the startup re-encryption that was
-	// its one reader (#262), and its only remaining production write is the
-	// seeder's AESEncryptionKeyLegacy: []byte{}. The field and the column stay
-	// because aes_encryption_key is NOT NULL with no default on all four engines,
-	// so removing the field would break the seeder's INSERT without a second
-	// migration; a blanked column is harmless.
+	// A fresh install writes an empty slice, and 1.6.x blanked the column on
+	// databases it converted; a database upgraded past 1.6.x without running
+	// 1.6.x may still hold its old raw key bytes here. Ordinary settings reads
+	// load the column's bytes into this field, though nothing uses its value;
+	// all encryption and decryption use the environment key.
 	//
-	// It is tagged dont-update so UpdateSettings never writes it: the column is
-	// NOT NULL, and some drivers read a blanked (empty) value back as nil, which
-	// would otherwise make a normal settings update write NULL and fail. Only the
-	// seeder's insert ever writes this column.
+	// The field and the column stay because aes_encryption_key is NOT NULL with
+	// no default on all four engines. UpdateSettings omits the column from its
+	// SQL (so a driver reading an empty value back as nil cannot turn a settings
+	// update into a NULL write), and the dont-update tag records this contract
+	// for the mapping test. Only an insert writes this column, and
+	// ReencryptStoredSecrets leaves it alone (held by
+	// TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone).
 	AESEncryptionKeyLegacy []byte `db:"aes_encryption_key" fieldtag:"dont-update"`
 	SMTPHost               string `db:"smtp_host"`
 	SMTPPort               int    `db:"smtp_port"`

@@ -4,6 +4,10 @@ package commondb
 // of string secrets that must be re-encrypted when the data-encryption key changes
 // (issue #83). The re-encryption sweep, ReencryptStoredSecrets, takes every column
 // through in this order, and the signing keys' private_key_pem after them.
+//
+// settings.aes_encryption_key stays off this list: it is the legacy data-key
+// column and holds raw key bytes rather than ciphertext (when not empty), so a
+// sweep that visited it would report it unreadable on every run (#897).
 var aesProtectedColumns = []struct{ table, column string }{
 	{"settings", "smtp_password_encrypted"},
 	{"settings", "turnstile_secret_key_encrypted"},

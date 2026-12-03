@@ -202,7 +202,10 @@ stop ends its lock wait, and is rolled back when it fails, since a driver can an
 after the statement took effect; one that succeeded is begun and committed under a context the stop
 does not reach. The run's count, and its audit
 event, are then what the database holds. A value neither key opens is handed to the caller as the
-sweep reaches it, never collected. The signing keys go last, and the current one last of all.
+sweep reaches it, never collected. The signing keys go last, and the current one last of all. The
+legacy `settings.aes_encryption_key` column is not a stored secret and stays off
+`aesProtectedColumns`: the sweep leaves it as it is, which the data tier's
+`TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone` holds (#897).
 
 That is correct only while every server write keeps one rule: **a stored secret is written only as
 ciphertext just sealed by the data cipher, or as read under that row's lock in the same
