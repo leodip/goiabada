@@ -7,7 +7,7 @@ import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 
 This page helps your API ask the auth server whether an access token is still active, with the introspection endpoint, `/auth/introspect`.
 
-It's the [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662) token introspection endpoint, the `introspection_endpoint` in the [discovery document](/reference/endpoints/discovery-and-jwks/). A signature check tells your API a token was issued and hasn't expired. Introspection also tells it whether the token was cut off since: its session ended, its [grant](/concepts/glossary/#grant) was revoked, its user or its client was disabled.
+It's the [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662) token introspection endpoint, the `introspection_endpoint` in the [discovery document](/reference/endpoints/discovery-and-jwks/). A signature check tells your API a token was issued and hasn't expired. Introspection also tells it whether the token was cut off since: its session ended, its [grant](/concepts/glossary/#grant) was revoked, its user or its client was disabled, or the [flow](/concepts/clients/#flows) that issued it was turned off.
 
 ## Introspect a token
 
@@ -83,7 +83,7 @@ Introspection doesn't check the proof: your API does, as [Accept DPoP-bound toke
 
 ## When a token is active
 
-An access token is active while it's live and its `aud` names a resource on the calling client's introspection resources. Live means it hasn't expired, its `iss` is the current issuer, its user and its client exist and are enabled, and nothing has ended it since, such as its session ending, its user's credentials changing, or it or its grant being revoked. The auth server's own [`/userinfo`](/reference/endpoints/userinfo/) and APIs make the same checks. See [Ending sessions](/concepts/ending-sessions/).
+An access token is active while it's live and its `aud` names a resource on the calling client's introspection resources. Live means it hasn't expired, its `iss` is the current issuer, its client (and, for a user's token, its user) exists and is enabled, the [flow](/concepts/clients/#flows) that issued it is still on for its client, and nothing has ended it since, such as its session ending, its user's credentials changing, or it or its grant being revoked. A token carrying an [administrative scope](/concepts/clients/#administrative-scopes) also requires the authority behind each carried scope to still hold. The auth server's own [`/userinfo`](/reference/endpoints/userinfo/) and APIs make the same checks. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 A refresh token is active only to the client it was issued to, while it's live and the flow that issued it is still enabled for that client. Live means its `iss` is the current issuer and nothing has ended it: it hasn't expired or been rotated or revoked, its user is enabled, and neither its session ending nor its user's credentials changing has ended it. So your app's backend can find out whether its refresh token is still good without using it. Introspecting it spends nothing, and the refresh token keeps working.
 
