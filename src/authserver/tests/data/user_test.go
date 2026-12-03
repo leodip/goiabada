@@ -517,6 +517,9 @@ func compareUsers(t *testing.T, expected, actual *record.User) {
 	if actual.EmailVerified != expected.EmailVerified {
 		t.Errorf("EmailVerified mismatch: expected %v, got %v", expected.EmailVerified, actual.EmailVerified)
 	}
+	if actual.PendingEmail != expected.PendingEmail {
+		t.Errorf("PendingEmail mismatch: expected %v, got %v", expected.PendingEmail, actual.PendingEmail)
+	}
 	if string(actual.EmailVerificationCodeEncrypted) != string(expected.EmailVerificationCodeEncrypted) {
 		t.Errorf("EmailVerificationCodeEncrypted mismatch")
 	}

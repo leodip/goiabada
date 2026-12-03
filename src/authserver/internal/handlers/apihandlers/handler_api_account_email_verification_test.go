@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
+	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
@@ -92,7 +95,7 @@ func newVerificationEnv(t *testing.T) *verificationEnv {
 	auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 
 	rateLimiter := middleware.NewRateLimiter(nil, unusedRenderer{t}, nil, nil, true, nil, metrics.NewRegistry())
-	handler := HandleAccountEmailVerificationPost(database, auditLogger, rateLimiter, testDataCipher)
+	handler := HandleAccountEmailVerificationPost(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}))
 
 	return &verificationEnv{
 		handler:  rateLimiter.LimitEmailVerification(handler),
@@ -646,14 +649,43 @@ func TestHandleAccountEmailVerificationPost_ALostWriteIsNotAGuess(t *testing.T) 
 func verifyDirectUnder(t *testing.T, dataCipher *encryption.DataCipher, database *datamocks.Database,
 	auditLogger *handlersmocks.AuditLogger, credentials CredentialFailureRecorder, submitted string) *httptest.ResponseRecorder {
 	t.Helper()
+	return verifyDirectWithNotifier(t, dataCipher, database, auditLogger, credentials, heldNotifier(t, &heldJobs{}), submitted)
+}
+
+// verifyDirectWithNotifier submits a code to HandleAccountEmailVerificationPost with an explicit
+// AccountNotifier so tests can observe whether the email-changed notice was sent.
+func verifyDirectWithNotifier(t *testing.T, dataCipher *encryption.DataCipher, database *datamocks.Database,
+	auditLogger *handlersmocks.AuditLogger, credentials CredentialFailureRecorder, notifier AccountNotifier,
+	submitted string) *httptest.ResponseRecorder {
+	t.Helper()
 	body, err := json.Marshal(api.VerifyAccountEmailRequest{VerificationCode: submitted})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/email/verification", bytes.NewReader(body))
-	ctx := reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true})
+	ctx := reqctx.WithSettings(req.Context(), &record.Settings{
+		SMTPEnabled:   true,
+		SMTPHost:      "smtp.example.com",
+		SMTPPort:      587,
+		SMTPFromEmail: "noreply@example.com",
+	})
 	req = setTokenContextWithClaims(req.WithContext(ctx), map[string]interface{}{"sub": verificationSubject})
 	rr := httptest.NewRecorder()
-	HandleAccountEmailVerificationPost(database, auditLogger, credentials, dataCipher).ServeHTTP(rr, req)
+	HandleAccountEmailVerificationPost(database, auditLogger, credentials, dataCipher, notifier).ServeHTTP(rr, req)
 	return rr
+}
+
+// recordingAccountNotifier captures every AccountNotifier.Send call so unit tests can assert
+// exact notice delivery (or its absence).
+type recordedNotice struct {
+	notice accountnotice.Notice
+	to     accountnotice.Recipient
+}
+
+type recordingAccountNotifier struct {
+	sent []recordedNotice
+}
+
+func (n *recordingAccountNotifier) Send(_ *http.Request, notice accountnotice.Notice, to accountnotice.Recipient) {
+	n.sent = append(n.sent, recordedNotice{notice: notice, to: to})
 }
 
 // A verification whose pending code a re-encryption sealed again between the handler's comparison
@@ -853,4 +885,593 @@ func TestHandleAccountEmailVerificationSendPost_SendFailureNamesUserIDOnly(t *te
 		}
 	}
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything)
+}
+
+// TestHandleAccountEmailVerificationPost_SealedCodeBinding pins decision 13 at the verification
+// handler: a pending change's sealed code never verifies the current address, and a bare code
+// never confirms a pending change.
+func TestHandleAccountEmailVerificationPost_SealedCodeBinding(t *testing.T) {
+	t.Run("a pending change's sealed code never verifies the current address", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		sealedPayload := sealPendingEmailVerificationCode(verificationCode, "pending@example.com")
+		encrypted, err := testDataCipher.Encrypt(sealedPayload)
+		require.NoError(t, err)
+
+		// No active pending change (pending_email is NULL), current address is unverified,
+		// but the encrypted column holds a sealed pending-change payload.
+		user := &record.User{
+			ID:                             7,
+			Subject:                        verificationSubject,
+			Enabled:                        true,
+			Email:                          "someone@example.com",
+			EmailVerified:                  false,
+			EmailVerificationCodeEncrypted: encrypted,
+			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+		}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Twice()
+		auditLogger.On("Log", mock.Anything, audit.EventFailedEmailVerificationCode, mock.Anything).Return().Twice()
+		credentials := &countingCredentials{}
+
+		// Submitting either the bare code or the literal sealed payload must be refused.
+		for _, submitted := range []string{verificationCode, sealedPayload} {
+			rr := verifyDirect(t, database, auditLogger, credentials, submitted)
+			require.Equal(t, http.StatusBadRequest, rr.Code, "submitted=%q body=%s", submitted, rr.Body.String())
+			var body map[string]string
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, "INVALID_OR_EXPIRED_VERIFICATION_CODE", body["error_code"])
+		}
+		assert.Equal(t, 2, credentials.failures)
+		database.AssertNotCalled(t, "TryVerifyUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a bare code never confirms an active pending change", func(t *testing.T) {
+		for _, verified := range []bool{false, true} {
+			t.Run(fmt.Sprintf("current_verified=%v", verified), func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				bareEncrypted, err := testDataCipher.Encrypt(verificationCode)
+				require.NoError(t, err)
+
+				user := &record.User{
+					ID:                             7,
+					Subject:                        verificationSubject,
+					Enabled:                        true,
+					Email:                          "current@example.com",
+					EmailVerified:                  verified,
+					PendingEmail:                   sql.NullString{String: "pending@example.com", Valid: true},
+					EmailVerificationCodeEncrypted: bareEncrypted,
+					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+				}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventFailedEmailVerificationCode, mock.Anything).Return().Once()
+				credentials := &countingCredentials{}
+
+				rr := verifyDirect(t, database, auditLogger, credentials, verificationCode)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var body map[string]string
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+				assert.Equal(t, "INVALID_OR_EXPIRED_VERIFICATION_CODE", body["error_code"])
+				assert.Equal(t, 1, credentials.failures)
+				database.AssertNotCalled(t, "TryVerifyUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
+}
+
+// TestHandleAccountEmailVerificationSendPost_LapsedPendingChangeIsTreatedAsAbsent pins decision 4:
+// a pending change older than 24 hours is treated as absent, so a verified account gets
+// EmailVerified=true and an unverified account gets a code mailed to its current address (greeting
+// by name) through TryStoreEmailVerificationCode.
+func TestHandleAccountEmailVerificationSendPost_LapsedPendingChangeIsTreatedAsAbsent(t *testing.T) {
+	lapsedAt := time.Now().UTC().Add(-record.PendingEmailChangeLifetime - time.Minute)
+
+	t.Run("verified current address with lapsed pending change sends nothing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		user := &record.User{
+			ID:                            7,
+			Subject:                       verificationSubject,
+			Email:                         "current@example.com",
+			EmailVerified:                 true,
+			PendingEmail:                  sql.NullString{String: "lapsed@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: lapsedAt, Valid: true},
+		}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+
+		rr := sendVerification(t, database, handlersmocks.NewPageRenderer(t),
+			accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.AccountEmailVerificationSendResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.True(t, resp.EmailVerified)
+		assert.False(t, resp.EmailVerificationSent)
+	})
+
+	t.Run("unverified current address with lapsed pending change mails current address", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		emailSender := accounthandlersmocks.NewEmailSender(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := &record.User{
+			ID:                            7,
+			Subject:                       verificationSubject,
+			GivenName:                     "Ana",
+			FamilyName:                    "Silva",
+			Email:                         "current@example.com",
+			EmailVerified:                 false,
+			PendingEmail:                  sql.NullString{String: "lapsed@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: lapsedAt, Valid: true},
+		}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryStoreEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), int64(7), "current@example.com",
+			mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Once()
+		var renderedValues emailtemplate.Values
+		pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+			Run(func(args mock.Arguments) {
+				renderedValues = args.Get(2).(emailtemplate.Values)
+			}).Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>x</p>"}, nil).Once()
+		var sentInput *emaildelivery.SendEmailInput
+		emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) {
+				sentInput = args.Get(2).(*emaildelivery.SendEmailInput)
+			}).Return(emaildelivery.SendResult{}, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything).Return().Once()
+
+		rr := sendVerification(t, database, pageRenderer, emailSender, auditLogger)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.AccountEmailVerificationSendResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.True(t, resp.EmailVerificationSent)
+		assert.Equal(t, "current@example.com", resp.EmailDestination)
+		require.NotNil(t, sentInput)
+		assert.Equal(t, "current@example.com", sentInput.To)
+		assert.Equal(t, "Ana Silva", renderedValues.Name)
+	})
+}
+
+// pendingChangeUser builds a user with an active pending email change and a sealed verification
+// code issued a moment ago.
+func pendingChangeUser(t *testing.T, currentVerified bool, cipher *encryption.DataCipher) *record.User {
+	t.Helper()
+	sealed, err := cipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "pending@example.com"))
+	require.NoError(t, err)
+	return &record.User{
+		ID:                             7,
+		Subject:                        verificationSubject,
+		Enabled:                        true,
+		GivenName:                      "Ana",
+		FamilyName:                     "Silva",
+		Email:                          "current@example.com",
+		EmailVerified:                  currentVerified,
+		PendingEmail:                   sql.NullString{String: "pending@example.com", Valid: true},
+		EmailVerificationCodeEncrypted: sealed,
+		EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+		PageLanguage:                   "pt-BR",
+		Locale:                         "en",
+	}
+}
+
+// TestHandleAccountEmailVerificationSendPost_PendingEmailChange covers resending a verification
+// code while a self-service email change is pending (#947 decisions 3, 4, 5, 13 and 15):
+//   - inside the 5-minute cooldown, answers TooManyRequests even when the current address is verified;
+//   - past the cooldown, stores a code sealed with the pending address through
+//     TryStorePendingEmailVerificationCode, mails the pending address greeting it by that address
+//     (never the user's name or current address), and names it in emailDestination;
+//   - on a lost claim, rereads and answers cooldown, EmailVerified, or 409 CONCURRENT_UPDATE and
+//     sends nothing.
+func TestHandleAccountEmailVerificationSendPost_PendingEmailChange(t *testing.T) {
+	t.Run("inside cooldown on a verified account answers TooManyRequests, not EmailVerified", func(t *testing.T) {
+		before := time.Now().UTC()
+		database := datamocks.NewDatabase(t)
+		user := pendingChangeUser(t, true, testDataCipher)
+		user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: before.Add(-4 * time.Minute), Valid: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+
+		rr := sendVerification(t, database, handlersmocks.NewPageRenderer(t),
+			accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.AccountEmailVerificationSendResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.True(t, resp.TooManyRequests)
+		assert.False(t, resp.EmailVerified)
+		assert.False(t, resp.EmailVerificationSent)
+		assertWaitLeft(t, resp.WaitInSeconds, 60, before, "the wait is what is left of the five minutes")
+		database.AssertNotCalled(t, "TryStorePendingEmailVerificationCode", mock.Anything, mock.Anything,
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	for _, tc := range []struct {
+		name      string
+		givenName string
+		family    string
+	}{
+		{"a named user", "Ana", "Silva"},
+		{"an unnamed user", "", ""},
+	} {
+		t.Run("past cooldown seals code with pending address and greets pending address ("+tc.name+")", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			emailSender := accounthandlersmocks.NewEmailSender(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			user := &record.User{
+				ID:                            7,
+				Subject:                       verificationSubject,
+				GivenName:                     tc.givenName,
+				FamilyName:                    tc.family,
+				Email:                         "current@example.com",
+				EmailVerified:                 true,
+				PendingEmail:                  sql.NullString{String: "pending@example.com", Valid: true},
+				EmailVerificationCodeIssuedAt: sql.NullTime{Time: time.Now().UTC().Add(-6 * time.Minute), Valid: true},
+			}
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+			var stored []byte
+			var issuedAt, issuedNotAfter time.Time
+			database.On("TryStorePendingEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), int64(7),
+				"current@example.com", "pending@example.com", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					stored = args.Get(5).([]byte)
+					issuedAt = args.Get(6).(time.Time)
+					issuedNotAfter = args.Get(7).(time.Time)
+				}).Return(true, nil).Once()
+			var sent *emaildelivery.SendEmailInput
+			emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					sent = args.Get(2).(*emaildelivery.SendEmailInput)
+				}).Return(emaildelivery.SendResult{}, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything).Return().Once()
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/email/verification/send", nil)
+			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": verificationSubject})
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				AppName: "Acme Portal", SMTPEnabled: true, SMTPHost: "smtp.example.com",
+			}))
+			rr := httptest.NewRecorder()
+			HandleAccountEmailVerificationSendPost(testEmailRenderer(), database, emailSender, auditLogger,
+				testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var resp api.AccountEmailVerificationSendResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.True(t, resp.EmailVerificationSent)
+			assert.Equal(t, "pending@example.com", resp.EmailDestination)
+			assert.Equal(t, issuedAt.Add(-5*time.Minute), issuedNotAfter)
+
+			decrypted, err := testDataCipher.Decrypt(stored)
+			require.NoError(t, err)
+			code, sealedAddr, forPending, opened := openEmailVerificationCode(decrypted)
+			require.True(t, opened)
+			assert.True(t, forPending, "code must be sealed for the pending address, never bare")
+			assert.Equal(t, "pending@example.com", sealedAddr)
+			assert.NotEqual(t, code, decrypted)
+
+			require.NotNil(t, sent)
+			assert.Equal(t, "pending@example.com", sent.To)
+			assert.Contains(t, sent.Subject, code)
+			assert.Contains(t, sent.HTMLBody, "Hello pending@example.com,")
+			assert.NotContains(t, sent.HTMLBody+sent.Subject, "current@example.com")
+			if tc.givenName != "" {
+				assert.NotContains(t, sent.HTMLBody+sent.Subject, tc.givenName)
+				assert.NotContains(t, sent.HTMLBody+sent.Subject, tc.family)
+			}
+		})
+	}
+
+	t.Run("a lost claim rereads and sends nothing", func(t *testing.T) {
+		claimedAt := time.Now().UTC()
+		for _, tc := range []struct {
+			name   string
+			reread *record.User
+			check  func(t *testing.T, rr *httptest.ResponseRecorder)
+		}{
+			{
+				name: "a concurrent resend claimed the code",
+				reread: &record.User{
+					ID: 7, Subject: verificationSubject, Email: "current@example.com", EmailVerified: true,
+					PendingEmail:                  sql.NullString{String: "pending@example.com", Valid: true},
+					EmailVerificationCodeIssuedAt: sql.NullTime{Time: claimedAt, Valid: true},
+				},
+				check: func(t *testing.T, rr *httptest.ResponseRecorder) {
+					require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+					var resp api.AccountEmailVerificationSendResponse
+					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+					assert.True(t, resp.TooManyRequests)
+					assert.False(t, resp.EmailVerificationSent)
+				},
+			},
+			{
+				name: "a concurrent confirmation completed the change",
+				reread: &record.User{
+					ID: 7, Subject: verificationSubject, Email: "pending@example.com", EmailVerified: true,
+				},
+				check: func(t *testing.T, rr *httptest.ResponseRecorder) {
+					require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+					var resp api.AccountEmailVerificationSendResponse
+					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+					assert.True(t, resp.EmailVerified)
+					assert.False(t, resp.EmailVerificationSent)
+				},
+			},
+			{
+				name: "a concurrent change replaced the pending address past cooldown",
+				reread: &record.User{
+					ID: 7, Subject: verificationSubject, Email: "current@example.com", EmailVerified: false,
+					PendingEmail:                  sql.NullString{String: "other@example.com", Valid: true},
+					EmailVerificationCodeIssuedAt: sql.NullTime{Time: claimedAt.Add(-6 * time.Minute), Valid: true},
+				},
+				check: func(t *testing.T, rr *httptest.ResponseRecorder) {
+					require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+					var body map[string]string
+					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+					assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				first := &record.User{
+					ID: 7, Subject: verificationSubject, Email: "current@example.com", EmailVerified: true,
+					PendingEmail:                  sql.NullString{String: "pending@example.com", Valid: true},
+					EmailVerificationCodeIssuedAt: sql.NullTime{Time: claimedAt.Add(-6 * time.Minute), Valid: true},
+				}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(first, nil).Once()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(tc.reread, nil).Once()
+				database.On("TryStorePendingEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"current@example.com", "pending@example.com", mock.Anything, mock.Anything, mock.Anything).
+					Return(false, nil).Once()
+
+				rr := sendVerification(t, database, handlersmocks.NewPageRenderer(t),
+					accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t))
+				tc.check(t, rr)
+			})
+		}
+	})
+}
+
+// TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange pins confirming a pending
+// self-service email change (#947 decisions 1, 3, 5, 6, 8, 9 and 13):
+//   - right code moves to the new address verified, clears pendingEmail, audits updated_own_email
+//     and verified_email, and notifies the previous address (only when verified);
+//   - wrong, expired, or mismatched-address code spends the failure budget and writes nothing;
+//   - unique violation drops exactly that change via TryDropPendingEmailChange and answers 409
+//     EMAIL_ALREADY_EXISTS (or 500 when the drop fails), spending no budget and sending no notice;
+//   - lost write rereads to judge the move to pendingEmail: a verified current address whose change
+//     was cancelled is refused (not falsely 200), a twin that moved to pendingEmail answers 200
+//     with no second notice or audit entry, and a resealed code retries once.
+func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing.T) {
+	t.Run("right code confirms change, writes both audit entries and notifies previous verified address", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		emailSender := accounthandlersmocks.NewEmailSender(t)
+		jobs := &heldJobs{}
+		notifier := accountnotice.New(pageRenderer, emailSender, jobs)
+
+		user := pendingChangeUser(t, true, testDataCipher)
+		compared := user.EmailVerificationCodeEncrypted
+		issuedAt := user.EmailVerificationCodeIssuedAt
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", true, "pending@example.com", compared).Return(true, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
+		credentials := &countingCredentials{}
+
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, credentials, notifier, "ａｂｃｄ１２３４")
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.UpdateUserResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, "pending@example.com", resp.User.Email)
+		assert.True(t, resp.User.EmailVerified)
+		assert.Empty(t, resp.User.PendingEmail)
+		assert.Equal(t, issuedAt, user.EmailVerificationCodeIssuedAt, "issued-at stays for resend cooldown")
+		assert.Equal(t, 0, credentials.failures)
+
+		require.Len(t, jobs.jobs, 1, "one notice job must be queued for the previous verified address")
+		captured := expectNotice(pageRenderer, emailSender, emailtemplate.EmailAddressChanged)
+		jobs.runAll(t, afterresponse.ClassAccountNotice)
+		require.NotNil(t, captured.sent)
+		assert.Equal(t, "current@example.com", captured.sent.To)
+	})
+
+	t.Run("unverified previous address receives no notice on confirmation", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		jobs := &heldJobs{}
+		notifier := heldNotifier(t, jobs)
+
+		user := pendingChangeUser(t, false, testDataCipher)
+		compared := user.EmailVerificationCodeEncrypted
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", false, "pending@example.com", compared).Return(true, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
+
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, &countingCredentials{}, notifier, verificationCode)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Empty(t, jobs.jobs, "an unverified previous address must not be emailed")
+	})
+
+	t.Run("code sealed for a different pending address is refused and spends failure budget", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		notifier := &recordingAccountNotifier{}
+
+		sealedForOther, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "other@example.com"))
+		require.NoError(t, err)
+		user := pendingChangeUser(t, true, testDataCipher)
+		user.EmailVerificationCodeEncrypted = sealedForOther
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventFailedEmailVerificationCode, mock.Anything).Return().Once()
+		credentials := &countingCredentials{}
+
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, credentials, notifier, verificationCode)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		assert.Equal(t, 1, credentials.failures)
+		assert.Empty(t, notifier.sent)
+		database.AssertNotCalled(t, "TryConfirmPendingEmailChange", mock.Anything, mock.Anything,
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("unique violation drops that exact change and answers 409 EMAIL_ALREADY_EXISTS", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		notifier := &recordingAccountNotifier{}
+		user := pendingChangeUser(t, true, testDataCipher)
+		compared := user.EmailVerificationCodeEncrypted
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", true, "pending@example.com", compared).
+			Return(false, errs.Wrap(data.ErrUniqueViolation, "duplicate email")).Once()
+		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"pending@example.com", compared).Return(true, nil).Once()
+		credentials := &countingCredentials{}
+
+		// Audit logger expects nothing: decision 9 says a 409 refusal writes nothing new.
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, handlersmocks.NewAuditLogger(t),
+			credentials, notifier, verificationCode)
+
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		var body api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, "EMAIL_ALREADY_EXISTS", body.ErrorCode)
+		assert.Equal(t, 0, credentials.failures)
+		assert.Empty(t, notifier.sent)
+	})
+
+	t.Run("if dropping the lost pending change fails, answers 500 instead of 409", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		notifier := &recordingAccountNotifier{}
+		user := pendingChangeUser(t, true, testDataCipher)
+		compared := user.EmailVerificationCodeEncrypted
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", true, "pending@example.com", compared).
+			Return(false, data.ErrUniqueViolation).Once()
+		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"pending@example.com", compared).Return(false, errs.New("db unavailable")).Once()
+
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, handlersmocks.NewAuditLogger(t),
+			&countingCredentials{}, notifier, verificationCode)
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		assert.Empty(t, notifier.sent)
+	})
+
+	t.Run("reread after missed write judges the move to pendingEmail", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			reread     func(user *record.User) *record.User
+			wantStatus int
+		}{
+			{
+				name: "a twin submission already moved the account to pendingEmail",
+				reread: func(*record.User) *record.User {
+					return &record.User{ID: 7, Subject: verificationSubject, Email: "pending@example.com", EmailVerified: true}
+				},
+				wantStatus: http.StatusOK,
+			},
+			{
+				name: "current address is verified and the pending change was cancelled",
+				reread: func(*record.User) *record.User {
+					return &record.User{ID: 7, Subject: verificationSubject, Email: "current@example.com", EmailVerified: true}
+				},
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "pending change was replaced by another pending address",
+				reread: func(user *record.User) *record.User {
+					replaced := *user
+					replaced.PendingEmail = sql.NullString{String: "other@example.com", Valid: true}
+					replaced.EmailVerificationCodeEncrypted = []byte("another-cipher")
+					return &replaced
+				},
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "account moved to a different verified address",
+				reread: func(*record.User) *record.User {
+					return &record.User{ID: 7, Subject: verificationSubject, Email: "elsewhere@example.com", EmailVerified: true}
+				},
+				wantStatus: http.StatusBadRequest,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				notifier := &recordingAccountNotifier{}
+				user := pendingChangeUser(t, true, testDataCipher)
+				compared := user.EmailVerificationCodeEncrypted
+				reread := tc.reread(user)
+
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"current@example.com", true, "pending@example.com", compared).Return(false, nil).Once()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(reread, nil).Once()
+				credentials := &countingCredentials{}
+
+				// Logger expects nothing and notifier must not be called.
+				rr := verifyDirectWithNotifier(t, testDataCipher, database, handlersmocks.NewAuditLogger(t),
+					credentials, notifier, verificationCode)
+
+				require.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
+				if tc.wantStatus == http.StatusOK {
+					var resp api.UpdateUserResponse
+					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+					assert.Equal(t, "pending@example.com", resp.User.Email)
+					assert.True(t, resp.User.EmailVerified)
+					assert.Empty(t, resp.User.PendingEmail)
+				} else {
+					var body map[string]string
+					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+					assert.Equal(t, "INVALID_OR_EXPIRED_VERIFICATION_CODE", body["error_code"])
+				}
+				assert.Equal(t, 0, credentials.failures)
+				assert.Empty(t, notifier.sent, "a twin or lost write must never send a notice")
+			})
+		}
+	})
+
+	t.Run("a pending change code resealed by key rotation mid-request still confirms once", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		notifier := &recordingAccountNotifier{}
+
+		user := pendingChangeUser(t, true, testDataCipher) // sealed under previous key
+		compared := user.EmailVerificationCodeEncrypted
+		resealed, err := currentKeyOnlyCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "pending@example.com"))
+		require.NoError(t, err)
+		resealedRow := *user
+		resealedRow.EmailVerificationCodeEncrypted = resealed
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", true, "pending@example.com", compared).Return(false, nil).Once()
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(&resealedRow, nil).Once()
+		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+			"current@example.com", true, "pending@example.com", resealed).Return(true, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
+		credentials := &countingCredentials{}
+
+		rr := verifyDirectWithNotifier(t, rotatingDataCipher, database, auditLogger, credentials, notifier, verificationCode)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.UpdateUserResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, "pending@example.com", resp.User.Email)
+		assert.True(t, resp.User.EmailVerified)
+		assert.Empty(t, resp.User.PendingEmail)
+		assert.Equal(t, 0, credentials.failures)
+		require.Len(t, notifier.sent, 1)
+		assert.Equal(t, accountnotice.EmailAddressChanged, notifier.sent[0].notice)
+		assert.Equal(t, "current@example.com", notifier.sent[0].to.Email)
+	})
 }

@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
@@ -115,7 +117,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-				return HandleAccountEmailVerificationPost(database, auditLogger, unlimitedCredentials{}, testDataCipher)
+				return HandleAccountEmailVerificationPost(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}))
 			})
 	}
 	pendingCode := func(t *testing.T) *record.User {
@@ -246,6 +248,32 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:       "INVALID_OR_EXPIRED_VERIFICATION_CODE",
 			english:    "That code isn't right, or it has expired. Send a new one if you need to.",
 			portuguese: "Esse código não está correto, ou expirou. Envie um novo, se precisar.",
+		},
+		{
+			name: "a pending email change confirmation whose address another account took",
+			serve: verify(smtpOn, verificationCode, func(database *datamocks.Database) {
+				sealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "taken@example.com"))
+				require.NoError(t, err)
+				user := &record.User{
+					ID:                             7,
+					Subject:                        accountRefusalSubject,
+					Enabled:                        true,
+					Email:                          "old@example.com",
+					EmailVerified:                  true,
+					PendingEmail:                   sql.NullString{String: "taken@example.com", Valid: true},
+					EmailVerificationCodeEncrypted: sealed,
+					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+				}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(user, nil).Once()
+				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"old@example.com", true, "taken@example.com", sealed).Return(false, data.ErrUniqueViolation).Once()
+				database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"taken@example.com", sealed).Return(true, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "EMAIL_ALREADY_EXISTS",
+			english:    "This email address is already registered",
+			portuguese: "Este endereço de e-mail já está cadastrado",
 		},
 	})
 }

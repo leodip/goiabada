@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -132,6 +133,71 @@ func TestHandleAccountEmailVerificationSendPost_AuditsTheAddressDigest(t *testin
 		"email_digest":   lowercaseAddressDigest("someone@example.com"),
 		"logged_in_user": verificationSubject,
 	}, *details)
+}
+
+func TestHandleAccountEmailVerificationSendPost_PendingChangeAuditsPendingAddressDigest(t *testing.T) {
+	pageRenderer := handlersmocks.NewPageRenderer(t)
+	database := datamocks.NewDatabase(t)
+	emailSender := accounthandlersmocks.NewEmailSender(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	user := &record.User{
+		ID:                            7,
+		Subject:                       verificationSubject,
+		Email:                         "current@example.com",
+		EmailVerified:                 true,
+		PendingEmail:                  sql.NullString{String: "pending@example.com", Valid: true},
+		EmailVerificationCodeIssuedAt: sql.NullTime{Time: time.Now().UTC().Add(-6 * time.Minute), Valid: true},
+	}
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+	database.On("TryStorePendingEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), int64(7),
+		"current@example.com", "pending@example.com", mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Once()
+	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+		Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>x</p>"}, nil).Once()
+	emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).Return(emaildelivery.SendResult{}, nil).Once()
+	details := captureAuditDetails(auditLogger, audit.EventSentEmailVerificationMessage)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/email/verification/send", nil)
+	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": verificationSubject})
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}))
+	rr := httptest.NewRecorder()
+
+	HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
+		testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, map[string]interface{}{
+		"user_id":        int64(7),
+		"email_digest":   lowercaseAddressDigest("pending@example.com"),
+		"logged_in_user": verificationSubject,
+	}, *details)
+}
+
+func TestHandleAccountEmailVerificationPost_ConfirmPendingChangeAuditsNewAddressDigest(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	user := pendingChangeUser(t, true, testDataCipher)
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+	database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		"current@example.com", true, "pending@example.com", user.EmailVerificationCodeEncrypted).
+		Return(true, nil).Once()
+	updatedDetails := captureAuditDetails(auditLogger, audit.EventUpdatedOwnEmail)
+	verifiedDetails := captureAuditDetails(auditLogger, audit.EventVerifiedEmail)
+
+	rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, &countingCredentials{},
+		&recordingAccountNotifier{}, verificationCode)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, map[string]interface{}{
+		"user_id":        int64(7),
+		"email_digest":   lowercaseAddressDigest("pending@example.com"),
+		"logged_in_user": verificationSubject,
+	}, *updatedDetails)
+	assert.Equal(t, map[string]interface{}{
+		"user_id":        int64(7),
+		"logged_in_user": verificationSubject,
+	}, *verifiedDetails)
 }
 
 func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {

@@ -559,7 +559,7 @@ func (s *Server) initRoutes(branches appBranches) {
 			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
 		// The verification check counts failures only, in a bucket of its own.
 		r.With(rateLimiter.LimitEmailVerification).Post("/email/verification",
-			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher))
+			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
 		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
 		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
 		// One limiter over these PUTs and the email change above, which is what makes the

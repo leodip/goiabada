@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -330,4 +331,61 @@ func TestSelfRegister_WithVerificationAnswersBeforeTheMailIsSent(t *testing.T) {
 	preRegistration, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
 	require.NoError(t, err)
 	assert.NotNil(t, preRegistration, "the pending registration is written before the send")
+}
+
+// TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt is the end-to-end
+// scenario of #947: another account asks for a self-service email change to the owner's address,
+// leaving it pending. The real owner registers with verification required, receives their
+// activation link (not unverified_address), activates and gets the account. Submitting the
+// pending change's code afterwards is refused 409 EMAIL_ALREADY_EXISTS and drops the pending
+// change.
+func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t *testing.T) {
+	useMailpitSMTP(t)
+	requireDatabaseAuditLogs(t)
+	setRegSettings(t, true, true, true)
+
+	// Another user asks to move their account to the owner's address.
+	attackerToken, attacker := accountEmailUserWithPassword(t)
+	attackerOriginalEmail := attacker.Email
+	ownerEmail := registerAddress()
+
+	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", attackerToken,
+		api.UpdateAccountEmailRequest{Email: ownerEmail, CurrentPassword: accountEmailPassword})
+	_ = askResp.Body.Close()
+	require.Equal(t, http.StatusOK, askResp.StatusCode)
+
+	pendingCode := latestEmailedVerificationCode(t, ownerEmail, 1)
+
+	// The real owner registers, receives their activation link, and activates their account.
+	ownerBrowser, cleanURL := registerAndFollowLink(t, ownerEmail)
+	continuationID := loadActivationForm(t, ownerBrowser, cleanURL, ownerEmail)
+	activateResp := postActivation(t, ownerBrowser, cleanURL, "0wner!Password12345", "0wner!Password12345", continuationID)
+	activateBody := bodyString(t, activateResp)
+	_ = activateResp.Body.Close()
+	require.Equal(t, http.StatusOK, activateResp.StatusCode, activateBody)
+
+	records := awaitRequestedRegistrationRecords(t, ownerEmail, 1)
+	require.Len(t, records, 1)
+	assert.Equal(t, "link_issued", records[0]["outcome"], "a pending address on another account must not block registration")
+
+	ownerUser, err := database.GetUserByEmail(context.Background(), nil, ownerEmail)
+	require.NoError(t, err)
+	require.NotNil(t, ownerUser)
+	assert.True(t, ownerUser.EmailVerified)
+	assert.NotEqual(t, attacker.ID, ownerUser.ID)
+
+	// Confirming the pending change afterwards is refused 409 EMAIL_ALREADY_EXISTS and drops it.
+	confirmResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", attackerToken,
+		api.VerifyAccountEmailRequest{VerificationCode: pendingCode})
+	defer func() { _ = confirmResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, confirmResp.StatusCode)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(confirmResp.Body).Decode(&errResp))
+	assert.Equal(t, "EMAIL_ALREADY_EXISTS", errResp.ErrorCode)
+
+	attackerAfter, err := database.GetUserByID(context.Background(), nil, attacker.ID)
+	require.NoError(t, err)
+	assert.Equal(t, attackerOriginalEmail, attackerAfter.Email)
+	assert.False(t, attackerAfter.PendingEmail.Valid, "the refused pending change must be dropped")
+	assert.Nil(t, attackerAfter.EmailVerificationCodeEncrypted)
 }

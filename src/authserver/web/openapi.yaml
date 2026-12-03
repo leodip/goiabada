@@ -5265,14 +5265,23 @@ paths:
       tags: [Account]
       summary: Send verification email
       description: |
-        Send an email verification code to the account's address. A code lives 5 minutes, and an
-        account is sent at most one per 5 minutes, so it has at most one live code at a time.
+        Send an email verification code to the address awaiting verification: `pendingEmail` when
+        a pending email change is active (within 24 hours of its latest code), or the account's
+        current `email` while it is unverified. `emailDestination` names the address the code was
+        mailed to. When no change is pending and the current address is already verified, answers
+        200 with `emailVerified` true and sends nothing.
 
-        Inside that cooldown nothing is sent: the answer is 200 with `tooManyRequests` true and
-        `waitInSeconds` holding the seconds left. Changing or verifying the address does not reset
-        the cooldown, and of requests sent at the same moment exactly one sends a code. The
-        operation is also limited to 5 requests per hour per account, answered 429, whether or not
-        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        A code lives 5 minutes, and an account is sent at most one per 5 minutes through this
+        operation (requesting a change with `updateAccountEmail` mails a code at once and restarts
+        the cooldown). Inside that cooldown nothing is sent: the answer is 200 with
+        `tooManyRequests` true and `waitInSeconds` holding the seconds left. Confirming or
+        verifying an address does not reset the cooldown, and of requests sent at the same moment
+        at most one sends a code.
+
+        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
+        answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
+        is on.
       operationId: sendAccountEmailVerification
       responses:
         '200':
@@ -5291,9 +5300,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another request changed the account's address while the code was
-            being issued. error_code is CONCURRENT_UPDATE; nothing was sent.
-            Retry.
+            Another request changed the account's email, verification state or
+            pending change while the code was being issued. error_code is
+            CONCURRENT_UPDATE; nothing was sent. Retry.
           content:
             application/json:
               schema:
@@ -5308,9 +5317,20 @@ paths:
       tags: [Account]
       summary: Verify email
       description: |
-        Verify the account's address with the code `sendAccountEmailVerification` sent: 8
-        characters, four letters then four digits, compared without regard to case, valid for 5
-        minutes.
+        Verify the address awaiting verification with the code sent to it: 8 characters, four
+        letters then four digits, compared without regard to case, valid for 5 minutes. A code
+        proves only the address it was mailed to.
+
+        When a pending email change is active (within 24 hours of its latest code), a matching
+        code moves the account to `pendingEmail` with `emailVerified` true, clears `pendingEmail`
+        and any outstanding password reset link, and notifies the previous address when that
+        address was verified. If another account holds that address, answers 409 with error_code
+        `EMAIL_ALREADY_EXISTS` and drops the pending change.
+
+        When no pending change is active, a matching code marks the account's current unverified
+        address verified; if the current address is already verified, answers 200 with the user as
+        stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`.
       operationId: verifyAccountEmail
       requestBody:
         required: true
@@ -5333,6 +5353,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another account already holds the pending email address: error_code
+            is EMAIL_ALREADY_EXISTS, the account stays on its current address,
+            and the pending change is dropped.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':

@@ -42,7 +42,7 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 				handlersmocks.NewAuditLogger(t), testDataCipher, "https://console.example")
 		},
 		"HandleAccountEmailVerificationPost": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountEmailVerificationPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher)
+			return HandleAccountEmailVerificationPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, nil)
 		},
 		"HandleAccountLogoutRequestPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountLogoutRequestPost(datamocks.NewDatabase(t), testDataCipher, testBaseURL)

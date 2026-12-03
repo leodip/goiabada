@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
@@ -716,6 +717,17 @@ func (d *sweepDuring) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID
 	return d.Database.TryVerifyUserEmail(ctx, tx, userID, email, codeEncrypted)
 }
 
+func (d *sweepDuring) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+	fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, error) {
+	if d.firesAt(sweepBeforeVerification) {
+		d.sweepToTheEnd()
+		if d.gap != nil {
+			d.gap()
+		}
+	}
+	return d.Database.TryConfirmPendingEmailChange(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+}
+
 func (d *sweepDuring) AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID int64) error {
 	err := d.Database.AcquireClientRow(ctx, tx, clientID)
 	if err == nil && d.firesAt(sweepWhileAcquireClientRowHolds) {
@@ -1067,7 +1079,7 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 			"sub": user.Subject, "scope": "authserver:manage-account",
 		}})
 		rr := httptest.NewRecorder()
-		apihandlers.HandleAccountEmailVerificationPost(db, &countingAuditLogger{}, uncountedFailures{}, configSwapped).
+		apihandlers.HandleAccountEmailVerificationPost(db, &countingAuditLogger{}, uncountedFailures{}, configSwapped, noopAccountNotifier{}).
 			ServeHTTP(rr, req.WithContext(reqCtx))
 		return rr
 	}
@@ -1136,4 +1148,33 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 		assert.Equal(t, moved, stored.Email)
 		assert.False(t, stored.EmailVerified, "the moved address is not verified by the old one's code")
 	})
+
+	t.Run("a pending email change code resealed in the gap still confirms", func(t *testing.T) {
+		pendingEmail := "pending_" + fake.Email()
+		sealed, err := oldKeyAlone.Encrypt("pending:" + pendingEmail + "\n" + code)
+		require.NoError(t, err)
+		user := &record.User{
+			Subject: fake.UUID(), Username: fake.Username(), Email: fake.Email(), EmailVerified: true,
+			PasswordHash: "x", Enabled: true,
+			PendingEmail:                   sql.NullString{String: pendingEmail, Valid: true},
+			EmailVerificationCodeEncrypted: sealed,
+			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+		}
+		require.NoError(t, h.DB.CreateUser(ctx, nil, user))
+		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforeVerification}
+
+		rr := verify(t, db, user)
+
+		assert.Equal(t, 1, db.finished().Reencrypted, "the sweep sealed the pending change's code again in the gap")
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		stored := storedUser(t, user)
+		assert.Equal(t, pendingEmail, stored.Email, "the account moved to the pending address")
+		assert.True(t, stored.EmailVerified, "the new address is verified")
+		assert.False(t, stored.PendingEmail.Valid, "pending_email is cleared")
+		assert.Empty(t, stored.EmailVerificationCodeEncrypted, "the code is spent")
+	})
 }
+
+type noopAccountNotifier struct{}
+
+func (noopAccountNotifier) Send(*http.Request, accountnotice.Notice, accountnotice.Recipient) {}

@@ -341,7 +341,7 @@ These come from the Account API, which users reach through the admin console's a
 |---|---|
 | `updated_own_profile` | A user saved their own profile: names, nickname, username, website, gender, birth date, time zone, locale or page language. |
 | `requested_own_email_change` | A user asked to change their own email address, after confirming their password. The new address is stored as pending until verified, and recorded only as `email_digest`. |
-| `updated_own_email` | A user changed their own email address, after confirming their password. The new address starts unverified. |
+| `updated_own_email` | A user confirmed a pending change to their own email address with the code sent to it. The new address is verified and recorded only as `email_digest`, and `verified_email` is written beside it. |
 | `sent_email_verification_message` | An email verification code was sent to a user's current or pending email address, recorded only as `email_digest`. |
 | `verified_email` | A user verified their email address with the code they were sent, or by setting their password through a link sent to it, such as the one an administrator emails a new user. |
 | `failed_email_verification_code` | A user entered a wrong or expired email verification code. |

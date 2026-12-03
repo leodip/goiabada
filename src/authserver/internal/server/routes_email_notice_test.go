@@ -121,6 +121,90 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		assert.Zero(t, capture.connectionCount(), "no mail of any kind may be attempted")
 		assert.Empty(t, capture.recipients(), "neither the previous nor the new address is told")
 	})
+
+	t.Run("confirming a pending self-service change notifies the previous verified address once across twin submissions", func(t *testing.T) {
+		const code = "ABCD1234"
+		capture := newSMTPCapture(t)
+
+		dataCipher, err := encryption.NewDataCipher(bytes.Repeat([]byte{0x42}, 32))
+		require.NoError(t, err)
+		sealed, err := dataCipher.Encrypt("pending:" + newEmail + "\n" + code)
+		require.NoError(t, err)
+
+		var mu sync.Mutex
+		row := record.User{
+			ID:                             1,
+			Enabled:                        true,
+			Subject:                        routesTestSubject,
+			Email:                          previousEmail,
+			EmailVerified:                  true,
+			PendingEmail:                   sql.NullString{String: newEmail, Valid: true},
+			EmailVerificationCodeEncrypted: sealed,
+			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+		}
+		const twins = 4
+		arrived := 0
+		allArrived := make(chan struct{})
+
+		database := datamocks.NewDatabase(t)
+		database.EXPECT().GetUserBySubject(mock.Anything, mock.Anything, routesTestSubject).
+			RunAndReturn(func(context.Context, *sql.Tx, string) (*record.User, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				read := row
+				return &read, nil
+			}).Maybe()
+		database.On("GetClientPageBrand", mock.Anything, mock.Anything, routesTestAPIClientID).Return((*record.Brand)(nil), nil).Once()
+		database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return((*record.Brand)(nil), nil).Once()
+		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "email_address_changed", "en").Return((*record.EmailTemplate)(nil), nil).Once()
+		database.EXPECT().TryConfirmPendingEmailChange(mock.Anything, mock.Anything, int64(1),
+			previousEmail, true, newEmail, sealed).
+			RunAndReturn(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) (bool, error) {
+				mu.Lock()
+				arrived++
+				if arrived == twins {
+					close(allArrived)
+				}
+				mu.Unlock()
+				select {
+				case <-allArrived:
+				case <-time.After(10 * time.Second):
+					return false, errs.New("not every twin reached TryConfirmPendingEmailChange")
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if row.Email != previousEmail || !row.EmailVerified || !row.PendingEmail.Valid ||
+					row.PendingEmail.String != newEmail || !bytes.Equal(row.EmailVerificationCodeEncrypted, sealed) {
+					return false, nil
+				}
+				row.Email = newEmail
+				row.EmailVerified = true
+				row.PendingEmail = sql.NullString{}
+				row.EmailVerificationCodeEncrypted = nil
+				return true, nil
+			}).Times(twins)
+
+		s := newServer(t, database)
+
+		codes := make([]int, twins)
+		var wg sync.WaitGroup
+		for i := 0; i < twins; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				req := noticeTestRequest(capture, "/api/v1/account/email/verification", `{"verificationCode":"`+code+`"}`, accountAPIToken().Claims)
+				req.Method = http.MethodPost
+				codes[i] = serve(s, req).Code
+			}(i)
+		}
+		wg.Wait()
+
+		for i, status := range codes {
+			assert.Equal(t, http.StatusOK, status, "twin %d must answer 200", i)
+		}
+		require.True(t, s.jobs.Wait(30*time.Second), "the after-response notice job must finish")
+		assert.Equal(t, []string{previousEmail}, capture.recipients(), "exactly one notice is sent to the previous verified address")
+	})
 }
 
 // noticeTestServer runs the real initRoutes on database, with the server's own after-response

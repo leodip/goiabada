@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -89,6 +90,35 @@ func TestTrySetUserEmail_DuplicateEmailIsErrUniqueViolation(t *testing.T) {
 	if !errors.Is(err, data.ErrUniqueViolation) {
 		t.Errorf("errors.Is(err, data.ErrUniqueViolation) = false for TrySetUserEmail on this engine, "+
 			"so the account email PUT cannot answer 409 here; err = %v", err)
+	}
+}
+
+// TestTryConfirmPendingEmailChange_DuplicateEmailIsErrUniqueViolation is the same refusal through
+// the narrow write that confirms a self-service pending email change (#947 decision 6): confirming
+// onto an address another account holds must arrive tagged as ErrUniqueViolation on every engine
+// so the handler drops the pending change and answers 409 EMAIL_ALREADY_EXISTS.
+func TestTryConfirmPendingEmailChange_DuplicateEmailIsErrUniqueViolation(t *testing.T) {
+	ctx := context.Background()
+	first := createTestUser(t)
+	defer func() { _ = database.DeleteUser(ctx, nil, first.ID) }()
+	second := createTestUser(t)
+	defer func() { _ = database.DeleteUser(ctx, nil, second.ID) }()
+
+	code := []byte("sealed-pending-cipher")
+	stored, err := database.TryStorePendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
+		second.PendingEmail, second.EmailVerificationCodeEncrypted, first.Email, code, time.Now().UTC().Truncate(time.Microsecond))
+	if err != nil || !stored {
+		t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v", stored, err)
+	}
+
+	_, err = database.TryConfirmPendingEmailChange(ctx, nil, second.ID, second.Email, second.EmailVerified,
+		first.Email, code)
+	if err == nil {
+		t.Fatal("confirming a pending change onto a taken email succeeded; users.email is supposed to be unique")
+	}
+	if !errors.Is(err, data.ErrUniqueViolation) {
+		t.Errorf("errors.Is(err, data.ErrUniqueViolation) = false for TryConfirmPendingEmailChange on this engine, "+
+			"so confirming a pending email change cannot answer 409 here; err = %v", err)
 	}
 }
 

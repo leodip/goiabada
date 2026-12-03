@@ -43,6 +43,30 @@ func TestResetPassword_AnEmailChangeRetiresTheLinkMailedToThePreviousAddress(t *
 				}
 			},
 		},
+		{
+			name: "the self-service confirmed email change",
+			account: func(t *testing.T) (*record.User, string, func(t *testing.T, toEmail string)) {
+				accessToken, u := accountEmailUserWithPassword(t)
+				stored, err := database.GetUserByID(context.Background(), nil, u.ID)
+				require.NoError(t, err)
+				stored.Email = plusAddress()
+				stored.EmailVerified = true
+				stored.Enabled = true
+				require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
+				return stored, accountEmailPassword, func(t *testing.T, toEmail string) {
+					askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+						api.UpdateAccountEmailRequest{Email: toEmail, CurrentPassword: accountEmailPassword})
+					_ = askResp.Body.Close()
+					require.Equal(t, http.StatusOK, askResp.StatusCode)
+
+					code := latestEmailedVerificationCode(t, toEmail, 1)
+					confirmResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", accessToken,
+						api.VerifyAccountEmailRequest{VerificationCode: code})
+					_ = confirmResp.Body.Close()
+					require.Equal(t, http.StatusOK, confirmResp.StatusCode)
+				}
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			user, password, change := tc.account(t)

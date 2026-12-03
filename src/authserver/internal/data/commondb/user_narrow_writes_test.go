@@ -277,10 +277,27 @@ func narrowWrites() []narrowWrite {
 			},
 			answer: true,
 			statements: []string{
-				"UPDATE users SET email_verification_code_encrypted = bytes(cipher), " +
+				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
 					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
-					"(email_verification_code_issued_at IS NULL OR email_verification_code_issued_at <= 2002-02-02T00:00:00Z)",
+					"(email_verification_code_issued_at IS NULL OR email_verification_code_issued_at <= 2002-02-02T00:00:00Z) " +
+					"AND (pending_email IS NULL OR email_verification_code_issued_at IS NULL " +
+					"OR email_verification_code_issued_at < 2000-12-31T00:00:00Z)",
+			},
+		},
+		{
+			name: "TryStorePendingEmailVerificationCode",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryStorePendingEmailVerificationCode(ctx, nil, narrowUserID, "at@example.com",
+					"pending@example.com", []byte("cipher"), issuedAt, issuedNotAfter)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET email_verification_code_encrypted = bytes(cipher), " +
+					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"AND email_verification_code_issued_at >= 2000-12-31T00:00:00Z " +
+					"AND email_verification_code_issued_at <= 2002-02-02T00:00:00Z",
 			},
 		},
 		{
@@ -305,6 +322,32 @@ func narrowWrites() []narrowWrite {
 				"UPDATE users SET email_verified = true, email_verification_code_encrypted = NULL, updated_at = <now> " +
 					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
 					"email_verification_code_encrypted = bytes(cipher)",
+			},
+		},
+		{
+			name: "TryConfirmPendingEmailChange",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryConfirmPendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					"pending@example.com", []byte("cipher"))
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET email = 'pending@example.com', email_verified = true, pending_email = NULL, " +
+					"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
+					"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', updated_at = <now> " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"AND pending_email = 'pending@example.com' AND email_verification_code_encrypted = bytes(cipher)",
+			},
+		},
+		{
+			name: "TryDropPendingEmailChange",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryDropPendingEmailChange(ctx, nil, narrowUserID, "pending@example.com", []byte("cipher"))
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, updated_at = <now> " +
+					"WHERE id = 7 AND pending_email = 'pending@example.com' AND email_verification_code_encrypted = bytes(cipher)",
 			},
 		},
 		{

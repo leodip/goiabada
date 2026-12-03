@@ -1,6 +1,10 @@
 package apihandlers
 
-import "github.com/leodip/goiabada/core/securerandom"
+import (
+	"strings"
+
+	"github.com/leodip/goiabada/core/securerandom"
+)
 
 // The two halves of an email verification code draw from these. Each letter has probability
 // 1/26, as it had when the letter half was a draw over [A-Za-z] upper-cased (#442).
@@ -40,4 +44,26 @@ const pendingEmailVerificationCodePrefix = "pending:"
 // A code for the current address is stored bare, as before.
 func sealPendingEmailVerificationCode(code string, pendingEmail string) string {
 	return pendingEmailVerificationCodePrefix + pendingEmail + "\n" + code
+}
+
+// openEmailVerificationCode parses the decrypted payload stored in
+// users.email_verification_code_encrypted (#947 decision 13).
+//
+// A pending email change's code is sealed as "pending:<address>\n<code>" and opens with
+// forPending=true and pendingEmail=<address>. A code for the current address is stored bare and
+// opens with forPending=false and pendingEmail="". An empty payload, or one carrying the pending
+// prefix without both an address and a code, returns ok=false so it never matches anything.
+func openEmailVerificationCode(plaintext string) (code string, pendingEmail string, forPending bool, ok bool) {
+	if plaintext == "" {
+		return "", "", false, false
+	}
+	if strings.HasPrefix(plaintext, pendingEmailVerificationCodePrefix) {
+		rest := strings.TrimPrefix(plaintext, pendingEmailVerificationCodePrefix)
+		addr, c, found := strings.Cut(rest, "\n")
+		if !found || addr == "" || c == "" {
+			return "", "", false, false
+		}
+		return c, addr, true, true
+	}
+	return plaintext, "", false, true
 }

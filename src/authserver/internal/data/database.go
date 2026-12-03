@@ -269,18 +269,43 @@ type Database interface {
 	TryIssueEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time) (bool, error)
 	// TryStoreEmailVerificationCode stores a verification code, encrypted, issued at
-	// issuedAt, only while the account still holds email, unverified, and no code was
-	// issued after issuedNotAfter, and reports whether it did. It is the resend cooldown
-	// as one conditional write: of concurrent sends exactly one claims the code and mails
-	// it, where a read then a write let every one of them pass the check (#404).
+	// issuedAt, only while the account still holds email, unverified, no code was
+	// issued after issuedNotAfter, and no live pending email change is active (removing any
+	// lapsed pending_email in the same write so the fresh date never revives it), and reports
+	// whether it did. It is the resend cooldown as one conditional write: of concurrent sends
+	// exactly one claims the code and mails it, where a read then a write let every one of
+	// them pass the check (#404, #947 decisions 3 and 4).
 	TryStoreEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
+	// TryStorePendingEmailVerificationCode stores a freshly issued sealed verification code
+	// and issued-at timestamp for an active pending email change, only while the account still
+	// holds email with pendingEmail, its latest code has not lapsed
+	// (email_verification_code_issued_at >= PendingEmailChangeLapsedBefore(issuedAt)), and no
+	// code was issued after issuedNotAfter, and reports whether it did (#947 decisions 3, 4,
+	// 5 and 13).
+	TryStorePendingEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string,
+		pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
 	// TryVerifyUserEmail marks a user's address verified and clears the code, only while
 	// the account still holds email, unverified, with codeEncrypted still the pending code,
 	// which is the ciphertext the caller compared; the issued-at stays for the resend
 	// cooldown. It reports whether it did. Narrow rather than writing back the row the
 	// request loaded, which could undo a concurrent admin disable or email change (#404).
 	TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, error)
+	// TryConfirmPendingEmailChange moves a user from fromEmail to pendingEmail, marks the new
+	// address verified, clears pending_email, the verification code and any outstanding reset
+	// code in the same statement, and writes no other column; the verification code's
+	// issued-at stays for the resend cooldown. It matches only while the row still holds
+	// fromEmail, fromVerified, pendingEmail and codeEncrypted, and reports whether it did. A
+	// taken address arrives as ErrUniqueViolation (#947 decisions 1, 3, 6, 8 and 13).
+	TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+		fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, error)
+	// TryDropPendingEmailChange clears pending_email and the verification code, only while the
+	// row still holds pendingEmail and codeEncrypted, leaving email, email_verified,
+	// email_verification_code_issued_at and any outstanding reset code untouched, and reports
+	// whether it did. Used when confirming a pending change loses to ErrUniqueViolation so a
+	// change asked for in between stays (#947 decision 6).
+	TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
+		codeEncrypted []byte) (bool, error)
 	// TryConsumeForgotPasswordCode writes a password hash, claims the outstanding reset
 	// code and marks the address verified, since redeeming a link sent to it proves it, in
 	// one conditional UPDATE, reporting whether this call is the one that made the
