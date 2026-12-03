@@ -326,17 +326,22 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   skips the issuer comparison and is judged as any rotated token, so its replay still contains the
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
-  issuers, keeps PKCE, which it answers before the family and session refusals, and checks the scope
-  for live tokens — including refusing a stored grant holding only `offline_access`
+  issuers, keeps PKCE, which it answers before the family and session refusals, and for live tokens
+  first refuses a password-grant token whose user has two-factor authentication enabled
+  (`isROPCToken && stored.User.OTPEnabled`, 400 `invalid_grant`, "The refresh token is invalid.",
+  revoking nothing, spending neither the refresh token nor any DPoP proof, reading nothing more,
+  and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5), then checks
+  the scope — including refusing a stored grant holding only `offline_access`
   (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`, unrevoked and unaudited) and a request
   narrowed to `offline_access` alone (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`,
-  unrevoked and audited as `token_scope_denied`, #903) (#676, #903)
+  unrevoked and audited as `token_scope_denied`, #903) (#676, #903, #949)
 - Replay first: after the shared request-syntax checks (including `scope` syntax in
   `ValidateTokenRequest`), client authentication, token expiry and ownership, and verification of
   any required key binding, a token whose own row is revoked (`liveness.RefreshTokenRevoked`), of a
-  grant nothing else has ended, is handed to the redemption's containment before any evaluation of
-  what scope the refresh would issue, the consent or the user's permissions, reading nothing more,
-  or its live successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910). A
+  grant nothing else has ended, is handed to the redemption's containment before any live-token
+  check — password-grant two-factor, what scope the refresh would issue, the consent or the user's
+  permissions — reading nothing more,
+  or its live successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910, #949). A
   refusal added to the refresh grant for such a reason applies to a live token only, and its tests
   include the replay case. A refusal that ends the whole grant is the liveness check's, and leaves
   no live token of the family behind. The endpoint's last check of a DPoP proof still comes between

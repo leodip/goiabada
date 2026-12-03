@@ -31,12 +31,13 @@ const invalidGenerationMessage = "The refresh token is invalid because it was su
 
 // invalidRefreshTokenMessage is the refusal that says nothing about why: a validly signed token
 // with no row, an ROPC token issued before its grant's authentication instant was recorded, a
-// token whose user is disabled, a live token of an earlier issuer, and a token the parser refuses
-// for anything but its expiry, such as a malformed one or one no stored key verifies (#128, #125,
-// #137, #710, #680). None of these is something
-// a client acts on differently, naming the first would confirm which JTIs were ever issued, naming
-// the last would tell whoever holds a stolen token what became of the account, and naming the
-// parser's check would tell a forger which one failed.
+// token whose user is disabled, a live token of an earlier issuer, a live token of a family
+// recorded revoked, a live password-grant token whose user has an authenticator, and a token the
+// parser refuses for anything but its expiry, such as a malformed one or one no stored key
+// verifies (#128, #125, #137, #710, #680, #949 decision 5). None of these is something a client
+// acts on differently; naming them would confirm which JTIs were ever issued or which families
+// were contained, tell whoever holds a stolen token what became of the account, or tell a forger
+// which check failed.
 const invalidRefreshTokenMessage = "The refresh token is invalid."
 
 // BoundRefreshTokenMessage refuses a refresh token bound to a DPoP key when the request carries no
@@ -272,9 +273,26 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 			IsROPC:         isROPCToken,
 		}, nil
 	case liveness.RefreshLive:
-		// Live token: proceed to the scope, consent and permission checks below.
+		// Live token: proceed to the password-grant two-factor, scope, consent and permission
+		// checks below.
 	default:
 		return nil, errs.Errorf("unexpected refresh token refusal %d", refusal)
+	}
+
+	// A live password-grant refresh token cannot renew while its user has two-factor authentication
+	// enabled (RFC 9700 section 2.4, #949 decision 5). Turning two-factor on revokes the user's
+	// password-grant families permanently, and this check reaches any live family that existed
+	// before an upgrade without a data migration.
+	//
+	// Applied to a live token only, after the RefreshTokenRevoked hand-over above, so a retired
+	// token of such a family still reaches replay containment and revokes its live successor
+	// ("replay first", RFC 9700 section 4.14.2, #910). Refused with invalid_grant and the generic
+	// wording that says nothing about the account, revoking nothing and spending neither the
+	// refresh token nor any DPoP proof, reading nothing more (stored.User is already in hand), and
+	// leaving browser sign-in refresh tokens untouched.
+	if isROPCToken && stored.User.OTPEnabled {
+		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			invalidRefreshTokenMessage, http.StatusBadRequest)
 	}
 
 	refreshTokenType := refreshTokenInfo.StringClaim("typ")
