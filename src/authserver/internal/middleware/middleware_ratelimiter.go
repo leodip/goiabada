@@ -190,15 +190,24 @@ type requestTier struct {
 	fullAuditGate *ratelimit.Gate
 }
 
-// capKeys bounds a request tier to at most maxKeys distinct keys per window in its
-// in-process store and re-anchors both audit gates to the new limiter's phase (#950
-// decisions 3 to 5).
+// capKeys returns a copy of t bounded to at most maxKeys distinct keys per window in its
+// in-process store, with both audit gates anchored to the capped limiter's phase (#950
+// decisions 3 to 5). Returning a composite literal rather than mutating and returning t
+// lets the OpenAPI status contract lint read the struct it constructs.
 func capKeys(t *requestTier, maxKeys int) *requestTier {
 	limiter := ratelimit.NewCapped(t.limit, t.window, maxKeys)
-	t.limiter = limiter
-	t.auditGate = limiter.Gate()
-	t.fullAuditGate = limiter.Gate()
-	return t
+	return &requestTier{
+		tier: tier{
+			name:      t.name,
+			countedBy: t.countedBy,
+			keyField:  t.keyField,
+			auditGate: limiter.Gate(),
+			window:    t.window,
+		},
+		limiter:       limiter,
+		limit:         t.limit,
+		fullAuditGate: limiter.Gate(),
+	}
 }
 
 // newTier builds the limiter and takes its gates from it, which is the only way they share

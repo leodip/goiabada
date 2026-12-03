@@ -15,7 +15,7 @@ The limits counted by a user or an email always apply. The limits counted by an 
 - **The token endpoint's password grant and `POST /connect/register`** answer `{"error": "invalid_request", "error_description": "Too many requests. Please wait and try again later."}`.
 - **The Account API** answers the error code `TOO_MANY_REQUESTS`.
 
-The auth server logs a `rate limit reached` warning naming the limiter, and writes a `rate_limit_exceeded` [audit event](/concepts/audit-log/), at most once per key and window on each replica. When `forgot_pwd_email` or `register_email` refuses requests at its 100,000-entry per-window cap, the warning and audit event carry `reason` `limiter_full`, and the audit event is written at most once per limiter and window on each replica: see the [audit log](/concepts/audit-log/#signs-of-an-attack).
+The auth server logs a `rate limit reached` warning naming the limiter, and writes a `rate_limit_exceeded` [audit event](/concepts/audit-log/), at most once per key and window on each replica. When `forgot_pwd_email` or `register_email` refuses requests at its 100,000-entry per-window cap, the warning and audit event carry `reason` `limiter_full`, and the audit event is written at most once per limiter and window on each replica: see the [audit log](/concepts/audit-log/#sign-in).
 
 ## Why it happens
 
@@ -23,7 +23,7 @@ Most of the time it's the limiter doing its job: someone typed a wrong password 
 
 When **every user** sees "Too many attempts" at once, with `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the auth server is almost certainly behind a proxy it doesn't trust. It then sees the proxy's address on every request, so all your users share one IP address's budget, and a handful of wrong passwords uses it up for everyone.
 
-When **new addresses on forgot-password or self-registration** see "Too many attempts" with `reason` `limiter_full` in the logs or [audit log](/concepts/audit-log/#signs-of-an-attack), a flood of distinct addresses filled that limiter's 100,000-entry cap for the current 5-minute window on that replica. Addresses already counted in the window keep their own budget; others get `429` until the window rolls.
+When **new addresses on forgot-password or self-registration** see "Too many attempts" with `reason` `limiter_full` in the logs or [audit log](/concepts/audit-log/#sign-in), a flood of distinct addresses filled that limiter's 100,000-entry cap for the current 5-minute window on that replica. Addresses already counted in the window keep their own budget; others get `429` until the window rolls.
 
 ## Fix it
 
@@ -31,7 +31,7 @@ If one user or one address is refused, wait. The `Retry-After` header gives the 
 
 If one account can't sign in with its password and its owner didn't cause it, someone is guessing that password. The `rate_limit_exceeded` audit event names the account by `email_digest`. Turn on the [Turnstile challenge](/guides/require-a-turnstile-challenge/), so a script that can't pass it spends no more of the budget, or block their address at your proxy or CDN. The same goes for password-reset or registration emails to one address that its owner didn't ask for.
 
-If `forgot_pwd_email` or `register_email` refuses requests with `reason` `limiter_full` (see the [audit log](/concepts/audit-log/#signs-of-an-attack)), turn on the [Turnstile challenge](/guides/require-a-turnstile-challenge/) so submissions without a verified token spend nothing, or block the flood at your proxy or CDN. The cap clears when the 5-minute window rolls.
+If `forgot_pwd_email` or `register_email` refuses requests with `reason` `limiter_full` (see the [audit log](/concepts/audit-log/#sign-in)), turn on the [Turnstile challenge](/guides/require-a-turnstile-challenge/) so submissions without a verified token spend nothing, or block the flood at your proxy or CDN. The cap clears when the 5-minute window rolls.
 
 If everyone is refused behind a proxy, tell the auth server to read the client's address from the proxy's headers:
 

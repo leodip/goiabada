@@ -86,6 +86,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 		path    string
 		wrap    func(*RateLimiter, http.Handler) http.Handler
 		tier    func(*RateLimiter) *requestTier
+		setTier func(*RateLimiter, *requestTier)
 	}{
 		{
 			name:    "forgot-password",
@@ -93,6 +94,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			path:    "/forgot-password",
 			wrap:    func(m *RateLimiter, h http.Handler) http.Handler { return m.LimitForgotPwd(h) },
 			tier:    func(m *RateLimiter) *requestTier { return m.forgotPwd },
+			setTier: func(m *RateLimiter, rt *requestTier) { m.forgotPwd = rt },
 		},
 		{
 			name:    "self-registration",
@@ -100,6 +102,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			path:    "/account/register",
 			wrap:    func(m *RateLimiter, h http.Handler) http.Handler { return m.LimitRegister(h) },
 			tier:    func(m *RateLimiter) *requestTier { return m.registerEmail },
+			setTier: func(m *RateLimiter, rt *requestTier) { m.registerEmail = rt },
 		},
 	}
 
@@ -108,8 +111,8 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			// Switch off: the per-email tiers apply without GOIABADA_AUTHSERVER_RATELIMITER_ENABLED,
 			// which is the exact configuration where one host can flood distinct addresses.
 			m, auditLog, reg := newMeteredTestMiddleware(nil, false)
-			targetTier := form.tier(m)
-			capKeys(targetTier, 3)
+			targetTier := capKeys(form.tier(m), 3)
+			form.setTier(m, targetTier)
 
 			logs := logtest.CaptureSlog(t)
 
@@ -275,7 +278,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 
 		t.Run(form.name+" with nil audit logger does not panic at cap", func(t *testing.T) {
 			m := newTestMiddleware(nil, false)
-			capKeys(form.tier(m), 1)
+			form.setTier(m, capKeys(form.tier(m), 1))
 
 			send := func(email string) int {
 				body := url.Values{"email": {email}}.Encode()

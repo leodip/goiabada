@@ -202,7 +202,7 @@ A few rules make these work:
 - **`forgot_pwd_email` and `register_email` each count at most 100,000 different email addresses per 5-minute window on each instance.** Past that cap, a request for an address not yet counted in the current window gets `429 Too Many Requests` until the window rolls, while addresses already counted keep their own budget. Only a flood reaches it; stop one with the [Turnstile challenge](/guides/require-a-turnstile-challenge/) or at your proxy or CDN.
 - **100 wrong one-time codes in a row disable the user's authenticator.** Unlike the `otp` rate, this count doesn't wear off: only a correct code, or a new authenticator, resets it. Recovery codes neither count toward it nor reset it, and they still sign in while the authenticator is disabled. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator) for the way back.
 
-Each limit that trips writes a `rate_limit_exceeded` [audit event](/concepts/audit-log/), at most once per key and window on each replica, or at most once per limiter and window with `reason` `limiter_full` when `forgot_pwd_email` or `register_email` refuses an address at its 100,000-entry cap. See the [audit log](/concepts/audit-log/#signs-of-an-attack) for what `limiter_full` means.
+Each limit that trips writes a `rate_limit_exceeded` [audit event](/concepts/audit-log/), at most once per key and window on each replica, or at most once per limiter and window with `reason` `limiter_full` when `forgot_pwd_email` or `register_email` refuses an address at its 100,000-entry cap. See the [audit log](/concepts/audit-log/#sign-in) for what `limiter_full` means.
 
 ## Values
 
