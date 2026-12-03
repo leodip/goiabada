@@ -37,16 +37,17 @@ The public test URLs alone are insufficient: the runner also controls the rate l
 an SSH tunnel to Mailpit.
 
 New and improved e2e tests are welcome. Follow the [browser test conventions](#browser-tests) below,
-and check the TypeScript locally, from `e2e/playwright/`:
+and check the TypeScript locally first, from `e2e/playwright/`:
 
 ```sh
 npm ci
 npm run typecheck
 ```
 
-In your pull request, say that the browser suites were not run because they require the
-maintainer's VPS; a maintainer can run them. The Go unit, data and integration tiers described in
-the [contributing guide](../site/src/content/docs/about/contributing.mdx#run-the-tests) run in the
+CI checks the suites' types on pull requests targeting `main`, pushes to `main` and release checks. In your pull
+request, say that the browser suites were not run because they require the maintainer's VPS; a
+maintainer can run them. The Go unit, data and integration tiers described in the
+[contributing guide](../site/src/content/docs/about/contributing.mdx#run-the-tests) run in the
 dev container and do not require this VPS.
 
 ## Run it

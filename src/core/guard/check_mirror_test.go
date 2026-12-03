@@ -736,7 +736,10 @@ func TestWorkflowGuards_Reporting(t *testing.T) {
 			func(r Reporter, root string) {
 				assertWorkflowFindings(r, "base registry", root, checkWorkflow, docsJobFindings)
 			},
-			[2]string{"node-version: ${{ needs.versions.outputs.node }}", "node-version: '24'"},
+			[2]string{
+				"          node-version: ${{ needs.versions.outputs.node }}\n      - name: Install Playwright's Chromium",
+				"          node-version: '24'\n      - name: Install Playwright's Chromium",
+			},
 			"runs the docs browser test on Node 24",
 		},
 		{
@@ -918,6 +921,16 @@ func TestCheckWorkflow_RegistryFindings(t *testing.T) {
 	t.Run("a job that pulls without waiting for Versions", func(t *testing.T) {
 		assertFindings(t, findings(edit(t, "    needs: [lint, versions]\n", "    needs: [lint]\n")),
 			"check mirror: check.yml:31 (build) pulls an image and does not need versions")
+	})
+	t.Run("a Test app job that does not wait for Versions", func(t *testing.T) {
+		testApp := "  test-app:\n" + // 42
+			"    runs-on: ubuntu-latest\n" + // 43
+			"    steps:\n" + // 44
+			"      - run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --target sources -f e2e/testapp/Dockerfile -t goiabada-testapp-sources:ci e2e/testapp\n" + // 45
+			"      - run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f e2e/testapp/Dockerfile -t goiabada-testapp:ci e2e/testapp\n" // 46
+		assertFindings(t, findings(workflow+testApp),
+			"check mirror: check.yml:42 (test-app) pulls an image and does not need versions, so it can pull before the Versions job has checked that the mirror holds every tag")
+		assertFindings(t, findings(workflow+strings.Replace(testApp, "    runs-on:", "    needs: versions\n    runs-on:", 1)))
 	})
 	t.Run("a Versions job that does not check the mirror", func(t *testing.T) {
 		assertFindings(t, findings(edit(t, "        run: .github/mirror/mirror.sh missing\n", "        run: .github/mirror/mirror.sh list\n")),
