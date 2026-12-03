@@ -182,7 +182,7 @@ Animated images are refused, since a looping animation on or behind the sign-in 
 
 A file no brand uses is deleted once it's a day old, so save the brand the same day you upload it.
 
-Every file you upload is public, whether a brand uses it or not: anyone can download it from `/brand-assets/{id}` on the auth server, and the ids are sequential. Don't upload a file you aren't ready to publish.
+Uploaded files are served without authentication at `/brand-assets/{id}?v={fingerprint}`, whether a brand uses them or not. The auth server answers a request only when it names both the file's `id` and its content fingerprint. Anyone who has that address—which the upload returns—or who already has the same bytes and the `id` can download the file. Don't upload a file you aren't ready to publish.
 
 ### The kit through the Admin API
 

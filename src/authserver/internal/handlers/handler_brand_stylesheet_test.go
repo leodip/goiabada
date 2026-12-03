@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -105,10 +107,7 @@ const avocadoStylesheet = `:root {
 }
 `
 
-const (
-	yearCache       = "public, max-age=31536000, immutable"
-	fiveMinuteCache = "public, max-age=300"
-)
+const yearCache = "public, max-age=31536000, immutable"
 
 // themedBrand is a brand on theme with the kit migration 000091 gives an existing brand, rounded and
 // on System UI, which draws as a brand did before the kit.
@@ -147,16 +146,22 @@ func getColorsStylesheet(t *testing.T, target string, brand *record.Brand) *http
 	return getStylesheetFrom(t, HandleBrandColorsStylesheetGet, target, brand)
 }
 
-func getStylesheetFrom(t *testing.T, handler func(PageRenderer, brandStylesheetDatabase) http.HandlerFunc,
+func getStylesheetFromMethod(t *testing.T, method string, handler func(PageRenderer, brandStylesheetDatabase) http.HandlerFunc,
 	target string, brand *record.Brand) *httptest.ResponseRecorder {
 	t.Helper()
 	database := datamocks.NewDatabase(t)
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(brand, nil).Once()
 
-	req := withPathValue(httptest.NewRequest(http.MethodGet, target, nil), "id", "7")
+	req := withPathValue(httptest.NewRequest(method, target, nil), "id", "7")
 	rr := httptest.NewRecorder()
 	handler(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
 	return rr
+}
+
+func getStylesheetFrom(t *testing.T, handler func(PageRenderer, brandStylesheetDatabase) http.HandlerFunc,
+	target string, brand *record.Brand) *httptest.ResponseRecorder {
+	t.Helper()
+	return getStylesheetFromMethod(t, http.MethodGet, handler, target, brand)
 }
 
 // A brand on any theme but Blueberry is drawn in that theme's 23 colors, light and dark, under the
@@ -202,45 +207,67 @@ func TestBrandStylesheetPath_NamesTheBrandAndTheContents(t *testing.T) {
 	assert.Error(t, err, "lime is no built-in theme")
 }
 
-// Only the fingerprint of the stylesheet as it is now gets the year (#810 decision 7). A stale
-// one, as a page cached before the brand's theme changed links, a malformed one and none get the
-// current stylesheet with five minutes, so a browser never keeps an old stylesheet for a year
-// under a URL that names it.
-func TestHandleBrandStylesheetGet_OnlyTheCurrentFingerprintIsCachedForAYear(t *testing.T) {
+// Only the fingerprint of the stylesheet as it is now is answered, kept for a year (#946
+// decision 4). A stale or wrong well-formed fingerprint gets the same no-store 404 an unknown
+// brand gets; missing, repeated and malformed ones are refused before storage is read.
+func TestHandleBrandStylesheetGet_AnswersOnlyTheCurrentFingerprint(t *testing.T) {
 	current := brandStylesheetPath(t, 7, "avocado")
 	stale := brandStylesheetPath(t, 7, "plum")
 	_, currentFingerprint, _ := strings.Cut(current, "?v=")
 
-	tests := []struct {
-		name   string
-		target string
-		want   string
-	}{
-		{"current", current, yearCache},
-		{"stale", stale, fiveMinuteCache},
-		{"malformed", "/brand/7/stylesheet.css?v=not-a-fingerprint", fiveMinuteCache},
-		{"upper case", "/brand/7/stylesheet.css?v=" + strings.ToUpper(currentFingerprint), fiveMinuteCache},
-		{"empty", "/brand/7/stylesheet.css?v=", fiveMinuteCache},
-		{"none", "/brand/7/stylesheet.css", fiveMinuteCache},
-		{"twice", current + "&v=" + currentFingerprint, fiveMinuteCache},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rr := getBrandStylesheet(t, tt.target, themedBrand(7, "avocado"))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run("current "+method, func(t *testing.T) {
+			rr := getStylesheetFromMethod(t, method, HandleBrandStylesheetGet, current, themedBrand(7, "avocado"))
 
 			require.Equal(t, http.StatusOK, rr.Code)
-			assert.Equal(t, tt.want, rr.Header().Get("Cache-Control"))
-			assert.Equal(t, avocadoStylesheet, rr.Body.String(), "every request gets the current stylesheet")
+			assert.Equal(t, yearCache, rr.Header().Get("Cache-Control"))
+			assert.Equal(t, "text/css; charset=utf-8", rr.Header().Get("Content-Type"))
+			if method == http.MethodGet {
+				assert.Equal(t, avocadoStylesheet, rr.Body.String())
+			}
 		})
+
+		t.Run("stale "+method, func(t *testing.T) {
+			rr := getStylesheetFromMethod(t, method, HandleBrandStylesheetGet, stale, themedBrand(7, "avocado"))
+
+			assertResourceNotFoundNoStore(t, rr)
+			assert.NotContains(t, rr.Body.String(), "--color-")
+		})
+
+		// Missing, repeated or malformed v is refused before storage is read (the strict database
+		// mock has no expectation).
+		for _, tt := range []struct {
+			name   string
+			target string
+		}{
+			{"malformed", "/brand/7/stylesheet.css?v=not-a-fingerprint"},
+			{"short", "/brand/7/stylesheet.css?v=" + currentFingerprint[:11]},
+			{"long", "/brand/7/stylesheet.css?v=" + currentFingerprint + "0"},
+			{"non-hex", "/brand/7/stylesheet.css?v=" + currentFingerprint[:11] + "g"},
+			{"upper case", "/brand/7/stylesheet.css?v=" + strings.ToUpper(currentFingerprint)},
+			{"empty", "/brand/7/stylesheet.css?v="},
+			{"none", "/brand/7/stylesheet.css"},
+			{"twice", current + "&v=" + currentFingerprint},
+			{"two different", current + "&v=000000000000"},
+			{"malformed query beside v", current + "&v=%ZZ"},
+		} {
+			t.Run(tt.name+" "+method, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				req := withPathValue(httptest.NewRequest(method, tt.target, nil), "id", "7")
+				rr := httptest.NewRecorder()
+				HandleBrandStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
+
+				assertResourceNotFoundNoStore(t, rr)
+			})
+		}
 	}
 }
 
 // A brand that does not exist has no stylesheet, as a static file that does not exist has none.
 func TestHandleBrandStylesheetGet_UnknownBrandIsNotFound(t *testing.T) {
-	rr := getBrandStylesheet(t, "/brand/7/stylesheet.css", nil)
+	rr := getBrandStylesheet(t, "/brand/7/stylesheet.css?v=0123456789ab", nil)
 
-	assert.Equal(t, http.StatusNotFound, rr.Code)
-	assert.NotEqual(t, yearCache, rr.Header().Get("Cache-Control"))
+	assertResourceNotFoundNoStore(t, rr)
 }
 
 // An id that names no brand at all is not looked up.
@@ -248,19 +275,20 @@ func TestHandleBrandStylesheetGet_MalformedIDIsNotFound(t *testing.T) {
 	for _, id := range []string{"", "abc", "-1", "0", "7x", "99999999999999999999"} {
 		t.Run(id, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
-			req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/x/stylesheet.css", nil), "id", id)
+			req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/x/stylesheet.css?v=0123456789ab", nil), "id", id)
 			rr := httptest.NewRecorder()
 
 			HandleBrandStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
 
-			assert.Equal(t, http.StatusNotFound, rr.Code)
+			assertResourceNotFoundNoStore(t, rr)
 		})
 	}
 }
 
-// A brand that cannot be read is a server fault, answered as every file route answers one, and so
-// is a stored theme that is none of the built-in ones, which no save writes.
-func TestHandleBrandStylesheetGet_FaultsAreServerErrors(t *testing.T) {
+// A brand that cannot be read from storage is a server fault (500); a stored theme that is none of
+// the built-in ones gets the same no-store 404 an unknown brand gets, with the fault logged (#946
+// decision 4).
+func TestHandleBrandStylesheetGet_StorageFaultIs500AndUnknownThemeIs404Logged(t *testing.T) {
 	t.Run("database", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(nil, errors.New("connection refused")).Once()
@@ -269,20 +297,25 @@ func TestHandleBrandStylesheetGet_FaultsAreServerErrors(t *testing.T) {
 			return strings.Contains(err.Error(), "connection refused")
 		})).Once()
 
-		req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/stylesheet.css", nil), "id", "7")
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/stylesheet.css?v=0123456789ab", nil), "id", "7")
 		HandleBrandStylesheetGet(pageRenderer, database).ServeHTTP(httptest.NewRecorder(), req)
 	})
 	t.Run("unknown theme", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
 			Return(&record.Brand{ID: 7, Name: "Shop", Appearance: record.BrandAppearanceAuto, Theme: "lime"}, nil).Once()
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
-			return strings.Contains(err.Error(), "lime")
-		})).Once()
+		capture := logtest.CaptureSlog(t)
 
-		req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/stylesheet.css", nil), "id", "7")
-		HandleBrandStylesheetGet(pageRenderer, database).ServeHTTP(httptest.NewRecorder(), req)
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/stylesheet.css?v=0123456789ab", nil), "id", "7")
+		rr := httptest.NewRecorder()
+		HandleBrandStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
+
+		assertResourceNotFoundNoStore(t, rr)
+		records := capture.Records()
+		require.Len(t, records, 1, capture.Text())
+		assert.Equal(t, slog.LevelError, records[0].Level)
+		assert.Equal(t, int64(7), records[0].Attrs["brand_id"])
+		assert.Contains(t, capture.Text(), "lime")
 	})
 }
 
@@ -440,10 +473,11 @@ func TestBrandStylesheetPaths_NameEachStylesheetsContents(t *testing.T) {
 	assert.Error(t, err, "lime is no built-in theme")
 }
 
-// Each stylesheet is kept for a year only by the fingerprint of its own contents: the full one's
-// fingerprint names another stylesheet at the colors-only route, which is answered with five
-// minutes, and the other way round.
-func TestBrandStylesheets_OnlyTheirOwnCurrentFingerprintIsCachedForAYear(t *testing.T) {
+// Each stylesheet answers only by the fingerprint of its own current contents (#946 decision 4):
+// the full one's fingerprint names another stylesheet at the colors-only route, which gets the
+// no-store 404, and the other way round; missing, malformed and repeated values read nothing from
+// storage.
+func TestBrandStylesheets_AnswerOnlyTheirOwnCurrentFingerprint(t *testing.T) {
 	brand := kitBrand("avocado", "pill", "serif")
 	full, err := brandthemes.StylesheetPath(brand, brandasset.Slots{})
 	require.NoError(t, err)
@@ -453,31 +487,61 @@ func TestBrandStylesheets_OnlyTheirOwnCurrentFingerprintIsCachedForAYear(t *test
 	_, colorsFingerprint, _ := strings.Cut(colors, "?v=")
 	require.NotEqual(t, fullFingerprint, colorsFingerprint)
 
-	assert.Equal(t, yearCache, getColorsStylesheet(t, colors, brand).Header().Get("Cache-Control"))
-	assert.Equal(t, fiveMinuteCache, getColorsStylesheet(t, "/brand/7/colors.css?v="+fullFingerprint, brand).Header().Get("Cache-Control"))
-	assert.Equal(t, fiveMinuteCache, getColorsStylesheet(t, "/brand/7/colors.css", brand).Header().Get("Cache-Control"))
-	assert.Equal(t, yearCache, getBrandStylesheet(t, full, brand).Header().Get("Cache-Control"))
-	assert.Equal(t, fiveMinuteCache, getBrandStylesheet(t, "/brand/7/stylesheet.css?v="+colorsFingerprint, brand).Header().Get("Cache-Control"))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		rr := getStylesheetFromMethod(t, method, HandleBrandColorsStylesheetGet, colors, brand)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, yearCache, rr.Header().Get("Cache-Control"))
+
+		assertResourceNotFoundNoStore(t, getStylesheetFromMethod(t, method, HandleBrandColorsStylesheetGet, "/brand/7/colors.css?v="+fullFingerprint, brand))
+
+		for _, rejected := range []string{"/brand/7/colors.css", "/brand/7/colors.css?v=not-hex", colors + "&v=" + colorsFingerprint} {
+			database := datamocks.NewDatabase(t)
+			req := withPathValue(httptest.NewRequest(method, rejected, nil), "id", "7")
+			rec := httptest.NewRecorder()
+			HandleBrandColorsStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rec, req)
+			assertResourceNotFoundNoStore(t, rec)
+		}
+
+		rr = getStylesheetFromMethod(t, method, HandleBrandStylesheetGet, full, brand)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, yearCache, rr.Header().Get("Cache-Control"))
+
+		assertResourceNotFoundNoStore(t, getStylesheetFromMethod(t, method, HandleBrandStylesheetGet, "/brand/7/stylesheet.css?v="+colorsFingerprint, brand))
+	}
 }
 
-// The colors-only route answers an unknown brand, a malformed id and a fault as the full one does.
+// The colors-only route answers an unknown brand, a malformed id, a storage fault and an unknown
+// theme as the full one does.
 func TestHandleBrandColorsStylesheetGet_AnswersFaultsAsTheFullOneDoes(t *testing.T) {
-	assert.Equal(t, http.StatusNotFound, getColorsStylesheet(t, "/brand/7/colors.css", nil).Code)
+	assertResourceNotFoundNoStore(t, getColorsStylesheet(t, "/brand/7/colors.css?v=0123456789ab", nil))
 
 	database := datamocks.NewDatabase(t)
-	req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/x/colors.css", nil), "id", "x")
+	req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/x/colors.css?v=0123456789ab", nil), "id", "x")
 	rr := httptest.NewRecorder()
 	HandleBrandColorsStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
-	assert.Equal(t, http.StatusNotFound, rr.Code)
+	assertResourceNotFoundNoStore(t, rr)
+
+	database = datamocks.NewDatabase(t)
+	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(nil, errors.New("connection refused")).Once()
+	pageRenderer := handlersmocks.NewPageRenderer(t)
+	pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+		return strings.Contains(err.Error(), "connection refused")
+	})).Once()
+	req = withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/colors.css?v=0123456789ab", nil), "id", "7")
+	HandleBrandColorsStylesheetGet(pageRenderer, database).ServeHTTP(httptest.NewRecorder(), req)
 
 	database = datamocks.NewDatabase(t)
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(themedBrand(7, "lime"), nil).Once()
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
-		return strings.Contains(err.Error(), "lime")
-	})).Once()
-	req = withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/colors.css", nil), "id", "7")
-	HandleBrandColorsStylesheetGet(pageRenderer, database).ServeHTTP(httptest.NewRecorder(), req)
+	capture := logtest.CaptureSlog(t)
+	req = withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/colors.css?v=0123456789ab", nil), "id", "7")
+	rr = httptest.NewRecorder()
+	HandleBrandColorsStylesheetGet(handlersmocks.NewPageRenderer(t), database).ServeHTTP(rr, req)
+	assertResourceNotFoundNoStore(t, rr)
+	records := capture.Records()
+	require.Len(t, records, 1, capture.Text())
+	assert.Equal(t, slog.LevelError, records[0].Level)
+	assert.Equal(t, int64(7), records[0].Attrs["brand_id"])
+	assert.Contains(t, capture.Text(), "lime")
 }
 
 // --- the kit's files (#813 decisions 6 and 7) ---------------------------------------------------
@@ -539,10 +603,11 @@ func TestHandleBrandStylesheetGet_DrawsTheBackgroundAtItsFit(t *testing.T) {
 			brand.BackgroundAssetID = sql.NullInt64{Int64: 14, Valid: true}
 			background := kitAsset(14, record.BrandAssetKindBackground, "0a1b2c3d4e5f")
 
-			rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css", brand, []int64{14}, []record.BrandAsset{background})
+			want := blueberryNote + "\n" + tc.want
+			rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css?v="+fingerprintOf(want), brand, []int64{14}, []record.BrandAsset{background})
 
 			require.Equal(t, http.StatusOK, rr.Code)
-			assert.Equal(t, blueberryNote+"\n"+tc.want, rr.Body.String())
+			assert.Equal(t, want, rr.Body.String())
 		})
 	}
 }
@@ -556,20 +621,21 @@ func TestHandleBrandStylesheetGet_DrawsTheUploadedFontFromOneFile(t *testing.T) 
 	brand.RegularFontAssetID = sql.NullInt64{Int64: 15, Valid: true}
 	regular := kitAsset(15, record.BrandAssetKindFont, "aaaaaaaaaaaa")
 
-	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css", brand, []int64{15}, []record.BrandAsset{regular})
+	want := blueberryNote +
+		"\n" +
+		"@font-face {\n" +
+		"  font-family: \"brand-font\";\n" +
+		"  src: url(\"/brand-assets/15?v=aaaaaaaaaaaa\") format(\"woff2\");\n" +
+		"  font-display: swap;\n" +
+		"}\n" +
+		"\n" +
+		":root {\n" +
+		"  --font-sans: \"brand-font\", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\n" +
+		"}\n"
+	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css?v="+fingerprintOf(want), brand, []int64{15}, []record.BrandAsset{regular})
 
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, blueberryNote+
-		"\n"+
-		"@font-face {\n"+
-		"  font-family: \"brand-font\";\n"+
-		"  src: url(\"/brand-assets/15?v=aaaaaaaaaaaa\") format(\"woff2\");\n"+
-		"  font-display: swap;\n"+
-		"}\n"+
-		"\n"+
-		":root {\n"+
-		"  --font-sans: \"brand-font\", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\n"+
-		"}\n", rr.Body.String())
+	assert.Equal(t, want, rr.Body.String())
 }
 
 // With a bold file too, the regular file draws the weights up to 500 and the bold one the heavier
@@ -583,30 +649,31 @@ func TestHandleBrandStylesheetGet_DrawsTheUploadedFontFromTwoFiles(t *testing.T)
 		kitAsset(15, record.BrandAssetKindFont, "aaaaaaaaaaaa"),
 	}
 
-	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css", brand, []int64{15, 16}, assets)
+	want := avocadoStylesheet +
+		"\n" +
+		"@font-face {\n" +
+		"  font-family: \"brand-font\";\n" +
+		"  src: url(\"/brand-assets/15?v=aaaaaaaaaaaa\") format(\"woff2\");\n" +
+		"  font-weight: 1 500;\n" +
+		"  font-display: swap;\n" +
+		"}\n" +
+		"\n" +
+		"@font-face {\n" +
+		"  font-family: \"brand-font\";\n" +
+		"  src: url(\"/brand-assets/16?v=bbbbbbbbbbbb\") format(\"woff2\");\n" +
+		"  font-weight: 501 1000;\n" +
+		"  font-display: swap;\n" +
+		"}\n" +
+		"\n" +
+		":root {\n" +
+		"  --radius-control: 0;\n" +
+		"  --radius-panel: 0;\n" +
+		"  --font-sans: \"brand-font\", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\n" +
+		"}\n"
+	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css?v="+fingerprintOf(want), brand, []int64{15, 16}, assets)
 
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, avocadoStylesheet+
-		"\n"+
-		"@font-face {\n"+
-		"  font-family: \"brand-font\";\n"+
-		"  src: url(\"/brand-assets/15?v=aaaaaaaaaaaa\") format(\"woff2\");\n"+
-		"  font-weight: 1 500;\n"+
-		"  font-display: swap;\n"+
-		"}\n"+
-		"\n"+
-		"@font-face {\n"+
-		"  font-family: \"brand-font\";\n"+
-		"  src: url(\"/brand-assets/16?v=bbbbbbbbbbbb\") format(\"woff2\");\n"+
-		"  font-weight: 501 1000;\n"+
-		"  font-display: swap;\n"+
-		"}\n"+
-		"\n"+
-		":root {\n"+
-		"  --radius-control: 0;\n"+
-		"  --radius-panel: 0;\n"+
-		"  --font-sans: \"brand-font\", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\n"+
-		"}\n", rr.Body.String())
+	assert.Equal(t, want, rr.Body.String())
 }
 
 // Font files stay attached while a system family is chosen, so switching back needs no second
@@ -622,19 +689,20 @@ func TestHandleBrandStylesheetGet_ASystemFamilyLoadsNoAttachedFontFile(t *testin
 		kitAsset(15, record.BrandAssetKindFont, "aaaaaaaaaaaa"),
 	}
 
-	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css", brand, []int64{14, 15}, assets)
+	want := blueberryNote +
+		"\n" +
+		":root {\n" +
+		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n" +
+		"}\n" +
+		"\n" +
+		".auth-page {\n" +
+		"  background-image: url(\"/brand-assets/14?v=0a1b2c3d4e5f\");\n" +
+		"  background-repeat: repeat;\n" +
+		"}\n"
+	rr := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css?v="+fingerprintOf(want), brand, []int64{14, 15}, assets)
 
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, blueberryNote+
-		"\n"+
-		":root {\n"+
-		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n"+
-		"}\n"+
-		"\n"+
-		".auth-page {\n"+
-		"  background-image: url(\"/brand-assets/14?v=0a1b2c3d4e5f\");\n"+
-		"  background-repeat: repeat;\n"+
-		"}\n", rr.Body.String())
+	assert.Equal(t, want, rr.Body.String())
 }
 
 // The logo, the dark logo and the favicon are drawn by the page, not the stylesheet, and the
@@ -653,7 +721,9 @@ func TestBrandStylesheets_TheImagesOnThePageAndTheColorsOnlyOneReadNoAsset(t *te
 		kitAsset(14, record.BrandAssetKindBackground, "444444444444"),
 	}
 
-	full := getFullStylesheetWithAssets(t, "/brand/7/stylesheet.css", brand, []int64{11, 12, 13, 14}, assets)
+	fullPath, err := brandthemes.StylesheetPath(brand, brandasset.Slots{Background: &assets[3]})
+	require.NoError(t, err)
+	full := getFullStylesheetWithAssets(t, fullPath, brand, []int64{11, 12, 13, 14}, assets)
 	require.Equal(t, http.StatusOK, full.Code)
 	assert.NotContains(t, full.Body.String(), "/brand-assets/11")
 	assert.NotContains(t, full.Body.String(), "/brand-assets/12")
@@ -661,7 +731,7 @@ func TestBrandStylesheets_TheImagesOnThePageAndTheColorsOnlyOneReadNoAsset(t *te
 	assert.Contains(t, full.Body.String(), "/brand-assets/14?v=444444444444")
 
 	// The generated mock fails on any call it was not told of, so a read of the assets fails here.
-	colors := getColorsStylesheet(t, "/brand/7/colors.css", brand)
+	colors := getColorsStylesheet(t, "/brand/7/colors.css?v="+fingerprintOf(avocadoStylesheet), brand)
 	require.Equal(t, http.StatusOK, colors.Code)
 	assert.Equal(t, avocadoStylesheet, colors.Body.String())
 }
@@ -685,7 +755,15 @@ func TestHandleBrandStylesheetGet_ThePathFollowsTheFilesAndAFailedReadIsAFault(t
 
 	rr := getFullStylesheetWithAssets(t, firstPath, brand, []int64{14},
 		[]record.BrandAsset{kitAsset(14, record.BrandAssetKindBackground, "0a1b2c3d4e5f")})
+	require.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, yearCache, rr.Header().Get("Cache-Control"))
+
+	// Once the brand moves to another background, the previous fingerprint is no longer answered.
+	edited := *brand
+	edited.BackgroundAssetID = sql.NullInt64{Int64: 21, Valid: true}
+	rr = getFullStylesheetWithAssets(t, firstPath, &edited, []int64{21},
+		[]record.BrandAsset{kitAsset(21, record.BrandAssetKindBackground, "5f4e3d2c1b0a")})
+	assertResourceNotFoundNoStore(t, rr)
 
 	database := datamocks.NewDatabase(t)
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(brand, nil).Once()
@@ -694,6 +772,6 @@ func TestHandleBrandStylesheetGet_ThePathFollowsTheFilesAndAFailedReadIsAFault(t
 	pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
 		return strings.Contains(err.Error(), "connection refused")
 	})).Once()
-	req := withPathValue(httptest.NewRequest(http.MethodGet, "/brand/7/stylesheet.css", nil), "id", "7")
+	req := withPathValue(httptest.NewRequest(http.MethodGet, firstPath, nil), "id", "7")
 	HandleBrandStylesheetGet(pageRenderer, database).ServeHTTP(httptest.NewRecorder(), req)
 }

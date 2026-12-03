@@ -51,13 +51,14 @@ func TestBrandStylesheets_TheCustomCSSFollowsTheKit(t *testing.T) {
 	brand := kitBrand("avocado", record.BrandCornersPill, record.BrandFontSerif)
 	brand.CustomCSS = cardCSS + "\n"
 
-	full := getBrandStylesheet(t, "/brand/7/stylesheet.css", brand)
+	wantFull := avocadoStylesheet + "\n:root {\n  --radius-control: 9999px;\n  --radius-panel: 1.5rem;\n" +
+		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n}\n" +
+		"\n" + cardCSS + "\n"
+	full := getBrandStylesheet(t, "/brand/7/stylesheet.css?v="+fingerprintOf(wantFull), brand)
 	require.Equal(t, http.StatusOK, full.Code)
-	assert.Equal(t, avocadoStylesheet+"\n:root {\n  --radius-control: 9999px;\n  --radius-panel: 1.5rem;\n"+
-		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n}\n"+
-		"\n"+cardCSS+"\n", full.Body.String())
+	assert.Equal(t, wantFull, full.Body.String())
 
-	colors := getColorsStylesheet(t, "/brand/7/colors.css", brand)
+	colors := getColorsStylesheet(t, "/brand/7/colors.css?v="+fingerprintOf(avocadoStylesheet), brand)
 	require.Equal(t, http.StatusOK, colors.Code)
 	assert.Equal(t, avocadoStylesheet, colors.Body.String())
 }

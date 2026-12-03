@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -172,12 +174,13 @@ func TestBrandStylesheets_ACustomBrandsKitFollowsItsColors(t *testing.T) {
 	brand := customBrand(record.BrandPaletteModeAdvanced, customLight, customDark)
 	brand.Corners, brand.Font = record.BrandCornersPill, record.BrandFontSerif
 
-	full := getBrandStylesheet(t, "/brand/7/stylesheet.css", brand)
+	wantFull := customStylesheet + "\n:root {\n  --radius-control: 9999px;\n  --radius-panel: 1.5rem;\n" +
+		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n}\n"
+	full := getBrandStylesheet(t, "/brand/7/stylesheet.css?v="+fingerprintOf(wantFull), brand)
 	require.Equal(t, http.StatusOK, full.Code)
-	assert.Equal(t, customStylesheet+"\n:root {\n  --radius-control: 9999px;\n  --radius-panel: 1.5rem;\n"+
-		"  --font-sans: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif;\n}\n", full.Body.String())
+	assert.Equal(t, wantFull, full.Body.String())
 
-	colors := getColorsStylesheet(t, "/brand/7/colors.css", brand)
+	colors := getColorsStylesheet(t, "/brand/7/colors.css?v="+fingerprintOf(customStylesheet), brand)
 	require.Equal(t, http.StatusOK, colors.Code)
 	assert.Equal(t, customStylesheet, colors.Body.String())
 }
@@ -223,10 +226,11 @@ func TestBrandStylesheets_AChangedColorChangesTheAddress(t *testing.T) {
 }
 
 // A custom brand whose palette cannot be drawn, which only a hand edit of the database makes, is a
-// brand with an unknown theme: each stylesheet is a server fault naming the brand, and no path links
-// one. That is no palette at all, a mode with a token missing, and a value that is not a #rrggbb
-// color, whatever it would have smuggled into the stylesheet.
-func TestBrandStylesheets_ACustomPaletteThatCannotBeDrawnIsAnUnknownTheme(t *testing.T) {
+// brand with an unknown theme: no path links one, and its two ordinary stylesheets answer the same
+// no-store 404 an unknown brand gets with the fault logged (#946 decision 4), so a damaged brand's
+// id cannot be told from an unknown one. That is no palette at all, a mode with a token missing,
+// and a value that is not a #rrggbb color, whatever it would have smuggled into the stylesheet.
+func TestBrandStylesheets_ACustomPaletteThatCannotBeDrawnIsNotFoundAndLogged(t *testing.T) {
 	without := func(colors map[string]string, token string) map[string]string {
 		changed := maps.Clone(colors)
 		delete(changed, token)
@@ -263,21 +267,25 @@ func TestBrandStylesheets_ACustomPaletteThatCannotBeDrawnIsAnUnknownTheme(t *tes
 				route string
 				serve func(PageRenderer, brandStylesheetDatabase) http.HandlerFunc
 			}{
-				{"/brand/7/stylesheet.css", HandleBrandStylesheetGet},
-				{"/brand/7/colors.css", HandleBrandColorsStylesheetGet},
+				{"/brand/7/stylesheet.css?v=0123456789ab", HandleBrandStylesheetGet},
+				{"/brand/7/colors.css?v=0123456789ab", HandleBrandColorsStylesheetGet},
 			} {
 				database := datamocks.NewDatabase(t)
 				database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(tc.brand, nil).Once()
 				pageRenderer := handlersmocks.NewPageRenderer(t)
-				pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
-					return strings.Contains(err.Error(), "brand 7")
-				})).Once()
+				capture := logtest.CaptureSlog(t)
 				req := withPathValue(httptest.NewRequest(http.MethodGet, handler.route, nil), "id", "7")
 				rr := httptest.NewRecorder()
 
 				handler.serve(pageRenderer, database).ServeHTTP(rr, req)
 
+				assertResourceNotFoundNoStore(t, rr)
 				assert.NotContains(t, rr.Body.String(), "--color-", handler.route)
+				records := capture.Records()
+				require.Len(t, records, 1, handler.route+": "+capture.Text())
+				assert.Equal(t, slog.LevelError, records[0].Level)
+				assert.Equal(t, int64(7), records[0].Attrs["brand_id"])
+				assert.Contains(t, capture.Text(), "brand 7")
 			}
 		})
 	}

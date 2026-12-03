@@ -47,7 +47,15 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   color math: a basic palette's other 19 are worked out once, at the save, and stored, so a page
   draws exactly what the warnings describe (#815 decision 1). A stored palette missing a token or
   holding a value that is not `#rrggbb` names no stylesheet and is logged, as an unknown theme is,
-  so no value reaches a stylesheet unless it is a color. The full one then sets the tokens the brand's corners and system
+  so no value reaches a stylesheet unless it is a color. All four stylesheet routes (full,
+  colors-only, and their two safe-mode twins) answer only a request naming the brand's id and the
+  stylesheet's current twelve-digit lower-case hex fingerprint in `v` (compared in constant time,
+  kept for a year); a missing, repeated or malformed `v` is refused with a no-store `404` before
+  storage is read, and a stale or non-matching `v` or a stored brand whose colors cannot be drawn
+  (which is logged) gets that same `404` (#946 decision 4). A page drawn with a stale stylesheet
+  link—while a brand is being saved, during a rolling upgrade, or on the console while its cached
+  `/api/public/settings` copy has not yet expired—draws in the built-in colors, corners and font
+  until its next load. The full one then sets the tokens the brand's corners and system
   family change, `--radius-control`, `--radius-panel` and `--font-sans`, and none for rounded and
   System UI, which are `ui.css`'s. A box that may hold more than one line is rounded by
   `--radius-box`, `--radius-control` capped at 1rem, so pill corners round a single-line control
