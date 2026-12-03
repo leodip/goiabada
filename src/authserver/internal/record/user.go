@@ -2,7 +2,21 @@ package record
 
 import (
 	"database/sql"
+	"time"
 )
+
+// PendingEmailChangeLifetime is how long a pending self-service email change stays live after its
+// latest verification code was issued (#947 decision 4). A change whose latest code is exactly
+// this old is still pending; once older, every reader treats it as absent, and the cleanup worker
+// sweeps the row.
+const PendingEmailChangeLifetime = 24 * time.Hour
+
+// PendingEmailChangeLapsedBefore is the one cutoff for a lapsed pending email change: one whose
+// latest code was issued before the instant it returns has lapsed (#947 decision 4). A change
+// issued exactly at the returned instant is still live.
+func PendingEmailChangeLapsedBefore(now time.Time) time.Time {
+	return now.Add(-PendingEmailChangeLifetime)
+}
 
 // OTPConsecutiveFailureLimit is the number of consecutive failed attempts against one
 // enrolled authenticator that NIST SP 800-63B section 3.2.2 allows before the verifier
@@ -131,6 +145,12 @@ type User struct {
 	// ClearPendingOTPEnrollment.
 	OTPEnrollmentSecretEncrypted []byte       `db:"otp_enrollment_secret_encrypted" fieldtag:"dont-update"`
 	OTPEnrollmentIssuedAt        sql.NullTime `db:"otp_enrollment_issued_at" fieldtag:"dont-update"`
+	// PendingEmail is the email address waiting for a verification code to confirm a self-service
+	// email change, NULL when none is pending (#947 decision 3). It shares the account's existing
+	// verification code and issued-at columns, which date the change for PendingEmailChangeLifetime.
+	// Tagged dont-update for the same reason OTPEnrollmentSecretEncrypted is: no whole-row save
+	// may write a stale or empty value over a pending change.
+	PendingEmail sql.NullString `db:"pending_email" fieldtag:"dont-update"`
 
 	Groups      []Group         `db:"-"`
 	Permissions []Permission    `db:"-"`
@@ -144,4 +164,21 @@ type User struct {
 // clears it.
 func (u *User) OTPAuthenticatorDisabled() bool {
 	return u.OTPEnabled && u.OTPConsecutiveFailures >= OTPConsecutiveFailureLimit
+}
+
+// ActivePendingEmail returns the user's pending email address at now, or "" when no change is
+// pending or the change has lapsed: its latest verification code is older than
+// PendingEmailChangeLifetime or has no issued-at timestamp (#947 decision 4). Every reader judges
+// a pending change through this comparison so none can disagree with the cleanup worker's sweep.
+func (u *User) ActivePendingEmail(now time.Time) string {
+	if !u.PendingEmail.Valid || u.PendingEmail.String == "" {
+		return ""
+	}
+	if !u.EmailVerificationCodeIssuedAt.Valid {
+		return ""
+	}
+	if u.EmailVerificationCodeIssuedAt.Time.Before(PendingEmailChangeLapsedBefore(now)) {
+		return ""
+	}
+	return u.PendingEmail.String
 }

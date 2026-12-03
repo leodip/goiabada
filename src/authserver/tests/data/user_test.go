@@ -639,6 +639,77 @@ func TestUpdateUser_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	}
 }
 
+// TestUpdateUser_DoesNotClobberPendingEmail holds pending_email out of whole-row saves (#947
+// decision 3): CreateUser persists the column and reads return it, while UpdateUser leaves it
+// alone in both directions (neither clearing a pending address from a stale model nor writing one
+// onto a row that has none).
+func TestUpdateUser_DoesNotClobberPendingEmail(t *testing.T) {
+	ctx := context.Background()
+
+	user := createTestUser(t)
+	user.ID = 0
+	user.Subject = fake.UUID()
+	user.Username = "pend_" + fake.LetterN(8)
+	user.Email = fake.LetterN(8) + "@example.com"
+	user.PendingEmail = sql.NullString{String: "pending-" + fake.LetterN(8) + "@example.com", Valid: true}
+	if err := database.CreateUser(ctx, nil, user); err != nil {
+		t.Fatalf("Failed to create user with pending_email: %v", err)
+	}
+
+	created, err := database.GetUserByID(ctx, nil, user.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload created user: %v", err)
+	}
+	if !created.PendingEmail.Valid || created.PendingEmail.String != user.PendingEmail.String {
+		t.Fatalf("CreateUser must persist pending_email, got %+v want %+v", created.PendingEmail, user.PendingEmail)
+	}
+
+	// A stale model without pending_email must not clear the stored pending address.
+	created.PendingEmail = sql.NullString{}
+	created.GivenName = "KeptPending"
+	if updateErr := database.UpdateUser(ctx, nil, created); updateErr != nil {
+		t.Fatalf("Failed to update user: %v", updateErr)
+	}
+
+	after, err := database.GetUserByID(ctx, nil, user.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload updated user: %v", err)
+	}
+	if !after.PendingEmail.Valid || after.PendingEmail.String != user.PendingEmail.String {
+		t.Errorf("UpdateUser clobbered pending_email to %+v, want %+v (is the dont-update tag missing?)",
+			after.PendingEmail, user.PendingEmail)
+	}
+	if after.GivenName != "KeptPending" {
+		t.Errorf("the rest of the update must still apply, GivenName = %q", after.GivenName)
+	}
+
+	// And in the other direction: UpdateUser must not write pending_email onto a row with NULL.
+	plain := createTestUser(t)
+	plainLoaded, err := database.GetUserByID(ctx, nil, plain.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload plain user: %v", err)
+	}
+	if plainLoaded.PendingEmail.Valid {
+		t.Fatalf("new user without pending_email must read NULL, got %+v", plainLoaded.PendingEmail)
+	}
+	plainLoaded.PendingEmail = sql.NullString{String: "injected@example.com", Valid: true}
+	plainLoaded.GivenName = "StillNull"
+	if updateErr := database.UpdateUser(ctx, nil, plainLoaded); updateErr != nil {
+		t.Fatalf("Failed to update plain user: %v", updateErr)
+	}
+	plainAfter, err := database.GetUserByID(ctx, nil, plain.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload updated plain user: %v", err)
+	}
+	if plainAfter.PendingEmail.Valid {
+		t.Errorf("UpdateUser wrote pending_email %q onto a NULL row (is it still in updateUser?)",
+			plainAfter.PendingEmail.String)
+	}
+	if plainAfter.GivenName != "StillNull" {
+		t.Errorf("the rest of the update must still apply, GivenName = %q", plainAfter.GivenName)
+	}
+}
+
 // TestIncrementUserAuthStateGeneration pins that the counter is monotonic and returns the
 // value that actually landed. Two calls must yield 1 then 2, never the same number twice:
 // the increment is a single statement so concurrent credential changes cannot both read

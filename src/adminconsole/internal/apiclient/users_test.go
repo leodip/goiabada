@@ -40,6 +40,7 @@ const userBodyFields = `
 	"gender": "female",
 	"email": "jane@example.com",
 	"emailVerified": true,
+	"pendingEmail": "jane.pending@example.com",
 	"zoneInfoCountryName": "Brazil",
 	"zoneInfo": "America/Sao_Paulo",
 	"locale": "pt-BR",
@@ -103,6 +104,7 @@ func TestAuthServerClient_GetUserByIDDecodesEveryFieldTheConsoleBinds(t *testing
 	assert.Equal(t, "female", user.Gender)
 	assert.Equal(t, "jane@example.com", user.Email)
 	assert.True(t, user.EmailVerified)
+	assert.Equal(t, "jane.pending@example.com", user.PendingEmail)
 	assert.Equal(t, "Brazil", user.ZoneInfoCountryName)
 	assert.Equal(t, "America/Sao_Paulo", user.ZoneInfo)
 	assert.Equal(t, "pt-BR", user.Locale)

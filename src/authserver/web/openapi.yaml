@@ -6814,6 +6814,12 @@ components:
           format: email
         emailVerified:
           type: boolean
+        pendingEmail:
+          type: string
+          description: >-
+            The email address waiting to be confirmed by a verification code before it replaces
+            `email`, or empty when no change is pending or the pending change has lapsed (more
+            than 24 hours after its latest code was issued).
         zoneInfoCountryName:
           type: string
         zoneInfo:
@@ -6883,6 +6889,7 @@ components:
         - gender
         - email
         - emailVerified
+        - pendingEmail
         - zoneInfoCountryName
         - zoneInfo
         - locale

@@ -2,10 +2,12 @@ package apihandlers
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -75,6 +77,68 @@ func TestHandleAccountProfilePut_RefusesAnyOtherGender(t *testing.T) {
 				ServeHTTP(rr, accountProfilePutRequest(t, sent))
 
 			requireGenderRefused(t, rr)
+		})
+	}
+}
+
+// GET /api/v1/account/profile answers pendingEmail while a pending change is within 24 hours of
+// its latest code, and "" when absent, undated, or lapsed (#947 decisions 4 and 5).
+func TestHandleAccountProfileGet_PendingEmail(t *testing.T) {
+	now := time.Now().UTC()
+
+	for _, tc := range []struct {
+		name         string
+		pendingEmail sql.NullString
+		issuedAt     sql.NullTime
+		want         string
+	}{
+		{
+			name:         "live pending change",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
+			want:         "new@example.com",
+		},
+		{
+			name:         "lapsed pending change reads empty",
+			pendingEmail: sql.NullString{String: "old-pending@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-25 * time.Hour), Valid: true},
+			want:         "",
+		},
+		{
+			name:         "undated pending change reads empty",
+			pendingEmail: sql.NullString{String: "undated@example.com", Valid: true},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+		{
+			name:         "no pending change reads empty",
+			pendingEmail: sql.NullString{},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), profileTestSubject).
+				Return(&record.User{
+					ID:                            profileTestUserID,
+					Subject:                       profileTestSubject,
+					Email:                         "current@example.com",
+					EmailVerified:                 true,
+					PendingEmail:                  tc.pendingEmail,
+					EmailVerificationCodeIssuedAt: tc.issuedAt,
+				}, nil).Once()
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/account/profile", nil)
+			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": profileTestSubject})
+
+			rr := httptest.NewRecorder()
+			HandleAccountProfileGet(database).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var body api.GetUserResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, tc.want, body.User.PendingEmail)
 		})
 	}
 }
