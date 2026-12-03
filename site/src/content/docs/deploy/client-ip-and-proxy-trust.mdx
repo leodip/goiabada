@@ -162,8 +162,8 @@ Each entry in `TRUSTED_PROXIES` is an IP address or a CIDR range, separated by c
 If the request log shows your proxy's address as `ip` for every request, check these four things:
 
 - **`TRUST_PROXY_HEADERS` is on** for the server you're checking.
-- **`TRUSTED_PROXIES` includes the address the proxy connects from** whenever the list isn't empty — under Docker Compose that's the Compose network's gateway, not `127.0.0.1`.
-- **Every proxy hop in front is listed** in `TRUSTED_PROXIES` when more than one proxy appends to `X-Forwarded-For`.
+- **`TRUSTED_PROXIES` matches your single-hop setup.** Leave it empty when one proxy connects to Goiabada (see [Set it up](#set-it-up) and [Your setup](#your-setup)). Whenever the list isn't empty, it must include the address the proxy connects from — for a host proxy connecting to a Docker Compose service through a published port, that's the Compose network's gateway, not `127.0.0.1`.
+- **Multi-hop chains are resolved safely.** Either have the proxy in front of Goiabada resolve the outer hop (as in [Cloudflare + Nginx](#cloudflare--nginx)), or follow [A second proxy hop](#a-second-proxy-hop) and list in `TRUSTED_PROXIES` only the proxies you control or explicitly trust to supply the preceding address, including the one that connects to Goiabada.
 - **Your proxy appends an IP address to `X-Forwarded-For`.** If a proxy writes a value such as `unknown`, an obfuscated identifier, or an IPv6 address with a zone as its own entry, the walk stops there and every client resolves to that proxy (or to the connecting proxy), so with the rate limiter on everyone shares one per-IP budget. Configure the proxy to append the IP address it received the connection from.
 
 ### The startup warnings

@@ -3,6 +3,7 @@ package httpmw
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -111,7 +112,7 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 		// adopting it would put a bucket, an audit entry and a session record
 		// under a caller-chosen string (#219). Return canonical text (RFC 5952
 		// §4 for IPv6, IPv4-mapped unmapped) (#717, #950).
-		if parsed := net.ParseIP(hostOnly(xRealIP)); parsed != nil {
+		if parsed := parseHeaderIP(xRealIP); parsed != nil {
 			return parsed.String()
 		}
 		return peer
@@ -120,13 +121,14 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 	// The socket peer is our proxy (implied by trustProxyHeaders, and verified
 	// above when an allowlist is configured), so walk right-to-left while each
 	// entry is a listed proxy. An entry that does not parse as an IP (with or
-	// without a port) ends the walk at the last listed proxy passed, or at peer
-	// when none was passed, so an unparseable value written by a proxy never
-	// exposes entries to its left (#950). Each parsed address is formatted in
-	// canonical text (RFC 5952 §4 for IPv6, IPv4-mapped unmapped) (#717, #950).
+	// without a valid numeric port) ends the walk at the last listed proxy
+	// passed, or at peer when none was passed, so an unparseable value written
+	// by a proxy never exposes entries to its left (#950). Each parsed address
+	// is formatted in canonical text (RFC 5952 §4 for IPv6, IPv4-mapped
+	// unmapped) (#717, #950).
 	client := peer
 	for i := len(entries) - 1; i >= 0; i-- {
-		parsed := net.ParseIP(hostOnly(entries[i]))
+		parsed := parseHeaderIP(entries[i])
 		if parsed == nil {
 			break
 		}
@@ -189,30 +191,69 @@ func ParseTrustedProxies(entries []string) ([]*net.IPNet, error) {
 	return out, nil
 }
 
-// splitXFF splits an X-Forwarded-For header on commas into trimmed non-empty
-// entries, ignoring empty list elements as RFC 9110 §5.6.1.2 requires of a list
+// splitXFF splits an X-Forwarded-For header on commas into non-empty entries
+// after trimming HTTP optional whitespace (OWS = *( SP / HTAB ), RFC 9110
+// §5.6.3), ignoring empty list elements as RFC 9110 §5.6.1.2 requires of a list
 // recipient.
 //
-// Entries that do not parse as an IP address are kept here rather than dropped
-// so resolveClientIP encounters them in order and stops the walk there: a proxy
-// entry such as "unknown", an obfuscated identifier, or an IPv6 address with a
-// zone (fe80::1%eth0, which net.ParseIP rejects) must halt the walk rather than
-// exposing caller-controlled entries to its left (#219, #950).
+// Entries that do not parse as an IP address — including elements holding only
+// non-HTTP whitespace — are kept here rather than dropped so resolveClientIP
+// encounters them in order and stops the walk there: a proxy entry such as
+// "unknown", an obfuscated identifier, or an IPv6 address with a zone
+// (fe80::1%eth0, which parseHeaderIP rejects) must halt the walk rather than
+// exposing caller-controlled entries to its left or falling back to X-Real-IP
+// (#219, #950).
 func splitXFF(xff string) []string {
-	if strings.TrimSpace(xff) == "" {
+	if trimOWS(xff) == "" {
 		return nil
 	}
 	parts := strings.Split(xff, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if entry := strings.TrimSpace(p); entry != "" {
+		if entry := trimOWS(p); entry != "" {
 			out = append(out, entry)
 		}
 	}
 	return out
 }
 
-// hostOnly strips a :port suffix if present, returning the bare host/IP.
+// trimOWS strips leading and trailing HTTP optional whitespace (SP and HTAB,
+// RFC 9110 §5.6.3).
+func trimOWS(s string) string {
+	return strings.Trim(s, " \t")
+}
+
+// parseHeaderIP parses a forwarded-header entry (an X-Forwarded-For element or
+// X-Real-IP value) as a complete bare IP address or an IP address with a valid
+// numeric port, trimming only HTTP optional whitespace and rejecting IPv6 zone
+// identifiers. Anything else returns nil so the walk stops rather than
+// discarding a malformed suffix (#950).
+//
+// IPv4-mapped IPv6 addresses are unmapped so String() emits canonical text
+// (RFC 5952 §4 for IPv6, dotted decimal for IPv4) and matches trusted ranges.
+func parseHeaderIP(entry string) net.IP {
+	entry = trimOWS(entry)
+	if entry == "" {
+		return nil
+	}
+	if addr, err := netip.ParseAddr(entry); err == nil {
+		if addr.Zone() != "" {
+			return nil
+		}
+		return net.IP(addr.Unmap().AsSlice())
+	}
+	if ap, err := netip.ParseAddrPort(entry); err == nil {
+		addr := ap.Addr()
+		if addr.Zone() != "" {
+			return nil
+		}
+		return net.IP(addr.Unmap().AsSlice())
+	}
+	return nil
+}
+
+// hostOnly strips a :port suffix from a socket peer address (r.RemoteAddr),
+// returning the bare host/IP. Header entries use parseHeaderIP instead.
 func hostOnly(addr string) string {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {

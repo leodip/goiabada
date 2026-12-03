@@ -169,7 +169,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			}
 			wantFullAudit := map[string]interface{}{
 				"limiter": form.limiter,
-				"reason":  audit.RateLimitExceededLimiterFull,
+				"reason":  "limiter_full",
 			}
 			if !reflect.DeepEqual(events[0].details, wantFullAudit) {
 				t.Errorf("cap refusal audit details = %#v, want %#v", events[0].details, wantFullAudit)
@@ -182,7 +182,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			fullWarnings := 0
 			wantFullWarn := map[string]any{
 				"limiter":    form.limiter,
-				"reason":     audit.RateLimitExceededLimiterFull,
+				"reason":     "limiter_full",
 				"request_id": limiterRequestID,
 			}
 			for _, rec := range logs.Records() {

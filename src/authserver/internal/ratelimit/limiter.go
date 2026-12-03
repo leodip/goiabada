@@ -38,11 +38,12 @@ type Limiter struct {
 	// must not be one of those (#276).
 	anchor time.Time
 
-	// store is the in-process store in production. Only this package's own tests
-	// replace it, with one that fails, which is the only way to reach the fail-closed
-	// paths: the in-process store cannot produce an error. Unexported for the clock's
-	// reason below, and with no option to set it, since nothing above this package
-	// needs a failing store (#439).
+	// store is the in-process store in production. For a capped limiter, its Add
+	// returns errStoreFull when the current window is full for an uncounted key; it
+	// cannot produce any other error, so only this package's own tests replace it with
+	// a failing store to reach the generic fail-closed error paths. Unexported for the
+	// clock's reason below, and with no option to set it, since nothing above this
+	// package needs a failing store (#439, #950).
 	store store
 
 	// now is time.Now in production. Only this package's own tests replace it: the
@@ -112,8 +113,9 @@ func (l *Limiter) MaxKeys() int {
 // it is. It is the check-and-charge the every-request tiers need, atomic because the
 // whole of it happens under the limiter's mutex.
 //
-// It answers false when the store fails or when a capped limiter's current window is full:
-// a limiter that cannot count refuses rather than admits (#276, #950).
+// It answers false when the store fails or when a capped limiter's current window is full
+// and key is not yet counted in it (a key already counted in the current window keeps its
+// own budget): a limiter that cannot count refuses rather than admits (#276, #950).
 func (l *Limiter) Allow(key string) bool {
 	return l.Check(key) == VerdictAllowed
 }

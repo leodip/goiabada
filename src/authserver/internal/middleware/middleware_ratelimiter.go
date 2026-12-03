@@ -219,7 +219,7 @@ func capKeys(t *requestTier, maxKeys int) *requestTier {
 // successful ones, so any caller could read the exact budget, how much of it was left and
 // whether the limiter was switched on at all without tripping anything; and on a two-tier
 // limiter the second write overwrote the first, so /auth/pwd reported the per-email budget as
-// though it were the per-IP one (#219). Retry-After is written by refuse and stays, because
+// though it were the per-IP one (#219). Retry-After is written by reject and stays, because
 // RFC 6585 Section 4 names it as what a 429 MAY carry.
 func newTier(name string, counted countedBy, keyField string, limit int, window time.Duration) *requestTier {
 	limiter := ratelimit.New(limit, window)
@@ -716,13 +716,12 @@ func (m *RateLimiter) tripped(w http.ResponseWriter, r *http.Request, t *request
 	}
 }
 
-// refuseLimiterFull answers a refusal at a capped tier's per-window entry cap with the
-// tier's usual 429 and Retry-After, reported per limiter rather than per address (#950
-// decision 5).
+// refuseLimiterFull answers a refusal at a capped tier's per-window entry cap, reporting
+// per limiter rather than per address and writing the tier's usual 429 and Retry-After
+// through reject (#950 decision 5).
 func (m *RateLimiter) refuseLimiterFull(w http.ResponseWriter, r *http.Request, t *requestTier, class rejectClass) {
-	w.Header().Set("Retry-After", strconv.Itoa(int(t.window.Seconds())))
 	m.reportLimiterFull(r.Context(), t)
-	m.reject(w, r, class)
+	m.reject(w, r, t.window, class)
 }
 
 // reportLimiterFull records a refusal at a capped tier's entry cap: counts in
@@ -746,23 +745,18 @@ func (m *RateLimiter) reportLimiterFull(ctx context.Context, t *requestTier) {
 	})
 }
 
-// refuse writes everything a rejection consists of: the Retry-After RFC 6585 Section 4
-// names, the two records the trip leaves, and the body the route's caller parses.
+// refuse reports a per-key budget trip (from tripped for every-request tiers, or from a
+// failures-only tier's own gate) and delegates writing the 429 response and Retry-After
+// header to reject.
 //
-// Both paths reach it, and the header is written here for both: a tier that counts every
-// request arrives from tripped and a failures-only tier from its own gate, and neither the
-// limiter nor the gate touches the response at all. One function rather than two is what
-// keeps a rejection from either path from arriving with everything around it apparently
-// wired up and the header missing (#219).
 // class comes from the caller rather than from the tier because one bucket can serve two
 // routes: pwdAccount is shared by the browser password form and the ROPC grant, and each has
 // to answer in the shape its own caller parses.
 func (m *RateLimiter) refuse(w http.ResponseWriter, r *http.Request, t *tier, key string,
 	class rejectClass, details map[string]interface{}) {
 
-	w.Header().Set("Retry-After", strconv.Itoa(int(t.window.Seconds())))
 	m.reportTrip(r.Context(), t, key, details)
-	m.reject(w, r, class)
+	m.reject(w, r, t.window, class)
 }
 
 // reportTrip writes the two records a rejection leaves: a warning line every time, and an
@@ -822,8 +816,13 @@ func (m *RateLimiter) fault(w http.ResponseWriter, r *http.Request, class reject
 	}
 }
 
-// reject writes the 429 in the shape the route's caller parses.
-func (m *RateLimiter) reject(w http.ResponseWriter, r *http.Request, class rejectClass) {
+// reject writes every 429 refusal response: the Retry-After header RFC 6585 Section 4
+// names, Cache-Control: no-store, and the status and body in the shape the route's caller
+// parses. Every refusal path — every-request budget trips, capped-tier capacity refusals,
+// and failures-only trips — writes its response here, so no path can omit Retry-After
+// (#219, #950).
+func (m *RateLimiter) reject(w http.ResponseWriter, r *http.Request, window time.Duration, class rejectClass) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
 	// RFC 6585 Section 4's "Responses with the 429 status code MUST NOT be stored by a
 	// cache" binds caches rather than this origin. Saying it in the response is free and
 	// makes the intent explicit to an intermediary that ignores the status code.

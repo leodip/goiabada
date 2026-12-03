@@ -120,8 +120,9 @@ const (
 	EventRefreshTokenReplayDetected = "refresh_token_replay_detected"
 	// EventOTPCodeReplayDetected records a TOTP code that validated against the user's
 	// secret but whose time step could not be claimed, which per RFC 6238 Section 5.2
-	// means the code had already been used. Emitted alongside EventAuthFailedOTP rather
-	// than instead of it: a replayed code is a far stronger signal than a mistyped one,
+	// means the code had already been used. At sign-in it is emitted alongside
+	// EventAuthFailedOTP rather than instead of it (at enrollment and account deletion it is
+	// emitted on its own): a replayed code is a far stronger signal than a mistyped one,
 	// usually a real-time phishing proxy, and it deserves to be alertable on its own
 	// (#111 decision 5).
 	//
@@ -138,16 +139,19 @@ const (
 	EventOTPCodeReplayDetected = "otp_code_replay_detected"
 	// EventOTPAuthenticatorDisabled records the refused code that brought a user's
 	// consecutive failed attempts against their authenticator to
-	// record.OTPConsecutiveFailureLimit, disabling it until a new one is set up (NIST SP
-	// 800-63B section 3.2.2, #489). Emitted once per disable, beside that attempt's
-	// EventAuthFailedOTP: the count's statement reports the one call that reached the
-	// limit, and the codes refused after it move nothing and raise nothing more.
+	// record.OTPConsecutiveFailureLimit (at sign-in or account deletion), disabling it until
+	// a new one is set up (NIST SP 800-63B section 3.2.2, #489). Emitted once per disable:
+	// the count's statement reports the one call that reached the limit, and the codes
+	// refused after it move nothing and raise nothing more. At sign-in (and for a next-step
+	// code at account deletion) it accompanies EventAuthFailedOTP; an ordinary wrong code or
+	// replay at account deletion writes no EventAuthFailedOTP.
 	//
 	// It is the evidence that someone holds the user's password or one of their sessions,
-	// since the code form sits behind the password or a step-up from a session, and the reason the user's correct codes are refused from then on, which
-	// the submitter is never told (#489 decision 2).
+	// since the code form sits behind the password or a step-up from a session, and the
+	// reason the user's correct codes are refused from then on, which the submitter is never
+	// told (#489 decision 2).
 	//
-	// Payload: user_id.
+	// Payload: user_id, plus logged_in_user when the account API raised it.
 	EventOTPAuthenticatorDisabled = "otp_authenticator_disabled"
 	// EventRateLimitExceeded records that a rate limiter refused a request. It exists
 	// because a rejected request never reaches the handler, so a sustained guessing run

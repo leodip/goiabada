@@ -13,13 +13,13 @@ const (
 	// pastSteps and futureSteps are the accepted window around the current step: the
 	// previous step and the current one, and no step after it (#142). RFC 6238 section 5.2
 	// recommends "at most one time step is allowed as the network delay", which is the
-	// previous step; only an authenticator whose clock runs ahead of the server's produces
-	// the next step's code, and accepting it doubled how long a stolen code stays usable.
-	// MatchStep tells that code apart instead, as ClockAhead, so setup flows can tell the user
-	// to check the device's time while stored-authenticator flows refuse, charge and count it as a
-	// wrong code and still audit reason clock_ahead (#142, #950). The window pquerna/otp's
-	// totp.Validate applied before the primitive became this package's (#646) was one step
-	// either side.
+	// previous step; the next step's code is what a fast device clock produces (and what one
+	// guess in a million lands on), and accepting it doubled how long a stolen code stays
+	// usable. MatchStep tells a code that matches only that next step apart instead, as
+	// ClockAhead, so setup flows can tell the user to check the device's time while
+	// stored-authenticator flows refuse, charge and count it as a wrong code and still audit
+	// reason clock_ahead (#142, #950). The window pquerna/otp's totp.Validate applied before
+	// the primitive became this package's (#646) was one step either side.
 	pastSteps   = 1
 	futureSteps = 0
 
