@@ -553,6 +553,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		// password check (#683, #947 decision 7).
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
 			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+		// Cancelling a pending email change asks for no password, mails nothing and works even
+		// while email is off (#947 decisions 5 and 16).
+		r.Delete("/email/pending", apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
 		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",

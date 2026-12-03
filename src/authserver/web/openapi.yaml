@@ -323,8 +323,9 @@ paths:
       summary: Update user email
       description: |
         Update user email address and verification status. Clears any pending
-        verification code, and any outstanding password reset code, so a reset
-        link mailed to the previous address stops working.
+        email change and any pending verification code. When the address changes,
+        also clears any outstanding password reset code, so a reset link mailed
+        to the previous address stops working.
       operationId: updateUserEmail
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -367,8 +368,9 @@ paths:
       tags: [Users]
       summary: Generate email verification code
       description: |
-        Generate a new email verification code for a user and return it in the response.
-        Every call generates a new code, and sets the user's emailVerified flag to false.
+        Generate a new email verification code for the user's current email address and return it
+        in the response. Every call generates a new code, sets the user's `emailVerified` flag to
+        false, and discards any pending email change.
 
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
@@ -5257,6 +5259,46 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/email/pending:
+    delete:
+      tags: [Account]
+      summary: Cancel pending email change
+      description: |
+        Cancel an active pending email change for the authenticated user, clearing `pendingEmail`
+        and its verification code while leaving the account's current `email` and `emailVerified`
+        unchanged. Requires no password and works whether or not SMTP is enabled.
+
+        When no pending email change is active (including one that has lapsed after 24 hours),
+        answers 200 with the user as stored and changes nothing, leaving any verification code
+        waiting for the current address in place.
+      operationId: deleteAccountPendingEmail
+      responses:
+        '200':
+          description: Pending email change cancelled, or none was pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another request changed the account's email or pending change after
+            this one read it: error_code is CONCURRENT_UPDATE, nothing was
+            cancelled. Read the account again and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 

@@ -37,6 +37,9 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), datamocks.NewDatabase(t), nil,
 				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, testAdminConsoleBaseURL)
 		},
+		"HandleAccountEmailPendingDelete": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountEmailPendingDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t))
+		},
 		"HandleAccountEmailVerificationSendPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailVerificationSendPost(nil, datamocks.NewDatabase(t), nil,
 				handlersmocks.NewAuditLogger(t), testDataCipher, "https://console.example")
@@ -81,8 +84,8 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountSessionDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
 		},
 	}
-	// The account API is these eighteen handlers, one per route in routes.go's /api/v1/account group.
-	require.Len(t, handlers, 18)
+	// The account API is these nineteen handlers, one per route in routes.go's /api/v1/account group.
+	require.Len(t, handlers, 19)
 
 	callers := map[string]func(r *http.Request) *http.Request{
 		"no validated token": func(r *http.Request) *http.Request { return r },

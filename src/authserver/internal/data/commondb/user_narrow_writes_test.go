@@ -195,7 +195,7 @@ func narrowWrites() []narrowWrite {
 					"forgot_password_code_encrypted = CASE WHEN email = 'to@example.com' THEN forgot_password_code_encrypted ELSE NULL END, " +
 					"forgot_password_code_issued_at = CASE WHEN email = 'to@example.com' THEN forgot_password_code_issued_at ELSE NULL END, " +
 					"forgot_password_code_hash = CASE WHEN email = 'to@example.com' THEN forgot_password_code_hash ELSE '' END, " +
-					"email = 'to@example.com', email_verified = true, email_verification_code_encrypted = NULL, " +
+					"email = 'to@example.com', email_verified = true, pending_email = NULL, email_verification_code_encrypted = NULL, " +
 					"email_verification_code_issued_at = NULL, updated_at = <now> WHERE id = 7",
 			},
 		},
@@ -307,7 +307,7 @@ func narrowWrites() []narrowWrite {
 			},
 			answer: true,
 			statements: []string{
-				"UPDATE users SET email_verified = false, email_verification_code_encrypted = bytes(cipher), " +
+				"UPDATE users SET email_verified = false, pending_email = NULL, email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
 					"WHERE id = 7 AND email = 'at@example.com'",
 			},
@@ -351,6 +351,45 @@ func narrowWrites() []narrowWrite {
 			},
 		},
 		{
+			name: "TryCancelPendingEmailChange with code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
+					"pending@example.com", []byte("cipher"), staleBefore)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"AND email_verification_code_encrypted = bytes(cipher) " +
+					"AND email_verification_code_issued_at >= 2003-03-03T00:00:00Z",
+			},
+		},
+		{
+			name: "TryCancelPendingEmailChange without code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryCancelPendingEmailChange(ctx, nil, narrowUserID, "at@example.com",
+					"pending@example.com", nil, staleBefore)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"AND email_verification_code_encrypted IS NULL " +
+					"AND email_verification_code_issued_at >= 2003-03-03T00:00:00Z",
+			},
+		},
+		{
+			name: "ClearLapsedPendingEmailChanges",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return nil, d.ClearLapsedPendingEmailChanges(ctx, nil, staleBefore)
+			},
+			statements: []string{
+				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL " +
+					"WHERE pending_email IS NOT NULL AND (email_verification_code_issued_at < 2003-03-03T00:00:00Z " +
+					"OR email_verification_code_issued_at IS NULL)",
+			},
+		},
+		{
 			name: "TryConsumeForgotPasswordCode",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				return d.TryConsumeForgotPasswordCode(ctx, nil, narrowUserID, "code-hash", "new-hash")
@@ -359,7 +398,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET password_hash = 'new-hash', forgot_password_code_encrypted = NULL, " +
 					"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', email_verified = true, " +
-					"email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
+					"pending_email = NULL, email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
 					"updated_at = <now> WHERE id = 7 AND forgot_password_code_hash = 'code-hash' AND enabled = true",
 			},
 		},

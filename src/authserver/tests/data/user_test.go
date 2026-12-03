@@ -1773,6 +1773,81 @@ func TestTryConsumeForgotPasswordCode(t *testing.T) {
 	}
 }
 
+// TestTryConsumeForgotPasswordCode_ClearsPendingEmailChange pins #947 decision 14: a completed
+// password reset removes any pending email change in the same write that sets the password, while
+// SetUserPasswordHash (account password change or admin password set) leaves a pending change alone.
+func TestTryConsumeForgotPasswordCode_ClearsPendingEmailChange(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("completed password reset removes pending_email and its code", func(t *testing.T) {
+		user, hash := createUserWithResetCode(t)
+		defer func() { _ = database.DeleteUser(ctx, nil, user.ID) }()
+		user.EmailVerified = true
+		if err := database.UpdateUser(ctx, nil, user); err != nil {
+			t.Fatalf("seed verified: %v", err)
+		}
+		stored, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+			user.PendingEmail, user.EmailVerificationCodeEncrypted, "pending_reset_"+fake.Email(), []byte("pending-code"),
+			time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+
+		claimed, err := database.TryConsumeForgotPasswordCode(ctx, nil, user.ID, hash, "reset-password-hash")
+		if err != nil || !claimed {
+			t.Fatalf("TryConsumeForgotPasswordCode: claimed=%v err=%v, want true", claimed, err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, user.ID)
+		if err != nil {
+			t.Fatalf("reload after reset: %v", err)
+		}
+		if after.Email != user.Email {
+			t.Errorf("Email = %q, want %q", after.Email, user.Email)
+		}
+		if !after.EmailVerified {
+			t.Error("EmailVerified = false, want true")
+		}
+		if after.PendingEmail.Valid {
+			t.Errorf("PendingEmail = %v, want NULL after completed password reset", after.PendingEmail)
+		}
+		if len(after.EmailVerificationCodeEncrypted) != 0 || after.EmailVerificationCodeIssuedAt.Valid {
+			t.Error("verification code and issued-at must be cleared by completed password reset")
+		}
+	})
+
+	t.Run("SetUserPasswordHash leaves a pending email change alone", func(t *testing.T) {
+		user := createTestUser(t)
+		defer func() { _ = database.DeleteUser(ctx, nil, user.ID) }()
+		pending := "keep_pending_" + fake.Email()
+		code := []byte("keep-pending-code")
+		issued := time.Now().UTC().Truncate(time.Microsecond)
+		stored, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, user.EmailVerified,
+			user.PendingEmail, user.EmailVerificationCodeEncrypted, pending, code, issued)
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+
+		if err = database.SetUserPasswordHash(ctx, nil, user.ID, "changed-password-hash"); err != nil {
+			t.Fatalf("SetUserPasswordHash failed: %v", err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, user.ID)
+		if err != nil {
+			t.Fatalf("reload after password hash change: %v", err)
+		}
+		if !after.PendingEmail.Valid || after.PendingEmail.String != pending {
+			t.Errorf("PendingEmail = %v, want %q (SetUserPasswordHash must leave pending change alone)", after.PendingEmail, pending)
+		}
+		if string(after.EmailVerificationCodeEncrypted) != string(code) {
+			t.Error("EmailVerificationCodeEncrypted was altered by SetUserPasswordHash")
+		}
+		if !after.EmailVerificationCodeIssuedAt.Valid || !after.EmailVerificationCodeIssuedAt.Time.Equal(issued) {
+			t.Errorf("EmailVerificationCodeIssuedAt = %v, want %v", after.EmailVerificationCodeIssuedAt, issued)
+		}
+	})
+}
+
 // TestTryConsumeForgotPasswordCode_EnlistsInTransactionAndFailsClosed is case 20, and it
 // is the property the sequential table above cannot reach.
 //

@@ -1050,3 +1050,367 @@ func TestTryDropPendingEmailChange(t *testing.T) {
 		}
 	})
 }
+
+// TestTryCancelPendingEmailChange pins cancelling a pending self-service email change: clears
+// pending_email and the code only while email, pending_email, code ciphertext and the 24-hour
+// liveness window still match, keeping issued-at and any reset link untouched, and never touching
+// a code waiting for the current address (#947 decisions 3, 4, 5 and 9).
+func TestTryCancelPendingEmailChange(t *testing.T) {
+	ctx := context.Background()
+
+	seedPendingAt := func(t *testing.T, verified bool, issuedAt sql.NullTime, clearCode bool) (*record.User, string, []byte) {
+		t.Helper()
+		u := seedEmailState(t, verified, nil, sql.NullTime{})
+		pending := "cancel_" + fake.Email()
+		code := []byte("cancel-cipher-" + fake.LetterN(12))
+		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, verified,
+			sql.NullString{}, nil, pending, code, time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+		reloaded, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		reloaded.EmailVerificationCodeIssuedAt = issuedAt
+		if clearCode {
+			reloaded.EmailVerificationCodeEncrypted = nil
+			code = nil
+		}
+		if err = database.UpdateUser(ctx, nil, reloaded); err != nil {
+			t.Fatalf("UpdateUser issuedAt: %v", err)
+		}
+		final, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload after UpdateUser: %v", err)
+		}
+		return final, pending, code
+	}
+
+	t.Run("cancels live pending change while keeping current address, issued-at and reset link", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		u, pending, code := seedPendingAt(t, true, sql.NullTime{Time: now.Add(-time.Hour), Valid: true}, false)
+		if !u.Enabled {
+			if _, err := database.TrySetUserEnabled(ctx, nil, u.ID, false, true); err != nil {
+				t.Fatalf("enable: %v", err)
+			}
+		}
+		resetHash := "cancel-reset-hash-" + fake.LetterN(16)
+		resetStored, err := database.TryStoreForgotPasswordCode(ctx, nil, u.ID, u.Email,
+			[]byte("reset-cipher"), resetHash, now)
+		if err != nil || !resetStored {
+			t.Fatalf("TryStoreForgotPasswordCode: stored=%v err=%v", resetStored, err)
+		}
+		before, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload before cancel: %v", err)
+		}
+
+		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, before.ID, before.Email,
+			pending, code, record.PendingEmailChangeLapsedBefore(now))
+		if err != nil || !cancelled {
+			t.Fatalf("TryCancelPendingEmailChange: cancelled=%v err=%v, want true and no error", cancelled, err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, before.ID)
+		if err != nil {
+			t.Fatalf("reload after cancel: %v", err)
+		}
+		expected := *before
+		expected.PendingEmail = sql.NullString{}
+		expected.EmailVerificationCodeEncrypted = nil
+		compareUsers(t, &expected, after)
+		if after.ForgotPasswordCodeHash != resetHash {
+			t.Errorf("ForgotPasswordCodeHash = %q, want %q", after.ForgotPasswordCodeHash, resetHash)
+		}
+	})
+
+	t.Run("liveness boundary at 24 hours matches ActivePendingEmail", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		lapsedBefore := record.PendingEmailChangeLapsedBefore(now)
+		for _, tc := range []struct {
+			name     string
+			issuedAt sql.NullTime
+			want     bool
+		}{
+			{"issued exactly 24h ago is still live", sql.NullTime{Time: lapsedBefore, Valid: true}, true},
+			{"issued 24h and 1s ago has lapsed", sql.NullTime{Time: lapsedBefore.Add(-time.Second), Valid: true}, false},
+			{"undated pending change has lapsed", sql.NullTime{}, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				u, pending, code := seedPendingAt(t, true, tc.issuedAt, false)
+				cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
+				if err != nil {
+					t.Fatalf("TryCancelPendingEmailChange failed: %v", err)
+				}
+				if cancelled != tc.want {
+					t.Fatalf("cancelled = %v, want %v", cancelled, tc.want)
+				}
+				after, err := database.GetUserByID(ctx, nil, u.ID)
+				if err != nil {
+					t.Fatalf("reload: %v", err)
+				}
+				expected := *u
+				if tc.want {
+					expected.PendingEmail = sql.NullString{}
+					expected.EmailVerificationCodeEncrypted = nil
+				}
+				compareUsers(t, &expected, after)
+			})
+		}
+	})
+
+	t.Run("cancels live pending change whose code column is NULL", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		u, pending, _ := seedPendingAt(t, true, sql.NullTime{Time: now.Add(-time.Hour), Valid: true}, true)
+
+		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email,
+			pending, nil, record.PendingEmailChangeLapsedBefore(now))
+		if err != nil || !cancelled {
+			t.Fatalf("TryCancelPendingEmailChange without code: cancelled=%v err=%v, want true", cancelled, err)
+		}
+		after, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		expected := *u
+		expected.PendingEmail = sql.NullString{}
+		compareUsers(t, &expected, after)
+	})
+
+	t.Run("refuses when row changed underneath or has no pending change", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		lapsedBefore := record.PendingEmailChangeLapsedBefore(now)
+
+		// Current address has an unverified code and no pending change: must not touch the code.
+		currentOnly := seedEmailState(t, false, []byte("current-code"), sql.NullTime{Time: now, Valid: true})
+		cancelled, err := database.TryCancelPendingEmailChange(ctx, nil, currentOnly.ID, currentOnly.Email,
+			"other@example.com", currentOnly.EmailVerificationCodeEncrypted, lapsedBefore)
+		if err != nil {
+			t.Fatalf("TryCancelPendingEmailChange on non-pending row failed: %v", err)
+		}
+		if cancelled {
+			t.Error("cancelled a row that has no pending change")
+		}
+		afterCurrentOnly, err := database.GetUserByID(ctx, nil, currentOnly.ID)
+		if err != nil {
+			t.Fatalf("reload currentOnly: %v", err)
+		}
+		compareUsers(t, currentOnly, afterCurrentOnly)
+
+		// Active pending change with mismatched email, pending_email, or code ciphertext.
+		u, pending, code := seedPendingAt(t, true, sql.NullTime{Time: now, Valid: true}, false)
+		for _, tc := range []struct {
+			name        string
+			email       string
+			pendingAddr string
+			cipher      []byte
+		}{
+			{"email moved", "other_" + fake.Email(), pending, code},
+			{"pending address replaced", u.Email, "other_" + fake.Email(), code},
+			{"code replaced", u.Email, pending, []byte("different-cipher")},
+			{"expected nil code when row has one", u.Email, pending, nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, callErr := database.TryCancelPendingEmailChange(ctx, nil, u.ID, tc.email, tc.pendingAddr, tc.cipher, lapsedBefore)
+				if callErr != nil {
+					t.Fatalf("TryCancelPendingEmailChange failed: %v", callErr)
+				}
+				if got {
+					t.Errorf("TryCancelPendingEmailChange returned true when %s", tc.name)
+				}
+				after, reloadErr := database.GetUserByID(ctx, nil, u.ID)
+				if reloadErr != nil {
+					t.Fatalf("reload: %v", reloadErr)
+				}
+				compareUsers(t, u, after)
+			})
+		}
+	})
+
+	t.Run("refuses invalid inputs", func(t *testing.T) {
+		now := time.Now().UTC()
+		if _, err := database.TryCancelPendingEmailChange(ctx, nil, 0, "a@example.com", "b@example.com", []byte("x"), now); err == nil {
+			t.Error("expected error for user id 0")
+		}
+		if _, err := database.TryCancelPendingEmailChange(ctx, nil, 1, "a@example.com", "", []byte("x"), now); err == nil {
+			t.Error("expected error for empty pending email")
+		}
+	})
+}
+
+func TestTryCancelPendingEmailChange_ConcurrentCallersProduceOneWinner(t *testing.T) {
+	skipOnSQLite(t)
+	ctx := context.Background()
+
+	for round := 0; round < raceRounds; round++ {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		u := seedEmailState(t, true, nil, sql.NullTime{})
+		pending := fmt.Sprintf("race_cancel_%d_%s", round, fake.Email())
+		code := []byte(fmt.Sprintf("cancel-cipher-%d", round))
+		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			sql.NullString{}, nil, pending, code, now)
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+
+		lapsedBefore := record.PendingEmailChangeLapsedBefore(now)
+		won := raceOnce(t, raceCallers, func(int) (bool, error) {
+			return database.TryCancelPendingEmailChange(ctx, nil, u.ID, u.Email, pending, code, lapsedBefore)
+		})
+		if won != 1 {
+			t.Fatalf("round %d: %d of %d concurrent cancels succeeded, want exactly 1",
+				round, won, raceCallers)
+		}
+	}
+}
+
+// TestClearLapsedPendingEmailChanges pins the cleanup worker's sweep of lapsed pending email
+// changes (#947 decisions 3 and 4): clears pending_email and email_verification_code_encrypted on
+// every row whose latest code is older than 24 hours or undated, keeps a change issued at the
+// exact 24-hour boundary, agrees with record.User.ActivePendingEmail on every case, leaves users
+// with no pending change (including an unverified current address with an old or undated code)
+// untouched, and leaves updated_at untouched.
+func TestClearLapsedPendingEmailChanges(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	lapsedBefore := record.PendingEmailChangeLapsedBefore(now)
+
+	seedPending := func(t *testing.T, issuedAt sql.NullTime) *record.User {
+		t.Helper()
+		u := seedEmailState(t, true, nil, sql.NullTime{})
+		stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+			sql.NullString{}, nil, "sweep_"+fake.Email(), []byte("pending-cipher-"+fake.LetterN(8)), now)
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+		reloaded, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		reloaded.EmailVerificationCodeIssuedAt = issuedAt
+		if err = database.UpdateUser(ctx, nil, reloaded); err != nil {
+			t.Fatalf("UpdateUser issuedAt: %v", err)
+		}
+		final, err := database.GetUserByID(ctx, nil, u.ID)
+		if err != nil {
+			t.Fatalf("reload after UpdateUser: %v", err)
+		}
+		return final
+	}
+
+	longLapsed := seedPending(t, sql.NullTime{Time: now.Add(-48 * time.Hour), Valid: true})
+	justLapsed := seedPending(t, sql.NullTime{Time: lapsedBefore.Add(-time.Second), Valid: true})
+	undated := seedPending(t, sql.NullTime{})
+	atBoundary := seedPending(t, sql.NullTime{Time: lapsedBefore, Valid: true})
+	stillLive := seedPending(t, sql.NullTime{Time: now.Add(-23 * time.Hour), Valid: true})
+	fresh := seedPending(t, sql.NullTime{Time: now, Valid: true})
+
+	// Unverified current address with an old verification code and no pending change: must stay untouched.
+	currentOldCode := seedEmailState(t, false, []byte("current-old-code"), sql.NullTime{Time: now.Add(-48 * time.Hour), Valid: true})
+	currentUndatedCode := seedEmailState(t, false, []byte("current-undated-code"), sql.NullTime{})
+
+	time.Sleep(timestampTick)
+
+	if err := database.ClearLapsedPendingEmailChanges(ctx, nil, lapsedBefore); err != nil {
+		t.Fatalf("ClearLapsedPendingEmailChanges failed: %v", err)
+	}
+
+	pendingCases := []struct {
+		name    string
+		before  *record.User
+		cleared bool
+		because string
+	}{
+		{"issued 48 hours ago", longLapsed, true, "long past the 24-hour window"},
+		{"issued 24 hours and 1 second ago", justLapsed, true, "strictly older than 24 hours"},
+		{"with no issued-at date", undated, true, "undated pending changes are treated as lapsed"},
+		{"issued exactly 24 hours ago", atBoundary, false, "exactly 24 hours old is still live"},
+		{"issued 23 hours ago", stillLive, false, "within the 24-hour window"},
+		{"issued now", fresh, false, "freshly requested"},
+	}
+
+	for _, tc := range pendingCases {
+		after, err := database.GetUserByID(ctx, nil, tc.before.ID)
+		if err != nil {
+			t.Fatalf("reload %s: %v", tc.name, err)
+		}
+		// Agreement with record.User.ActivePendingEmail on every boundary case.
+		readerSaysLapsed := tc.before.ActivePendingEmail(now) == ""
+		if readerSaysLapsed != tc.cleared {
+			t.Errorf("%s: ActivePendingEmail lapsed=%v, sweep expected cleared=%v", tc.name, readerSaysLapsed, tc.cleared)
+		}
+
+		expected := *tc.before
+		if tc.cleared {
+			expected.PendingEmail = sql.NullString{}
+			expected.EmailVerificationCodeEncrypted = nil
+		}
+		compareUsers(t, &expected, after)
+		if !after.UpdatedAt.Time.Equal(tc.before.UpdatedAt.Time) {
+			t.Errorf("%s: updated_at moved from %v to %v on background housekeeping sweep",
+				tc.name, tc.before.UpdatedAt, after.UpdatedAt)
+		}
+	}
+
+	for _, untouched := range []*record.User{currentOldCode, currentUndatedCode} {
+		after, err := database.GetUserByID(ctx, nil, untouched.ID)
+		if err != nil {
+			t.Fatalf("reload untouched user %d: %v", untouched.ID, err)
+		}
+		compareUsers(t, untouched, after)
+	}
+
+	// Sweeping again with nothing lapsed is a no-op and keeps live rows.
+	if err := database.ClearLapsedPendingEmailChanges(ctx, nil, lapsedBefore); err != nil {
+		t.Fatalf("second ClearLapsedPendingEmailChanges failed: %v", err)
+	}
+	afterSecond, err := database.GetUserByID(ctx, nil, atBoundary.ID)
+	if err != nil {
+		t.Fatalf("reload atBoundary: %v", err)
+	}
+	compareUsers(t, atBoundary, afterSecond)
+}
+
+func TestClearLapsedPendingEmailChanges_Transaction(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	u := seedEmailState(t, true, nil, sql.NullTime{})
+	stored, err := database.TryStorePendingEmailChange(ctx, nil, u.ID, u.Email, true,
+		sql.NullString{}, nil, "tx_sweep_"+fake.Email(), []byte("tx-cipher"), now)
+	if err != nil || !stored {
+		t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+	}
+	reloaded, err := database.GetUserByID(ctx, nil, u.ID)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	reloaded.EmailVerificationCodeIssuedAt = sql.NullTime{Time: now.Add(-25 * time.Hour), Valid: true}
+	if err = database.UpdateUser(ctx, nil, reloaded); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+
+	tx := beginTx(t)
+	if err = database.ClearLapsedPendingEmailChanges(ctx, tx, record.PendingEmailChangeLapsedBefore(now)); err != nil {
+		t.Fatalf("ClearLapsedPendingEmailChanges in tx failed: %v", err)
+	}
+	inTx, err := database.GetUserByID(ctx, tx, u.ID)
+	if err != nil {
+		t.Fatalf("reload in tx: %v", err)
+	}
+	if inTx.PendingEmail.Valid || len(inTx.EmailVerificationCodeEncrypted) != 0 {
+		t.Fatalf("sweep must be visible through its transaction: pending=%v codeLen=%d",
+			inTx.PendingEmail, len(inTx.EmailVerificationCodeEncrypted))
+	}
+	if rollbackErr := database.RollbackTransaction(ctx, tx); rollbackErr != nil {
+		t.Fatalf("RollbackTransaction failed: %v", rollbackErr)
+	}
+
+	afterRollback, err := database.GetUserByID(ctx, nil, u.ID)
+	if err != nil {
+		t.Fatalf("reload after rollback: %v", err)
+	}
+	if !afterRollback.PendingEmail.Valid || len(afterRollback.EmailVerificationCodeEncrypted) == 0 {
+		t.Error("a rolled-back sweep must leave pending_email and its code in place")
+	}
+}

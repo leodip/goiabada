@@ -120,6 +120,7 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 					Subject:                        emailTestSubject,
 					Email:                          "old@example.com",
 					EmailVerified:                  !verified,
+					PendingEmail:                   sql.NullString{String: "pending@example.com", Valid: true},
 					EmailVerificationCodeEncrypted: []byte("a-pending-code"),
 					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 					Enabled:                        true,
@@ -146,11 +147,15 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 			assert.Equal(t, emailTestUserID, (*saved).ID)
 			assert.Equal(t, emailTestAddress, (*saved).Email)
 			assert.Equal(t, verified, (*saved).EmailVerified)
+			assert.False(t, (*saved).PendingEmail.Valid, "an administrator's email save clears any pending email change")
+			assert.Empty(t, (*saved).EmailVerificationCodeEncrypted)
+			assert.False(t, (*saved).EmailVerificationCodeIssuedAt.Valid)
 
 			var resp api.UpdateUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 			assert.Equal(t, emailTestAddress, resp.User.Email)
 			assert.Equal(t, verified, resp.User.EmailVerified)
+			assert.Empty(t, resp.User.PendingEmail)
 		})
 	}
 }

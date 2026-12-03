@@ -120,6 +120,14 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				return HandleAccountEmailVerificationPost(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}))
 			})
 	}
+	cancelPending := func(expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
+		return serveAccount(http.MethodDelete, "/api/v1/account/email/pending", nil, smtpOn, expect,
+			func(t *testing.T, database *datamocks.Database) http.Handler {
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+				return HandleAccountEmailPendingDelete(database, auditLogger)
+			})
+	}
 	pendingCode := func(t *testing.T) *record.User {
 		user := pendingCodeUser(t)
 		user.Subject = accountRefusalSubject
@@ -274,6 +282,44 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:       "EMAIL_ALREADY_EXISTS",
 			english:    "This email address is already registered",
 			portuguese: "Este endereço de e-mail já está cadastrado",
+		},
+		{
+			name: "a pending email cancel losing to a newer pending change",
+			serve: cancelPending(func(database *datamocks.Database) {
+				sealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "first@example.com"))
+				require.NoError(t, err)
+				otherSealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode("WXYZ5678", "second@example.com"))
+				require.NoError(t, err)
+				now := time.Now().UTC()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).
+					Return(&record.User{
+						ID:                             7,
+						Subject:                        accountRefusalSubject,
+						Enabled:                        true,
+						Email:                          "old@example.com",
+						EmailVerified:                  true,
+						PendingEmail:                   sql.NullString{String: "first@example.com", Valid: true},
+						EmailVerificationCodeEncrypted: sealed,
+						EmailVerificationCodeIssuedAt:  sql.NullTime{Time: now, Valid: true},
+					}, nil).Once()
+				database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"old@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, nil).Once()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).
+					Return(&record.User{
+						ID:                             7,
+						Subject:                        accountRefusalSubject,
+						Enabled:                        true,
+						Email:                          "old@example.com",
+						EmailVerified:                  true,
+						PendingEmail:                   sql.NullString{String: "second@example.com", Valid: true},
+						EmailVerificationCodeEncrypted: otherSealed,
+						EmailVerificationCodeIssuedAt:  sql.NullTime{Time: now, Valid: true},
+					}, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "CONCURRENT_UPDATE",
+			english:    "The account was changed by another request after it was loaded. Nothing was saved: reload it and make the change again.",
+			portuguese: "A conta foi alterada por outra requisição depois de ser carregada. Nada foi salvo: recarregue-a e faça a alteração novamente.",
 		},
 	})
 }

@@ -578,6 +578,69 @@ func (_c *Database_ClaimParkedRequest_Call) RunAndReturn(run func(ctx context.Co
 	return _c
 }
 
+// ClearLapsedPendingEmailChanges provides a mock function for the type Database
+func (_mock *Database) ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error {
+	ret := _mock.Called(ctx, tx, lapsedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClearLapsedPendingEmailChanges")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) error); ok {
+		r0 = returnFunc(ctx, tx, lapsedBefore)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_ClearLapsedPendingEmailChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClearLapsedPendingEmailChanges'
+type Database_ClearLapsedPendingEmailChanges_Call struct {
+	*mock.Call
+}
+
+// ClearLapsedPendingEmailChanges is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - lapsedBefore time.Time
+func (_e *Database_Expecter) ClearLapsedPendingEmailChanges(ctx any, tx any, lapsedBefore any) *Database_ClearLapsedPendingEmailChanges_Call {
+	return &Database_ClearLapsedPendingEmailChanges_Call{Call: _e.mock.On("ClearLapsedPendingEmailChanges", ctx, tx, lapsedBefore)}
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) Run(run func(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time)) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) Return(err error) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClearPendingOTPEnrollment provides a mock function for the type Database
 func (_mock *Database) ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, userID int64) error {
 	ret := _mock.Called(ctx, tx, userID)
@@ -19376,6 +19439,102 @@ func (_c *Database_TouchBrowserSession_Call) Return(b bool, err error) *Database
 }
 
 func (_c *Database_TouchBrowserSession_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, owner string, sessionIDHash string, now time.Time, expiresAt time.Time) (bool, error)) *Database_TouchBrowserSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TryCancelPendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryCancelPendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_TryCancelPendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryCancelPendingEmailChange'
+type Database_TryCancelPendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryCancelPendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - email string
+//   - pendingEmail string
+//   - codeEncrypted []byte
+//   - lapsedBefore time.Time
+func (_e *Database_Expecter) TryCancelPendingEmailChange(ctx any, tx any, userID any, email any, pendingEmail any, codeEncrypted any, lapsedBefore any) *Database_TryCancelPendingEmailChange_Call {
+	return &Database_TryCancelPendingEmailChange_Call{Call: _e.mock.On("TryCancelPendingEmailChange", ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)}
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time)) *Database_TryCancelPendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 []byte
+		if args[5] != nil {
+			arg5 = args[5].([]byte)
+		}
+		var arg6 time.Time
+		if args[6] != nil {
+			arg6 = args[6].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) Return(b bool, err error) *Database_TryCancelPendingEmailChange_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error)) *Database_TryCancelPendingEmailChange_Call {
 	_c.Call.Return(run)
 	return _c
 }

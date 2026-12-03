@@ -1248,7 +1248,7 @@ var setUserEmail = statement{
 		"forgot_password_code_issued_at = CASE WHEN email = ? " +
 		"THEN forgot_password_code_issued_at ELSE NULL END, " +
 		"forgot_password_code_hash = CASE WHEN email = ? THEN forgot_password_code_hash " +
-		"ELSE '' END, email = ?, email_verified = ?, " +
+		"ELSE '' END, email = ?, email_verified = ?, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
 		"updated_at = ? WHERE id = ?",
 	mysql: "UPDATE users SET forgot_password_code_encrypted = CASE WHEN email = ? " +
@@ -1256,7 +1256,7 @@ var setUserEmail = statement{
 		"forgot_password_code_issued_at = CASE WHEN email = ? " +
 		"THEN forgot_password_code_issued_at ELSE NULL END, " +
 		"forgot_password_code_hash = CASE WHEN email = ? THEN forgot_password_code_hash " +
-		"ELSE '' END, email = ?, email_verified = ?, " +
+		"ELSE '' END, email = ?, email_verified = ?, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
 		"updated_at = ? WHERE id = ?",
 	postgres: "UPDATE users SET forgot_password_code_encrypted = CASE WHEN email = $1 " +
@@ -1264,7 +1264,7 @@ var setUserEmail = statement{
 		"forgot_password_code_issued_at = CASE WHEN email = $2 " +
 		"THEN forgot_password_code_issued_at ELSE NULL END, " +
 		"forgot_password_code_hash = CASE WHEN email = $3 THEN forgot_password_code_hash " +
-		"ELSE '' END, email = $4, email_verified = $5, " +
+		"ELSE '' END, email = $4, email_verified = $5, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
 		"updated_at = $6 WHERE id = $7",
 	mssql: "UPDATE users SET forgot_password_code_encrypted = CASE WHEN email = @p1 " +
@@ -1272,14 +1272,15 @@ var setUserEmail = statement{
 		"forgot_password_code_issued_at = CASE WHEN email = @p2 " +
 		"THEN forgot_password_code_issued_at ELSE NULL END, " +
 		"forgot_password_code_hash = CASE WHEN email = @p3 THEN forgot_password_code_hash " +
-		"ELSE '' END, email = @p4, email_verified = @p5, " +
+		"ELSE '' END, email = @p4, email_verified = @p5, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, email_verification_code_issued_at = NULL, " +
 		"updated_at = @p6 WHERE id = @p7",
 }
 
 // SetUserEmail writes the administrator's email change: the address and the verified flag from
-// user, a cleared verification code and issued-at, a reset code cleared when the address changes,
-// and updated_at, and no other column. It sets user.UpdatedAt to what it stored, as SetUserProfile does.
+// user, a cleared pending email change, verification code and issued-at, a reset code cleared
+// when the address changes, and updated_at, and no other column. It sets user.UpdatedAt to what
+// it stored, as SetUserProfile does (#471, #947 decision 3).
 //
 // Narrow rather than going through UpdateUser, for SetUserProfile's reason (#471). Unconditional,
 // unlike TrySetUserEmail: the administrator sends the verified flag rather than having it cleared,
@@ -1636,22 +1637,24 @@ func (d *Database) TryStorePendingEmailVerificationCode(ctx context.Context, tx 
 	return rowsAffected == 1, nil
 }
 
-// tryIssueEmailVerificationCode is TryIssueEmailVerificationCode's store, conditional on the address.
+// tryIssueEmailVerificationCode is TryIssueEmailVerificationCode's store, conditional on the
+// address, discarding any pending email change in the same write (#471, #947 decision 3).
 var tryIssueEmailVerificationCode = statement{
-	sqlite: "UPDATE users SET email_verified = ?, email_verification_code_encrypted = ?, " +
+	sqlite: "UPDATE users SET email_verified = ?, pending_email = NULL, email_verification_code_encrypted = ?, " +
 		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ?",
-	mysql: "UPDATE users SET email_verified = ?, email_verification_code_encrypted = ?, " +
+	mysql: "UPDATE users SET email_verified = ?, pending_email = NULL, email_verification_code_encrypted = ?, " +
 		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ?",
-	postgres: "UPDATE users SET email_verified = $1, email_verification_code_encrypted = $2, " +
+	postgres: "UPDATE users SET email_verified = $1, pending_email = NULL, email_verification_code_encrypted = $2, " +
 		"email_verification_code_issued_at = $3, updated_at = $4 WHERE id = $5 AND email = $6",
-	mssql: "UPDATE users SET email_verified = @p1, email_verification_code_encrypted = @p2, " +
+	mssql: "UPDATE users SET email_verified = @p1, pending_email = NULL, email_verification_code_encrypted = @p2, " +
 		"email_verification_code_issued_at = @p3, updated_at = @p4 WHERE id = @p5 " +
 		"AND email = @p6",
 }
 
 // TryIssueEmailVerificationCode stores the code the administrator generates, encrypted, and when
-// it was issued, and unverifies the address, only while the account still holds email, the
-// address the request read. It reports whether it did.
+// it was issued, unverifies the address, and removes any pending email change, only while the
+// account still holds email, the address the request read. It reports whether it did (#471, #947
+// decision 3).
 //
 // Conditional because the generation reports the address, in its response and its audit record,
 // as the one the code was issued for: a code stored after a concurrent change had moved the
@@ -1854,26 +1857,131 @@ func (d *Database) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, us
 	return rowsAffected == 1, nil
 }
 
-// tryConsumeForgotPasswordCode is TryConsumeForgotPasswordCode's claim of the reset code.
+// tryCancelPendingEmailChange* are TryCancelPendingEmailChange's two compare-and-set shapes,
+// matching email_verification_code_encrypted explicitly for NULL vs non-NULL while holding the
+// 24-hour liveness boundary in the predicate (#947 decisions 3, 4, 5 and 9).
+var (
+	tryCancelPendingEmailChangeWithCode = statement{
+		sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"AND email_verification_code_encrypted = ? AND email_verification_code_issued_at >= ?",
+		mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"AND email_verification_code_encrypted = ? AND email_verification_code_issued_at >= ?",
+		postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = $1 WHERE id = $2 AND email = $3 AND pending_email = $4 " +
+			"AND email_verification_code_encrypted = $5 AND email_verification_code_issued_at >= $6",
+		mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = @p1 WHERE id = @p2 AND email = @p3 AND pending_email = @p4 " +
+			"AND email_verification_code_encrypted = @p5 AND email_verification_code_issued_at >= @p6",
+	}
+	tryCancelPendingEmailChangeNoCode = statement{
+		sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= ?",
+		mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= ?",
+		postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = $1 WHERE id = $2 AND email = $3 AND pending_email = $4 " +
+			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= $5",
+		mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
+			"updated_at = @p1 WHERE id = @p2 AND email = @p3 AND pending_email = @p4 " +
+			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= @p5",
+	}
+)
+
+// TryCancelPendingEmailChange clears pending_email and email_verification_code_encrypted only
+// while the row still holds email, pendingEmail, codeEncrypted (or NULL when empty), and a live
+// issued-at timestamp (email_verification_code_issued_at >= lapsedBefore), keeping issued-at for
+// the resend cooldown and leaving email, email_verified and any outstanding reset code untouched.
+// It reports whether it removed the pending change (#947 decisions 3, 4, 5 and 9).
+func (d *Database) TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string,
+	pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error) {
+
+	if userID == 0 {
+		return false, errs.New("can't cancel a pending email change for user with id 0")
+	}
+	if pendingEmail == "" {
+		return false, errs.New("can't cancel an empty pending email")
+	}
+
+	var stmt statement
+	var args []any
+	now := time.Now().UTC()
+	if len(codeEncrypted) > 0 {
+		stmt = tryCancelPendingEmailChangeWithCode
+		args = []any{now, userID, email, pendingEmail, codeEncrypted, lapsedBefore}
+	} else {
+		stmt = tryCancelPendingEmailChangeNoCode
+		args = []any{now, userID, email, pendingEmail, lapsedBefore}
+	}
+
+	result, err := d.ExecSQL(ctx, tx, stmt.text(d.Dialect), args...)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to cancel pending email change")
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, errs.Wrap(err, "unable to get rows affected when cancelling pending email change")
+	}
+
+	// pending_email moves from non-NULL to NULL on every matched row, so a matched row is always
+	// a changed row on all four engines.
+	return rowsAffected == 1, nil
+}
+
+// clearLapsedPendingEmailChanges sweeps every pending email change whose latest code is older
+// than lapsedBefore or undated, removing its code with it. updated_at is left alone because a
+// background sweep is not an edit of the account (#947 decisions 3, 4 and 9).
+var clearLapsedPendingEmailChanges = statement{
+	sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL " +
+		"WHERE pending_email IS NOT NULL AND (email_verification_code_issued_at < ? OR email_verification_code_issued_at IS NULL)",
+	mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL " +
+		"WHERE pending_email IS NOT NULL AND (email_verification_code_issued_at < ? OR email_verification_code_issued_at IS NULL)",
+	postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL " +
+		"WHERE pending_email IS NOT NULL AND (email_verification_code_issued_at < $1 OR email_verification_code_issued_at IS NULL)",
+	mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL " +
+		"WHERE pending_email IS NOT NULL AND (email_verification_code_issued_at < @p1 OR email_verification_code_issued_at IS NULL)",
+}
+
+// ClearLapsedPendingEmailChanges clears pending_email and email_verification_code_encrypted on
+// every user holding a pending email change whose latest code was issued before lapsedBefore or
+// has no issued-at date. A pending change issued exactly at lapsedBefore is kept, matching
+// record.User.ActivePendingEmail (#947 decisions 3 and 4).
+func (d *Database) ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error {
+
+	_, err := d.ExecSQL(ctx, tx, clearLapsedPendingEmailChanges.text(d.Dialect), lapsedBefore)
+	if err != nil {
+		return errs.Wrap(err, "unable to clear lapsed pending email changes")
+	}
+
+	return nil
+}
+
+// tryConsumeForgotPasswordCode is TryConsumeForgotPasswordCode's claim of the reset code, which
+// also marks the current address verified and discards any pending email change and verification
+// code in the same write (#112, #404, #947 decision 14).
 var tryConsumeForgotPasswordCode = statement{
 	sqlite: "UPDATE users SET password_hash = ?, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"email_verified = ?, email_verification_code_encrypted = NULL, " +
+		"email_verified = ?, pending_email = NULL, email_verification_code_encrypted = NULL, " +
 		"email_verification_code_issued_at = NULL, updated_at = ? WHERE id = ? " +
 		"AND forgot_password_code_hash = ? AND enabled = ?",
 	mysql: "UPDATE users SET password_hash = ?, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"email_verified = ?, email_verification_code_encrypted = NULL, " +
+		"email_verified = ?, pending_email = NULL, email_verification_code_encrypted = NULL, " +
 		"email_verification_code_issued_at = NULL, updated_at = ? WHERE id = ? " +
 		"AND forgot_password_code_hash = ? AND enabled = ?",
 	postgres: "UPDATE users SET password_hash = $1, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"email_verified = $2, email_verification_code_encrypted = NULL, " +
+		"email_verified = $2, pending_email = NULL, email_verification_code_encrypted = NULL, " +
 		"email_verification_code_issued_at = NULL, updated_at = $3 WHERE id = $4 " +
 		"AND forgot_password_code_hash = $5 AND enabled = $6",
 	mssql: "UPDATE users SET password_hash = @p1, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"email_verified = @p2, email_verification_code_encrypted = NULL, " +
+		"email_verified = @p2, pending_email = NULL, email_verification_code_encrypted = NULL, " +
 		"email_verification_code_issued_at = NULL, updated_at = @p3 WHERE id = @p4 " +
 		"AND forgot_password_code_hash = @p5 AND enabled = @p6",
 }
@@ -1928,12 +2036,13 @@ func (d *Database) TryConsumeForgotPasswordCode(ctx context.Context, tx *sql.Tx,
 	// rather than a full-row UpdateUser so a concurrent admin disable cannot be undone
 	// by it (#106). See setUserPasswordHash for why the clears are literal NULLs.
 	//
-	// It also marks the address verified, and drops any verification code outstanding for
-	// it. A reset link is sent to the address the row holds and dies when that address
-	// changes, so redeeming it proves the user reads that mailbox, as entering a
-	// verification code does. A forgot-password link only ever goes to a verified address,
-	// so this changes nothing there; the link an administrator has emailed to a new user
-	// goes to an unverified one, which until this stayed unverified after the user set
+	// It also marks the address verified, removes any pending email change, and drops any
+	// verification code outstanding for it (#947 decision 14). A reset link is sent to the
+	// address the row holds and dies when that address changes, so redeeming it proves the user
+	// reads that mailbox, as entering a verification code does, and retires a pending change
+	// someone else may have asked for. A forgot-password link only ever goes to a verified address,
+	// so marking verified changes nothing there; the link an administrator has emailed to a new
+	// user goes to an unverified one, which until this stayed unverified after the user set
 	// their password through it, and so could not recover a password later.
 	//
 	// enabled is in the predicate so a disable landing between the reset handler's read and

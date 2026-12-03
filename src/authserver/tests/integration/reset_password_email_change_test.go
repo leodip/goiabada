@@ -151,4 +151,13 @@ func TestResetPassword_AskingForAnEmailChangeLeavesTheResetLinkWorking(t *testin
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 	assert.True(t, passwordhash.Verify(passwordHashOf(t, stored.ID), newPassword),
 		"the reset link must still set the account's password while the email change is only pending")
+
+	// Completing the password reset discards the pending email change in the same write (#947 decision 14).
+	afterReset, err := database.GetUserByID(context.Background(), nil, stored.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stored.Email, afterReset.Email)
+	assert.True(t, afterReset.EmailVerified)
+	assert.False(t, afterReset.PendingEmail.Valid, "a completed password reset must discard any pending email change")
+	assert.Empty(t, afterReset.EmailVerificationCodeEncrypted)
+	assert.False(t, afterReset.EmailVerificationCodeIssuedAt.Valid)
 }

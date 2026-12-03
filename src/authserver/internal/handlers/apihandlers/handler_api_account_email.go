@@ -195,3 +195,81 @@ func HandleAccountEmailPut(
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
+
+// accountEmailPendingDatabase is what cancelling a pending email change needs: reading the
+// caller's own user row and conditionally clearing its pending email change.
+type accountEmailPendingDatabase interface {
+	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
+	TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string,
+		pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error)
+}
+
+// HandleAccountEmailPendingDelete - DELETE /api/v1/account/email/pending
+//
+// Cancels an active pending self-service email change with its code, asking for no password and
+// working whether or not SMTP is enabled (#947 decisions 3, 5, 9 and 16). With nothing pending (or
+// a change that has lapsed), answers 200 with the user, changes nothing (keeping any verification
+// code waiting for the current address in place) and writes no audit entry.
+func HandleAccountEmailPendingDelete(
+	database accountEmailPendingDatabase,
+	auditLogger AuditLogger,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, subject, ok := accountCaller(w, r)
+		if !ok {
+			return
+		}
+
+		user, err := database.GetUserBySubject(r.Context(), nil, subject)
+		if err != nil {
+			writeInternalServerError(w, r, err)
+			return
+		}
+		if user == nil {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+
+		now := time.Now().UTC()
+		pendingEmail := user.ActivePendingEmail(now)
+		if pendingEmail == "" {
+			writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)})
+			return
+		}
+
+		cancelled, err := database.TryCancelPendingEmailChange(r.Context(), nil, user.ID, user.Email,
+			pendingEmail, user.EmailVerificationCodeEncrypted, record.PendingEmailChangeLapsedBefore(now))
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "Failed to cancel pending email change"), "user_id", user.ID)
+			return
+		}
+		if !cancelled {
+			current, rereadErr := database.GetUserBySubject(r.Context(), nil, subject)
+			if rereadErr != nil {
+				writeInternalServerError(w, r, rereadErr)
+				return
+			}
+			if current == nil {
+				writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
+			if current.ActivePendingEmail(time.Now().UTC()) == "" {
+				writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(current)})
+				return
+			}
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountChangedSinceLoaded, nil), "CONCURRENT_UPDATE", http.StatusConflict)
+			return
+		}
+
+		auditLogger.Log(r.Context(), audit.EventCancelledOwnEmailChange, map[string]interface{}{
+			"user_id":        user.ID,
+			"logged_in_user": subject,
+		})
+
+		user.PendingEmail = sql.NullString{}
+		user.EmailVerificationCodeEncrypted = nil
+		user.UpdatedAt = sql.NullTime{Time: now, Valid: true}
+
+		writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)})
+	}
+}

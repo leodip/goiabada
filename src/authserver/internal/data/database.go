@@ -258,14 +258,16 @@ type Database interface {
 		fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
 		pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error)
 	// SetUserEmail writes the administrator's email change: the address and verified flag from
-	// user, a cleared verification code and issued-at, a reset code cleared when the row held
-	// another address, and updated_at, and no other column; it sets user.UpdatedAt to what it stored. Unconditional, so the last
-	// change wins; narrow rather than a full-row update, so it cannot undo a concurrent disable,
-	// password change or OTP change. A taken address is ErrUniqueViolation (#471).
+	// user, a cleared pending email change, verification code and issued-at, a reset code cleared
+	// when the row held another address, and updated_at, and no other column; it sets
+	// user.UpdatedAt to what it stored. Unconditional, so the last change wins; narrow rather
+	// than a full-row update, so it cannot undo a concurrent disable, password change or OTP
+	// change. A taken address is ErrUniqueViolation (#471, #947 decision 3).
 	SetUserEmail(ctx context.Context, tx *sql.Tx, user *record.User) error
 	// TryIssueEmailVerificationCode stores the code the administrator generates, encrypted,
-	// issued at issuedAt, and unverifies the address, only while the account still holds email,
-	// the address the request read and reports, and reports whether it did (#471).
+	// issued at issuedAt, unverifies the address, and removes any pending email change, only
+	// while the account still holds email, the address the request read and reports, and reports
+	// whether it did (#471, #947 decision 3).
 	TryIssueEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time) (bool, error)
 	// TryStoreEmailVerificationCode stores a verification code, encrypted, issued at
@@ -306,12 +308,24 @@ type Database interface {
 	// change asked for in between stays (#947 decision 6).
 	TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
 		codeEncrypted []byte) (bool, error)
+	// TryCancelPendingEmailChange clears pending_email and the verification code, only while the
+	// row still holds email, pendingEmail, codeEncrypted (or NULL when empty), and a live
+	// issued-at timestamp (email_verification_code_issued_at >= lapsedBefore), leaving email,
+	// email_verified, email_verification_code_issued_at and any outstanding reset code untouched,
+	// and reports whether it did (#947 decisions 3, 4, 5 and 9).
+	TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string,
+		pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, error)
+	// ClearLapsedPendingEmailChanges clears pending_email and email_verification_code_encrypted
+	// on every user row that holds a pending email change whose latest code was issued before
+	// lapsedBefore or has no issued-at timestamp. A pending change issued exactly at lapsedBefore
+	// is kept, matching record.User.ActivePendingEmail (#947 decisions 3 and 4).
+	ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error
 	// TryConsumeForgotPasswordCode writes a password hash, claims the outstanding reset
-	// code and marks the address verified, since redeeming a link sent to it proves it, in
-	// one conditional UPDATE, reporting whether this call is the one that made the
-	// transition. Compare-and-set for the same reason MarkCodeAsUsed is: a
-	// read-then-unconditional-write lets two concurrent requests both believe they
-	// completed the reset.
+	// code, marks the address verified, since redeeming a link sent to it proves it, and clears
+	// any pending email change and verification code in one conditional UPDATE, reporting whether
+	// this call is the one that made the transition (#112, #404, #947 decision 14). Compare-and-set
+	// for the same reason MarkCodeAsUsed is: a read-then-unconditional-write lets two concurrent
+	// requests both believe they completed the reset.
 	//
 	// Separate from SetUserPasswordHash rather than a fourth parameter on it, because
 	// its other two callers (admin user create, account password change) hold no
