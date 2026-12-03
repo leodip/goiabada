@@ -96,63 +96,114 @@ func fgCondsCoveredBy(need []fgCond, options [][]fgCond) bool {
 		fgCondsCoveredBy(append(slices.Clone(need), fgCond{expr: splitExpr, want: false}), active)
 }
 
+// fgPipeReassignsRoot reports whether a template pipe declares or assigns to $.
+func fgPipeReassignsRoot(pipe *parse.PipeNode) bool {
+	if pipe == nil {
+		return false
+	}
+	for _, decl := range pipe.Decl {
+		if len(decl.Ident) == 1 && decl.Ident[0] == "$" {
+			return true
+		}
+	}
+	return false
+}
+
+// fgNodeUsesRootVar reports whether a template AST node references $.
+func fgNodeUsesRootVar(n parse.Node) bool {
+	switch n := n.(type) {
+	case *parse.VariableNode:
+		return len(n.Ident) > 0 && n.Ident[0] == "$"
+	case *parse.ChainNode:
+		return fgNodeUsesRootVar(n.Node)
+	case *parse.PipeNode:
+		if n == nil {
+			return false
+		}
+		for _, cmd := range n.Cmds {
+			for _, arg := range cmd.Args {
+				if fgNodeUsesRootVar(arg) {
+					return true
+				}
+			}
+		}
+	case *parse.CommandNode:
+		for _, arg := range n.Args {
+			if fgNodeUsesRootVar(arg) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // fgExtractDataPath extracts a pure field path relative to the current template's root data
-// ("" for "." or "$", ".Child" for ".Child" or "$.Child", etc.).
-func fgExtractDataPath(n parse.Node, dotRebound bool) (string, bool) {
+// ("" for "." or "$", ".Child" for ".Child" or "$.Child", etc.). When rootReassigned is true,
+// references to $ are rejected and reported via usedReassignedRoot.
+func fgExtractDataPath(n parse.Node, dotRebound, rootReassigned bool) (string, bool, bool) {
 	switch n := n.(type) {
 	case *parse.DotNode:
 		if dotRebound {
-			return "", false
+			return "", false, false
 		}
-		return "", true
+		return "", true, false
 	case *parse.FieldNode:
 		if dotRebound {
-			return "", false
+			return "", false, false
 		}
-		return "." + strings.Join(n.Ident, "."), true
+		return "." + strings.Join(n.Ident, "."), true, false
 	case *parse.VariableNode:
 		if len(n.Ident) == 0 || n.Ident[0] != "$" {
-			return "", false
+			return "", false, false
+		}
+		if rootReassigned {
+			return "", false, true
 		}
 		if len(n.Ident) == 1 {
-			return "", true
+			return "", true, false
 		}
-		return "." + strings.Join(n.Ident[1:], "."), true
+		return "." + strings.Join(n.Ident[1:], "."), true, false
 	case *parse.ChainNode:
-		base, ok := fgExtractDataPath(n.Node, dotRebound)
+		base, ok, usedReassigned := fgExtractDataPath(n.Node, dotRebound, rootReassigned)
 		if !ok {
-			return "", false
+			return "", false, usedReassigned
 		}
-		return base + "." + strings.Join(n.Field, "."), true
+		return base + "." + strings.Join(n.Field, "."), true, false
 	}
-	return "", false
+	return "", false, false
 }
 
-func fgParseTemplateArg(pipe *parse.PipeNode, dotRebound bool) (string, bool) {
+func fgParseTemplateArg(pipe *parse.PipeNode, dotRebound, rootReassigned bool) (string, bool) {
 	if pipe == nil || len(pipe.Decl) != 0 || len(pipe.Cmds) != 1 || len(pipe.Cmds[0].Args) != 1 {
 		return "", false
 	}
-	return fgExtractDataPath(pipe.Cmds[0].Args[0], dotRebound)
+	p, ok, _ := fgExtractDataPath(pipe.Cmds[0].Args[0], dotRebound, rootReassigned)
+	return p, ok
 }
 
-func fgParseIfCond(pipe *parse.PipeNode, dotRebound bool, nextID *int) fgCond {
+func fgParseIfCond(pipe *parse.PipeNode, dotRebound, rootReassigned bool, nextID *int) (fgCond, bool) {
+	usedReassigned := rootReassigned && fgNodeUsesRootVar(pipe)
 	if pipe != nil && len(pipe.Decl) == 0 && len(pipe.Cmds) == 1 {
 		args := pipe.Cmds[0].Args
 		if len(args) == 1 {
-			if p, ok := fgExtractDataPath(args[0], dotRebound); ok {
-				return fgCond{expr: "$" + p, want: true}
+			if p, ok, ur := fgExtractDataPath(args[0], dotRebound, rootReassigned); ok {
+				return fgCond{expr: "$" + p, want: true}, false
+			} else if ur {
+				usedReassigned = true
 			}
 		}
 		if len(args) == 2 {
 			if id, ok := args[0].(*parse.IdentifierNode); ok && id.Ident == "not" {
-				if p, ok := fgExtractDataPath(args[1], dotRebound); ok {
-					return fgCond{expr: "$" + p, want: false}
+				if p, ok, ur := fgExtractDataPath(args[1], dotRebound, rootReassigned); ok {
+					return fgCond{expr: "$" + p, want: false}, false
+				} else if ur {
+					usedReassigned = true
 				}
 			}
 		}
 	}
 	*nextID++
-	return fgCond{expr: fmt.Sprintf("#%d", *nextID), want: true}
+	return fgCond{expr: fmt.Sprintf("#%d", *nextID), want: true}, usedReassigned || fgPipeReassignsRoot(pipe)
 }
 
 func fgParseAssetAction(pipe *parse.PipeNode) (string, bool) {
@@ -189,6 +240,7 @@ type fgFormTag struct {
 	scriptSubmitCond      bool
 	unsupportedAttrAction bool
 	conds                 []fgCond
+	reassignedRoot        bool
 	unsupportedCalls      []string
 }
 
@@ -197,19 +249,22 @@ func (f fgFormTag) isAsking() bool { return f.isPost && f.hasConfirmDialog }
 type fgScriptTag struct {
 	src              string
 	isJSON           bool
+	typeUnsupported  bool
 	isDeferOrAsync   bool
 	srcUnsupported   bool
 	inHead           bool
 	afterHeadSlot    bool
 	conds            []fgCond
+	reassignedRoot   bool
 	unsupportedCalls []string
 }
 
 type fgTemplateCall struct {
-	name         string
-	argPath      string
-	argSupported bool
-	conds        []fgCond
+	name           string
+	argPath        string
+	argSupported   bool
+	conds          []fgCond
+	reassignedRoot bool
 }
 
 type fgParsedTree struct {
@@ -237,22 +292,24 @@ const (
 // and extracts <form>, <script>, <head>, <html> tags and {{ template }} calls with their branch
 // conditions. HTML comments and <script> element bodies are skipped.
 type fgTemplateWalker struct {
-	out          fgParsedTree
-	nextCondID   *int
-	dotDepth     int
-	inHead       bool
-	seenHeadSlot bool
-	inComment    bool
-	inScriptBody bool
+	out            fgParsedTree
+	nextCondID     *int
+	dotDepth       int
+	rootReassigned bool
+	inHead         bool
+	seenHeadSlot   bool
+	inComment      bool
+	inScriptBody   bool
 
-	inTag            bool
-	tagNameBuf       strings.Builder
-	tagName          string
-	tagCondDepth     int
-	tagConds         []fgCond
-	tagAttrs         []fgAttr
-	tagHasBareAction bool
-	mode             fgTagMode
+	inTag             bool
+	tagNameBuf        strings.Builder
+	tagName           string
+	tagCondDepth      int
+	tagConds          []fgCond
+	tagReassignedRoot bool
+	tagAttrs          []fgAttr
+	tagHasBareAction  bool
+	mode              fgTagMode
 
 	attrName   strings.Builder
 	attrCond   bool
@@ -263,15 +320,18 @@ type fgTemplateWalker struct {
 	valHasText bool
 }
 
-func (w *fgTemplateWalker) walkList(list *parse.ListNode, conds []fgCond) {
+func (w *fgTemplateWalker) walkList(list *parse.ListNode, conds []fgCond, reassignedRootCond bool) {
 	if list == nil {
 		return
 	}
 	for _, node := range list.Nodes {
 		switch n := node.(type) {
 		case *parse.TextNode:
-			w.feedText(string(n.Text), conds)
+			w.feedText(string(n.Text), conds, reassignedRootCond)
 		case *parse.ActionNode:
+			if fgPipeReassignsRoot(n.Pipe) {
+				w.rootReassigned = true
+			}
 			if w.inComment || w.inScriptBody || !w.inTag {
 				continue
 			}
@@ -287,29 +347,40 @@ func (w *fgTemplateWalker) walkList(list *parse.ListNode, conds []fgCond) {
 				w.feedActionInTag(nil)
 				continue
 			}
-			argPath, argSupported := fgParseTemplateArg(n.Pipe, w.dotDepth > 0)
+			argPath, argSupported := fgParseTemplateArg(n.Pipe, w.dotDepth > 0, w.rootReassigned)
 			w.out.calls = append(w.out.calls, fgTemplateCall{
-				name:         n.Name,
-				argPath:      argPath,
-				argSupported: argSupported,
-				conds:        slices.Clone(conds),
+				name:           n.Name,
+				argPath:        argPath,
+				argSupported:   argSupported,
+				conds:          slices.Clone(conds),
+				reassignedRoot: reassignedRootCond,
 			})
 			if w.inHead && n.Name == "head" {
 				w.seenHeadSlot = true
 			}
 		case *parse.IfNode:
-			w.walkBranch(n.BranchNode, fgParseIfCond(n.Pipe, w.dotDepth > 0, w.nextCondID), conds, false)
+			if fgPipeReassignsRoot(n.Pipe) {
+				w.rootReassigned = true
+			}
+			cond, usedReassigned := fgParseIfCond(n.Pipe, w.dotDepth > 0, w.rootReassigned, w.nextCondID)
+			w.walkBranch(n.BranchNode, cond, conds, reassignedRootCond || usedReassigned, false)
 		case *parse.WithNode:
+			if fgPipeReassignsRoot(n.Pipe) {
+				w.rootReassigned = true
+			}
 			*w.nextCondID++
-			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, true)
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, reassignedRootCond, true)
 		case *parse.RangeNode:
+			if fgPipeReassignsRoot(n.Pipe) {
+				w.rootReassigned = true
+			}
 			*w.nextCondID++
-			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, true)
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", *w.nextCondID), want: true}, conds, reassignedRootCond, true)
 		}
 	}
 }
 
-func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCond, rebindDot bool) {
+func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCond, reassignedRootCond bool, rebindDot bool) {
 	if w.inComment || w.inScriptBody {
 		return
 	}
@@ -317,15 +388,15 @@ func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCo
 		if w.mode == fgModeValQuoted || w.mode == fgModeValUnquoted {
 			w.valActions++
 			w.valAsset = ""
-			w.walkList(b.List, conds)
-			w.walkList(b.ElseList, conds)
+			w.walkList(b.List, conds, reassignedRootCond)
+			w.walkList(b.ElseList, conds, reassignedRootCond)
 			return
 		}
 		w.finishPendingAttr()
 		w.tagCondDepth++
-		w.walkList(b.List, conds)
+		w.walkList(b.List, conds, reassignedRootCond)
 		w.finishPendingAttr()
-		w.walkList(b.ElseList, conds)
+		w.walkList(b.ElseList, conds, reassignedRootCond)
 		w.finishPendingAttr()
 		w.tagCondDepth--
 		return
@@ -334,7 +405,7 @@ func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCo
 	if rebindDot {
 		w.dotDepth++
 	}
-	w.walkList(b.List, thenConds)
+	w.walkList(b.List, thenConds, reassignedRootCond)
 	if rebindDot {
 		w.dotDepth--
 	}
@@ -344,7 +415,7 @@ func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCo
 	}
 	if b.ElseList != nil {
 		elseConds := append(slices.Clone(conds), fgCond{expr: c.expr, want: !c.want})
-		w.walkList(b.ElseList, elseConds)
+		w.walkList(b.ElseList, elseConds, reassignedRootCond)
 		if w.inTag {
 			w.out.parseFault = append(w.out.parseFault, "template else branch leaves an HTML start tag open; keep start tags whole")
 			w.inTag = false
@@ -388,7 +459,7 @@ func fgIsAlpha(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
-func (w *fgTemplateWalker) feedText(s string, conds []fgCond) {
+func (w *fgTemplateWalker) feedText(s string, conds []fgCond, reassignedRootCond bool) {
 	for i := 0; i < len(s); {
 		if w.inComment {
 			if k := strings.Index(s[i:], "-->"); k >= 0 {
@@ -422,6 +493,7 @@ func (w *fgTemplateWalker) feedText(s string, conds []fgCond) {
 				w.tagName = ""
 				w.tagCondDepth = 0
 				w.tagConds = slices.Clone(conds)
+				w.tagReassignedRoot = reassignedRootCond
 				w.tagAttrs = nil
 				w.tagHasBareAction = false
 				w.mode = fgModeTagName
@@ -598,16 +670,22 @@ func (w *fgTemplateWalker) emitTag() {
 		w.inHead = false
 	case "script":
 		st := fgScriptTag{
-			inHead:        w.inHead,
-			afterHeadSlot: w.seenHeadSlot,
-			conds:         w.tagConds,
+			inHead:         w.inHead,
+			afterHeadSlot:  w.seenHeadSlot,
+			conds:          w.tagConds,
+			reassignedRoot: w.tagReassignedRoot,
 		}
 		var hasSrc bool
 		for _, a := range w.tagAttrs {
 			switch a.name {
 			case "type":
 				if !a.conditional && !a.hasAction && strings.EqualFold(strings.TrimSpace(a.value), "application/json") {
-					st.isJSON = true
+					if !st.typeUnsupported {
+						st.isJSON = true
+					}
+				} else {
+					st.typeUnsupported = true
+					st.isJSON = false
 				}
 			case "defer", "async":
 				st.isDeferOrAsync = true
@@ -634,6 +712,7 @@ func (w *fgTemplateWalker) emitTag() {
 		f := fgFormTag{
 			unsupportedAttrAction: w.tagHasBareAction,
 			conds:                 w.tagConds,
+			reassignedRoot:        w.tagReassignedRoot,
 		}
 		for _, a := range w.tagAttrs {
 			switch a.name {
@@ -681,7 +760,7 @@ func walkTemplateTree(tree *parse.Tree, nextCondID *int) fgParsedTree {
 		nextCondID = &local
 	}
 	w := fgTemplateWalker{nextCondID: nextCondID}
-	w.walkList(tree.Root, nil)
+	w.walkList(tree.Root, nil, false)
 	if w.inTag {
 		w.out.parseFault = append(w.out.parseFault, "unclosed HTML start tag in template")
 	}
@@ -701,18 +780,28 @@ const (
 type fgLayoutInfo struct {
 	path, slot, guardFault string
 	loadsUtils, loadsShell bool
+	calls                  []fgTemplateCall
+	slotFaults             []string
 }
 
 func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
-	info := fgLayoutInfo{path: filePath}
+	info := fgLayoutInfo{path: filePath, calls: parsed.calls}
 	for _, c := range parsed.calls {
 		if c.name == "page" || c.name == "body" {
-			info.slot = c.name
-			break
+			if info.slot == "" {
+				info.slot = c.name
+			}
+		}
+		if c.name == "head" || c.name == "page" || c.name == "body" {
+			if len(c.conds) > 0 {
+				info.slotFaults = append(info.slotFaults, fmt.Sprintf("calls layout slot {{ template %q . }} conditionally; invoke {{ template %q . }} unconditionally in the layout", c.name, c.name))
+			} else if !c.argSupported || c.argPath != "" {
+				info.slotFaults = append(info.slotFaults, fmt.Sprintf("calls layout slot {{ template %q }} with non-root data; invoke {{ template %q . }} with the root data", c.name, c.name))
+			}
 		}
 	}
 	for _, s := range parsed.scripts {
-		if s.isJSON || s.srcUnsupported {
+		if s.isJSON || s.srcUnsupported || s.typeUnsupported {
 			continue
 		}
 		if len(s.conds) == 0 {
@@ -751,6 +840,8 @@ func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
 		info.guardFault = "/static/form-guard.js is not the first executable script in <head>"
 	case guardScript.afterHeadSlot:
 		info.guardFault = `/static/form-guard.js comes after {{ template "head" }}`
+	case guardScript.typeUnsupported:
+		info.guardFault = `/static/form-guard.js must be a parser-blocking classic script without a type attribute; write <script src="{{ asset "/static/form-guard.js" }}"></script>`
 	case guardScript.isDeferOrAsync:
 		info.guardFault = "/static/form-guard.js must carry neither defer nor async"
 	}
@@ -840,6 +931,30 @@ func fgCanStartNextStatement(t guard.ScriptToken) bool {
 	return false
 }
 
+func fgIsControlHeaderClose(toks []guard.ScriptToken, closeIdx int) bool {
+	if closeIdx <= 0 || !toks[closeIdx].Is(guard.ScriptPunct, ")") {
+		return false
+	}
+	depth := 0
+	for j := closeIdx; j >= 0; j-- {
+		if toks[j].Is(guard.ScriptPunct, ")") {
+			depth++
+		} else if toks[j].Is(guard.ScriptPunct, "(") {
+			depth--
+			if depth == 0 {
+				if j > 0 && toks[j-1].Kind == guard.ScriptIdent {
+					switch toks[j-1].Text {
+					case "if", "for", "while", "with", "catch":
+						return true
+					}
+				}
+				return false
+			}
+		}
+	}
+	return false
+}
+
 func fgAtStatementStart(toks []guard.ScriptToken, i, blockStart int) bool {
 	if i <= blockStart {
 		return true
@@ -848,7 +963,7 @@ func fgAtStatementStart(toks []guard.ScriptToken, i, blockStart int) bool {
 	if prev.Is(guard.ScriptPunct, ";") || prev.Is(guard.ScriptPunct, "}") {
 		return true
 	}
-	return toks[i].Newline && fgCanEndStatement(prev)
+	return toks[i].Newline && fgCanEndStatement(prev) && !fgIsControlHeaderClose(toks, i-1)
 }
 
 func fgAtStatementEnd(toks []guard.ScriptToken, next, blockEnd int) bool {
@@ -881,102 +996,33 @@ func fgIsPreventDefaultCall(toks []guard.ScriptToken, i, limit int, evParam stri
 		toks[i+4].Is(guard.ScriptPunct, ")")
 }
 
-func fgReturnExprPreventDefaultLine(toks []guard.ScriptToken, kw, limit int, evParam string) int {
-	if kw+1 >= limit || toks[kw+1].Is(guard.ScriptPunct, ";") {
-		return 0
-	}
-	if toks[kw].Text == "return" && toks[kw+1].Newline {
-		return 0
-	}
-	depth := 0
-	for j := kw + 1; j < limit; j++ {
-		tok := toks[j]
-		if depth == 0 {
-			if tok.Is(guard.ScriptPunct, ";") {
-				return 0
-			}
-			if j > kw+1 && tok.Newline &&
-				(toks[j-1].Is(guard.ScriptPunct, "}") || fgCanEndStatement(toks[j-1])) &&
-				fgCanStartNextStatement(tok) {
-				return 0
-			}
-		}
-		if fgIsPreventDefaultCall(toks, j, limit, evParam) {
-			return tok.Line
-		}
-		if tok.Kind == guard.ScriptPunct {
-			switch tok.Text {
-			case "(", "{", "[":
-				depth++
-			case ")", "}", "]":
-				if depth == 0 {
-					return 0
-				}
-				depth--
-			}
-		}
-	}
-	return 0
-}
-
 // fgClassifySubmitPreventDefault reports whether a submit listener body between bodyOpen ('{')
 // and bodyClose ('}') cancels submission unconditionally with a standalone <evParam>.preventDefault()
-// statement at its top level, conditionally inside an if/else/loop/switch/catch statement
-// (fgPreventNone), or via an expression/conditional-exit shape the guard cannot classify
-// (fgPreventUnsupported).
+// statement at listener entry, conditionally inside a single if (...) { ... } guard (fgPreventNone),
+// or via another shape the guard cannot classify safely (fgPreventUnsupported).
 func fgClassifySubmitPreventDefault(toks []guard.ScriptToken, bodyOpen, bodyClose int, evParam string) (fgPreventKind, int) {
 	if evParam == "" {
 		return fgPreventNone, 0
 	}
-	sawConditionalExit := false
+	if fgIsPreventDefaultCall(toks, bodyOpen+1, bodyClose, evParam) &&
+		fgAtStatementEnd(toks, bodyOpen+6, bodyClose) {
+		return fgPreventUnconditional, toks[bodyOpen+1].Line
+	}
 	for i := bodyOpen + 1; i < bodyClose; i++ {
-		tok := toks[i]
-		if tok.Is(guard.ScriptPunct, "{") {
-			if end := fgMatchingBracket(toks, i); end >= 0 && end < bodyClose {
-				i = end
-			}
-			continue
-		}
-		if tok.Kind == guard.ScriptIdent {
-			switch tok.Text {
-			case "if", "for", "while", "switch", "catch":
-				if i+1 < bodyClose && toks[i+1].Is(guard.ScriptPunct, "(") {
-					if end := fgMatchingBracket(toks, i+1); end >= 0 && end < bodyClose {
-						bodyEnd := fgSkipConditionalBody(toks, end+1, bodyClose)
-						if tok.Text == "if" || tok.Text == "switch" {
-							if fgRangeHasReturn(toks, end+1, bodyEnd) {
-								sawConditionalExit = true
-							}
-						}
-						i = bodyEnd
-						continue
+		if toks[i].Is(guard.ScriptIdent, "if") &&
+			(i == bodyOpen+1 || !toks[i-1].Is(guard.ScriptPunct, ".")) &&
+			i+1 < bodyClose && toks[i+1].Is(guard.ScriptPunct, "(") {
+			if condClose := fgMatchingBracket(toks, i+1); condClose >= 0 && condClose < bodyClose {
+				for j := i + 2; j < condClose; j++ {
+					if fgIsPreventDefaultCall(toks, j, condClose, evParam) {
+						return fgPreventUnsupported, toks[j].Line
 					}
 				}
-			case "else":
-				if i+1 < bodyClose && toks[i+1].Is(guard.ScriptIdent, "if") {
-					continue
-				}
-				bodyEnd := fgSkipConditionalBody(toks, i+1, bodyClose)
-				if fgRangeHasReturn(toks, i+1, bodyEnd) {
-					sawConditionalExit = true
-				}
-				i = bodyEnd
+				i = fgSkipConditionalBody(toks, condClose+1, bodyClose)
 				continue
-			case "return", "throw":
-				if i == bodyOpen+1 || !toks[i-1].Is(guard.ScriptPunct, ".") {
-					if line := fgReturnExprPreventDefaultLine(toks, i, bodyClose, evParam); line > 0 {
-						return fgPreventUnsupported, line
-					}
-					return fgPreventNone, 0
-				}
 			}
 		}
 		if fgIsPreventDefaultCall(toks, i, bodyClose, evParam) {
-			if !sawConditionalExit &&
-				fgAtStatementStart(toks, i, bodyOpen+1) &&
-				fgAtStatementEnd(toks, i+5, bodyClose) {
-				return fgPreventUnconditional, toks[i].Line
-			}
 			return fgPreventUnsupported, toks[i].Line
 		}
 	}
@@ -1017,7 +1063,7 @@ func fgParseInlineCallback(toks []guard.ScriptToken, j int) (param string, param
 	return "", 0, -1, false
 }
 
-func fgEnclosingBlockEnd(toks []guard.ScriptToken, pos int) int {
+func fgEnclosingBlockBounds(toks []guard.ScriptToken, pos int) (int, int) {
 	var stack []int
 	for i := 0; i < pos && i < len(toks); i++ {
 		if toks[i].Is(guard.ScriptPunct, "{") {
@@ -1027,12 +1073,13 @@ func fgEnclosingBlockEnd(toks []guard.ScriptToken, pos int) int {
 		}
 	}
 	if len(stack) == 0 {
-		return len(toks)
+		return 0, len(toks)
 	}
-	if end := fgMatchingBracket(toks, stack[len(stack)-1]); end >= 0 {
-		return end
+	open := stack[len(stack)-1]
+	if end := fgMatchingBracket(toks, open); end >= 0 {
+		return open + 1, end
 	}
-	return len(toks)
+	return open + 1, len(toks)
 }
 
 func fgMatchStandaloneMarkFormReady(toks []guard.ScriptToken, i, blockStart, blockEnd int, target string) bool {
@@ -1084,55 +1131,52 @@ func fgMatchTypeofReadyGuard(toks []guard.ScriptToken, k, blockStart, blockEnd i
 		if end < 0 || end >= blockEnd {
 			return false
 		}
-		for i := body + 1; i < end; i++ {
-			if fgMatchStandaloneMarkFormReady(toks, i, body+1, end, target) {
-				return true
+		return fgHasMarkFormReadyInBlock(toks, body+1, end, target, false)
+	}
+	return fgMatchStandaloneMarkFormReady(toks, body, body, blockEnd, target)
+}
+
+// fgHasMarkFormReadyInBlock reports whether toks[start:blockEnd] reaches a standalone
+// markFormReady(<target>) call (or, when allowTypeofGuard is true, the standard typeof guard)
+// along an unconditional straight-line path without passing any control-flow statement or exit.
+func fgHasMarkFormReadyInBlock(toks []guard.ScriptToken, start, blockEnd int, target string, allowTypeofGuard bool) bool {
+	for k := start; k < blockEnd; k++ {
+		if allowTypeofGuard && fgMatchTypeofReadyGuard(toks, k, start, blockEnd, target) {
+			return true
+		}
+		if fgMatchStandaloneMarkFormReady(toks, k, start, blockEnd, target) {
+			return true
+		}
+		if toks[k].Is(guard.ScriptPunct, "(") {
+			if end := fgMatchingBracket(toks, k); end >= 0 && end < blockEnd {
+				k = end
 			}
-			if toks[i].Is(guard.ScriptPunct, "{") || toks[i].Is(guard.ScriptPunct, "(") {
-				if closeIdx := fgMatchingBracket(toks, i); closeIdx >= 0 && closeIdx < end {
-					i = closeIdx
-				}
-				continue
+			continue
+		}
+		if toks[k].Is(guard.ScriptPunct, "{") {
+			if fgAtStatementStart(toks, k, start) {
+				return false
 			}
-			if next, skipped := fgSkipControlStmt(toks, i, end); skipped {
-				i = next
-				continue
+			if end := fgMatchingBracket(toks, k); end >= 0 && end < blockEnd {
+				k = end
 			}
-			if toks[i].Is(guard.ScriptIdent, "return") || toks[i].Is(guard.ScriptIdent, "throw") {
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent && (k == start || !toks[k-1].Is(guard.ScriptPunct, ".")) {
+			switch toks[k].Text {
+			case "if", "else", "for", "while", "do", "switch", "try", "catch", "finally", "return", "throw":
 				return false
 			}
 		}
-		return false
 	}
-	return fgMatchStandaloneMarkFormReady(toks, body, body, blockEnd, target)
+	return false
 }
 
 // fgHasMarkFormReadyAfter reports whether toks[start:blockEnd] contains an initialization-path
 // markFormReady(<target>) call at the same block level, either directly or guarded by
 // if (typeof markFormReady === "function") { markFormReady(<target>); }.
 func fgHasMarkFormReadyAfter(toks []guard.ScriptToken, start, blockEnd int, target string) bool {
-	for k := start; k < blockEnd; k++ {
-		if fgMatchTypeofReadyGuard(toks, k, start, blockEnd, target) {
-			return true
-		}
-		if fgMatchStandaloneMarkFormReady(toks, k, start, blockEnd, target) {
-			return true
-		}
-		if toks[k].Is(guard.ScriptPunct, "{") || toks[k].Is(guard.ScriptPunct, "(") {
-			if end := fgMatchingBracket(toks, k); end >= 0 && end < blockEnd {
-				k = end
-			}
-			continue
-		}
-		if next, skipped := fgSkipControlStmt(toks, k, blockEnd); skipped {
-			k = next
-			continue
-		}
-		if toks[k].Is(guard.ScriptIdent, "return") || toks[k].Is(guard.ScriptIdent, "throw") {
-			return false
-		}
-	}
-	return false
+	return fgHasMarkFormReadyInBlock(toks, start, blockEnd, target, true)
 }
 
 type fgScriptTakeover struct {
@@ -1202,12 +1246,16 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 			faults = append(faults, fmt.Sprintf(`line %d: unclosed submit listener call on %s`, toks[i].Line, target))
 			continue
 		}
+		blockStart, blockEnd := fgEnclosingBlockBounds(toks, i)
+		if !fgAtStatementStart(toks, i-2, blockStart) || !fgAtStatementEnd(toks, callClose+1, blockEnd) {
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener expression on %s; register %s.addEventListener("submit", function (event) { ... }) as a standalone statement`, toks[i].Line, target, target))
+			continue
+		}
 		kind, cancelLine := fgClassifySubmitPreventDefault(toks, bodyOpen, bodyClose, evParam)
 		switch kind {
 		case fgPreventUnsupported:
-			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit cancellation on %s; write a standalone %s.preventDefault(); statement for a takeover, or if (...) { %s.preventDefault(); } for a conditional listener`, cancelLine, target, evParam, evParam))
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit cancellation on %s; write %s.preventDefault(); as the first statement of the listener for a takeover, or if (...) { %s.preventDefault(); } for a conditional listener`, cancelLine, target, evParam, evParam))
 		case fgPreventUnconditional:
-			blockEnd := fgEnclosingBlockEnd(toks, i)
 			takeovers = append(takeovers, fgScriptTakeover{
 				varName:    target,
 				formID:     idByVar[target],
@@ -1267,6 +1315,10 @@ func checkSetUpSaveConfirmations(body string, add func(string, string)) {
 					add("static/utils.js", fmt.Sprintf("setUpSaveConfirmations has an unclosed submit listener on %s", formVar))
 					return
 				}
+				if !fgAtStatementStart(toks, k, loopOpen+1) || !fgAtStatementEnd(toks, callClose+1, loopClose) {
+					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations must register %s.addEventListener("submit", function (event) { ... }) as a standalone statement before calling markFormReady(%s)`, formVar, formVar))
+					return
+				}
 				foundListener = true
 				if fgHasMarkFormReadyAfter(toks, callClose+1, loopClose, formVar) {
 					foundReadyAfterListener = true
@@ -1281,6 +1333,9 @@ func checkSetUpSaveConfirmations(body string, add func(string, string)) {
 				continue
 			}
 			if next, skipped := fgSkipControlStmt(toks, k, loopClose); skipped {
+				if fgRangeHasReturn(toks, k, next) {
+					break
+				}
 				k = next
 				continue
 			}
@@ -1291,7 +1346,7 @@ func checkSetUpSaveConfirmations(body string, add func(string, string)) {
 		if !foundListener {
 			add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not attach a submit listener to %s before calling markFormReady(%s); register %s.addEventListener("submit", function (event) { ... }) first`, formVar, formVar, formVar))
 		} else if !foundReadyAfterListener {
-			add("static/utils.js", fmt.Sprintf("setUpSaveConfirmations does not call markFormReady(%s) after attaching its submit listener", formVar))
+			add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not call markFormReady(%s) unconditionally after attaching its submit listener; place if (typeof markFormReady === "function") { markFormReady(%s); } directly after %s.addEventListener("submit", ...)`, formVar, formVar, formVar))
 		}
 		return
 	}
@@ -1394,7 +1449,7 @@ func checkFormGuardScripts(static fs.FS, counts *formGuardCounts, add func(strin
 		scriptURL := "/" + p
 		for _, tk := range takeovers {
 			if !tk.callsReady {
-				add(p, fmt.Sprintf("takes over %s's submission without calling markFormReady(%s) after registering its submit listener", tk.varName, tk.varName))
+				add(p, fmt.Sprintf(`takes over %s's submission without calling markFormReady(%s) unconditionally after registering its submit listener; place if (typeof markFormReady === "function") { markFormReady(%s); } directly after %s.addEventListener("submit", ...)`, tk.varName, tk.varName, tk.varName, tk.varName))
 			}
 			if tk.formID == "" {
 				add(p, fmt.Sprintf("takes over %s's submission without binding it by document.getElementById", tk.varName))
@@ -1449,6 +1504,9 @@ func fgCheckScriptMarkup(filePath string, scripts []fgScriptTag, add func(string
 		if s.srcUnsupported {
 			add(filePath, `script tag uses an unsupported src expression; write <script src="{{ asset "/static/..." }}" defer></script>`)
 		}
+		if s.typeUnsupported && s.src != "/static/form-guard.js" {
+			add(filePath, `script tag uses an unsupported type attribute; omit type for classic scripts or use type="application/json" for JSON data`)
+		}
 	}
 }
 
@@ -1501,7 +1559,11 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				add(p, pf)
 			}
 			fgCheckScriptMarkup(p, parsed.scripts, add)
-			if info := analyzeFormGuardLayout(p, parsed); info.slot != "" {
+			info := analyzeFormGuardLayout(p, parsed)
+			for _, sf := range info.slotFaults {
+				add(p, sf)
+			}
+			if info.slot != "" {
 				layoutsBySlot[info.slot] = info
 			}
 		case strings.HasSuffix(dir, "/partials") || dir == "partials":
@@ -1551,12 +1613,13 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 
 	checkedGuard := map[string]bool{}
 	checkedShell := map[string]bool{}
+	checkedExtraSlot := map[string]bool{}
 	for _, pg := range pages {
 		allForms := slices.Clone(pg.parsed.forms)
 		allScripts := slices.Clone(pg.parsed.scripts)
 		visited := map[string]bool{}
-		var expandCalls func(calls []fgTemplateCall, outer []fgCond, scope, unsupportedCall string, outerUnsupported []string)
-		expandCalls = func(calls []fgTemplateCall, outer []fgCond, scope, unsupportedCall string, outerUnsupported []string) {
+		var expandCalls func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string)
+		expandCalls = func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string) {
 			appendUnique := func(dst []string, item string) []string {
 				if item == "" || slices.Contains(dst, item) {
 					return dst
@@ -1570,6 +1633,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				}
 				visited[call.name] = true
 				prefix := append(slices.Clone(outer), call.conds...)
+				prefixReassigned := outerReassigned || call.reassignedRoot
 				childScope := scope
 				childUnsupported := unsupportedCall
 				if childUnsupported == "" {
@@ -1612,6 +1676,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				for _, f := range part.forms {
 					remapped, usedUnsupported := remapConds(f.conds)
 					f.conds = append(slices.Clone(prefix), remapped...)
+					f.reassignedRoot = f.reassignedRoot || prefixReassigned
 					f.unsupportedCalls = slices.Clone(outerUnsupported)
 					if usedUnsupported {
 						f.unsupportedCalls = appendUnique(f.unsupportedCalls, childUnsupported)
@@ -1621,6 +1686,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				for _, s := range part.scripts {
 					remapped, usedUnsupported := remapConds(s.conds)
 					s.conds = append(slices.Clone(prefix), remapped...)
+					s.reassignedRoot = s.reassignedRoot || prefixReassigned
 					s.unsupportedCalls = slices.Clone(outerUnsupported)
 					if usedUnsupported {
 						s.unsupportedCalls = appendUnique(s.unsupportedCalls, childUnsupported)
@@ -1634,16 +1700,16 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 					if usedUnsupported {
 						subOuterUnsupported = appendUnique(subOuterUnsupported, childUnsupported)
 					}
-					expandCalls([]fgTemplateCall{sc}, prefix, childScope, childUnsupported, subOuterUnsupported)
+					expandCalls([]fgTemplateCall{sc}, prefix, prefixReassigned, childScope, childUnsupported, subOuterUnsupported)
 				}
 				delete(visited, call.name)
 			}
 		}
-		expandCalls(pg.parsed.calls, nil, "$", "", nil)
+		expandCalls(pg.parsed.calls, nil, false, "$", "", nil)
 
 		var pageScripts []fgScriptTag
 		for _, s := range allScripts {
-			if !s.isJSON && !s.srcUnsupported && strings.HasPrefix(s.src, "/static/pages/") && strings.HasSuffix(s.src, ".js") {
+			if !s.isJSON && !s.srcUnsupported && !s.typeUnsupported && strings.HasPrefix(s.src, "/static/pages/") && strings.HasSuffix(s.src, ".js") {
 				pageScripts = append(pageScripts, s)
 			}
 		}
@@ -1654,6 +1720,9 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		for _, s := range pageScripts {
 			takeoverIDs := takeoversByScript[s.src]
 			if len(takeoverIDs) > 0 {
+				if s.reassignedRoot {
+					add(pg.path, fmt.Sprintf(`script %s uses reassigned $ in a template condition; keep $ bound to the root data or bind a named variable instead`, s.src))
+				}
 				for _, callName := range s.unsupportedCalls {
 					add(pg.path, fmt.Sprintf(`script %s depends on template call %q with an unsupported data argument; pass ".", "$", or a field path`, s.src, callName))
 				}
@@ -1690,6 +1759,9 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				continue
 			}
 			hasScriptSubmit = true
+			if f.reassignedRoot {
+				add(pg.path, fmt.Sprintf(`%s uses reassigned $ in a template condition; keep $ bound to the root data or bind a named variable instead`, fgFormLabel(f)))
+			}
 			for _, callName := range f.unsupportedCalls {
 				add(pg.path, fmt.Sprintf(`%s depends on template call %q with an unsupported data argument; pass ".", "$", or a field path`, fgFormLabel(f), callName))
 			}
@@ -1733,6 +1805,21 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				continue
 			}
 			layout = analyzeFormGuardLayout(pg.path, pg.parsed)
+		}
+		for _, c := range layout.calls {
+			if c.name == "head" || c.name == "page" || c.name == "body" || !slices.Contains(pg.defines, c.name) {
+				continue
+			}
+			key := layout.path + ":" + c.name
+			if checkedExtraSlot[key] {
+				continue
+			}
+			checkedExtraSlot[key] = true
+			if len(c.conds) > 0 {
+				add(layout.path, fmt.Sprintf("calls layout slot {{ template %q . }} conditionally; invoke {{ template %q . }} unconditionally in the layout", c.name, c.name))
+			} else if !c.argSupported || c.argPath != "" {
+				add(layout.path, fmt.Sprintf("calls layout slot {{ template %q }} with non-root data; invoke {{ template %q . }} with the root data", c.name, c.name))
+			}
 		}
 		if !checkedGuard[layout.path] {
 			checkedGuard[layout.path] = true
@@ -1941,6 +2028,23 @@ func TestFormGuard_PassesOnACleanTree(t *testing.T) {
 		assertFormGuard(r, 2, 3, 2, templates, static)
 	})
 	assert.False(t, report.Failed(), report.Text())
+
+	t.Run("root .Enabled and $.Enabled match when $ is not reassigned", func(t *testing.T) {
+		rootTemplates, rootStatic := formGuardFixture(map[string]string{
+			"template/admin_conditional_list.html": `{{define "head"}}
+{{ if .Enabled }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ if $.Enabled }}
+<form id="listForm" novalidate data-script-submit></form>
+{{ end }}
+{{end}}`,
+		})
+		rootReport := guard.Run(func(r guard.Reporter) {
+			assertFormGuard(r, 2, 3, 2, rootTemplates, rootStatic)
+		})
+		assert.False(t, rootReport.Failed(), rootReport.Text())
+	})
 }
 
 // TestFormGuard_FailsOnAFault drives the rule over broken fixture trees for every direction:
@@ -2545,6 +2649,144 @@ listForm.addEventListener("submit", function (event) {
 {{end}}`,
 			},
 			want: "#listForm is not drawn on every branch where the script loads",
+		},
+		{
+			name: "reassigned $ condition in page does not match root script condition",
+			overrides: map[string]string{
+				"template/admin_conditional_list.html": `{{define "head"}}
+{{ if .Enabled }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ $ = .Child }}
+{{ if $.Enabled }}
+<form id="listForm" novalidate data-script-submit></form>
+{{ end }}
+{{end}}`,
+			},
+			want:     "uses reassigned $",
+			alsoWant: "is not loaded on every branch where the form renders",
+		},
+		{
+			name: "form-guard.js carries type=module",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script type="module" src="{{ asset "/static/form-guard.js" }}"></script>
+  <script type="application/json" id="js-i18n">{}</script>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+  {{ template "head" . }}
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want: "must be a parser-blocking classic script without a type attribute",
+		},
+		{
+			name: "loop that can return before preventDefault is rejected as unsupported",
+			overrides: map[string]string{
+				"template/admin_loop_cancel.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/loop-cancel.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="loopForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/loop-cancel.js": `
+const loopForm = document.getElementById("loopForm");
+loopForm.addEventListener("submit", function (event) {
+  while (pending) {
+    return;
+  }
+  event.preventDefault();
+  save();
+});
+if (typeof markFormReady === "function") {
+  markFormReady(loopForm);
+}`,
+			},
+			want: "unsupported submit cancellation on loopForm",
+		},
+		{
+			name: "early return branch before typeof markFormReady guard does not release form",
+			overrides: map[string]string{
+				"static/pages/list.js": `
+const listForm = document.getElementById("listForm");
+listForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  save();
+});
+if (pending) {
+  return;
+}
+if (typeof markFormReady === "function") {
+  markFormReady(listForm);
+}`,
+			},
+			want: "without calling markFormReady(listForm)",
+		},
+		{
+			name: "early return branch inside typeof markFormReady guard does not release form",
+			overrides: map[string]string{
+				"static/pages/list.js": `
+const listForm = document.getElementById("listForm");
+listForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  save();
+});
+if (typeof markFormReady === "function") {
+  if (pending) {
+    return;
+  }
+  markFormReady(listForm);
+}`,
+			},
+			want: "without calling markFormReady(listForm)",
+		},
+		{
+			name: "utils.js guards submit listener registration behind short-circuit expression",
+			overrides: map[string]string{
+				"static/utils.js": `function setUpSaveConfirmations() {
+  document.querySelectorAll("form[method=post][data-confirm-dialog]").forEach(function (form) {
+    enabled && form.addEventListener("submit", function () {});
+    if (typeof markFormReady === "function") {
+      markFormReady(form);
+    }
+  });
+}
+`,
+			},
+			want: "as a standalone statement",
+		},
+		{
+			name: "page script guards submit listener registration behind short-circuit expression",
+			overrides: map[string]string{
+				"template/admin_cond_register.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/cond-register.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="condRegForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/cond-register.js": `
+const condRegForm = document.getElementById("condRegForm");
+enabled && condRegForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  save();
+});
+if (typeof markFormReady === "function") {
+  markFormReady(condRegForm);
+}`,
+			},
+			want: "unsupported submit listener expression on condRegForm",
+		},
+		{
+			name: "layout calls head slot conditionally",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script src="{{ asset "/static/form-guard.js" }}"></script>
+  <script type="application/json" id="js-i18n">{}</script>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+  {{ if .Enabled }}{{ template "head" . }}{{ end }}
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want: `calls layout slot {{ template "head" . }} conditionally`,
 		},
 	}
 
