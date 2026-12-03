@@ -352,19 +352,28 @@ A client ends one of its grants by sending a token of it.
   alone); the token parser refuses a malformed or non-RS256 token before reading a key, and checks
   any other against the current key and then each stored one; the token says its type (an access token by its `at+jwt` header, a refresh token by its `typ` claim), and
   `token_type_hint` is never read
-- Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
-  by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
-  refused only because its issuing flow is off (`FlowDisabled`, alone or together with lost
-  permission authority), its holder lacks a permission it carries (`PermissionNotHeld`), or, for a
-  user's token, its client's administrative scope allowance was withdrawn
-  (`AdministrativeScopeNotAllowed`) (`verdict.Revocable()`, every other check having passed) is
-  still revoked under the same ownership rules so turning the flow back on or restoring the
-  authority afterwards leaves the token refused (#944 decision 10, #968 decision 4, #969 decision
-  6). Any other non-live token is answered 200 with nothing revoked or
-  recorded, whatever client it names. A revocable token of another client is
-  400 `invalid_grant`, "The token was issued to another client.", and `token_revocation_refused`;
-  a refresh token's owner is read to tell a disabled or deleted owner's token (invalid) from a live
-  one
+- Ownership before state: the endpoint settles whose token it is before reading anything about the
+  token's state (#949 decisions 4 and 9), so a public caller presenting a stolen token cannot learn
+  whether it still works. Still answered 200 before any ownership comparison: a token the parser
+  refuses, one that is neither an access nor a refresh token, and a refresh token with no stored
+  row. An access token's owner comes from `liveness.AccessTokenOwner`: its signed
+  `client_internal_id` claim with no database read, or, for an older token without that claim, the
+  existing identity-only checks (`client_id` lookup, creation time and, for the same second, the
+  record of deleted identifiers; 200 with no audit entry when no owner can be established). A
+  refresh token's owner comes from `liveness.FindRefreshTokenOwner`, reading only the row (for a
+  password-grant token) or the row and its code (for a code-descended one), without loading the
+  user, session or family. Another client's token is always 400 `invalid_grant`, "The token was
+  issued to another client.", whether it works or not and whether or not its owner is disabled,
+  with nothing revoked and `token_revocation_refused` recorded. Once the caller is the owner, an
+  access token is judged by `liveness.AccessToken` and a refresh token by `liveness.LoadRefreshToken`
+  and `liveness.RefreshToken`; an access token that is live or refused only because its issuing
+  flow is off (`FlowDisabled`, alone or together with lost permission authority), its holder lacks
+  a permission it carries (`PermissionNotHeld`), or, for a user's token, its client's
+  administrative scope allowance was withdrawn (`AdministrativeScopeNotAllowed`)
+  (`verdict.Revocable()`, every other check having passed) is still revoked so turning the flow
+  back on or restoring the authority afterwards leaves the token refused (#944 decision 10, #968
+  decision 4, #969 decision 6). Any other non-live token of the owner is answered 200 with nothing
+  revoked or recorded
 - Refusal auditing: the handler uses `ratelimit.Gate`, as rate-limit refusals do, to record at most
   one `token_revocation_refused` per verified token owner client id per minute window per instance.
   The gate is shared across access and refresh tokens and callers: changing public client

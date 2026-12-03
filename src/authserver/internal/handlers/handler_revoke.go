@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,15 +24,14 @@ import (
 	"github.com/leodip/goiabada/core/requestid"
 )
 
-// revokeDatabase is what the revocation endpoint reads and writes: the calling client, the state the
-// two liveness checks read, the client a refresh token was issued to, the grant it revokes, and the
-// jti of an access token without a grant it stores.
+// revokeDatabase is what the revocation endpoint reads and writes: the calling client, the token's
+// owner, the state the two liveness checks read, the grant it revokes, and the jti of an access
+// token without a grant it stores.
 type revokeDatabase interface {
 	revocation.Database
 	revocation.AccessTokenDatabase
 	liveness.Database
 	liveness.RefreshDatabase
-	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 }
 
 // revokeRequestParameters are every form parameter the revocation endpoint reads, and so every one
@@ -42,18 +39,20 @@ type revokeDatabase interface {
 // read (decision 12), so a repeated one is ignored with it.
 var revokeRequestParameters = []string{"token", "client_id", "client_secret"}
 
-// errAnotherClientsToken is decision 8's answer to a client that sent another client's revocable
-// token: RFC 6749 section 5.2's invalid_grant names a grant "issued to another client".
+// errAnotherClientsToken is the answer to a client that sent another client's token (#676 decision
+// 8, #949 decision 4): RFC 6749 section 5.2's invalid_grant names a grant "issued to another
+// client".
 var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 	"The token was issued to another client.", http.StatusBadRequest)
 
-// HandleRevokePost is the token revocation endpoint, RFC 7009 (#676 decisions 1, 8, 9, 10 and 12).
-// A client sends one of its tokens, and the whole grant behind it ends: a refresh token's family,
-// or the family an access token names as grant_id, is recorded revoked and every member of it
-// revoked, which ends the grant's access tokens at the auth server's own endpoints too. An access
-// token without a grant, of the client credentials grant or the implicit flow, is revoked on its own:
-// its jti is stored until it expires, which ends it at those endpoints as well. A second revocation
-// of it finds the token no longer revocable, and is answered as any invalid token is.
+// HandleRevokePost is the token revocation endpoint, RFC 7009 (#676 decisions 1, 8, 9, 10 and 12;
+// #949 decisions 4 and 9). A client sends one of its tokens, and the whole grant behind it ends: a
+// refresh token's family, or the family an access token names as grant_id, is recorded revoked and
+// every member of it revoked, which ends the grant's access tokens at the auth server's own
+// endpoints too. An access token without a grant, of the client credentials grant or the implicit
+// flow, is revoked on its own: its jti is stored until it expires, which ends it at those endpoints
+// as well. A second revocation of it by its owner finds the token no longer revocable, and is
+// answered as any invalid token is.
 //
 // The order is decision 10's countermeasure: the client is authenticated before anything else, as at
 // the token endpoint, so a request with no client costs one read of it. The token parser refuses a
@@ -62,14 +61,22 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // lookup at all: the token says what it is, an access token by its at+jwt header and a refresh
 // token by its typ claim.
 //
-// Then the token is judged by the same liveness checks the auth server's own endpoints apply, and
-// only then is its owner compared with the caller (decision 8): a token that is not revocable is
-// answered 200 whatever client it names (RFC 7009 section 2.2), and a revocable one of another
-// client 400 invalid_grant, with nothing revoked. An access token refused only because its issuing
-// flow is off (alone or together with lost permission authority), its holder lacks a permission it
-// carries, or its client's administrative scope allowance was switched off is still revocable so
-// turning the flow back on or restoring the authority afterwards leaves it refused (#944 decision
-// 10, #968 decision 4, #969 decision 6).
+// Ownership is settled before anything about the token's state is read (#949 decisions 4 and 9), so
+// a public client presenting a stolen token cannot learn whether it still works: an access token
+// names its owner in its signed client_internal_id claim (and an older one without that claim uses
+// the existing identity-only checks, answering 200 with no audit entry when its owner cannot be
+// established); a refresh token's owner comes from an ownership-only read (the row's client for a
+// password-grant token, its code's client for a code-descended one). Another client's token is
+// always 400 invalid_grant, whether it works or not and whether or not its owner is disabled, with
+// nothing revoked. Still 200 before any ownership comparison: a token the parser refuses, one that
+// is neither an access nor a refresh token, and a refresh token with no stored row.
+//
+// Once the caller is the owner, the token is judged by the same liveness checks the auth server's
+// own endpoints apply: a token that is not revocable is answered 200 (RFC 7009 section 2.2). An
+// access token refused only because its issuing flow is off (alone or together with lost permission
+// authority), its holder lacks a permission it carries, or its client's administrative scope
+// allowance was switched off is still revocable so turning the flow back on or restoring the
+// authority afterwards leaves it refused (#944 decision 10, #968 decision 4, #969 decision 6).
 //
 // A fault reading the database or the signing keys is 503, never the 200 of an invalid token: RFC 7009
 // section 2.2.1 has the client assume the token still exists and retry. The revocation may have
@@ -170,13 +177,8 @@ func (e revocationEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now().UTC()
-	verdict, err := liveness.AccessToken(ctx, e.database, *token, settings, now)
-	if err != nil {
-		e.fault(w, r, err)
-		return
-	}
-	if verdict.Refusal != liveness.NotAnAccessTokenHeader {
-		e.revokeAccessToken(w, r, client, *token, verdict)
+	if liveness.HasAccessTokenHeader(*token) {
+		e.revokeAccessToken(w, r, client, *token, settings, now)
 		return
 	}
 
@@ -190,17 +192,33 @@ func (e revocationEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// revokeAccessToken answers an access token the access-token check has judged.
+// revokeAccessToken settles whose access token it is before reading its state (#949 decisions 4 and
+// 9), refuses another client's token, and judges the owner's token by the access-token check.
 func (e revocationEndpoint) revokeAccessToken(w http.ResponseWriter, r *http.Request, client *record.Client,
-	token oauth.JWTToken, verdict liveness.Verdict) {
+	token oauth.JWTToken, settings *record.Settings, now time.Time) {
 
-	if !verdict.Revocable() {
+	ctx := r.Context()
+	ownerID, established, err := liveness.AccessTokenOwner(ctx, e.database, token)
+	if err != nil {
+		e.fault(w, r, err)
+		return
+	}
+	if !established {
 		e.invalid(w)
 		return
 	}
-	// A revocable token's client_id has resolved to an enabled client: the token's owner.
-	if verdict.Client.ID != client.ID {
-		e.refuseAnotherClientsToken(w, r, client, verdict.Client, revocation.TokenTypeAccessToken)
+	if ownerID != client.ID {
+		e.refuseAnotherClientsToken(w, r, client, ownerID, revocation.TokenTypeAccessToken)
+		return
+	}
+
+	verdict, err := liveness.AccessToken(ctx, e.database, token, settings, now)
+	if err != nil {
+		e.fault(w, r, err)
+		return
+	}
+	if !verdict.Revocable() {
+		e.invalid(w)
 		return
 	}
 
@@ -241,18 +259,28 @@ func (e revocationEndpoint) revokeByJTI(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusOK)
 }
 
-// revokeRefreshToken judges a refresh token by the refresh grant's own check and answers it.
+// revokeRefreshToken settles whose refresh token it is from an ownership-only read before loading
+// its user or judging its state (#949 decision 4), refuses another client's token, and judges the
+// owner's token by the refresh grant's own check.
 func (e revocationEndpoint) revokeRefreshToken(w http.ResponseWriter, r *http.Request, client *record.Client,
 	token oauth.JWTToken, settings *record.Settings, now time.Time) {
 
 	ctx := r.Context()
-	stored, err := liveness.FindRefreshToken(ctx, e.database, token)
+	stored, err := liveness.FindRefreshTokenOwner(ctx, e.database, token)
 	if err != nil {
 		e.fault(w, r, err)
 		return
 	}
-	if stored == nil {
+	if stored == nil || stored.ClientID <= 0 {
 		e.invalid(w)
+		return
+	}
+	if stored.ClientID != client.ID {
+		e.refuseAnotherClientsToken(w, r, client, stored.ClientID, revocation.TokenTypeRefreshToken)
+		return
+	}
+	if err = liveness.LoadRefreshToken(ctx, e.database, stored); err != nil {
+		e.fault(w, r, err)
 		return
 	}
 	refusal, err := liveness.RefreshToken(ctx, e.database, stored, token, settings, now)
@@ -262,24 +290,6 @@ func (e revocationEndpoint) revokeRefreshToken(w http.ResponseWriter, r *http.Re
 	}
 	if refusal != liveness.RefreshLive {
 		e.invalid(w)
-		return
-	}
-
-	if stored.ClientID != client.ID {
-		// The refresh check reads no client, since the refresh grant answers only the token's own,
-		// which client authentication found enabled. Here the token's owner is another, so it is
-		// read: a token of a client disabled or deleted is not live (decision 6), and is answered as
-		// invalid rather than as another client's.
-		owner, err := e.database.GetClientByID(ctx, nil, stored.ClientID)
-		if err != nil {
-			e.fault(w, r, err)
-			return
-		}
-		if owner == nil || !owner.Enabled {
-			e.invalid(w)
-			return
-		}
-		e.refuseAnotherClientsToken(w, r, client, owner, revocation.TokenTypeRefreshToken)
 		return
 	}
 
@@ -311,13 +321,14 @@ func (e revocationEndpoint) invalid(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// refuseAnotherClientsToken answers decision 8's refusal and records it at most once per token
-// owner per minute window on this instance. Every request is still refused and counted.
+// refuseAnotherClientsToken answers another client's token refusal (#676 decision 8, #949 decision
+// 4) and records it at most once per token owner per minute window on this instance. Every request
+// is still refused and counted.
 func (e revocationEndpoint) refuseAnotherClientsToken(w http.ResponseWriter, r *http.Request, client *record.Client,
-	owner *record.Client, tokenType string) {
+	ownerID int64, tokenType string) {
 
-	if e.refusalAuditGate.First(strconv.FormatInt(owner.ID, 10)) {
-		revocation.LogTokenRevocationRefused(r.Context(), e.auditLogger, client.ID, owner.ID, tokenType)
+	if e.refusalAuditGate.First(strconv.FormatInt(ownerID, 10)) {
+		revocation.LogTokenRevocationRefused(r.Context(), e.auditLogger, client.ID, ownerID, tokenType)
 	}
 	e.refuse(w, r, errAnotherClientsToken)
 }

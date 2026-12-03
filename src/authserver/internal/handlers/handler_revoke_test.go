@@ -150,15 +150,27 @@ func callerForm(extra ...string) url.Values {
 }
 
 // grantAccessToken is a live access token of an offline authorization code grant, naming its grant
-// and no session, issued to clientIdentifier.
-func grantAccessToken(clientIdentifier string) *oauth.JWTToken {
+// and its client's internal row id, with no session, issued to clientIdentifier.
+func grantAccessToken(clientIdentifier string, clientID int64) *oauth.JWTToken {
 	return &oauth.JWTToken{
 		TokenBase64: revokeTokenString,
 		Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
 		Claims: map[string]interface{}{
-			"iss": revokeIssuer, "sub": "the-subject", "client_id": clientIdentifier, "grant_id": revokeGrantID,
+			"iss": revokeIssuer, "sub": "the-subject", "client_id": clientIdentifier,
+			"client_internal_id": float64(clientID), "grant_id": revokeGrantID,
 			"jti": revokeAccessJTI, "typ": "Bearer", "auth_time": float64(time.Now().Unix()),
 			"auth_state_generation": float64(0),
+		},
+	}
+}
+
+// sessionRefreshToken is a session-bound refresh token of an authorization code grant.
+func sessionRefreshToken() *oauth.JWTToken {
+	return &oauth.JWTToken{
+		TokenBase64: revokeTokenString,
+		Header:      map[string]interface{}{"alg": "RS256", "typ": "JWT"},
+		Claims: map[string]interface{}{
+			"iss": revokeIssuer, "aud": revokeIssuer, "sub": "the-subject", "jti": revokeRefreshJTI, "typ": "Refresh",
 		},
 	}
 }
@@ -263,7 +275,7 @@ func TestHandleRevokePost_RevokesTheGrantOfAnAccessToken(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
 	e.callerFound(caller)
-	e.parses(grantAccessToken(revokeCallerName))
+	e.parses(grantAccessToken(revokeCallerName, revokeCallerID))
 	e.accessTokenLive(caller)
 	e.grantRevoked()
 	e.auditLogger.On("Log", mock.Anything, "revoked_grant", map[string]interface{}{
@@ -316,7 +328,7 @@ func requireAccessTokenLive(t *testing.T, settings *record.Settings, token *oaut
 func TestHandleRevokePost_APublicClientRevokesWithItsIdentifierAlone(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true, IsPublic: true, AuthorizationCodeEnabled: true}
-	token := grantAccessToken(revokeCallerName)
+	token := grantAccessToken(revokeCallerName, revokeCallerID)
 	requireAccessTokenLive(t, e.settings, token, func(c *revokeEndpoint) { c.accessTokenLive(caller) })
 	e.callerFound(caller)
 	e.parses(token)
@@ -329,38 +341,132 @@ func TestHandleRevokePost_APublicClientRevokesWithItsIdentifierAlone(t *testing.
 	assertRevokedAnswer(t, rr)
 }
 
-// Another client's live token is refused with 400 invalid_grant (decision 8): nothing is revoked,
-// token_revocation_refused records the caller, the token's client and the type of token, and the
-// outcome is refused.
-func TestHandleRevokePost_RefusesAnotherClientsLiveToken(t *testing.T) {
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true, AuthorizationCodeEnabled: true}
+// Another client's token is refused with 400 invalid_grant whether it works or not (#949 decision
+// 4): nothing is revoked, nothing about the token's state is read, token_revocation_refused records
+// the caller, the token's client and the type of token, and the outcome is refused.
+func TestHandleRevokePost_RefusesAnotherClientsToken(t *testing.T) {
+	passwordRow := func(revoked bool) *record.RefreshToken {
+		return &record.RefreshToken{
+			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
+			UserID:          sql.NullInt64{Int64: revokeUserID, Valid: true},
+			ClientID:        sql.NullInt64{Int64: revokeOwnerID, Valid: true},
+			AuthenticatedAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
+			Revoked:         revoked,
+		}
+	}
+	codeRow := func(revoked bool, sid string) *record.RefreshToken {
+		return &record.RefreshToken{
+			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Refresh",
+			CodeID:            sql.NullInt64{Int64: 5, Valid: true},
+			SessionIdentifier: sid,
+			Revoked:           revoked,
+		}
+	}
+	armCodeOwner := func(e *revokeEndpoint, row *record.RefreshToken) {
+		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+		e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.RefreshToken).Code = record.Code{
+				ID: 5, ClientID: revokeOwnerID, UserID: revokeUserID, SessionIdentifier: row.SessionIdentifier,
+			}
+		}).Return(nil).Once()
+	}
 
-	t.Run("an access token", func(t *testing.T) {
-		e := newRevokeEndpoint(t)
-		token := grantAccessToken(revokeOwnerName)
-		requireAccessTokenLive(t, e.settings, token, func(c *revokeEndpoint) { c.accessTokenLive(owner) })
-		e.callerFound(confidentialCaller(t))
-		e.parses(token)
-		e.accessTokenLive(owner)
-		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
-			"client_id":       revokeCallerID,
-			"token_client_id": revokeOwnerID,
-			"token_type":      "access_token",
-		}).Return().Once()
+	cases := []struct {
+		name      string
+		tokenType string
+		arm       func(e *revokeEndpoint)
+	}{
+		{"a live password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(passwordRow(false), nil).Once()
+		}},
+		{"a revoked password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(passwordRow(true), nil).Once()
+		}},
+		{"a disabled-user refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(passwordRow(false), nil).Once()
+		}},
+		{"a live code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(sessionRefreshToken())
+			armCodeOwner(e, codeRow(false, "live-sid"))
+		}},
+		{"a revoked code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(sessionRefreshToken())
+			armCodeOwner(e, codeRow(true, "live-sid"))
+		}},
+		{"an ended-session refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(sessionRefreshToken())
+			armCodeOwner(e, codeRow(false, "ended-sid"))
+		}},
+		{"a disabled-owner refresh token", "refresh_token", func(e *revokeEndpoint) {
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(passwordRow(false), nil).Once()
+		}},
+		{"a live access token with a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
+		}},
+		{"a revoked access token with a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
+		}},
+		{"a disabled-owner access token with a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
+		}},
+		{"a live access token without a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
+		}},
+		{"a revoked access token without a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, true, time.Now().Add(time.Hour)))
+		}},
+		{"a disabled-owner access token without a grant", "access_token", func(e *revokeEndpoint) {
+			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
+		}},
+	}
 
-		rr := e.post(t, callerForm())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newRevokeEndpoint(t)
+			e.callerFound(confidentialCaller(t))
+			tc.arm(e)
+			e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+				"client_id":       revokeCallerID,
+				"token_client_id": revokeOwnerID,
+				"token_type":      tc.tokenType,
+			}).Return().Once()
 
-		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-		assertNotAttempted(t, e.database, "RunInTransaction")
-	})
+			rr := e.post(t, callerForm())
 
-	t.Run("a refresh token", func(t *testing.T) {
+			assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+			assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+			assertNotAttempted(t, e.database, "RunInTransaction")
+			assertNotAttempted(t, e.database, "RecordAccessTokenRevoked")
+		})
+	}
+}
+
+// Ownership of another client's refresh token reads only the owner (the row itself for a password
+// grant token, and the row plus its code for a code-descended token), never the user, client row,
+// session or family (#949 decision 4). A failing user read cannot turn the 400 into a 503.
+func TestHandleRevokePost_AnotherClientsRefreshTokenReadsOwnerAlone(t *testing.T) {
+	userBoom := errors.New("user table unavailable")
+
+	t.Run("password grant shape does not read user, client, session or family", func(t *testing.T) {
 		e := newRevokeEndpoint(t)
 		e.callerFound(confidentialCaller(t))
 		e.parses(offlineRefreshToken())
-		e.refreshTokenLive(revokeOwnerID)
-		e.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).Return(owner, nil).Once()
+		row := &record.RefreshToken{
+			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
+			UserID:          sql.NullInt64{Int64: revokeUserID, Valid: true},
+			ClientID:        sql.NullInt64{Int64: revokeOwnerID, Valid: true},
+			AuthenticatedAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
+		}
+		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+		e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Return(userBoom).Maybe()
 		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 			"client_id":       revokeCallerID,
 			"token_client_id": revokeOwnerID,
@@ -371,13 +477,168 @@ func TestHandleRevokePost_RefusesAnotherClientsLiveToken(t *testing.T) {
 
 		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-		assertNotAttempted(t, e.database, "RunInTransaction")
+		e.database.AssertNotCalled(t, "RefreshTokenLoadUser", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "RefreshTokenLoadClient", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("code-descended shape does not read user, session or family", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		e.callerFound(confidentialCaller(t))
+		e.parses(sessionRefreshToken())
+		row := &record.RefreshToken{
+			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Refresh",
+			CodeID:            sql.NullInt64{Int64: 5, Valid: true},
+			SessionIdentifier: "ended-sid",
+		}
+		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+		e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.RefreshToken).Code = record.Code{
+				ID: 5, ClientID: revokeOwnerID, UserID: revokeUserID, SessionIdentifier: "ended-sid",
+			}
+		}).Return(nil).Once()
+		e.database.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(userBoom).Maybe()
+		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+			"client_id":       revokeCallerID,
+			"token_client_id": revokeOwnerID,
+			"token_type":      "refresh_token",
+		}).Return().Once()
+
+		rr := e.post(t, callerForm())
+
+		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+		e.database.AssertNotCalled(t, "CodeLoadUser", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 
-// A live token can be replayed under any enabled public client's identifier. All of an owner's
-// tokens share one audit budget, including access and refresh tokens and tokens without a grant.
-// Every request is still refused and counted, and the owner can still revoke its own grant.
+// An older access token without client_internal_id is matched by the identity-only checks (#949
+// decision 9): identifier lookup, client creation time and, for a token issued in that same second,
+// the record of deleted identifiers, reading nothing about the token's state.
+func TestHandleRevokePost_OlderAccessTokenWithoutInternalID(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	olderToken := func(clientIdentifier string, issuedAt time.Time) *oauth.JWTToken {
+		token := grantAccessToken(clientIdentifier, 0)
+		delete(token.Claims, "client_internal_id")
+		token.Claims["iat"] = float64(issuedAt.Unix())
+		return token
+	}
+
+	t.Run("another client's token, including a disabled owner, is refused before reading state", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		e.callerFound(confidentialCaller(t))
+		owner := &record.Client{
+			ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: false,
+			CreatedAt: sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
+		}
+		e.parses(olderToken(revokeOwnerName, now))
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(owner, nil).Once()
+		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+			"client_id":       revokeCallerID,
+			"token_client_id": revokeOwnerID,
+			"token_type":      "access_token",
+		}).Return().Once()
+
+		rr := e.post(t, callerForm())
+
+		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+		e.database.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
+		e.database.AssertNotCalled(t, "GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("same-second token of another client with no deletion in that second is refused", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		e.callerFound(confidentialCaller(t))
+		owner := &record.Client{
+			ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: false,
+			CreatedAt: sql.NullTime{Time: now, Valid: true},
+		}
+		e.parses(olderToken(revokeOwnerName, now))
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(owner, nil).Once()
+		e.database.On("GetDeletedClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(nil, nil).Once()
+		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+			"client_id":       revokeCallerID,
+			"token_client_id": revokeOwnerID,
+			"token_type":      "access_token",
+		}).Return().Once()
+
+		rr := e.post(t, callerForm())
+
+		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+	})
+
+	t.Run("same-second token whose identifier was deleted in that second cannot establish an owner", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		e.callerFound(confidentialCaller(t))
+		owner := &record.Client{
+			ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true,
+			CreatedAt: sql.NullTime{Time: now, Valid: true},
+		}
+		e.parses(olderToken(revokeOwnerName, now))
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(owner, nil).Once()
+		e.database.On("GetDeletedClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(&record.DeletedClient{ClientIdentifier: revokeOwnerName, DeletedAt: now}, nil).Once()
+
+		rr := e.post(t, callerForm())
+
+		assertRevokedAnswer(t, rr)
+		assert.Equal(t, revokeOutcome("invalid_token"), e.samples(t))
+	})
+
+	t.Run("token issued before the current holder's creation cannot establish an owner", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		e.callerFound(confidentialCaller(t))
+		owner := &record.Client{
+			ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true,
+			CreatedAt: sql.NullTime{Time: now, Valid: true},
+		}
+		e.parses(olderToken(revokeOwnerName, now.Add(-time.Minute)))
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+			Return(owner, nil).Once()
+
+		rr := e.post(t, callerForm())
+
+		assertRevokedAnswer(t, rr)
+		assert.Equal(t, revokeOutcome("invalid_token"), e.samples(t))
+	})
+
+	t.Run("owner revokes its own older access token", func(t *testing.T) {
+		e := newRevokeEndpoint(t)
+		caller := confidentialCaller(t)
+		caller.CreatedAt = sql.NullTime{Time: now.Add(-time.Hour), Valid: true}
+		e.callerFound(caller)
+		e.parses(olderToken(revokeCallerName, now))
+		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).
+			Return(caller, nil).Times(2)
+		e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
+			Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()
+		e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
+			Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: false}, nil).Once()
+		e.grantRevoked()
+		e.auditLogger.On("Log", mock.Anything, "revoked_grant", mock.Anything).Return().Once()
+
+		rr := e.post(t, callerForm())
+
+		assertRevokedAnswer(t, rr)
+		assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
+	})
+}
+
+// Another client's token can be replayed under any enabled public client's identifier, whether live
+// or revoked. All of an owner's tokens share one audit budget, including access and refresh tokens
+// and tokens without a grant. Every request is still refused and counted, and the owner can still
+// revoke its own grant.
 func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	e.settings.UserSessionIdleTimeoutInSeconds = 3600
@@ -397,38 +658,25 @@ func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 
 	now := time.Now().UTC()
 	const implicitSessionID = "implicit-session-id"
-	implicitToken := grantlessAccessToken(revokeOwnerName, true, now.Add(time.Hour))
+	implicitToken := grantlessAccessToken(revokeOwnerName, revokeOwnerID, true, now.Add(time.Hour))
 	implicitToken.Claims["sid"] = implicitSessionID
-	implicitSession := &record.UserSession{
-		ID:                  11,
-		SessionIdentifier:   implicitSessionID,
-		UserID:              revokeUserID,
-		Started:             now.Add(-time.Minute),
-		LastAccessed:        now.Add(-time.Second),
-		AuthTime:            now.Add(-time.Minute),
-		AuthStateGeneration: 0,
-	}
 
 	cases := []struct {
-		token     *oauth.JWTToken
-		arm       func(target *revokeEndpoint)
-		checkLive bool
+		token *oauth.JWTToken
+		arm   func(target *revokeEndpoint)
 	}{
-		{grantAccessToken(revokeOwnerName), func(target *revokeEndpoint) { target.accessTokenLive(owner) }, true},
+		{grantAccessToken(revokeOwnerName, revokeOwnerID), func(target *revokeEndpoint) {}},
 		{offlineRefreshToken(), func(target *revokeEndpoint) {
-			target.refreshTokenLive(revokeOwnerID)
-			target.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).Return(owner, nil).Once()
-		}, false},
-		{implicitToken, func(target *revokeEndpoint) {
-			target.grantlessAccessTokenLive(owner, true)
-			target.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, implicitSessionID).
-				Return(implicitSession, nil).Once()
-		}, true},
+			row := &record.RefreshToken{
+				ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
+				UserID:   sql.NullInt64{Int64: revokeUserID, Valid: true},
+				ClientID: sql.NullInt64{Int64: revokeOwnerID, Valid: true},
+			}
+			target.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+		}},
+		{implicitToken, func(target *revokeEndpoint) {}},
 	}
 	for i, tc := range cases {
-		if tc.checkLive {
-			requireAccessTokenLive(t, e.settings, tc.token, tc.arm)
-		}
 		for j := range 2 {
 			caller := &record.Client{ID: int64(1001 + j), ClientIdentifier: fmt.Sprintf("public-caller-%d", j),
 				Enabled: true, IsPublic: true}
@@ -450,7 +698,7 @@ func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 	assertNotAttempted(t, e.database, "RecordAccessTokenRevoked")
 
 	e.callerFound(owner)
-	e.parses(grantAccessToken(revokeOwnerName))
+	e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
 	e.accessTokenLive(owner)
 	e.grantRevoked()
 	e.auditLogger.On("Log", mock.Anything, "revoked_grant", mock.Anything).Return().Once()
@@ -462,13 +710,10 @@ func TestHandleRevokePost_ForeignTokenAuditKeepsIndependentOwners(t *testing.T) 
 	caller := &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true, IsPublic: true}
 	for i := range 2 {
 		owner := &record.Client{ID: int64(2001 + i), ClientIdentifier: fmt.Sprintf("owner-%d", i), Enabled: true, ClientCredentialsEnabled: true}
-		token := grantlessAccessToken(owner.ClientIdentifier, false, time.Now().Add(time.Hour))
+		token := grantlessAccessToken(owner.ClientIdentifier, owner.ID, false, time.Now().Add(time.Hour))
 		token.Claims["jti"] = fmt.Sprintf("owner-token-%d", i)
 		e.callerFound(caller)
 		e.parses(token)
-		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, owner.ClientIdentifier).
-			Return(owner, nil).Once()
-		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, token.StringClaim("jti")).Return(false, nil).Once()
 		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 			"client_id": revokeCallerID, "token_client_id": owner.ID, "token_type": "access_token",
 		}).Return().Once()
@@ -481,8 +726,7 @@ func TestHandleRevokePost_ForeignTokenAuditKeepsIndependentOwners(t *testing.T) 
 func TestHandleRevokePost_ConcurrentForeignTokenAuditIsBounded(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := &record.Client{ID: revokeCallerID, ClientIdentifier: revokeCallerName, Enabled: true, IsPublic: true}
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true, ClientCredentialsEnabled: true}
-	token := grantlessAccessToken(revokeOwnerName, false, time.Now().Add(time.Hour))
+	token := grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour))
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", mock.Anything).Return().Once()
 
 	const requests = 32
@@ -492,7 +736,6 @@ func TestHandleRevokePost_ConcurrentForeignTokenAuditIsBounded(t *testing.T) {
 	for i := range requests {
 		e.callerFound(caller)
 		e.parses(token)
-		e.grantlessAccessTokenLive(owner, false)
 		request := httptest.NewRequest(http.MethodPost, "/auth/revoke", strings.NewReader(url.Values{
 			"client_id": {revokeCallerName}, "token": {revokeTokenString},
 		}.Encode()))
@@ -515,12 +758,13 @@ func TestHandleRevokePost_ConcurrentForeignTokenAuditIsBounded(t *testing.T) {
 	assertNotAttempted(t, e.database, "RecordAccessTokenRevoked")
 }
 
-// A token that is not live is invalid, whatever client it names: 200, nothing revoked, nothing
-// audited (RFC 7009 section 2.2), and the invalid_token outcome. No audit expectation is set, so any
-// event fails the test.
+// A token the parser refuses, a token that is neither an access nor a refresh token, a refresh
+// token with no stored row, an access token whose owner cannot be established, and an owner's own
+// non-revocable token are each answered 200 with nothing revoked and nothing audited (RFC 7009
+// section 2.2), and the invalid_token outcome. No audit expectation is set, so any event fails the
+// test.
 func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 	refusedByParser := errs.Wrap(signingkeys.ErrTokenRefused, "token is malformed")
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true}
 
 	cases := []struct {
 		name string
@@ -531,9 +775,10 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 				Return(nil, refusedByParser).Once()
 		}},
 		{"an access token issued before the upgrade", func(e *revokeEndpoint) {
-			token := grantAccessToken(revokeCallerName)
+			token := grantAccessToken(revokeCallerName, revokeCallerID)
 			token.Header["typ"] = "JWT"
 			delete(token.Claims, "client_id")
+			delete(token.Claims, "client_internal_id")
 			delete(token.Claims, "grant_id")
 			e.parses(token)
 		}},
@@ -541,46 +786,41 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 			e.parses(&oauth.JWTToken{TokenBase64: revokeTokenString, Header: map[string]interface{}{"typ": "JWT"},
 				Claims: map[string]interface{}{"iss": revokeIssuer, "sub": "the-subject", "typ": "ID", "jti": "id-1"}})
 		}},
-		{"an access token from another issuer", func(e *revokeEndpoint) {
-			token := grantAccessToken(revokeCallerName)
+		{"an access token with a malformed client_internal_id", func(e *revokeEndpoint) {
+			token := grantAccessToken(revokeOwnerName, revokeOwnerID)
+			token.Claims["client_internal_id"] = "not-a-number"
+			e.parses(token)
+		}},
+		{"an access token from another issuer, owned by the caller", func(e *revokeEndpoint) {
+			token := grantAccessToken(revokeCallerName, revokeCallerID)
 			token.Claims["iss"] = "https://other.example.com"
 			e.parses(token)
 		}},
 		{"an access token whose grant was revoked already", func(e *revokeEndpoint) {
-			e.parses(grantAccessToken(revokeCallerName))
+			e.parses(grantAccessToken(revokeCallerName, revokeCallerID))
 			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).
 				Return(confidentialCaller(t), nil).Once()
-			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
-				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
-			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
-				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
-		}},
-		{"another client's access token whose grant was revoked already", func(e *revokeEndpoint) {
-			e.parses(grantAccessToken(revokeOwnerName))
-			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
-				Return(owner, nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
 			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
 				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 		}},
 		{"an access token without a grant, revoked already", func(e *revokeEndpoint) {
-			e.parses(grantlessAccessToken(revokeCallerName, false, time.Now().Add(time.Hour)))
+			e.parses(grantlessAccessToken(revokeCallerName, revokeCallerID, false, time.Now().Add(time.Hour)))
 			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).
 				Return(confidentialCaller(t), nil).Once()
-			e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(true, nil).Once()
-		}},
-		{"another client's access token without a grant, revoked already", func(e *revokeEndpoint) {
-			e.parses(grantlessAccessToken(revokeOwnerName, true, time.Now().Add(time.Hour)))
-			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
-				Return(owner, nil).Once()
-			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
-				Return(&record.User{ID: revokeUserID, Enabled: true}, nil).Once()
 			e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(true, nil).Once()
 		}},
 		{"a refresh token with no row", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, nil).Once()
+		}},
+		{"a code-descended refresh token whose code row is gone", func(e *revokeEndpoint) {
+			e.parses(sessionRefreshToken())
+			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
+				CodeID: sql.NullInt64{Int64: 5, Valid: true}}
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Return(nil).Once()
 		}},
 		{"a refresh token already revoked", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
@@ -606,17 +846,6 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 				args.Get(2).(*record.RefreshToken).User = record.User{ID: revokeUserID, Enabled: true}
 			}).Return(nil).Once()
 			e.database.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, row).Return(nil).Once()
-		}},
-		{"another client's live refresh token, its client disabled", func(e *revokeEndpoint) {
-			e.parses(offlineRefreshToken())
-			e.refreshTokenLive(revokeOwnerID)
-			e.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).
-				Return(&record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName}, nil).Once()
-		}},
-		{"another client's live refresh token, its client deleted", func(e *revokeEndpoint) {
-			e.parses(offlineRefreshToken())
-			e.refreshTokenLive(revokeOwnerID)
-			e.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).Return(nil, nil).Once()
 		}},
 	}
 	for _, tc := range cases {
@@ -655,7 +884,7 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 		}},
 		{"the access token's state cannot be read", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
-			e.parses(grantAccessToken(revokeCallerName))
+			e.parses(grantAccessToken(revokeCallerName, revokeCallerID))
 			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).
 				Return(confidentialCaller(t), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
@@ -663,9 +892,30 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
 				Return(record.RefreshTokenFamilyLiveness{}, boom).Once()
 		}},
+		{"an older access token's client cannot be read", func(e *revokeEndpoint) {
+			e.callerFound(confidentialCaller(t))
+			token := grantAccessToken(revokeOwnerName, revokeOwnerID)
+			delete(token.Claims, "client_internal_id")
+			e.parses(token)
+			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+				Return(nil, boom).Once()
+		}},
+		{"an older access token's deleted client record cannot be read", func(e *revokeEndpoint) {
+			now := time.Now().UTC().Truncate(time.Second)
+			e.callerFound(confidentialCaller(t))
+			token := grantAccessToken(revokeOwnerName, revokeOwnerID)
+			delete(token.Claims, "client_internal_id")
+			token.Claims["iat"] = float64(now.Unix())
+			e.parses(token)
+			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+				Return(&record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName,
+					CreatedAt: sql.NullTime{Time: now, Valid: true}}, nil).Once()
+			e.database.On("GetDeletedClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).
+				Return(nil, boom).Once()
+		}},
 		{"an access token's stored jti cannot be read", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
-			e.parses(grantlessAccessToken(revokeCallerName, false, time.Now().Add(time.Hour)))
+			e.parses(grantlessAccessToken(revokeCallerName, revokeCallerID, false, time.Now().Add(time.Hour)))
 			e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).
 				Return(confidentialCaller(t), nil).Once()
 			e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, boom).Once()
@@ -674,7 +924,7 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			caller := confidentialCaller(t)
 			caller.ClientCredentialsEnabled = true
 			e.callerFound(caller)
-			e.parses(grantlessAccessToken(revokeCallerName, false, time.Now().Add(time.Hour)))
+			e.parses(grantlessAccessToken(revokeCallerName, revokeCallerID, false, time.Now().Add(time.Hour)))
 			e.grantlessAccessTokenLive(caller, false)
 			e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, mock.Anything).
 				Return(false, boom).Once()
@@ -683,6 +933,14 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			e.callerFound(confidentialCaller(t))
 			e.parses(offlineRefreshToken())
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, boom).Once()
+		}},
+		{"a code-descended refresh token's code cannot be read", func(e *revokeEndpoint) {
+			e.callerFound(confidentialCaller(t))
+			e.parses(sessionRefreshToken())
+			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
+				CodeID: sql.NullInt64{Int64: 5, Valid: true}}
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Return(boom).Once()
 		}},
 		{"the refresh token's family cannot be read", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
@@ -696,12 +954,6 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			}).Return(nil).Once()
 			e.database.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, row).Return(nil).Once()
 			e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, revokeGrantID).Return(false, boom).Once()
-		}},
-		{"another client's token's client cannot be read", func(e *revokeEndpoint) {
-			e.callerFound(confidentialCaller(t))
-			e.parses(offlineRefreshToken())
-			e.refreshTokenLive(revokeOwnerID)
-			e.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).Return(nil, boom).Once()
 		}},
 		{"the revocation cannot commit", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
@@ -868,11 +1120,12 @@ func TestHandleRevokePost_AMalformedRequestIsRefused(t *testing.T) {
 }
 
 // grantlessAccessToken is a live access token without grant_id, issued to clientIdentifier and
-// expiring at expiresAt: a client's, of the client credentials grant, or, with user true, a user's,
-// of the implicit flow.
-func grantlessAccessToken(clientIdentifier string, user bool, expiresAt time.Time) *oauth.JWTToken {
+// clientID, expiring at expiresAt: a client's, of the client credentials grant, or, with user
+// true, a user's, of the implicit flow.
+func grantlessAccessToken(clientIdentifier string, clientID int64, user bool, expiresAt time.Time) *oauth.JWTToken {
 	claims := map[string]interface{}{
-		"iss": revokeIssuer, "sub": clientIdentifier, "client_id": clientIdentifier, "jti": revokeAccessJTI,
+		"iss": revokeIssuer, "sub": clientIdentifier, "client_id": clientIdentifier,
+		"client_internal_id": float64(clientID), "jti": revokeAccessJTI,
 		"typ": "Bearer", "exp": float64(expiresAt.Unix()),
 	}
 	if user {
@@ -920,7 +1173,7 @@ func TestHandleRevokePost_RevokesAnAccessTokenWithoutAGrant(t *testing.T) {
 			implicitOn := true
 			caller.ImplicitGrantEnabled = &implicitOn
 			e.callerFound(caller)
-			e.parses(grantlessAccessToken(revokeCallerName, tc.user, expiresAt))
+			e.parses(grantlessAccessToken(revokeCallerName, revokeCallerID, tc.user, expiresAt))
 			e.grantlessAccessTokenLive(caller, tc.user)
 			e.database.On("RecordAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), revokeAccessJTI, expiresAt).
 				Return(true, nil).Once()
@@ -944,7 +1197,7 @@ func TestHandleRevokePost_AnAccessTokenRevokedMeanwhileIsAnsweredOK(t *testing.T
 	caller := confidentialCaller(t)
 	caller.ClientCredentialsEnabled = true
 	e.callerFound(caller)
-	e.parses(grantlessAccessToken(revokeCallerName, false, expiresAt))
+	e.parses(grantlessAccessToken(revokeCallerName, revokeCallerID, false, expiresAt))
 	e.grantlessAccessTokenLive(caller, false)
 	e.database.On("RecordAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), revokeAccessJTI, expiresAt).
 		Return(false, nil).Once()
@@ -955,14 +1208,12 @@ func TestHandleRevokePost_AnAccessTokenRevokedMeanwhileIsAnsweredOK(t *testing.T
 	assert.Equal(t, revokeOutcome("invalid_token"), e.samples(t))
 }
 
-// Another client's live access token without a grant is refused as another client's grant token is
-// (decision 8): 400 invalid_grant, token_revocation_refused, and no jti stored.
+// Another client's access token without a grant is refused as another client's grant token is
+// (#949 decision 4): 400 invalid_grant, token_revocation_refused, and no jti read or stored.
 func TestHandleRevokePost_RefusesAnotherClientsAccessTokenWithoutAGrant(t *testing.T) {
-	owner := &record.Client{ID: revokeOwnerID, ClientIdentifier: revokeOwnerName, Enabled: true, ClientCredentialsEnabled: true}
 	e := newRevokeEndpoint(t)
 	e.callerFound(confidentialCaller(t))
-	e.parses(grantlessAccessToken(revokeOwnerName, false, time.Now().Add(time.Hour)))
-	e.grantlessAccessTokenLive(owner, false)
+	e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
 	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 		"client_id":       revokeCallerID,
 		"token_client_id": revokeOwnerID,

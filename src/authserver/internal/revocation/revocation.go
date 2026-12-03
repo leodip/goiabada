@@ -1817,10 +1817,11 @@ func LogRevokedGrant(ctx context.Context, auditLogger AuditLogger, clientID int6
 }
 
 // LogTokenRevocationRefused emits EventTokenRevocationRefused, the record of a client that sent the
-// revocation endpoint another client's revocable token and was refused (#676 decisions 8 and 11).
-// Nothing is revoked, so there is no operation to wait for. clientID is the client that called,
-// which client authentication proved; tokenClientID the client the token was issued to, which the
-// token's signature or row proves; tokenType is TokenTypeAccessToken or TokenTypeRefreshToken.
+// revocation endpoint another client's token and was refused (#676 decisions 8 and 11, #949
+// decision 4). Nothing is revoked, so there is no operation to wait for. clientID is the client
+// that called, which client authentication proved; tokenClientID the client the token was issued
+// to, which the token's signature or row proves; tokenType is TokenTypeAccessToken or
+// TokenTypeRefreshToken.
 //
 // ctx is the request's, for the reason LogRevokedClientGrants states (#328).
 func LogTokenRevocationRefused(ctx context.Context, auditLogger AuditLogger, clientID int64, tokenClientID int64,
