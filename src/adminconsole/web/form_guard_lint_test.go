@@ -251,6 +251,8 @@ type fgScriptTag struct {
 	isJSON           bool
 	typeUnsupported  bool
 	isDeferOrAsync   bool
+	hasDefer         bool
+	hasAsync         bool
 	srcUnsupported   bool
 	inHead           bool
 	afterHeadSlot    bool
@@ -687,8 +689,14 @@ func (w *fgTemplateWalker) emitTag() {
 					st.typeUnsupported = true
 					st.isJSON = false
 				}
-			case "defer", "async":
+			case "defer":
 				st.isDeferOrAsync = true
+				if !a.conditional {
+					st.hasDefer = true
+				}
+			case "async":
+				st.isDeferOrAsync = true
+				st.hasAsync = true
 			case "src":
 				hasSrc = true
 				switch {
@@ -781,6 +789,7 @@ type fgLayoutInfo struct {
 	path, slot, guardFault string
 	loadsUtils, loadsShell bool
 	hasHeadCall            bool
+	headCallCount          int
 	invokesHeadWithRoot    bool
 	calls                  []fgTemplateCall
 	slotFaults             []string
@@ -798,6 +807,7 @@ func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
 		if c.name == "head" || c.name == "page" || c.name == "body" {
 			if c.name == "head" {
 				info.hasHeadCall = true
+				info.headCallCount++
 			}
 			switch {
 			case len(c.conds) > 0:
@@ -820,7 +830,7 @@ func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
 		if s.isJSON || s.srcUnsupported || s.typeUnsupported {
 			continue
 		}
-		if len(s.conds) == 0 {
+		if len(s.conds) == 0 && (!s.inHead || (s.hasDefer && !s.hasAsync)) {
 			if s.src == "/static/utils.js" {
 				info.loadsUtils = true
 			}
@@ -917,6 +927,13 @@ func fgSkipConditionalBody(toks []guard.ScriptToken, i, limit int) int {
 		if j > i && toks[j].Newline {
 			return j - 1
 		}
+		if toks[j].Is(guard.ScriptPunct, "(") || toks[j].Is(guard.ScriptPunct, "{") {
+			if end := fgMatchingBracket(toks, j); end >= 0 && end < limit {
+				j = end
+				continue
+			}
+			return limit
+		}
 	}
 	return limit
 }
@@ -971,13 +988,101 @@ func fgIsControlHeaderClose(toks []guard.ScriptToken, closeIdx int) bool {
 	return false
 }
 
+func fgMatchingOpenBracket(toks []guard.ScriptToken, closeIdx int) int {
+	if closeIdx < 0 || closeIdx >= len(toks) {
+		return -1
+	}
+	closeText := toks[closeIdx].Text
+	var openText string
+	switch closeText {
+	case "}":
+		openText = "{"
+	case ")":
+		openText = "("
+	default:
+		return -1
+	}
+	depth := 0
+	for i := closeIdx; i >= 0; i-- {
+		if toks[i].Is(guard.ScriptPunct, closeText) {
+			depth++
+		} else if toks[i].Is(guard.ScriptPunct, openText) {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// fgBraceEndsStatement reports whether the closing brace at closeBrace terminates a statement or
+// declaration block (such as a block statement, control-flow body, or function declaration) rather
+// than an expression (such as an object literal or function expression).
+func fgBraceEndsStatement(toks []guard.ScriptToken, closeBrace, blockStart int) bool {
+	if closeBrace < blockStart || !toks[closeBrace].Is(guard.ScriptPunct, "}") {
+		return false
+	}
+	openBrace := fgMatchingOpenBracket(toks, closeBrace)
+	if openBrace < blockStart {
+		return false
+	}
+	if openBrace == blockStart || fgAtStatementStart(toks, openBrace, blockStart) {
+		return true
+	}
+	prev := toks[openBrace-1]
+	if prev.Kind == guard.ScriptIdent && (openBrace-1 == blockStart || !toks[openBrace-2].Is(guard.ScriptPunct, ".")) {
+		switch prev.Text {
+		case "else", "try", "finally", "catch":
+			return true
+		}
+	}
+	if prev.Is(guard.ScriptPunct, ":") &&
+		openBrace >= blockStart+2 &&
+		toks[openBrace-2].Kind == guard.ScriptIdent &&
+		fgAtStatementStart(toks, openBrace-2, blockStart) {
+		return true
+	}
+	if prev.Is(guard.ScriptPunct, ")") {
+		openParen := fgMatchingOpenBracket(toks, openBrace-1)
+		if openParen <= blockStart {
+			return false
+		}
+		before := toks[openParen-1]
+		if before.Kind != guard.ScriptIdent || (openParen-1 > blockStart && toks[openParen-2].Is(guard.ScriptPunct, ".")) {
+			return false
+		}
+		switch before.Text {
+		case "if", "for", "while", "switch", "with", "catch":
+			return true
+		}
+		fnIdx := openParen - 2
+		if fnIdx >= blockStart && toks[fnIdx].Is(guard.ScriptPunct, "*") {
+			fnIdx--
+		}
+		if fnIdx >= blockStart && toks[fnIdx].Is(guard.ScriptIdent, "function") {
+			if fnIdx > blockStart && toks[fnIdx-1].Is(guard.ScriptIdent, "async") && !toks[fnIdx].Newline {
+				fnIdx--
+			}
+			return fgAtStatementStart(toks, fnIdx, blockStart)
+		}
+	}
+	return false
+}
+
 func fgAtStatementStart(toks []guard.ScriptToken, i, blockStart int) bool {
 	if i <= blockStart {
 		return true
 	}
 	prev := toks[i-1]
-	if prev.Is(guard.ScriptPunct, ";") || prev.Is(guard.ScriptPunct, "}") {
+	if prev.Is(guard.ScriptPunct, ";") {
 		return true
+	}
+	if prev.Is(guard.ScriptPunct, "}") {
+		if fgBraceEndsStatement(toks, i-1, blockStart) {
+			return true
+		}
+		return toks[i].Newline && fgCanStartNextStatement(toks[i])
 	}
 	return toks[i].Newline && fgCanEndStatement(prev) && !fgIsControlHeaderClose(toks, i-1)
 }
@@ -1125,8 +1230,10 @@ func fgIsTopLevelIIFE(toks []guard.ScriptToken, open int) bool {
 		return false
 	}
 	iifeStart := open - 4
-	if iifeStart > 0 && !toks[iifeStart-1].Is(guard.ScriptPunct, ";") && !toks[iifeStart-1].Is(guard.ScriptPunct, "}") {
-		return false
+	if iifeStart > 0 && !toks[iifeStart-1].Is(guard.ScriptPunct, ";") {
+		if !toks[iifeStart-1].Is(guard.ScriptPunct, "}") || !fgBraceEndsStatement(toks, iifeStart-1, 0) {
+			return false
+		}
 	}
 	return fgAtStatementEnd(toks, closeIdx+4, len(toks))
 }
@@ -1246,30 +1353,367 @@ type fgScriptTakeover struct {
 	callsReady bool
 }
 
+func fgMatchGetElementByIDDecl(toks []guard.ScriptToken, k, limit int) (varName, elemID string, nextIdx int, ok bool) {
+	if k+8 >= limit {
+		return "", "", k, false
+	}
+	if toks[k].Kind == guard.ScriptIdent && (toks[k].Text == "const" || toks[k].Text == "let" || toks[k].Text == "var") &&
+		toks[k+1].Kind == guard.ScriptIdent &&
+		toks[k+2].Is(guard.ScriptPunct, "=") &&
+		toks[k+3].Is(guard.ScriptIdent, "document") &&
+		toks[k+4].Is(guard.ScriptPunct, ".") &&
+		toks[k+5].Is(guard.ScriptIdent, "getElementById") &&
+		toks[k+6].Is(guard.ScriptPunct, "(") &&
+		toks[k+7].Kind == guard.ScriptString &&
+		toks[k+8].Is(guard.ScriptPunct, ")") {
+		return toks[k+1].Text, toks[k+7].Text, k + 8, true
+	}
+	return "", "", k, false
+}
+
+func fgSkipNestedFunctionBody(toks []guard.ScriptToken, k, limit int) (int, bool) {
+	if toks[k].Is(guard.ScriptIdent, "function") && (k == 0 || !toks[k-1].Is(guard.ScriptPunct, ".")) {
+		p := k + 1
+		if p < limit && toks[p].Is(guard.ScriptPunct, "*") {
+			p++
+		}
+		if p < limit && toks[p].Kind == guard.ScriptIdent {
+			p++
+		}
+		if p < limit && toks[p].Is(guard.ScriptPunct, "(") {
+			paramClose := fgMatchingBracket(toks, p)
+			if paramClose >= 0 && paramClose+1 < limit && toks[paramClose+1].Is(guard.ScriptPunct, "{") {
+				if bodyClose := fgMatchingBracket(toks, paramClose+1); bodyClose >= 0 && bodyClose < limit {
+					return bodyClose, true
+				}
+			}
+		}
+	}
+	if toks[k].Is(guard.ScriptPunct, "=>") && k+1 < limit && toks[k+1].Is(guard.ScriptPunct, "{") {
+		if bodyClose := fgMatchingBracket(toks, k+1); bodyClose >= 0 && bodyClose < limit {
+			return bodyClose, true
+		}
+	}
+	return k, false
+}
+
+func fgBlockHasDirectExit(toks []guard.ScriptToken, start, end int) (int, bool) {
+	for k := start; k < end; k++ {
+		if next, skipped := fgSkipNestedFunctionBody(toks, k, end); skipped {
+			k = next
+			continue
+		}
+		if (toks[k].Is(guard.ScriptIdent, "return") || toks[k].Is(guard.ScriptIdent, "throw")) &&
+			(k == start || !toks[k-1].Is(guard.ScriptPunct, ".")) {
+			return toks[k].Line, true
+		}
+	}
+	return 0, false
+}
+
+func fgNestedBlockRebindsTarget(toks []guard.ScriptToken, start, end int, target string) bool {
+	for k := start; k < end; k++ {
+		if next, skipped := fgSkipNestedFunctionBody(toks, k, end); skipped {
+			k = next
+			continue
+		}
+		if toks[k].Is(guard.ScriptIdent, "var") && k+1 < end && toks[k+1].Is(guard.ScriptIdent, target) {
+			return true
+		}
+		if toks[k].Is(guard.ScriptIdent, target) &&
+			(k == start || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
+			(k == start || (toks[k-1].Text != "const" && toks[k-1].Text != "let")) &&
+			k+1 < end && toks[k+1].Is(guard.ScriptPunct, "=") {
+			return true
+		}
+	}
+	return false
+}
+
+func fgResolveScopeBinding(toks []guard.ScriptToken, scopeStart, scopeEnd, beforePos int, target string) (elemID string, found bool, ambiguous bool) {
+	for k := scopeStart; k < scopeEnd; k++ {
+		if next, skipped := fgSkipNestedFunctionBody(toks, k, scopeEnd); skipped {
+			k = next
+			continue
+		}
+		if toks[k].Is(guard.ScriptPunct, "{") {
+			closeIdx := fgMatchingBracket(toks, k)
+			if closeIdx < 0 || closeIdx >= scopeEnd {
+				break
+			}
+			if k < beforePos && fgNestedBlockRebindsTarget(toks, k+1, min(closeIdx, beforePos), target) {
+				ambiguous = true
+			}
+			k = closeIdx
+			continue
+		}
+		if varName, id, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, scopeEnd); ok {
+			if varName == target {
+				if k >= beforePos || found {
+					ambiguous = true
+				} else {
+					elemID = id
+					found = true
+				}
+			}
+			k = nextIdx
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent && (toks[k].Text == "const" || toks[k].Text == "let" || toks[k].Text == "var") &&
+			k+1 < scopeEnd && toks[k+1].Is(guard.ScriptIdent, target) {
+			if k >= beforePos || found {
+				ambiguous = true
+			} else {
+				found = true
+				elemID = ""
+			}
+			if k+2 < scopeEnd && toks[k+2].Is(guard.ScriptPunct, "=") {
+				k += 2
+			} else {
+				k++
+			}
+			continue
+		}
+		if toks[k].Is(guard.ScriptIdent, target) &&
+			(k == scopeStart || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
+			k+1 < scopeEnd && toks[k+1].Is(guard.ScriptPunct, "=") {
+			if k < beforePos {
+				ambiguous = true
+			}
+		}
+	}
+	return elemID, found, ambiguous
+}
+
+func fgResolveTargetFormID(toks []guard.ScriptToken, listenerPos int) (formID string, ambiguous bool) {
+	target := toks[listenerPos].Text
+	stack := fgEnclosingBraceStack(toks, listenerPos)
+	if len(stack) == 1 {
+		open := stack[0]
+		closeIdx := fgMatchingBracket(toks, open)
+		if closeIdx < 0 {
+			closeIdx = len(toks)
+		}
+		if id, found, ambig := fgResolveScopeBinding(toks, open+1, closeIdx, listenerPos, target); ambig {
+			return "", true
+		} else if found {
+			return id, false
+		}
+		iifeStart := max(open-4, 0)
+		if id, found, ambig := fgResolveScopeBinding(toks, 0, len(toks), iifeStart, target); ambig {
+			return "", true
+		} else if found {
+			return id, false
+		}
+		return "", false
+	}
+	if id, found, ambig := fgResolveScopeBinding(toks, 0, len(toks), listenerPos, target); ambig {
+		return "", true
+	} else if found {
+		return id, false
+	}
+	return "", false
+}
+
+func fgCollectDOMVars(toks []guard.ScriptToken, scopeStart, limit int) map[string]bool {
+	domVars := map[string]bool{}
+	for k := scopeStart; k < limit; k++ {
+		if next, skipped := fgSkipNestedFunctionBody(toks, k, limit); skipped {
+			k = next
+			continue
+		}
+		if toks[k].Is(guard.ScriptPunct, "{") {
+			closeIdx := fgMatchingBracket(toks, k)
+			if closeIdx < 0 || closeIdx >= limit {
+				break
+			}
+			k = closeIdx
+			continue
+		}
+		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, limit); ok {
+			domVars[varName] = true
+			k = nextIdx
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent && (toks[k].Text == "const" || toks[k].Text == "let" || toks[k].Text == "var") &&
+			k+1 < limit && toks[k+1].Kind == guard.ScriptIdent {
+			delete(domVars, toks[k+1].Text)
+			if k+2 < limit && toks[k+2].Is(guard.ScriptPunct, "=") {
+				k += 2
+			} else {
+				k++
+			}
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent &&
+			(k == scopeStart || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
+			k+1 < limit && toks[k+1].Is(guard.ScriptPunct, "=") {
+			delete(domVars, toks[k].Text)
+		}
+	}
+	return domVars
+}
+
+func fgIsElementNullTerm(toks []guard.ScriptToken, start, end int, domVars map[string]bool) bool {
+	switch end - start {
+	case 2:
+		return toks[start].Is(guard.ScriptPunct, "!") &&
+			toks[start+1].Kind == guard.ScriptIdent &&
+			domVars[toks[start+1].Text]
+	case 3:
+		if !toks[start+1].Is(guard.ScriptPunct, "===") && !toks[start+1].Is(guard.ScriptPunct, "==") {
+			return false
+		}
+		if toks[start].Kind == guard.ScriptIdent && domVars[toks[start].Text] && toks[start+2].Is(guard.ScriptIdent, "null") {
+			return true
+		}
+		if toks[start].Is(guard.ScriptIdent, "null") && toks[start+2].Kind == guard.ScriptIdent && domVars[toks[start+2].Text] {
+			return true
+		}
+	}
+	return false
+}
+
+func fgIsElementNullCond(toks []guard.ScriptToken, start, end int, domVars map[string]bool) bool {
+	if start >= end {
+		return false
+	}
+	segStart := start
+	for i := start; i <= end; i++ {
+		if i < end && !toks[i].Is(guard.ScriptPunct, "||") {
+			continue
+		}
+		if !fgIsElementNullTerm(toks, segStart, i, domVars) {
+			return false
+		}
+		segStart = i + 1
+	}
+	return segStart == end+1
+}
+
+func fgIsSimpleReturnBody(toks []guard.ScriptToken, bodyStart, bodyEnd, limit int) bool {
+	if bodyStart >= limit || bodyEnd >= limit {
+		return false
+	}
+	if toks[bodyStart].Is(guard.ScriptPunct, "{") {
+		if bodyEnd <= bodyStart || !toks[bodyEnd].Is(guard.ScriptPunct, "}") {
+			return false
+		}
+		inner := toks[bodyStart+1 : bodyEnd]
+		return (len(inner) == 1 && inner[0].Is(guard.ScriptIdent, "return")) ||
+			(len(inner) == 2 && inner[0].Is(guard.ScriptIdent, "return") && inner[1].Is(guard.ScriptPunct, ";"))
+	}
+	if !toks[bodyStart].Is(guard.ScriptIdent, "return") {
+		return false
+	}
+	return bodyEnd == bodyStart || (bodyEnd == bodyStart+1 && toks[bodyEnd].Is(guard.ScriptPunct, ";"))
+}
+
+// fgUnsupportedEarlyExitBefore reports whether toks[blockStart:limit] contains an exit (return or
+// throw) before submit-listener registration that is not a pure element-presence guard of the form
+// if (!el || !other) { return; } over document.getElementById bindings in scope.
+func fgUnsupportedEarlyExitBefore(toks []guard.ScriptToken, blockStart, limit int, outerDOMVars map[string]bool) (int, bool) {
+	domVars := make(map[string]bool, len(outerDOMVars))
+	for k, v := range outerDOMVars {
+		domVars[k] = v
+	}
+	for k := blockStart; k < limit; k++ {
+		if next, skipped := fgSkipNestedFunctionBody(toks, k, limit); skipped {
+			k = next
+			continue
+		}
+		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, limit); ok {
+			domVars[varName] = true
+			k = nextIdx
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent && (toks[k].Text == "const" || toks[k].Text == "let" || toks[k].Text == "var") &&
+			k+1 < limit && toks[k+1].Kind == guard.ScriptIdent {
+			delete(domVars, toks[k+1].Text)
+			if k+2 < limit && toks[k+2].Is(guard.ScriptPunct, "=") {
+				k += 2
+			} else {
+				k++
+			}
+			continue
+		}
+		if toks[k].Kind == guard.ScriptIdent &&
+			(k == blockStart || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
+			k+1 < limit && toks[k+1].Is(guard.ScriptPunct, "=") {
+			delete(domVars, toks[k].Text)
+		}
+		if toks[k].Kind != guard.ScriptIdent || (k > blockStart && toks[k-1].Is(guard.ScriptPunct, ".")) {
+			continue
+		}
+		switch toks[k].Text {
+		case "if":
+			if k+1 >= limit || !toks[k+1].Is(guard.ScriptPunct, "(") {
+				return toks[k].Line, true
+			}
+			condClose := fgMatchingBracket(toks, k+1)
+			if condClose < 0 || condClose >= limit {
+				return toks[k].Line, true
+			}
+			bodyStart := condClose + 1
+			bodyEnd := fgSkipConditionalBody(toks, bodyStart, limit)
+			exitLine, hasExit := fgBlockHasDirectExit(toks, bodyStart, min(bodyEnd+1, limit))
+			hasElse := bodyEnd+1 < limit && toks[bodyEnd+1].Is(guard.ScriptIdent, "else")
+			if hasExit {
+				if !hasElse && fgIsElementNullCond(toks, k+2, condClose, domVars) && fgIsSimpleReturnBody(toks, bodyStart, bodyEnd, limit) {
+					k = bodyEnd
+					continue
+				}
+				return exitLine, true
+			}
+			k = bodyEnd
+		case "else":
+			if k+1 < limit && toks[k+1].Is(guard.ScriptIdent, "if") {
+				continue
+			}
+			bodyStart := k + 1
+			bodyEnd := fgSkipConditionalBody(toks, bodyStart, limit)
+			if exitLine, hasExit := fgBlockHasDirectExit(toks, bodyStart, min(bodyEnd+1, limit)); hasExit {
+				return exitLine, true
+			}
+			k = bodyEnd
+		case "for", "while", "switch", "catch":
+			if k+1 < limit && toks[k+1].Is(guard.ScriptPunct, "(") {
+				condClose := fgMatchingBracket(toks, k+1)
+				if condClose < 0 || condClose >= limit {
+					return toks[k].Line, true
+				}
+				bodyStart := condClose + 1
+				bodyEnd := fgSkipConditionalBody(toks, bodyStart, limit)
+				if exitLine, hasExit := fgBlockHasDirectExit(toks, bodyStart, min(bodyEnd+1, limit)); hasExit {
+					return exitLine, true
+				}
+				k = bodyEnd
+			}
+		case "try", "finally", "do":
+			bodyStart := k + 1
+			bodyEnd := fgSkipConditionalBody(toks, bodyStart, limit)
+			if exitLine, hasExit := fgBlockHasDirectExit(toks, bodyStart, min(bodyEnd+1, limit)); hasExit {
+				return exitLine, true
+			}
+			k = bodyEnd
+		case "return", "throw":
+			return toks[k].Line, true
+		}
+	}
+	return 0, false
+}
+
 // analyzePageScript scans a static/pages/*.js file for forms whose submit event it takes over
 // unconditionally (standalone event.preventDefault() at the listener's top level), matching each
-// variable to its document.getElementById("...") id and whether markFormReady(<var>) is called on
-// the initialization path after listener registration. Any submit listener whose target, callback,
-// or cancellation shape cannot be read is reported with the supported spelling.
+// variable to its document.getElementById("...") id in the listener's scope and whether
+// markFormReady(<var>) is called on the initialization path after listener registration. Any submit
+// listener whose target, callback, cancellation, or early-exit shape cannot be read is reported
+// with the supported spelling.
 func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 	toks := guard.TokenizeScript(src)
-	idByVar := map[string]string{}
 	var faults []string
 
 	for i := 0; i < len(toks); i++ {
-		// const|let|var <name> = document.getElementById("<id>")
-		if toks[i].Kind == guard.ScriptIdent && (toks[i].Text == "const" || toks[i].Text == "let" || toks[i].Text == "var") &&
-			i+8 < len(toks) &&
-			toks[i+1].Kind == guard.ScriptIdent &&
-			toks[i+2].Is(guard.ScriptPunct, "=") &&
-			toks[i+3].Is(guard.ScriptIdent, "document") &&
-			toks[i+4].Is(guard.ScriptPunct, ".") &&
-			toks[i+5].Is(guard.ScriptIdent, "getElementById") &&
-			toks[i+6].Is(guard.ScriptPunct, "(") &&
-			toks[i+7].Kind == guard.ScriptString &&
-			toks[i+8].Is(guard.ScriptPunct, ")") {
-			idByVar[toks[i+1].Text] = toks[i+7].Text
-		}
 		if toks[i].Is(guard.ScriptPunct, ".") && i+1 < len(toks) && toks[i+1].Is(guard.ScriptIdent, "onsubmit") {
 			faults = append(faults, fmt.Sprintf(`line %d: unsupported onsubmit handler; use <form>.addEventListener("submit", function (event) { ... })`, toks[i+1].Line))
 		}
@@ -1322,9 +1766,29 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 				faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener options on %s; register %s.addEventListener("submit", function (event) { ... }) with two arguments`, toks[i].Line, target, target))
 				supported = false
 			}
-			if !fgSupportedTakeoverEnclosingBlocks(toks, i) {
+			enclosingOK := fgSupportedTakeoverEnclosingBlocks(toks, i)
+			if !enclosingOK {
 				faults = append(faults, fmt.Sprintf(`line %d: unsupported enclosing block for submit listener on %s; register %s.addEventListener("submit", function (event) { ... }) at top level or directly inside a top-level (function () { ... })()`, toks[i].Line, target, target))
 				supported = false
+			}
+			if enclosingOK {
+				var outerDOMVars map[string]bool
+				if blockStart > 0 {
+					outerDOMVars = fgCollectDOMVars(toks, 0, max(blockStart-5, 0))
+				}
+				if exitLine, hasUnsupportedExit := fgUnsupportedEarlyExitBefore(toks, blockStart, i-2, outerDOMVars); hasUnsupportedExit {
+					faults = append(faults, fmt.Sprintf(`line %d: unsupported early exit before submit listener on %s; only element presence guards like if (!%s) { return; } are allowed before registering %s.addEventListener("submit", ...)`, exitLine, target, target, target))
+					supported = false
+				}
+			}
+			var formID string
+			if enclosingOK {
+				var ambiguous bool
+				formID, ambiguous = fgResolveTargetFormID(toks, i-2)
+				if ambiguous {
+					faults = append(faults, fmt.Sprintf(`line %d: ambiguous binding for submit listener target %s; bind %s once with const %s = document.getElementById("<id>") in its scope`, toks[i].Line, target, target, target))
+					supported = false
+				}
 			}
 			callsReady := fgHasMarkFormReadyAfter(toks, callClose+1, blockEnd, target)
 			if !supported {
@@ -1335,7 +1799,7 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 			}
 			takeovers = append(takeovers, fgScriptTakeover{
 				varName:    target,
-				formID:     idByVar[target],
+				formID:     formID,
 				callsReady: callsReady,
 			})
 		}
@@ -1345,91 +1809,134 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 
 func checkSetUpSaveConfirmations(body string, add func(string, string)) {
 	toks := guard.TokenizeScript(body)
-	for i := 0; i+9 < len(toks); i++ {
-		if !toks[i].Is(guard.ScriptIdent, "document") ||
-			!toks[i+1].Is(guard.ScriptPunct, ".") ||
-			!toks[i+2].Is(guard.ScriptIdent, "querySelectorAll") ||
-			!toks[i+3].Is(guard.ScriptPunct, "(") ||
-			!toks[i+4].Is(guard.ScriptString, fgAskingSelector) ||
-			!toks[i+5].Is(guard.ScriptPunct, ")") ||
-			!toks[i+6].Is(guard.ScriptPunct, ".") ||
-			!toks[i+7].Is(guard.ScriptIdent, "forEach") ||
-			!toks[i+8].Is(guard.ScriptPunct, "(") {
-			continue
-		}
-		formVar, paramCount, loopOpen, ok := fgParseInlineCallback(toks, i+9)
-		if !ok || paramCount != 1 {
-			add("static/utils.js", `setUpSaveConfirmations uses unsupported wiring; iterate with document.querySelectorAll("`+fgAskingSelector+`").forEach(function (form) { form.addEventListener("submit", function (event) { ... }); markFormReady(form); })`)
-			return
-		}
-		loopClose := fgMatchingBracket(toks, loopOpen)
-		if loopClose < 0 {
-			add("static/utils.js", "setUpSaveConfirmations has an unclosed forEach callback")
-			return
-		}
-		foundListener := false
-		foundReadyAfterListener := false
-		for k := loopOpen + 1; k < loopClose; k++ {
-			if k+4 < loopClose &&
-				toks[k].Is(guard.ScriptIdent, formVar) &&
-				(k == loopOpen+1 || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
-				toks[k+1].Is(guard.ScriptPunct, ".") &&
-				toks[k+2].Is(guard.ScriptIdent, "addEventListener") &&
-				toks[k+3].Is(guard.ScriptPunct, "(") &&
-				(toks[k+4].Is(guard.ScriptString, "submit") || toks[k+4].Is(guard.ScriptTemplate, "submit")) {
-				if k+6 >= loopClose || !toks[k+5].Is(guard.ScriptPunct, ",") {
-					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses an unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, formVar))
-					return
-				}
-				_, _, cbOpen, cbOK := fgParseInlineCallback(toks, k+6)
-				if !cbOK {
-					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses an unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, formVar))
-					return
-				}
-				cbClose := fgMatchingBracket(toks, cbOpen)
-				callClose := fgMatchingBracket(toks, k+3)
-				if cbClose < 0 || callClose < 0 || callClose >= loopClose {
-					add("static/utils.js", fmt.Sprintf("setUpSaveConfirmations has an unclosed submit listener on %s", formVar))
-					return
-				}
-				if callClose != cbClose+1 {
-					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses unsupported submit listener options on %s; register %s.addEventListener("submit", function (event) { ... }) with two arguments`, formVar, formVar))
-					return
-				}
-				if !fgAtStatementStart(toks, k, loopOpen+1) || !fgAtStatementEnd(toks, callClose+1, loopClose) {
-					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations must register %s.addEventListener("submit", function (event) { ... }) as a standalone statement before calling markFormReady(%s)`, formVar, formVar))
-					return
-				}
-				foundListener = true
-				if fgHasMarkFormReadyAfter(toks, callClose+1, loopClose, formVar) {
-					foundReadyAfterListener = true
-				}
-				k = callClose
-				continue
+	for i := 0; i < len(toks); i++ {
+		if i+9 < len(toks) &&
+			toks[i].Is(guard.ScriptIdent, "document") &&
+			toks[i+1].Is(guard.ScriptPunct, ".") &&
+			toks[i+2].Is(guard.ScriptIdent, "querySelectorAll") &&
+			toks[i+3].Is(guard.ScriptPunct, "(") &&
+			toks[i+4].Is(guard.ScriptString, fgAskingSelector) &&
+			toks[i+5].Is(guard.ScriptPunct, ")") &&
+			toks[i+6].Is(guard.ScriptPunct, ".") &&
+			toks[i+7].Is(guard.ScriptIdent, "forEach") &&
+			toks[i+8].Is(guard.ScriptPunct, "(") {
+			if !fgAtStatementStart(toks, i, 0) {
+				add("static/utils.js", `setUpSaveConfirmations uses unsupported wiring; iterate unconditionally with document.querySelectorAll("`+fgAskingSelector+`").forEach(function (form) { form.addEventListener("submit", function (event) { ... }); markFormReady(form); })`)
+				return
 			}
-			if toks[k].Is(guard.ScriptPunct, "{") || toks[k].Is(guard.ScriptPunct, "(") {
-				if end := fgMatchingBracket(toks, k); end >= 0 && end < loopClose {
-					k = end
-				}
-				continue
+			forEachClose := fgMatchingBracket(toks, i+8)
+			if forEachClose < 0 {
+				add("static/utils.js", "setUpSaveConfirmations has an unclosed forEach call")
+				return
 			}
-			if next, skipped := fgSkipControlStmt(toks, k, loopClose); skipped {
-				if fgRangeHasReturn(toks, k, next) {
+			if !fgAtStatementEnd(toks, forEachClose+1, len(toks)) {
+				add("static/utils.js", `setUpSaveConfirmations uses unsupported wiring; iterate unconditionally with document.querySelectorAll("`+fgAskingSelector+`").forEach(function (form) { form.addEventListener("submit", function (event) { ... }); markFormReady(form); })`)
+				return
+			}
+			formVar, paramCount, loopOpen, ok := fgParseInlineCallback(toks, i+9)
+			if !ok || paramCount != 1 {
+				add("static/utils.js", `setUpSaveConfirmations uses unsupported wiring; iterate with document.querySelectorAll("`+fgAskingSelector+`").forEach(function (form) { form.addEventListener("submit", function (event) { ... }); markFormReady(form); })`)
+				return
+			}
+			loopClose := fgMatchingBracket(toks, loopOpen)
+			if loopClose < 0 || forEachClose != loopClose+1 {
+				add("static/utils.js", "setUpSaveConfirmations has an unclosed forEach callback")
+				return
+			}
+			foundListener := false
+			foundReadyAfterListener := false
+			for k := loopOpen + 1; k < loopClose; k++ {
+				if k+4 < loopClose &&
+					toks[k].Is(guard.ScriptIdent, formVar) &&
+					(k == loopOpen+1 || !toks[k-1].Is(guard.ScriptPunct, ".")) &&
+					toks[k+1].Is(guard.ScriptPunct, ".") &&
+					toks[k+2].Is(guard.ScriptIdent, "addEventListener") &&
+					toks[k+3].Is(guard.ScriptPunct, "(") &&
+					(toks[k+4].Is(guard.ScriptString, "submit") || toks[k+4].Is(guard.ScriptTemplate, "submit")) {
+					if k+6 >= loopClose || !toks[k+5].Is(guard.ScriptPunct, ",") {
+						add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses an unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, formVar))
+						return
+					}
+					_, _, cbOpen, cbOK := fgParseInlineCallback(toks, k+6)
+					if !cbOK {
+						add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses an unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, formVar))
+						return
+					}
+					cbClose := fgMatchingBracket(toks, cbOpen)
+					callClose := fgMatchingBracket(toks, k+3)
+					if cbClose < 0 || callClose < 0 || callClose >= loopClose {
+						add("static/utils.js", fmt.Sprintf("setUpSaveConfirmations has an unclosed submit listener on %s", formVar))
+						return
+					}
+					if callClose != cbClose+1 {
+						add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses unsupported submit listener options on %s; register %s.addEventListener("submit", function (event) { ... }) with two arguments`, formVar, formVar))
+						return
+					}
+					if !fgAtStatementStart(toks, k, loopOpen+1) || !fgAtStatementEnd(toks, callClose+1, loopClose) {
+						add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations must register %s.addEventListener("submit", function (event) { ... }) as a standalone statement before calling markFormReady(%s)`, formVar, formVar))
+						return
+					}
+					foundListener = true
+					if fgHasMarkFormReadyAfter(toks, callClose+1, loopClose, formVar) {
+						foundReadyAfterListener = true
+					}
+					k = callClose
+					continue
+				}
+				if toks[k].Is(guard.ScriptPunct, "{") || toks[k].Is(guard.ScriptPunct, "(") {
+					if end := fgMatchingBracket(toks, k); end >= 0 && end < loopClose {
+						k = end
+					}
+					continue
+				}
+				if next, skipped := fgSkipControlStmt(toks, k, loopClose); skipped {
+					if fgRangeHasReturn(toks, k, next) {
+						break
+					}
+					k = next
+					continue
+				}
+				if toks[k].Is(guard.ScriptIdent, "return") || toks[k].Is(guard.ScriptIdent, "throw") {
 					break
 				}
-				k = next
+			}
+			if !foundListener {
+				add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not attach a submit listener to %s before calling markFormReady(%s); register %s.addEventListener("submit", function (event) { ... }) first`, formVar, formVar, formVar))
+			} else if !foundReadyAfterListener {
+				add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not call markFormReady(%s) unconditionally after attaching its submit listener; place if (typeof markFormReady === "function") { markFormReady(%s); } directly after %s.addEventListener("submit", ...)`, formVar, formVar, formVar))
+			}
+			return
+		}
+		if end, skipped := fgSkipNestedFunctionBody(toks, i, len(toks)); skipped {
+			i = end
+			continue
+		}
+		if toks[i].Is(guard.ScriptPunct, "{") || toks[i].Is(guard.ScriptPunct, "(") {
+			if end := fgMatchingBracket(toks, i); end >= 0 && end < len(toks) {
+				i = end
+			}
+			continue
+		}
+		if next, skipped := fgSkipControlStmt(toks, i, len(toks)); skipped {
+			if _, hasExit := fgBlockHasDirectExit(toks, i, min(next+1, len(toks))); hasExit {
+				break
+			}
+			i = next
+			continue
+		}
+		if toks[i].Kind == guard.ScriptIdent && (i == 0 || !toks[i-1].Is(guard.ScriptPunct, ".")) {
+			if toks[i].Text == "try" || toks[i].Text == "finally" || toks[i].Text == "do" {
+				next := fgSkipConditionalBody(toks, i+1, len(toks))
+				if _, hasExit := fgBlockHasDirectExit(toks, i+1, min(next+1, len(toks))); hasExit {
+					break
+				}
+				i = next
 				continue
 			}
-			if toks[k].Is(guard.ScriptIdent, "return") || toks[k].Is(guard.ScriptIdent, "throw") {
+			if toks[i].Text == "return" || toks[i].Text == "throw" {
 				break
 			}
 		}
-		if !foundListener {
-			add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not attach a submit listener to %s before calling markFormReady(%s); register %s.addEventListener("submit", function (event) { ... }) first`, formVar, formVar, formVar))
-		} else if !foundReadyAfterListener {
-			add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations does not call markFormReady(%s) unconditionally after attaching its submit listener; place if (typeof markFormReady === "function") { markFormReady(%s); } directly after %s.addEventListener("submit", ...)`, formVar, formVar, formVar))
-		}
-		return
 	}
 	if !strings.Contains(body, `"`+fgAskingSelector+`"`) {
 		add("static/utils.js", "setUpSaveConfirmations no longer selects "+fgAskingSelector)
@@ -1814,6 +2321,9 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 
 		allForms, allScripts := expandTree(pg.parsed)
 		headForms, headScripts := expandTree(pg.head)
+		for i := range headScripts {
+			headScripts[i].inHead = true
+		}
 		if headInvoked {
 			allForms = append(allForms, headForms...)
 			allScripts = append(allScripts, headScripts...)
@@ -1832,6 +2342,9 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		for _, s := range pageScripts {
 			takeoverIDs := takeoversByScript[s.src]
 			if len(takeoverIDs) > 0 {
+				if s.inHead && (!s.hasDefer || s.hasAsync) {
+					add(pg.path, fmt.Sprintf(`takeover script %s in <head> must carry defer without async so it runs after the form is parsed; write <script src="{{ asset %q }}" defer></script>`, s.src, s.src))
+				}
 				if s.reassignedRoot {
 					add(pg.path, fmt.Sprintf(`script %s uses reassigned $ in a template condition; keep $ bound to the root data or bind a named variable instead`, s.src))
 				}
@@ -1908,7 +2421,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 			add(pg.path, "draws a held form without a layout that loads form-guard.js")
 			continue
 		}
-		if !layout.hasHeadCall && !checkedHeadSlot[layout.path] {
+		if (!layout.hasHeadCall || layout.headCallCount > 1) && !checkedHeadSlot[layout.path] {
 			headSuppliesTakeover := false
 			for _, s := range headScripts {
 				if s.isJSON || s.srcUnsupported || s.typeUnsupported {
@@ -1927,7 +2440,11 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 			}
 			if headSuppliesTakeover {
 				checkedHeadSlot[layout.path] = true
-				add(layout.path, `draws a held form (e.g. `+pg.path+`) whose takeover script is defined in {{define "head"}} without invoking {{ template "head" . }} unconditionally with root data`)
+				if !layout.hasHeadCall {
+					add(layout.path, `draws a held form (e.g. `+pg.path+`) whose takeover script is defined in {{define "head"}} without invoking {{ template "head" . }} unconditionally with root data`)
+				} else {
+					add(layout.path, fmt.Sprintf(`draws a held form (e.g. %s) whose takeover script is defined in {{define "head"}} while invoking {{ template "head" . }} %d times; invoke {{ template "head" . }} once`, pg.path, layout.headCallCount))
+				}
 			}
 		}
 		for _, c := range layout.calls {
@@ -2190,6 +2707,40 @@ func TestFormGuard_PassesOnACleanTree(t *testing.T) {
 			assertFormGuard(r, 2, 3, 2, iifeTemplates, iifeStatic)
 		})
 		assert.False(t, iifeReport.Failed(), iifeReport.Text())
+	})
+
+	t.Run("top-level IIFE after function declaration, block boundary, and element null checks passes", func(t *testing.T) {
+		boundaryTemplates, boundaryStatic := formGuardFixture(map[string]string{
+			"static/pages/list.js": `function helper(value) {
+  return value;
+}
+
+if (typeof window !== "undefined") {
+  helper("ready");
+}
+
+(function () {
+  const listForm = document.getElementById("listForm");
+  const status = document.getElementById("listStatus");
+  if (!listForm || !status) {
+    return;
+  }
+  if (status) {
+    status.textContent = "";
+  }
+  listForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(listForm);
+  }
+})();`,
+		})
+		boundaryReport := guard.Run(func(r guard.Reporter) {
+			assertFormGuard(r, 2, 3, 2, boundaryTemplates, boundaryStatic)
+		})
+		assert.False(t, boundaryReport.Failed(), boundaryReport.Text())
 	})
 }
 
@@ -3124,6 +3675,176 @@ if (enabled) {
 			},
 			want:     "unsupported enclosing block for submit listener on iifeCondForm",
 			alsoWant: "form #iifeCondForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "layout invokes head slot twice when supplying a takeover script",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script src="{{ asset "/static/form-guard.js" }}"></script>
+  <script type="application/json" id="js-i18n">{}</script>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+  {{ template "head" . }}
+  {{ template "head" . }}
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want: `while invoking {{ template "head" . }} 2 times`,
+		},
+		{
+			name: "classic head takeover script omits defer",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}"></script>
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "must carry defer without async",
+		},
+		{
+			name: "classic head takeover script carries async alongside defer",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}" defer async></script>
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "must carry defer without async",
+		},
+		{
+			name: "variable name reused in a second immediately invoked function does not credit the first listener",
+			overrides: map[string]string{
+				"static/pages/list.js": `(function () {
+  const listForm = document.getElementById("otherForm");
+  listForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(listForm);
+  }
+})();
+(function () {
+  const listForm = document.getElementById("listForm");
+})();`,
+			},
+			want:     "loads /static/pages/list.js which takes over #otherForm, but draws no form with that id",
+			alsoWant: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "reassigned variable binding in listener scope is rejected as ambiguous",
+			overrides: map[string]string{
+				"template/admin_ambig_bind.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/ambig-bind.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="ambigForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/ambig-bind.js": `(function () {
+  let ambigForm = document.getElementById("otherForm");
+  ambigForm = document.getElementById("ambigForm");
+  ambigForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(ambigForm);
+  }
+})();`,
+			},
+			want:     "ambiguous binding for submit listener target ambigForm",
+			alsoWant: "form #ambigForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "state-dependent early return before submit listener is rejected",
+			overrides: map[string]string{
+				"template/admin_early_exit.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/early-exit.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="earlyExitForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/early-exit.js": `(function () {
+  const earlyExitForm = document.getElementById("earlyExitForm");
+  if (!earlyExitForm || earlyExitForm.dataset.pending === "true") {
+    return;
+  }
+  earlyExitForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(earlyExitForm);
+  }
+})();`,
+			},
+			want:     "unsupported early exit before submit listener on earlyExitForm",
+			alsoWant: "form #earlyExitForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "utils.js wraps save confirmations loop in a conditional",
+			overrides: map[string]string{
+				"static/utils.js": `function setUpSaveConfirmations() {
+  if (document.body.dataset.confirmations === "on") {
+    document.querySelectorAll("form[method=post][data-confirm-dialog]").forEach(function (form) {
+      form.addEventListener("submit", function () {});
+      if (typeof markFormReady === "function") {
+        markFormReady(form);
+      }
+    });
+  }
+}
+`,
+			},
+			want: "setUpSaveConfirmations uses unsupported wiring",
+		},
+		{
+			name: "utils.js returns conditionally before save confirmations loop",
+			overrides: map[string]string{
+				"static/utils.js": `function setUpSaveConfirmations() {
+  if (document.body.dataset.confirmations !== "on") {
+    return;
+  }
+  document.querySelectorAll("form[method=post][data-confirm-dialog]").forEach(function (form) {
+    form.addEventListener("submit", function () {});
+    if (typeof markFormReady === "function") {
+      markFormReady(form);
+    }
+  });
+}
+`,
+			},
+			want: "setUpSaveConfirmations uses unsupported wiring",
+		},
+		{
+			name: "unterminated object literal before top-level immediately invoked function is rejected",
+			overrides: map[string]string{
+				"template/admin_obj_iife.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/obj-iife.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="objForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/obj-iife.js": `const options = {}
+(function () {
+  const objForm = document.getElementById("objForm");
+  if (!objForm) {
+    return;
+  }
+  objForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(objForm);
+  }
+})();`,
+			},
+			want:     "unsupported enclosing block for submit listener on objForm",
+			alsoWant: "form #objForm carries data-script-submit, but no script loaded by this page takes it over",
 		},
 	}
 
