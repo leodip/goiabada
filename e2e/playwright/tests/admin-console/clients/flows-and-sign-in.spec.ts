@@ -48,22 +48,29 @@ test("turning a client's password grant off refuses a token it already issued, a
 
   await setFlow(page, client.id, "ropcEnabled", "on");
   const tokenResponse = await passwordToken(request, client.identifier, secret, user.email, user.password, "openid");
-  expect(tokenResponse.status, JSON.stringify(tokenResponse.body)).toBe(200);
+  const tokenError = typeof tokenResponse.body.error === "string" ? tokenResponse.body.error : undefined;
+  expect(tokenResponse.status, tokenError ? `password grant returned ${tokenError}` : "password grant token request").toBe(200);
   const accessToken = tokenResponse.body.access_token as string;
   expect(accessToken).toBeTruthy();
 
   let info = await userinfo(request, accessToken);
-  expect(info.status, JSON.stringify(info.body)).toBe(200);
+  expect(
+    info.status,
+    typeof info.body.error === "string" ? `userinfo returned ${info.body.error}` : "userinfo while password grant is on",
+  ).toBe(200);
   expect(info.body.sub).toBeTruthy();
 
   await setFlow(page, client.id, "ropcEnabled", "off");
   info = await userinfo(request, accessToken);
-  expect(info.status, JSON.stringify(info.body)).toBe(401);
+  expect(info.status, "userinfo while password grant is off").toBe(401);
   expect(info.body.error).toBe("invalid_token");
 
   await setFlow(page, client.id, "ropcEnabled", "on");
   info = await userinfo(request, accessToken);
-  expect(info.status, JSON.stringify(info.body)).toBe(200);
+  expect(
+    info.status,
+    typeof info.body.error === "string" ? `userinfo returned ${info.body.error}` : "userinfo after password grant is restored",
+  ).toBe(200);
   expect(info.body.sub).toBeTruthy();
 });
 

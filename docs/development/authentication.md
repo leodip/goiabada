@@ -292,7 +292,7 @@ One check decides whether an access token is one under RFC 9068 and still stands
   revoked jti, a disabled issuing flow, a withdrawn client administrative-scope allowance and a
   lost administrative permission each answer "The access token is invalid." as a refusal of the
   token or its client does, with no audit entry. `GrantRevoked` logs `grant_id`,
-  `AccessTokenRevoked` logs `jti`, `FlowDisabled` logs `client_id` and `flow` (`authorization_code`,
+  `AccessTokenRevoked` logs `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
   `client_credentials`, `implicit` or `password`), while the two administrative refusals log one Warn record naming the holder's
   identifier (`user_id` or `client_id`) and `scope` (plus `client_id` when the client's allowance
   was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4, #968

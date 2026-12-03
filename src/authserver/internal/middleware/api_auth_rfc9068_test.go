@@ -55,9 +55,9 @@ func guardSettings() *record.Settings {
 var guardImplicitEnabled = true
 
 // armGuardClient has the session guard's client lookup find guardClientIdentifier enabled with its
-// flows on, and the lookup of guardJTI find it not revoked, which a live token without
-// grant_id reads last (#676 decision 1). Maybe, since a row refused before the client is read
-// never reads it, and a token of a grant never reads the jti.
+// flows on, and the lookup of guardJTI find it not revoked for a token without grant_id (#676
+// decision 1). Maybe, since a row refused before the client is read never reads it, and a token of
+// a grant never reads the jti.
 func armGuardClient(mockDB *datamocks.Database) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
 		Return(&record.Client{
@@ -126,7 +126,7 @@ func TestRequireValidSession_RFC9068(t *testing.T) {
 					Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil).Once()
 			}
 			if tc.wantStatus == http.StatusOK {
-				// A live token without grant_id is judged last by its jti (#676 decision 1).
+				// Check whether the grantless token's jti was revoked (#676 decision 1).
 				mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).Return(false, nil).Once()
 			}
 

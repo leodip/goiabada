@@ -38,35 +38,7 @@ func saveClientOAuth2Flows(t *testing.T, adminToken string, clientID int64, req 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
-func saveGeneralSettingsImplicitFlow(t *testing.T, adminToken string, implicitEnabled bool) {
-	t.Helper()
-	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
-	getResp := makeAPIRequest(t, http.MethodGet, endpoint, adminToken, nil)
-	defer func() { _ = getResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, getResp.StatusCode)
-
-	var current api.SettingsGeneralResponse
-	require.NoError(t, json.NewDecoder(getResp.Body).Decode(&current))
-
-	accountDeletion := current.AccountDeletionEnabled
-	putReq := api.UpdateSettingsGeneralRequest{
-		AppName:                 current.AppName,
-		Issuer:                  current.Issuer,
-		SelfRegistrationEnabled: current.SelfRegistrationEnabled,
-		SelfRegistrationRequiresEmailVerification: current.SelfRegistrationRequiresEmailVerification,
-		DynamicClientRegistrationEnabled:          current.DynamicClientRegistrationEnabled,
-		PasswordPolicy:                            current.PasswordPolicy,
-		PKCERequired:                              current.PKCERequired,
-		ImplicitFlowEnabled:                       implicitEnabled,
-		ResourceOwnerPasswordCredentialsEnabled:   current.ResourceOwnerPasswordCredentialsEnabled,
-		AccountDeletionEnabled:                    &accountDeletion,
-	}
-	putResp := makeAPIRequest(t, http.MethodPut, endpoint, adminToken, putReq)
-	defer func() { _ = putResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, putResp.StatusCode)
-}
-
-func saveGeneralSettingsPasswordFlow(t *testing.T, adminToken string, ropcEnabled bool) {
+func saveGeneralSettings(t *testing.T, adminToken string, mutate func(*api.UpdateSettingsGeneralRequest)) {
 	t.Helper()
 	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
 	getResp := makeAPIRequest(t, http.MethodGet, endpoint, adminToken, nil)
@@ -86,12 +58,27 @@ func saveGeneralSettingsPasswordFlow(t *testing.T, adminToken string, ropcEnable
 		PasswordPolicy:                            current.PasswordPolicy,
 		PKCERequired:                              current.PKCERequired,
 		ImplicitFlowEnabled:                       current.ImplicitFlowEnabled,
-		ResourceOwnerPasswordCredentialsEnabled:   ropcEnabled,
+		ResourceOwnerPasswordCredentialsEnabled:   current.ResourceOwnerPasswordCredentialsEnabled,
 		AccountDeletionEnabled:                    &accountDeletion,
 	}
+	mutate(&putReq)
 	putResp := makeAPIRequest(t, http.MethodPut, endpoint, adminToken, putReq)
 	defer func() { _ = putResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, putResp.StatusCode)
+}
+
+func saveGeneralSettingsImplicitFlow(t *testing.T, adminToken string, implicitEnabled bool) {
+	t.Helper()
+	saveGeneralSettings(t, adminToken, func(req *api.UpdateSettingsGeneralRequest) {
+		req.ImplicitFlowEnabled = implicitEnabled
+	})
+}
+
+func saveGeneralSettingsPasswordFlow(t *testing.T, adminToken string, ropcEnabled bool) {
+	t.Helper()
+	saveGeneralSettings(t, adminToken, func(req *api.UpdateSettingsGeneralRequest) {
+		req.ResourceOwnerPasswordCredentialsEnabled = ropcEnabled
+	})
 }
 
 func issuePasswordGrantTokens(t *testing.T, clientIdentifier, clientSecret, email, password, scope string) (string, string) {
@@ -607,9 +594,9 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		assertActive(t, introspector.introspect(t, clientToken))
 	})
 
-	t.Run("authorization code token revoked while flow is off and allowance is withdrawn stays dead", func(t *testing.T) {
+	t.Run("authorization code token revoked while authorization code flow is off stays dead", func(t *testing.T) {
 		clientSecret := fake.Password(32)
-		httpClient, code := createAuthCode(t, clientSecret, "openid", authCodeOptions{administrativeScopesAllowed: true})
+		httpClient, code := createAuthCode(t, clientSecret, "openid")
 		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
 		t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, code.UserID) })
 		tokens := redeemCode(t, httpClient, code, clientSecret)
@@ -697,6 +684,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 
 		accessToken, _ := issuePasswordGrantTokens(t, client.ClientIdentifier, clientSecret, user.Email, password, "openid")
 		assertUserinfoAdmits(t, accessToken, user.Subject)
+		assertActive(t, introspector.introspect(t, accessToken))
 
 		// Revoke the grant first, then also turn the flow off: GrantRevoked runs ahead of
 		// FlowDisabled, so another client's revoke call answers 200 empty body, not 400.

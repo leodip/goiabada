@@ -215,7 +215,7 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				return
 			case liveness.FlowDisabled:
 				slog.WarnContext(r.Context(), "rejecting bearer token: issuing flow is disabled for client",
-					"client_id", verdict.Client.ClientIdentifier,
+					"client_identifier", verdict.Client.ClientIdentifier,
 					"flow", verdict.Flow)
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return

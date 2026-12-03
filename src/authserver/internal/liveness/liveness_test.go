@@ -239,7 +239,7 @@ func TestAccessToken(t *testing.T) {
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), sid).Return(tc.session, nil).Once()
 			}
 			if tc.wantRefusal == Live {
-				// A live token without grant_id is judged last by its jti (#676 decision 1).
+				// Check whether the grantless token's jti was revoked (#676 decision 1).
 				database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
 			}
 
@@ -356,7 +356,7 @@ func TestAccessToken_RFC9068(t *testing.T) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-1").Return(enabledUser, nil).Once()
 			}
 			if tc.wantRefusal == Live {
-				// A live token without grant_id is judged last by its jti (#676 decision 1).
+				// Check whether the grantless token's jti was revoked (#676 decision 1).
 				database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
 			}
 
@@ -481,10 +481,11 @@ func TestAccessToken_Faults(t *testing.T) {
 }
 
 // The grant check (#676 decision 1): a token carrying grant_id is live only while its refresh token
-// family is, which the family's own query answers. It runs last, once everything else has passed,
+// family is, which the family's own query answers. It runs once the token, client, user, session
+// and generation checks have passed (ahead of the issuing-flow and administrative-authority checks),
 // so a token refused for its user or its session keeps that refusal and reads no grant; a token
-// without grant_id, a client's or one from the implicit flow, never reads one, and is judged by its
-// jti instead (TestAccessToken_RevokedJTI).
+// without grant_id, a client's or one from the implicit flow, never reads one, and checks its jti
+// instead (TestAccessToken_RevokedJTI).
 func TestAccessToken_Grant(t *testing.T) {
 	const grantID = "grant-1"
 	enabledUser := &record.User{ID: 1, Subject: "user-1", Enabled: true}
@@ -566,7 +567,7 @@ func TestAccessToken_Grant(t *testing.T) {
 					Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 			}
 			if tc.wantRefusal == Live && tc.grant == notRead {
-				// A live token without grant_id is judged last by its jti (#676 decision 1).
+				// Check whether the grantless token's jti was revoked (#676 decision 1).
 				database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
 			}
 

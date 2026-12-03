@@ -22,7 +22,7 @@ import (
 // RequireValidSession refuses any access token while its issuing flow is off for its client
 // (#968 decisions 1 to 5): 401 with the invalid_token challenge and "The access token is invalid."
 // in each surface's existing body, plus one Warn record saying the token's flow is off for its
-// client and naming client_id and flow, never an email or a name.
+// client and naming client_identifier and flow, never an email or a name.
 func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 	user := &record.User{
 		ID:        51,
@@ -152,7 +152,7 @@ func TestRequireValidSession_FlowDisabledRefusals(t *testing.T) {
 				require.Len(t, records, 1, "one warning per refused request")
 				assert.Equal(t, slog.LevelWarn, records[0].Level)
 				assert.Equal(t, "rejecting bearer token: issuing flow is disabled for client", records[0].Message)
-				assert.Equal(t, guardClientIdentifier, records[0].Attrs["client_id"])
+				assert.Equal(t, guardClientIdentifier, records[0].Attrs["client_identifier"])
 				assert.Equal(t, flow.wantFlow, records[0].Attrs["flow"])
 				assert.NotContains(t, logs.Text(), user.Email, "warning must never log email")
 				assert.NotContains(t, logs.Text(), user.GivenName, "warning must never log user name")
