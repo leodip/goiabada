@@ -21,10 +21,9 @@ import (
 func adminConsoleURLRefusal(value string) string {
 	return `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is "` + value +
 		`", plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; ` +
-		`nothing was changed. Move the console to https in this order: on the release that ran before this one, ` +
-		`add the console's https URL, and that URL followed by /auth/callback, on the Redirect URIs tab of ` +
-		`admin-console-client; serve the console over https and set GOIABADA_ADMINCONSOLE_BASEURL to that URL ` +
-		`on both servers; then start this release`
+		`nothing was changed. Move the console to https in this order: serve the console over https and set ` +
+		`GOIABADA_ADMINCONSOLE_BASEURL to that URL on both servers; start this release; then run ` +
+		`goiabada-authserver recover --register-admin-console-uris`
 }
 
 func TestLoad_APlainHTTPAdminConsoleURLOffLoopbackIsRefused(t *testing.T) {
