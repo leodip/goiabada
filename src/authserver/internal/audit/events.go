@@ -120,11 +120,11 @@ const (
 	EventRefreshTokenReplayDetected = "refresh_token_replay_detected"
 	// EventOTPCodeReplayDetected records a TOTP code that validated against the user's
 	// secret but whose time step could not be claimed, which per RFC 6238 Section 5.2
-	// means the code had already been used. At sign-in it is emitted alongside
-	// EventAuthFailedOTP rather than instead of it (at enrollment and account deletion it is
-	// emitted on its own): a replayed code is a far stronger signal than a mistyped one,
-	// usually a real-time phishing proxy, and it deserves to be alertable on its own
-	// (#111 decision 5).
+	// means the code had already been used. At browser sign-in (including enrollment) it is
+	// emitted alongside EventAuthFailedOTP rather than instead of it, whereas Account API
+	// enablement and account deletion emit no EventAuthFailedOTP for a replay: a replayed
+	// code is a far stronger signal than a mistyped one, usually a real-time phishing proxy,
+	// and it deserves to be alertable on its own (#111 decision 5).
 	//
 	// It does NOT assert malicious intent, and it is not proof of replay. The claim is a
 	// compare-and-set, so a false return only says no row transitioned, which is either
