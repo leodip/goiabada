@@ -60,9 +60,9 @@
 "password_rules.symbol" = "symbol"
 "password_rules.list" = "{{.items}} i {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Kilka niezwiązanych ze sobą słów tworzy długie hasło, które łatwo zapamiętać."
-"password_rules.common_and_account_refused" = "Popularne hasła, adres e-mail konta i nazwa aplikacji są odrzucane."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Kilka niezwiązanych ze sobą słów tworzy długie hasło, które łatwo zapamiętać. Popularne hasła, adres e-mail konta i nazwa aplikacji są odrzucane."
 
 # --- Names -------------------------------------------------------------------
 #

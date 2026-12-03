@@ -722,7 +722,19 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   whole text of a `cell-since` span, whose `word-break: keep-all` stops a break between two
   Chinese, Japanese or Korean characters. A list the code joins, such as the kinds of character a
   password hint names, puts `common.list_separator` between its items, the language's own (`、` in
-  Japanese and Simplified Chinese, `، ` in Arabic, `, ` in the others), and the catalog's sentence joins the last. A
+  Japanese and Simplified Chinese, `، ` in Arabic, `, ` in the others), and the catalog's sentence joins the last.
+  A paragraph that never varies is one catalog entry; sentences are joined in code or templates only
+  when a sentence is conditional or counted. Each catalog states what its language writes after a
+  sentence, or after a label that ends in its colon, before text or a link that follows on the same
+  line in `common.sentence_separator`: nothing in Japanese and Simplified Chinese, whose full-width
+  `。` and `：` carry their own spacing, and a space in the other built-in languages.
+  `i18n.JoinSentences` joins plain-text sentences with it, skipping empty ones and adding no
+  direction-isolating characters; templates write the separator between a sentence and a following
+  link in the same paragraph, or between a colon-ended label and the text that follows on the same
+  line. A prompt ending in a question mark before its link (such as "Don't have an account?" on the
+  sign-in page or "Already have an account?" on the registration page) keeps a space in every
+  built-in language, because Japanese writes a space after a sentence-ending question mark and none
+  beyond the mark's own width after a full stop. A
   duration the console's script writes (`formatDuration`) takes its words from the browser's CLDR
   data for the page's catalog tag and asks for Western digits by name, which a tag such as `ar-EG`
   does not default to. All built-in catalogs change together.

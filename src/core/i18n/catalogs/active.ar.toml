@@ -98,9 +98,11 @@
 # What the language writes between two items of a list, before password_rules.list joins the last
 # (#667 decision 14).
 "common.list_separator" = "، "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها."
-"password_rules.common_and_account_refused" = "يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق."
+# What the language writes after a sentence, or after a label that ends in its colon, before text
+# that follows on the same line (#931 decisions 1 and 5).
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها. يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق."
 
 # --- Names -------------------------------------------------------------------
 #

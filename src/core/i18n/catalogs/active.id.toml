@@ -53,9 +53,9 @@
 "password_rules.symbol" = "satu simbol"
 "password_rules.list" = "{{.items}} dan {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Beberapa kata yang tidak saling berkaitan menjadi kata sandi panjang yang mudah diingat."
-"password_rules.common_and_account_refused" = "Kata sandi yang umum, alamat email akun, dan nama aplikasi tidak diterima."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Beberapa kata yang tidak saling berkaitan menjadi kata sandi panjang yang mudah diingat. Kata sandi yang umum, alamat email akun, dan nama aplikasi tidak diterima."
 
 # --- Names -------------------------------------------------------------------
 #

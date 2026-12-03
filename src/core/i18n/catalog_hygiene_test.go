@@ -49,10 +49,17 @@ other = "hi"
 
 // TestCatalog_NoEmptyValues guards against the "empty_prefix" class of bug: an
 // empty value renders as nothing, a label, heading or button with no text, in
-// that language. An intentionally-empty slot is never what a screen wants.
+// that language. An intentionally-empty slot is never what a screen wants, with
+// one exception: common.sentence_separator is empty in Japanese and Simplified
+// Chinese, which write nothing after a full-width full stop or colon, and
+// TestCatalog_SentenceSeparatorIsTheLanguagesOwn holds every catalog's exact
+// value for that key (#931 decision 1).
 func TestCatalog_NoEmptyValues(t *testing.T) {
 	for _, name := range catalogNames(t) {
 		for k, v := range loadCatalogFlat(t, name) {
+			if k == "common.sentence_separator" {
+				continue
+			}
 			assert.NotEmptyf(t, v, "%s: key %q has an empty value; the UI would show nothing where its text belongs", name, k)
 		}
 	}
@@ -1419,6 +1426,39 @@ func TestCatalog_ListSeparatorIsTheLanguagesOwn(t *testing.T) {
 		got, ok := loadCatalogFlat(t, name)["common.list_separator"]
 		if assert.Truef(t, ok, "%s carries no common.list_separator", name) {
 			assert.Equalf(t, want[name], got, "%s: common.list_separator", name)
+		}
+	}
+}
+
+// TestCatalog_SentenceSeparatorIsTheLanguagesOwn holds each catalog's sentence separator, what the
+// language writes after a sentence, or after a label that ends in its colon, before text that
+// follows on the same line: nothing in Japanese and Simplified Chinese, whose full-width "。" and
+// "：" carry their own spacing, and a space in every other built-in language (#931 decisions 1 and
+// 5). TestCatalog_NoEmptyValues excepts this one key; this roster holds every catalog's exact
+// value so an empty value in any other language, or a stray space in Japanese or Simplified
+// Chinese, still fails.
+func TestCatalog_SentenceSeparatorIsTheLanguagesOwn(t *testing.T) {
+	want := map[string]string{
+		"active.ar.toml":      " ",
+		"active.de.toml":      " ",
+		"active.en.toml":      " ",
+		"active.es.toml":      " ",
+		"active.fr.toml":      " ",
+		"active.hi.toml":      " ",
+		"active.id.toml":      " ",
+		"active.it.toml":      " ",
+		"active.ja.toml":      "",
+		"active.ko.toml":      " ",
+		"active.pl.toml":      " ",
+		"active.pt-BR.toml":   " ",
+		"active.ru.toml":      " ",
+		"active.zh-Hans.toml": "",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its separator here")
+	for _, name := range catalogNames(t) {
+		got, ok := loadCatalogFlat(t, name)["common.sentence_separator"]
+		if assert.Truef(t, ok, "%s carries no common.sentence_separator", name) {
+			assert.Equalf(t, want[name], got, "%s: common.sentence_separator", name)
 		}
 	}
 }

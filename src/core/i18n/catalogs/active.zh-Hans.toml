@@ -66,9 +66,9 @@
 "password_rules.symbol" = "符号"
 "password_rules.list" = "{{.items}}和{{.last}}"
 "common.list_separator" = "、"
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。"
-"password_rules.common_and_account_refused" = "不能使用常见密码、账户的电子邮件地址或应用的名称。"
+"common.sentence_separator" = ""
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。不能使用常见密码、账户的电子邮件地址或应用的名称。"
 
 # --- Names -------------------------------------------------------------------
 #

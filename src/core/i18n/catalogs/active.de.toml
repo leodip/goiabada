@@ -44,9 +44,9 @@
 "password_rules.symbol" = "ein Sonderzeichen"
 "password_rules.list" = "{{.items}} und {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Einige Wörter ohne Zusammenhang ergeben ein langes Passwort, das Sie sich gut merken können."
-"password_rules.common_and_account_refused" = "Häufig verwendete Passwörter sowie die E-Mail-Adresse des Kontos und der Name der Anwendung sind nicht erlaubt."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Einige Wörter ohne Zusammenhang ergeben ein langes Passwort, das Sie sich gut merken können. Häufig verwendete Passwörter sowie die E-Mail-Adresse des Kontos und der Name der Anwendung sind nicht erlaubt."
 
 # --- Names -------------------------------------------------------------------
 #

@@ -80,9 +80,9 @@
 "password_rules.symbol" = "기호"
 "password_rules.list" = "{{.items}} 및 {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "서로 관련 없는 단어 몇 개를 조합하면 기억하기 쉬운 긴 비밀번호가 됩니다."
-"password_rules.common_and_account_refused" = "흔히 쓰이는 비밀번호, 계정의 이메일 주소 및 애플리케이션 이름은 사용할 수 없습니다."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "서로 관련 없는 단어 몇 개를 조합하면 기억하기 쉬운 긴 비밀번호가 됩니다. 흔히 쓰이는 비밀번호, 계정의 이메일 주소 및 애플리케이션 이름은 사용할 수 없습니다."
 
 # --- Names -------------------------------------------------------------------
 #

@@ -67,9 +67,9 @@
 "password_rules.symbol" = "символ"
 "password_rules.list" = "{{.items}} и {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Несколько не связанных между собой слов образуют длинный пароль, который легко запомнить."
-"password_rules.common_and_account_refused" = "Распространенные пароли, адрес электронной почты аккаунта и название приложения не принимаются."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Несколько не связанных между собой слов образуют длинный пароль, который легко запомнить. Распространенные пароли, адрес электронной почты аккаунта и название приложения не принимаются."
 
 # --- Names -------------------------------------------------------------------
 #

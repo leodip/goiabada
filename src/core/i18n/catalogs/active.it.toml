@@ -48,9 +48,9 @@
 "password_rules.symbol" = "un simbolo"
 "password_rules.list" = "{{.items}} e {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Poche parole senza legami tra loro formano una password lunga e facile da ricordare."
-"password_rules.common_and_account_refused" = "Le password comuni, l'indirizzo email dell'account e il nome dell'app non sono ammessi."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Poche parole senza legami tra loro formano una password lunga e facile da ricordare. Le password comuni, l'indirizzo email dell'account e il nome dell'app non sono ammessi."
 
 # --- Names -------------------------------------------------------------------
 #

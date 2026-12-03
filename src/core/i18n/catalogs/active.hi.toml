@@ -89,9 +89,9 @@
 "password_rules.symbol" = "एक सिंबल"
 "password_rules.list" = "{{.items}} और {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "कुछ असंबंधित शब्दों को मिलाकर लंबा पासवर्ड बनता है, जिसे याद रखना आसान होता है।"
-"password_rules.common_and_account_refused" = "आम पासवर्ड, और खाते का ईमेल पता या ऐप्लिकेशन का नाम, स्वीकार नहीं किए जाते।"
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "कुछ असंबंधित शब्दों को मिलाकर लंबा पासवर्ड बनता है, जिसे याद रखना आसान होता है। आम पासवर्ड, और खाते का ईमेल पता या ऐप्लिकेशन का नाम, स्वीकार नहीं किए जाते।"
 
 # --- Names -------------------------------------------------------------------
 #
