@@ -15,8 +15,9 @@ const (
 	// recommends "at most one time step is allowed as the network delay", which is the
 	// previous step; only an authenticator whose clock runs ahead of the server's produces
 	// the next step's code, and accepting it doubled how long a stolen code stays usable.
-	// MatchStep tells that code apart instead, as ClockAhead, so the user is told to check
-	// the device's time rather than that the code is wrong. The window pquerna/otp's
+	// MatchStep tells that code apart instead, as ClockAhead, so setup flows can tell the user
+	// to check the device's time while stored-authenticator flows refuse, charge and count it as a
+	// wrong code and still audit reason clock_ahead (#142, #950). The window pquerna/otp's
 	// totp.Validate applied before the primitive became this package's (#646) was one step
 	// either side.
 	pastSteps   = 1
@@ -73,10 +74,10 @@ const (
 	// Matched is a passcode a step inside the window produces, and the only answer that
 	// accepts it. The step MatchStep reports with it is the one to claim.
 	Matched
-	// ClockAhead is a passcode the step after the window produces and none inside it does,
-	// which only an authenticator whose clock runs ahead of the server's shows (#142). It is
-	// refused, but not as a wrong code: the caller tells the user to check the device's time
-	// and charges them nothing for it, since nobody guessing is helped by it.
+	// ClockAhead is a passcode the step after the window produces and none inside it does (#142).
+	// It is refused and names no step: setup callers tell the user to check the device's time
+	// without spending failure budget, while stored-authenticator callers answer, charge and count
+	// it as a wrong code and audit reason clock_ahead (#950).
 	ClockAhead
 )
 

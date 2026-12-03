@@ -30,7 +30,7 @@ const lastStep = new Map<string, number>();
 
 // The seconds kept clear at each end of a 30-second step. The last ones can turn before the server
 // checks a code. The first ones would send the next step's code from a runner whose clock runs a
-// little ahead of the server's, and the server refuses that code as a clock running ahead (#142).
+// little ahead of the server's, which the server refuses (#142).
 const stepMargin = 5;
 
 // Waits until the runner's clock is at least stepMargin seconds from either end of a step, and
@@ -60,8 +60,8 @@ export async function freshTotp(secret: string): Promise<string> {
 }
 
 // The code a device whose clock runs a step ahead shows now: the next step's, which the server
-// refuses with a message to check the device's time (#142). From the middle of a step, so it is the
-// server's next step too.
+// refuses — with the clock message at setup and as a wrong code against a stored authenticator
+// (#142, #950). From the middle of a step, so it is the server's next step too.
 export async function nextStepTotp(secret: string): Promise<string> {
   await untilMidStep();
   return totp(secret, Date.now() + 30_000);

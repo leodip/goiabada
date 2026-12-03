@@ -750,14 +750,15 @@ const (
 	DeletedUserSessionEndedByAdministrator = "ended_by_administrator"
 )
 
-// The reason field of EventAuthFailedOTP, written only on a refusal that is not a wrong or a
-// replayed code, so an operator can tell a device's clock from someone guessing. Stored data like
-// the event names: a consumer filters on these strings, so a value here cannot change.
+// The reason field of EventAuthFailedOTP, written when the submitted code matched the step after
+// the accepted window (and no accepted step). Stored data like the event names: a consumer filters
+// on these strings, so a value here cannot change.
 const (
-	// AuthFailedOTPClockAhead is an authenticator code from the time step after the server's
-	// current one, which only an authenticator whose clock runs ahead shows. It is refused with a
-	// message to check the device's time, and neither charged to the otp rate tier nor counted
-	// against the authenticator (#142).
+	// AuthFailedOTPClockAhead records that a refused authenticator code matched the time step
+	// after the server's current one, which a fast clock produces and one guess in a million lands
+	// on (#142, #950). Against a stored authenticator (sign-in and account deletion), it is
+	// answered, charged and counted as any wrong code; while setting up an authenticator, it is
+	// answered with the clock message and spends no failure budget.
 	AuthFailedOTPClockAhead = "clock_ahead"
 )
 

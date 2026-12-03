@@ -415,7 +415,6 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 	wrongPassword := "That password isn't right. Try again."
 	codeRequired := "Enter the 6-digit code from your authenticator app."
 	wrongCode := "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
-	clockAhead := "Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows."
 
 	for _, tc := range []struct {
 		name        string
@@ -549,18 +548,23 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 			status: http.StatusNotFound, code: "NOT_FOUND", description: "User not found",
 		},
 		{
-			name: "a code from the next step is no guess, so it spends nothing",
+			name: "a code from the next step is answered, charged and counted as a wrong code, and audited as clock_ahead",
 			body: func(t *testing.T) map[string]string {
 				return map[string]string{"password": deletionPassword, "otpCode": otptest.NextStepCode(t, otpTestSecret)}
 			},
 			arrange: func(t *testing.T, f *deletionFixture) {
-				f.expectCaller(enrolledDeletionUser(t))
+				user := enrolledDeletionUser(t)
+				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)
+				countTx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(f.database, countTx)
+				f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
+					user.OTPConfigGeneration).Return(false, nil).Once()
 				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedOTP, map[string]interface{}{
 					"user_id": deletionUserID, "logged_in_user": deletionSubject, "reason": audit.AuthFailedOTPClockAhead,
 				}).Return().Once()
 			},
-			status: http.StatusBadRequest, code: "OTP_CLOCK_AHEAD", description: clockAhead,
+			status: http.StatusBadRequest, code: "INVALID_OTP_CODE", description: wrongCode, failures: 1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -759,30 +763,49 @@ func TestHandleAccountDeletionPost_TellsTheAppsThatKnewTheUser(t *testing.T) {
 }
 
 // The wrong code that disables the authenticator is audited and told once, as at sign-in (#489,
-// #724 decision 7), and the deletion is refused.
+// #724 decision 7), and the deletion is refused. A code from the next step that reaches the limit
+// disables and notifies the same way, beside its clock_ahead audit entry (#950 decision 1).
 func TestHandleAccountDeletionPost_TheCodeThatDisablesTheAuthenticatorIsTold(t *testing.T) {
-	f := newDeletionFixture(t)
-	user := enrolledDeletionUser(t)
-	f.expectCaller(user)
-	f.expectEarlyCheck(false, 0)
-	countTx := &sql.Tx{}
-	datamocks.ExpectRunInTransaction(f.database, countTx)
-	f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-		user.OTPConfigGeneration).Return(true, nil).Once()
-	f.database.On("GetUserByIDForUpdate", mock.Anything, countTx, deletionUserID).Return(user, nil).Once()
-	f.auditLogger.On("Log", mock.Anything, audit.EventOTPAuthenticatorDisabled, map[string]interface{}{
-		"user_id": deletionUserID, "logged_in_user": deletionSubject,
-	}).Return().Once()
+	for _, tc := range []struct {
+		name         string
+		code         func(t *testing.T) string
+		expectFailed bool
+	}{
+		{name: "a wrong code", code: wrongButWellFormedCode},
+		{name: "a code from the next step", code: func(t *testing.T) string {
+			return otptest.NextStepCode(t, otpTestSecret)
+		}, expectFailed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDeletionFixture(t)
+			user := enrolledDeletionUser(t)
+			f.expectCaller(user)
+			f.expectEarlyCheck(false, 0)
+			countTx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(f.database, countTx)
+			f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
+				user.OTPConfigGeneration).Return(true, nil).Once()
+			f.database.On("GetUserByIDForUpdate", mock.Anything, countTx, deletionUserID).Return(user, nil).Once()
+			if tc.expectFailed {
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedOTP, map[string]interface{}{
+					"user_id": deletionUserID, "logged_in_user": deletionSubject, "reason": audit.AuthFailedOTPClockAhead,
+				}).Return().Once()
+			}
+			f.auditLogger.On("Log", mock.Anything, audit.EventOTPAuthenticatorDisabled, map[string]interface{}{
+				"user_id": deletionUserID, "logged_in_user": deletionSubject,
+			}).Return().Once()
 
-	rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{
-		"password": deletionPassword, "otpCode": wrongButWellFormedCode(t)}))
+			rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{
+				"password": deletionPassword, "otpCode": tc.code(t)}))
 
-	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-	assert.Equal(t, "INVALID_OTP_CODE", errorCodeOf(t, rr))
-	assert.Equal(t, 1, f.credentials.failures)
-	captured := expectNotice(f.pageRenderer, f.emailSender, emailtemplate.OTPLockout)
-	f.jobs.runAll(t, afterresponse.ClassSecurityNotice)
-	assert.Equal(t, deletionAddress, captured.sent.To)
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Equal(t, "INVALID_OTP_CODE", errorCodeOf(t, rr))
+			assert.Equal(t, 1, f.credentials.failures)
+			captured := expectNotice(f.pageRenderer, f.emailSender, emailtemplate.OTPLockout)
+			f.jobs.runAll(t, afterresponse.ClassSecurityNotice)
+			assert.Equal(t, deletionAddress, captured.sent.To)
+		})
+	}
 }
 
 // A replayed code whose count disabled the authenticator counted against the account's row, so the

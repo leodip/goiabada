@@ -2212,15 +2212,17 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 			"attempt %d should be refused by the limiter", budget+1)
 	})
 
-	// A code from the next step is what an authenticator whose clock runs ahead shows, not a
-	// guess, so neither half charges it: well past the budget, every one still reaches the
-	// handler (#142).
-	t.Run("a code from the next step spends nothing", func(t *testing.T) {
+	// Against a stored authenticator, a code from the next step fills the otp budget like any other
+	// wrong code (#950). On the setup form during sign-in, where the user holds the key, it still
+	// spends nothing (#142).
+	t.Run("a code from the next step fills the budget", func(t *testing.T) {
 		handler, _ := newHandler(t, true, true)
-		for i := 0; i < budget*2; i++ {
+		for i := 0; i < budget; i++ {
 			assert.Equal(t, http.StatusOK, post(handler, otptest.NextStepCode(t, otpSecret)),
 				"attempt %d should reach the handler", i+1)
 		}
+		assert.Equal(t, http.StatusTooManyRequests, post(handler, otptest.NextStepCode(t, otpSecret)),
+			"attempt %d should be refused by the limiter", budget+1)
 	})
 
 	t.Run("an enrollment code from the next step spends nothing", func(t *testing.T) {
@@ -2243,13 +2245,13 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 	})
 }
 
-// TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead is #142 at the sign-in prompt and
-// at the sign-in setup form. A code from the step after the server's current one is what an
-// authenticator whose clock runs ahead shows: it is refused with a message to check the device's
-// time rather than as a wrong code, audited as auth_failed_otp with reason clock_ahead, and costs
-// the user nothing. The mocks carry no claim and no count, so a step claimed or a failure counted
-// fails the case; the limiter's half is TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly.
-func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing.T) {
+// TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup covers #950 decision 1 at POST
+// /auth/otp: against a stored authenticator at sign-in, a code from the next step is answered with
+// the wrong-code message, counts toward consecutive failures, and is audited as auth_failed_otp
+// with reason clock_ahead; on the setup form during sign-in, it keeps the clock message (#142) and
+// counts nothing. The limiter's half is TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly.
+func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.T) {
+	const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
 	const clockAhead = "Your device's clock seems to be ahead. Check that its date and time are set " +
 		"automatically, then enter the code your app shows."
 
@@ -2257,9 +2259,10 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 		name     string
 		enrolled bool
 		template string
+		wantMsg  string
 	}{
-		{name: "at the sign-in prompt", enrolled: true, template: "/auth_otp.html"},
-		{name: "on the sign-in setup form", enrolled: false, template: "/auth_otp_enrollment.html"},
+		{name: "at the sign-in prompt", enrolled: true, template: "/auth_otp.html", wantMsg: wrongCode},
+		{name: "on the sign-in setup form", enrolled: false, template: "/auth_otp_enrollment.html", wantMsg: clockAhead},
 	} {
 		t.Run(arm.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
@@ -2287,6 +2290,10 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 			if arm.enrolled {
 				user.OTPEnabled = true
 				user.OTPSecretEncrypted = encryptOTPForTest(t, otpSecret)
+				countTx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(database, countTx)
+				database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, int64(1), int64(3)).
+					Return(false, nil).Once()
 			} else {
 				authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 			}
@@ -2310,19 +2317,21 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 
 			pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", arm.template,
 				mock.MatchedBy(func(bind map[string]interface{}) bool {
-					return bind["error"] == clockAhead && bind["ceremonyId"] == testCeremonyID
+					return bind["error"] == arm.wantMsg && bind["ceremonyId"] == testCeremonyID
 				})).Return(nil).Once()
 
 			handler.ServeHTTP(rr, req)
 
-			// Nothing claimed, nothing counted, nothing established, and no session saved.
+			// Nothing claimed, nothing established, and no session saved.
 			database.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep",
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "TryConsumeUserOTPStep",
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			if !arm.enrolled {
+				database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			}
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventOTPCodeReplayDetected, mock.Anything)
 
