@@ -338,6 +338,29 @@ func TestLabels_ClientHints(t *testing.T) {
 			},
 			wantName: "Chrome 120", wantType: "Desktop", wantOS: "Windows",
 		},
+		{
+			// UA-CH 3.7 and 3.9 define both hints as bare types, and RFC 9651 4.2.3 parses the
+			// whole Item, so a sender may add a parameter the definition does not name. Before
+			// #717 the parameter emptied the platform and read the phone as a desktop.
+			name: "parameters on the item hints leave the labels alone",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Chromium";v="120", "Google Chrome";v="120", "Not?A_Brand";v="24"`,
+				"Sec-CH-UA-Mobile":   "?1;future=?1",
+				"Sec-CH-UA-Platform": `"Android";future=?1`,
+			},
+			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
+		},
+		{
+			// The other half of the same rule: a parameter the grammar cannot parse is not a
+			// hint to read past, so the Item is ignored and the phone reads as a desktop.
+			name: "an unparsable parameter leaves the item hints unread",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Chromium";v="120", "Google Chrome";v="120", "Not?A_Brand";v="24"`,
+				"Sec-CH-UA-Mobile":   "?1;=junk",
+				"Sec-CH-UA-Platform": `"Android";=junk`,
+			},
+			wantName: "Chrome 120", wantType: "Desktop", wantOS: "",
+		},
 	}
 
 	for _, tc := range testCases {

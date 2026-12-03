@@ -57,7 +57,7 @@ func derive(r *http.Request) (name, deviceType, os string) {
 	// device is not a phone. The hints carry no tablet signal of any kind, so Tablet can
 	// only ever come from the User-Agent path (decision 3).
 	deviceType = "Desktop"
-	if fieldValue(r.Header, "Sec-CH-UA-Mobile") == "?1" {
+	if isMobile(fieldValue(r.Header, "Sec-CH-UA-Mobile")) {
 		deviceType = "Mobile"
 	}
 	return strings.TrimSpace(b.name + " " + b.major), deviceType, platform(fieldValue(r.Header, "Sec-CH-UA-Platform"))
@@ -153,10 +153,49 @@ func parseBrands(h string) ([]brand, bool) {
 // Item field's top-level whitespace is these two sites.
 func platform(h string) string {
 	p, next, ok := parseString(h, skipSP(h, 0))
+	if !ok {
+		return ""
+	}
+	next, ok = skipParams(h, next)
 	if !ok || skipSP(h, next) != len(h) || p == "Unknown" {
 		return ""
 	}
 	return p
+}
+
+// isMobile reads Sec-CH-UA-Mobile, an sf-boolean (UA-CH 3.7), as the whole Item it is: "?1"
+// with any parameters a sender added is mobile, and "?0", an absent header and anything that
+// is not a boolean at all all mean the device is not a phone.
+func isMobile(h string) bool {
+	i := skipSP(h, 0)
+	if i >= len(h) || h[i] != '?' {
+		return false
+	}
+	i++
+	if i >= len(h) || (h[i] != '0' && h[i] != '1') {
+		return false
+	}
+	mobile := h[i] == '1'
+	next, ok := skipParams(h, i+1)
+	if !ok || skipSP(h, next) != len(h) {
+		return false
+	}
+	return mobile
+}
+
+// skipParams reads the parameters that may follow an Item's bare item (RFC 9651 3.1.2),
+// answering the index just past the last one. UA-CH 3.7 and 3.9 define the two hints above as
+// a bare Boolean and a bare String, but 4.2.3 parses the whole Item, so a sender may add a
+// parameter the definition does not name and the Item is still valid (#717).
+func skipParams(h string, i int) (int, bool) {
+	for i < len(h) && h[i] == ';' {
+		_, _, _, next, ok := parseParam(h, i+1)
+		if !ok {
+			return 0, false
+		}
+		i = next
+	}
+	return i, true
 }
 
 // GREASE brands are arbitrary by design: UA-CH 8.2 requires a user agent to include "an
