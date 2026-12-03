@@ -731,7 +731,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `i18n.JoinSentences` joins plain-text sentences with it, skipping empty ones and adding no
   direction-isolating characters; templates write the separator between a sentence and a following
   link in the same paragraph, or between a colon-ended label and the text that follows on the same
-  line. A prompt ending in a question mark before its link (such as "Don't have an account?" on the
+  line. A label that ends in a colon carries its language's own colon in its catalog entry (a
+  no-break space before `:` in French, the full-width `：` in Japanese and Simplified Chinese, and
+  `:` in the other built-in languages) rather than in a template or Go code; where the same wording
+  also labels a field or column without a colon, keep a bare entry for that use. A prompt ending
+  in a question mark before its link (such as "Don't have an account?" on the
   sign-in page or "Already have an account?" on the registration page) keeps a space in every
   built-in language, because Japanese writes a space after a sentence-ending question mark and none
   beyond the mark's own width after a full stop. A

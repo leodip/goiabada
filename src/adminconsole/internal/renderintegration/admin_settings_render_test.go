@@ -186,6 +186,30 @@ func TestRender_AdminSettingsAuditLogViewerNamesEachRowsUsers(t *testing.T) {
 	assert.Contains(t, out, `<input class="control" id="userIdFilter" type="search" name="userId" value="42" inputmode="numeric" autocomplete="off" spellcheck="false">`)
 	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/audit-log-viewer">Limpar filtros</a>`,
 		"the user id alone is a filter to clear")
+
+	enOut := renderMenuPageIn(t, "/admin_settings_audit_log_viewer.html", map[string]interface{}{
+		"pageResult": adminsettingshandlers.AuditLogsPageResult{
+			AuditLogs: []api.AuditLogResponse{{
+				ID: 1, CreatedAt: at, AuditEvent: "updated_user_profile", Details: `{}`,
+				RequestID: "req-en-1", UserID: int64Ptr(42), LoggedInUserID: int64Ptr(7),
+			}},
+			Rows: []adminsettingshandlers.AuditLogRow{{
+				AuditLogResponse: api.AuditLogResponse{
+					ID: 1, CreatedAt: at, AuditEvent: "updated_user_profile", Details: `{}`,
+					RequestID: "req-en-1", UserID: int64Ptr(42), LoggedInUserID: int64Ptr(7),
+				},
+				DetailsParsed: true,
+			}},
+			Total: 1, Page: 1, PageSize: 20,
+		},
+		"paginator":           pagination.New(1, 20, 1, 5),
+		"paginatorLink":       "/admin/settings/audit-log-viewer",
+		"auditLogsInDatabase": true,
+	}, "en", true)
+	assert.Contains(t, enOut, `<label class="field-label" for="requestIdFilter">Request id</label>`)
+	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">Request id: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId=req-en-1">req-en-1`)
+	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">User: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=42">42`)
+	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">Acted by: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=7">7`)
 }
 
 // With the user filter alone set and nothing found, the page says no event matches the filters.

@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
@@ -484,4 +486,73 @@ func TestJapanese_TheHomePageCards(t *testing.T) {
 	}, nil, "ja", true)
 	assert.Contains(t, out, `<span class="link-row-title">管理</span>`)
 	assert.Contains(t, out, `<span class="link-row-title">あなたのアカウント</span>`)
+}
+
+// The audit log viewer's three row labels write Japanese's full-width colon with no space after
+// it, while the Request id filter field keeps its bare label (#931 decision 8).
+func TestJapanese_AuditLogViewerRowLabelsUseFullWidthColonWithNoGap(t *testing.T) {
+	at := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
+	entry := api.AuditLogResponse{
+		ID:             1,
+		CreatedAt:      at,
+		AuditEvent:     "updated_user_profile",
+		Details:        `{}`,
+		RequestID:      "req-ja-1",
+		UserID:         int64Ptr(42),
+		LoggedInUserID: int64Ptr(7),
+	}
+	out := renderMenuPageIn(t, "/admin_settings_audit_log_viewer.html", map[string]interface{}{
+		"pageResult": adminsettingshandlers.AuditLogsPageResult{
+			AuditLogs: []api.AuditLogResponse{entry},
+			Rows:      []adminsettingshandlers.AuditLogRow{{AuditLogResponse: entry, DetailsParsed: true}},
+			Total:     1, Page: 1, PageSize: 20,
+		},
+		"paginator":           pagination.New(1, 20, 1, 5),
+		"paginatorLink":       "/admin/settings/audit-log-viewer",
+		"auditLogsInDatabase": true,
+	}, "ja", true)
+
+	assert.Contains(t, out, `<label class="field-label" for="requestIdFilter">リクエスト ID</label>`)
+	assert.Contains(t, out, `<span class="mt-0.5 block text-sm text-ink-muted">リクエスト ID：<a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId=req-ja-1">req-ja-1<span class="sr-only"> – このリクエストのイベントをすべて表示</span></a></span>`)
+	assert.Contains(t, out, `<span class="mt-0.5 block text-sm text-ink-muted">ユーザー：<a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=42">42<span class="sr-only"> – このユーザーに関するイベントと、このユーザーによるイベントをすべて表示</span></a></span>`)
+	assert.Contains(t, out, `<span class="mt-0.5 block text-sm text-ink-muted">実行者：<a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=7">7<span class="sr-only"> – このユーザーに関するイベントと、このユーザーによるイベントをすべて表示</span></a></span>`)
+}
+
+// Screen-reader-only row names join their two values with Japanese's ideographic comma rather than
+// a Latin comma (#931 decision 9).
+func TestJapanese_ScreenReaderButtonNamesUseIdeographicComma(t *testing.T) {
+	t.Run("client sessions end buttons", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_clients_usersessions.html", map[string]interface{}{
+			"client": &api.ClientResponse{ID: 3, ClientIdentifier: "web-app"},
+			"sessions": []adminclienthandlers.SessionInfo{
+				{
+					UserSessionID: 1, UserID: 7, UserEmail: "alice@example.com",
+					DeviceName: "Firefox", DeviceType: "Desktop", DeviceOS: "Linux",
+					IsCurrent: true,
+				},
+				{
+					UserSessionID: 2, UserID: 8, UserEmail: "bob@example.com",
+					DeviceName: "Safari", DeviceType: "Mobile", DeviceOS: "iOS",
+					IsCurrent: false,
+				},
+			},
+		}, "ja", true)
+
+		assert.Contains(t, out, `data-dialog="endCurrentSession"`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> alice@example.com、Firefox Desktop Linux</span></button>`)
+		assert.Contains(t, out, `data-dialog="endSession"`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> bob@example.com、Safari Mobile iOS</span></button>`)
+	})
+
+	t.Run("user legal documents view text link", func(t *testing.T) {
+		accepted := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
+		out := renderMenuPageIn(t, "/admin_users_legal_documents.html", map[string]interface{}{
+			"user": &api.UserResponse{ID: 5, Email: "alice@example.com"},
+			"acceptances": []api.LegalDocumentAcceptanceResponse{
+				{ID: 3, AcceptedAt: &accepted, LegalDocumentID: 7, ShortName: "terms", Version: 2, Title: "利用規約"},
+			},
+		}, "ja", true)
+
+		assert.Contains(t, out, `href="/admin/legal-documents/7/versions/2">本文を表示<span class="sr-only"> 利用規約、バージョン 2</span></a>`)
+	})
 }

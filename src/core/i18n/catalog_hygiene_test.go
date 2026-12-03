@@ -1462,3 +1462,91 @@ func TestCatalog_SentenceSeparatorIsTheLanguagesOwn(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon holds the audit log viewer's three
+// row labels to each language's own colon (a no-break space before ":" in French, the full-width
+// "：" in Japanese and Simplified Chinese, and ":" in every other built-in language), while
+// keeping col_request_id bare for the filter field (#931 decision 8).
+func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
+	wantColon := map[string]string{
+		"active.ar.toml":      ":",
+		"active.de.toml":      ":",
+		"active.en.toml":      ":",
+		"active.es.toml":      ":",
+		"active.fr.toml":      "\u00a0:",
+		"active.hi.toml":      ":",
+		"active.id.toml":      ":",
+		"active.it.toml":      ":",
+		"active.ja.toml":      "：",
+		"active.ko.toml":      ":",
+		"active.pl.toml":      ":",
+		"active.pt-BR.toml":   ":",
+		"active.ru.toml":      ":",
+		"active.zh-Hans.toml": "：",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(wantColon)), catalogNames(t), "every built-in catalog has its colon here")
+
+	rowKeys := []string{
+		"adminconsole.admin_settings.audit_log_viewer.row_request_id",
+		"adminconsole.admin_settings.audit_log_viewer.row_user",
+		"adminconsole.admin_settings.audit_log_viewer.row_acted_by",
+	}
+	for _, name := range catalogNames(t) {
+		m := loadCatalogFlat(t, name)
+		colReq, ok := m["adminconsole.admin_settings.audit_log_viewer.col_request_id"]
+		if assert.Truef(t, ok, "%s carries no col_request_id", name) {
+			assert.Falsef(t, strings.HasSuffix(colReq, ":") || strings.HasSuffix(colReq, "："),
+				"%s: col_request_id %q must stay bare for the filter field", name, colReq)
+		}
+		colon := wantColon[name]
+		for _, key := range rowKeys {
+			got, ok := m[key]
+			if !assert.Truef(t, ok, "%s carries no %s", name, key) {
+				continue
+			}
+			assert.Truef(t, strings.HasSuffix(got, colon), "%s: %s = %q should end with %q", name, key, got, colon)
+			if colon == ":" {
+				stem := strings.TrimSuffix(got, ":")
+				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
+					"%s: %s = %q should not put a space before the colon", name, key, got)
+			}
+		}
+		assert.Equalf(t, colReq+colon, m["adminconsole.admin_settings.audit_log_viewer.row_request_id"],
+			"%s: row_request_id should be col_request_id with the language's colon", name)
+	}
+
+	// Pin the exact wording in English, French, Japanese, and Simplified Chinese so capitals and
+	// punctuation match the agreement (#931 decision 8).
+	exact := map[string]map[string]string{
+		"active.en.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Request id",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Request id:",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "User:",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "Acted by:",
+		},
+		"active.fr.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Identifiant de demande",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Identifiant de demande\u00a0:",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "Utilisateur\u00a0:",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "Effectué par\u00a0:",
+		},
+		"active.ja.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "リクエスト ID",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "リクエスト ID：",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "ユーザー：",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "実行者：",
+		},
+		"active.zh-Hans.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "请求 ID",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "请求 ID：",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "用户：",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "操作者：",
+		},
+	}
+	for name, entries := range exact {
+		m := loadCatalogFlat(t, name)
+		for key, wantVal := range entries {
+			assert.Equalf(t, wantVal, m[key], "%s: %s", name, key)
+		}
+	}
+}
