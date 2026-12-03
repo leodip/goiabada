@@ -250,10 +250,10 @@ func shortNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
 // mapLegalDocuments reads the current versions and listed apps of docs in two batched reads and
 // maps each document to its list response, keeping docs' order and each document's app order
 // (#747). An empty docs slice issues no read and answers an empty non-nil slice.
-func mapLegalDocuments(w http.ResponseWriter, r *http.Request, database legalDocumentSummariesDatabase,
-	docs []record.LegalDocument, logAttrs ...any) ([]api.LegalDocumentResponse, bool) {
+func mapLegalDocuments(ctx context.Context, database legalDocumentSummariesDatabase,
+	docs []record.LegalDocument) ([]api.LegalDocumentResponse, error) {
 	if len(docs) == 0 {
-		return []api.LegalDocumentResponse{}, true
+		return []api.LegalDocumentResponse{}, nil
 	}
 
 	docIDs := make([]int64, len(docs))
@@ -261,16 +261,14 @@ func mapLegalDocuments(w http.ResponseWriter, r *http.Request, database legalDoc
 		docIDs[i] = docs[i].ID
 	}
 
-	versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(r.Context(), nil, docIDs)
+	versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil, docIDs)
 	if err != nil {
-		writeInternalServerError(w, r, errs.Wrap(err, "database error getting current legal document versions"), logAttrs...)
-		return nil, false
+		return nil, errs.Wrap(err, "database error getting current legal document versions")
 	}
 
-	allLinks, err := database.GetLegalDocumentClientsByLegalDocumentIDs(r.Context(), nil, docIDs)
+	allLinks, err := database.GetLegalDocumentClientsByLegalDocumentIDs(ctx, nil, docIDs)
 	if err != nil {
-		writeInternalServerError(w, r, errs.Wrap(err, "database error getting legal document apps"), logAttrs...)
-		return nil, false
+		return nil, errs.Wrap(err, "database error getting legal document apps")
 	}
 
 	currentByDoc := make(map[int64]*record.LegalDocumentVersion, len(versions))
@@ -287,7 +285,7 @@ func mapLegalDocuments(w http.ResponseWriter, r *http.Request, database legalDoc
 	for i := range docs {
 		out = append(out, apimapping.ToLegalDocumentResponse(&docs[i], currentByDoc[docs[i].ID], linksByDoc[docs[i].ID]))
 	}
-	return out, true
+	return out, nil
 }
 
 func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
@@ -300,8 +298,9 @@ func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
 			return
 		}
 
-		mapped, ok := mapLegalDocuments(w, r, database, docs)
-		if !ok {
+		mapped, err := mapLegalDocuments(r.Context(), database, docs)
+		if err != nil {
+			writeInternalServerError(w, r, err)
 			return
 		}
 

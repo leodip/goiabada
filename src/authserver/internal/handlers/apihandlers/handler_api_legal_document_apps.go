@@ -241,8 +241,9 @@ func HandleClientLegalDocumentsGet(database clientLegalDocumentsDatabase) http.H
 			candidates = append(candidates, doc)
 		}
 
-		mapped, ok := mapLegalDocuments(w, r, database, candidates, "client_id", client.ID)
-		if !ok {
+		mapped, err := mapLegalDocuments(r.Context(), database, candidates)
+		if err != nil {
+			writeInternalServerError(w, r, err, "client_id", client.ID)
 			return
 		}
 
