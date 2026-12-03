@@ -181,18 +181,12 @@ func armRefreshMint(t *testing.T, mockDB *datamocks.Database, input *RefreshToke
 		sameToken := mock.MatchedBy(func(rt *record.RefreshToken) bool { return rt.ID == parent.ID })
 		mockDB.On("RefreshTokenLoadUser", mock.Anything, rotationTx, sameToken).Run(func(mock.Arguments) { note("mint") }).Return(nil).Once()
 		mockDB.On("RefreshTokenLoadClient", mock.Anything, rotationTx, sameToken).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, rotationTx, &parent.User).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, rotationTx, parent.User.Groups).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, rotationTx, &parent.User).Return(nil).Once()
 		return inserted
 	}
 	code := &parent.Code
 	now := time.Now().UTC()
 	mockDB.On("CodeLoadClient", mock.Anything, rotationTx, code).Run(func(mock.Arguments) { note("mint") }).Return(nil).Once()
 	mockDB.On("CodeLoadUser", mock.Anything, rotationTx, code).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, rotationTx, &code.User).Return(nil).Once()
-	mockDB.On("GroupsLoadAttributes", mock.Anything, rotationTx, code.User.Groups).Return(nil).Once()
-	mockDB.On("UserLoadAttributes", mock.Anything, rotationTx, &code.User).Return(nil).Once()
 	// The max lifetime of a session-bound token is read off the session, on the transaction.
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, rotationTx, "sid-1").Return(&record.UserSession{
 		ID: 1, UserID: 5, Started: now.Add(-30 * time.Minute), LastAccessed: now.Add(-5 * time.Minute),

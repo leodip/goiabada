@@ -296,16 +296,13 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		}
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil)
-		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
-		database.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), user.Groups).Return(nil)
-		database.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
 
-		// Not registered, so a profile-picture lookup on this scope would fail the case as
-		// an unexpected call: the picture read lives inside the profile arm.
+		// None of the profile-picture, group or attribute reads are registered, so asking for any
+		// of them on openid email fails the case as an unexpected call.
 		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
 			assert.Equal(t, sub, claims["sub"])
-			assert.Equal(t, user.Email, claims["email"])
-			assert.Equal(t, user.EmailVerified, claims["email_verified"])
+			assert.Equal(t, "test@example.com", claims["email"])
+			assert.Equal(t, true, claims["email_verified"])
 			for _, absent := range []string{"updated_at", "profile", "picture", "name",
 				"preferred_username", "groups", "attributes", "address"} {
 				assert.NotContains(t, claims, absent)
@@ -347,9 +344,6 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		}
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil)
-		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
-		database.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), user.Groups).Return(nil)
-		database.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
 		database.On("UserHasProfilePicture", mock.Anything, (*sql.Tx)(nil), user.ID).Return(false, nil)
 
 		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
@@ -458,9 +452,6 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		}
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil)
-		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
-		database.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), user.Groups).Return(nil)
-		database.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).Return(nil)
 		database.On("UserHasProfilePicture", mock.Anything, (*sql.Tx)(nil), user.ID).Return(true, nil)
 
 		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
@@ -468,6 +459,122 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 			assert.Equal(t, "https://auth.test/userinfo/picture/"+sub, claims["picture"])
 			return true
 		})).Return()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("userinfo at scope=openid groups reads only memberships", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		req := userInfoRequestForScopes(t, sub, "groups")
+		rr := httptest.NewRecorder()
+
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = []record.Group{
+					{ID: 10, GroupIdentifier: "engineering", IncludeInIDToken: true},
+				}
+			}).
+			Return(nil).Once()
+
+		// GroupsLoadAttributes and UserLoadAttributes are not registered, so asking for either
+		// on openid groups fails the case.
+		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
+			assert.Equal(t, sub, claims["sub"])
+			assert.Equal(t, []string{"engineering"}, claims["groups"])
+			assert.NotContains(t, claims, "attributes")
+			return true
+		})).Return().Once()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("userinfo at scope=openid attributes without groups returns user and group attributes", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		req := userInfoRequestForScopes(t, sub, "attributes")
+		rr := httptest.NewRecorder()
+
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		loadedGroups := []record.Group{
+			{ID: 10, GroupIdentifier: "engineering", IncludeInIDToken: true},
+		}
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		database.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).
+			Run(func(args mock.Arguments) {
+				groups := args.Get(2).([]record.Group)
+				groups[0].Attributes = []record.GroupAttribute{
+					{Key: "team", Value: "platform", IncludeInIDToken: true},
+				}
+			}).
+			Return(nil).Once()
+		database.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Attributes = []record.UserAttribute{
+					{Key: "role", Value: "maintainer", IncludeInIDToken: true},
+				}
+			}).
+			Return(nil).Once()
+
+		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
+			assert.Equal(t, sub, claims["sub"])
+			assert.Equal(t, map[string]string{
+				"role": "maintainer",
+				"team": "platform",
+			}, claims["attributes"])
+			assert.NotContains(t, claims, "groups")
+			return true
+		})).Return().Once()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("userinfo at scope=openid attributes fails when membership read fails", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		req := userInfoRequestForScopes(t, sub, "attributes")
+		rr := httptest.NewRecorder()
+
+		readErr := errors.New("membership read failed")
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
+		jsonWriter.On("JSONError", rr, req, readErr).Return().Once()
 
 		handler.ServeHTTP(rr, req)
 

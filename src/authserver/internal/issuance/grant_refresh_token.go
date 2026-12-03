@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
@@ -375,17 +376,8 @@ func (t *TokenIssuer) mintCodeRefreshTokens(ctx context.Context, tx *sql.Tx, set
 		return nil, err
 	}
 
-	err = t.database.UserLoadGroups(ctx, tx, &code.User)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.GroupsLoadAttributes(ctx, tx, code.User.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.UserLoadAttributes(ctx, tx, &code.User)
+	scopes := strings.Split(scopeToUse, " ")
+	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, &code.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +394,6 @@ func (t *TokenIssuer) mintCodeRefreshTokens(ctx context.Context, tx *sql.Tx, set
 
 	// id_token ---------------------------------------------------------------------------
 
-	scopes := strings.Split(scopeToUse, " ")
 	if slices.Contains(scopes, "openid") {
 		idTokenStr, idTokenErr := t.generateIDToken(ctx, tx, settings, code, scopeToUse, now, privKey, keyIdentifier, parent)
 		if idTokenErr != nil {
@@ -467,18 +458,8 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 
 	now := time.Now().UTC()
 
-	// Load user groups and attributes for token claims
-	err = t.database.UserLoadGroups(ctx, tx, &parent.User)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.GroupsLoadAttributes(ctx, tx, parent.User.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.UserLoadAttributes(ctx, tx, &parent.User)
+	scopes := strings.Split(scopeToUse, " ")
+	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, &parent.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +487,6 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 
 	// id_token ---------------------------------------------------------------------------
 
-	scopes := strings.Split(scopeToUse, " ")
 	if slices.Contains(scopes, "openid") {
 		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, tx, settings, ropcInput, scopeToUse, now, privKey, keyIdentifier)
 		if idTokenErr != nil {

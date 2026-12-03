@@ -120,7 +120,7 @@ func TestIssueImplicitTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 		Return(&record.User{ID: f.input.User.ID, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").
 		Run(func(mock.Arguments) { order = append(order, "session row") }).Return(true, nil).Once()
-	f.expectEveryRead(&order, true)
+	f.expectProfileReads(&order, true)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 

@@ -49,9 +49,6 @@ func passwordGrantIssuer(t *testing.T) (*TokenIssuer, *datamocks.Database, *ROPC
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 		PublicKeyPEM:  getTestPublicKey(t),
 	}, nil)
-	db.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil)
-	db.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	db.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
