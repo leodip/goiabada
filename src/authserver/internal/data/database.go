@@ -610,6 +610,10 @@ type Database interface {
 	// is left as it is, unattached unless another slot names it.
 	UpdateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
 	GetBrandByID(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
+	// GetBrandByIDForUpdate reads the brand as last committed and takes its row until the
+	// transaction ends, without writing it. A transaction is required: an autocommitted statement
+	// releases the row before the caller decides on it.
+	GetBrandByIDForUpdate(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
 	// GetAllBrands answers every brand, in id order.
 	GetAllBrands(ctx context.Context, tx *sql.Tx) ([]record.Brand, error)
 	// GetDefaultBrand answers the brand the settings row points at, or nil when there is no

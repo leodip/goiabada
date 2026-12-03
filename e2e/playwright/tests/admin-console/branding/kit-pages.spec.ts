@@ -4,8 +4,9 @@
 // whatever the device asks, and the switch that hides the app name doing nothing while there is no
 // logo. A saved change gives the brand's stylesheet a new address, so a browser holding the old one
 // in its cache draws the change at once. The brand's files and stylesheets are served with their own
-// type, nosniff, and a year's cache at the address a page links, five minutes at any other; a font
-// is shared with the admin console's origin alone.
+// type, nosniff, and a year's cache only at the address with their current fingerprint, and answer
+// a no-store 404 to any other fingerprint or none; a font is shared with the admin console's origin
+// alone.
 //
 // The brands are the test's own, given to clients of the test's own, so no other page changes, and
 // this is an ordinary parallel spec.
@@ -233,7 +234,6 @@ test("the brand's files and stylesheets are served with their type, nosniff, and
     await signIn.context.close();
 
     const year = "public, max-age=31536000, immutable";
-    const fiveMinutes = "public, max-age=300";
     for (const [what, url, type] of [
       ["the logo", brand.urls.logo!, "image/png"],
       ["the background", brand.urls.background!, "image/png"],
@@ -259,18 +259,29 @@ test("the brand's files and stylesheets are served with their type, nosniff, and
         expect(head.status()).toBe(200);
         expect(head.headers()["content-type"]).toBe(type);
 
-        // A fingerprint that is not the content's, or none: the same content, cached five minutes.
-        for (const other of [`${url.split("?")[0]}?v=000000000000`, url.split("?")[0]]) {
-          const stale = await request.get(other, { failOnStatusCode: false });
-          expect(stale.status(), other).toBe(200);
-          expect(stale.headers()["cache-control"], other).toBe(fiveMinutes);
+        // Any other fingerprint, a malformed or repeated one, or none: a no-store 404 on GET and
+        // HEAD, with no CORS grant.
+        const bare = url.split("?")[0];
+        for (const other of [`${bare}?v=000000000000`, `${bare}?v=not-a-hex`, `${url}&v=000000000000`, bare]) {
+          for (const method of ["get", "head"] as const) {
+            const refused = await request[method](other, { failOnStatusCode: false });
+            expect(refused.status(), `${method} ${other}`).toBe(404);
+            expect(refused.headers()["cache-control"], `${method} ${other}`).toBe("no-store");
+            expect(refused.headers()["pragma"], `${method} ${other}`).toBe("no-cache");
+            expect(refused.headers()["access-control-allow-origin"], `${method} ${other}`).toBeUndefined();
+          }
         }
       });
     }
 
-    // An address naming no file or no brand answers not found.
-    for (const missing of [`${env.authUrl}/brand-assets/999999999`, `${env.authUrl}/brand/999999999/stylesheet.css`]) {
-      expect((await request.get(missing, { failOnStatusCode: false })).status(), missing).toBe(404);
+    // An address naming no file or no brand answers a no-store 404.
+    for (const missing of [
+      `${env.authUrl}/brand-assets/999999999?v=0123456789ab`,
+      `${env.authUrl}/brand/999999999/stylesheet.css?v=0123456789ab`,
+    ]) {
+      const resp = await request.get(missing, { failOnStatusCode: false });
+      expect(resp.status(), missing).toBe(404);
+      expect(resp.headers()["cache-control"], missing).toBe("no-store");
     }
   } finally {
     await deleteIfThere(page, brand.id);

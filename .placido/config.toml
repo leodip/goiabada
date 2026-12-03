@@ -90,3 +90,8 @@ host_paths = [".placido", ".claude", ".codex", ".agents", ".gemini", ".mcp.json"
 accounts   = ["coderabbitai[bot]"]
 passes     = 2       # its first review, then its review of placido's fixes
 max_passes = 5       # more of its reviews of the fixes, while it finds serious problems
+
+# A follow-up placido files as an issue gets this label, so the issue list shows which
+# issues came out of another issue's run; the issue's last lines name that issue.
+[followups]
+label = "follow-up"

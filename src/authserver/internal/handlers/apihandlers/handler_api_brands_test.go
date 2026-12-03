@@ -49,6 +49,28 @@ func brandRequest(t *testing.T, method string, body any, pathValues ...string) *
 	return req
 }
 
+// brandManageRequest is brandRequest carrying authserver:manage, needed for writes that change a
+// brand's footer links, support contact or custom CSS (#946 decision 1).
+func brandManageRequest(t *testing.T, method string, body any, pathValues ...string) *http.Request {
+	t.Helper()
+	return brandScopedRequest(t, "authserver:manage", method, body, pathValues...)
+}
+
+// expectBrandUpdateTx registers HandleBrandUpdatePut's transactional read and write on brandTx:
+// RunInTransaction, GetBrandByIDForUpdate returning locked, and UpdateBrand capturing what was
+// written when written is not nil and returning updateErr.
+func expectBrandUpdateTx(database *datamocks.Database, locked *record.Brand, written *record.Brand, updateErr error) {
+	datamocks.ExpectRunInTransaction(database, brandTx)
+	database.On("GetBrandByIDForUpdate", mock.Anything, brandTx, locked.ID).Return(locked, nil).Once()
+	call := database.On("UpdateBrand", mock.Anything, brandTx, mock.Anything)
+	if written != nil {
+		call.Run(func(args mock.Arguments) {
+			*written = *args.Get(2).(*record.Brand)
+		})
+	}
+	call.Return(updateErr).Once()
+}
+
 func serveBrand(handler http.HandlerFunc, req *http.Request) (int, map[string]any) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -233,9 +255,9 @@ func TestBrandWrites_AFailureOtherThanATakenNameIsAServerError(t *testing.T) {
 	})
 	t.Run("update", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).
-			Return(storedBrand(3, "Acme", record.BrandAppearanceDark, "plum"), nil).Once()
-		database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(errs.New("connection reset")).Once()
+		stored := storedBrand(3, "Acme", record.BrandAppearanceDark, "plum")
+		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(stored, nil).Once()
+		expectBrandUpdateTx(database, stored, nil, errs.New("connection reset"))
 
 		status, answer := serveBrand(HandleBrandUpdatePut(database, handlersmocks.NewAuditLogger(t), brandBaseURL),
 			brandRequest(t, http.MethodPut, validBrandBody(), "id", "3"))
@@ -508,10 +530,9 @@ func TestBrandUpdate_AnUnreadableBodyIsRefused(t *testing.T) {
 
 func TestBrandUpdate_ANameAnotherBrandHoldsIsRefused(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).
-		Return(storedBrand(3, "Acme", record.BrandAppearanceDark, "plum"), nil).Once()
-	database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).
-		Return(errs.Wrap(data.ErrUniqueViolation, "unable to update brand")).Once()
+	stored := storedBrand(3, "Acme", record.BrandAppearanceDark, "plum")
+	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(stored, nil).Once()
+	expectBrandUpdateTx(database, stored, nil, errs.Wrap(data.ErrUniqueViolation, "unable to update brand"))
 
 	status, answer := serveBrand(HandleBrandUpdatePut(database, handlersmocks.NewAuditLogger(t), brandBaseURL),
 		brandRequest(t, http.MethodPut, map[string]any{"name": "Default", "appearance": "dark", "theme": "plum",
@@ -527,9 +548,7 @@ func TestBrandUpdate_ReplacesEveryFieldAndAudits(t *testing.T) {
 	stored.HideAppName = true
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(stored, nil).Once()
 	var written record.Brand
-	database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-		written = *args.Get(2).(*record.Brand)
-	}).Return(nil).Once()
+	expectBrandUpdateTx(database, stored, &written, nil)
 	database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 		Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 	database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{1: 6}, nil).Once()
@@ -583,9 +602,7 @@ func TestBrandUpdate_ReplacesTheSlots(t *testing.T) {
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(4)).Return(storedKitBrand(), nil).Once()
 	expectBrandAssets(database)
 	var written record.Brand
-	database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-		written = *args.Get(2).(*record.Brand)
-	}).Return(nil).Once()
+	expectBrandUpdateTx(database, storedKitBrand(), &written, nil)
 	database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 		Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 	database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -624,9 +641,7 @@ func TestBrandUpdate_ABrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 		Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Twice()
 	database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Twice()
 	var written record.Brand
-	database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-		written = *args.Get(2).(*record.Brand)
-	}).Return(nil).Once()
+	expectBrandUpdateTx(database, storedKitBrand(), &written, nil)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, mock.Anything).Once()
 

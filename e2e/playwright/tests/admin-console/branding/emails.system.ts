@@ -15,7 +15,7 @@ import {
   blueberryLightMail,
   mailLook,
   type BrandFooter,
-  brandKitToken,
+  brandFooterToken,
   defaultBrand,
   setBrandFooter,
   setBrandKit,
@@ -87,7 +87,7 @@ test("a password reset is drawn in the brand of the sign-in it was asked from, w
   users,
 }) => {
   const name = await appName(page);
-  const token = await brandKitToken(page, request, clients);
+  const token = await brandFooterToken(page, request, clients);
   const { client } = await browserSignInClient(page, clients);
   const seeded = await defaultBrand(page);
   const seededFooter = await readBrandFooter(request, token, seeded.id);

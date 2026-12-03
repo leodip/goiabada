@@ -252,7 +252,7 @@ func TestBrandFooter_EachBoundIsTakenAtItsLimit(t *testing.T) {
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, mock.Anything).Once()
 
-	status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL), brandRequest(t, http.MethodPost, body))
+	status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL), brandManageRequest(t, http.MethodPost, body))
 
 	require.Equal(t, http.StatusCreated, status, "%v", answer)
 	require.Len(t, stored.FooterLinks, 3)
@@ -287,7 +287,7 @@ func TestBrandFooter_CreateStoresAnswersAndAudits(t *testing.T) {
 		"logged_in_user":   brandCaller,
 	}).Once()
 
-	status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL), brandRequest(t, http.MethodPost, body))
+	status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL), brandManageRequest(t, http.MethodPost, body))
 
 	require.Equal(t, http.StatusCreated, status, "%v", answer)
 	assert.Equal(t, record.BrandFooterLinks{
@@ -331,7 +331,7 @@ func TestBrandFooter_ThePhoneNumberIsStoredWithoutSeparators(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, mock.Anything).Once()
 
 			status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-				brandRequest(t, http.MethodPost, withContact("supportPhone", typed)))
+				brandManageRequest(t, http.MethodPost, withContact("supportPhone", typed)))
 
 			require.Equal(t, http.StatusCreated, status, "%v", answer)
 			assert.Equal(t, want, stored.SupportPhone)
@@ -395,7 +395,7 @@ func TestBrandFooter_LabelsLeftOutNullOrBlankAreNone(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, mock.Anything).Once()
 
 		status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPost, withFooterLinks(link)))
+			brandManageRequest(t, http.MethodPost, withFooterLinks(link)))
 
 		require.Equal(t, http.StatusCreated, status, "%v", answer)
 		require.Len(t, stored.FooterLinks, 1)
@@ -411,7 +411,7 @@ func TestBrandFooter_LabelsLeftOutNullOrBlankAreNone(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, mock.Anything).Once()
 
 		status, _ := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPost, withFooterLinks(footerLink("https://acme.example", "Acme",
+			brandManageRequest(t, http.MethodPost, withFooterLinks(footerLink("https://acme.example", "Acme",
 				map[string]any{"en": " ", "it": ""}))))
 
 		require.Equal(t, http.StatusCreated, status)
@@ -428,7 +428,7 @@ func TestBrandFooter_LabelsLeftOutNullOrBlankAreNone(t *testing.T) {
 		labels := map[string]any{"en": "Help", "de": "Hilfe", "es": "Ayuda", "fr": "Aide", "hi": "मदद", "ar": "مساعدة", "id": "Bantuan", "it": "Aiuto", "pl": "Pomoc", "pt-BR": "Ajuda", "ru": "Помощь", "ja": "ヘルプ", "ko": "도움말", "zh-Hans": "帮助"}
 
 		status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPost, withFooterLinks(footerLink("https://help.acme.example", "Help", labels))))
+			brandManageRequest(t, http.MethodPost, withFooterLinks(footerLink("https://help.acme.example", "Help", labels))))
 
 		require.Equal(t, http.StatusCreated, status, "%v", answer)
 		assert.Equal(t, map[string]string{"en": "Help", "de": "Hilfe", "es": "Ayuda", "fr": "Aide", "hi": "मदद", "ar": "مساعدة", "id": "Bantuan", "it": "Aiuto", "pl": "Pomoc", "pt-BR": "Ajuda", "ru": "Помощь", "ja": "ヘルプ", "ko": "도움말", "zh-Hans": "帮助"},
@@ -461,9 +461,7 @@ func TestBrandFooter_ABrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 		Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Twice()
 	database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Twice()
 	var written record.Brand
-	database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-		written = *args.Get(2).(*record.Brand)
-	}).Return(nil).Once()
+	expectBrandUpdateTx(database, storedFooterBrand(), &written, nil)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, mock.Anything).Once()
 
@@ -491,9 +489,7 @@ func TestBrandFooter_UpdateReplacesAndAudits(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(storedFooterBrand(), nil).Once()
 		var written record.Brand
-		database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-			written = *args.Get(2).(*record.Brand)
-		}).Return(nil).Once()
+		expectBrandUpdateTx(database, storedFooterBrand(), &written, nil)
 		database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 			Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 		database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -509,7 +505,7 @@ func TestBrandFooter_UpdateReplacesAndAudits(t *testing.T) {
 		body["supportPhone"] = "+39 06 1234 5678"
 
 		status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPut, body, "id", "5"))
+			brandManageRequest(t, http.MethodPut, body, "id", "5"))
 
 		require.Equal(t, http.StatusOK, status, "%v", answer)
 		assert.Equal(t, record.BrandFooterLinks{
@@ -523,9 +519,7 @@ func TestBrandFooter_UpdateReplacesAndAudits(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(storedFooterBrand(), nil).Once()
 		var written record.Brand
-		database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-			written = *args.Get(2).(*record.Brand)
-		}).Return(nil).Once()
+		expectBrandUpdateTx(database, storedFooterBrand(), &written, nil)
 		database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 			Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 		database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -537,7 +531,7 @@ func TestBrandFooter_UpdateReplacesAndAudits(t *testing.T) {
 		}).Once()
 
 		status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPut, validBrandBody(), "id", "5"))
+			brandManageRequest(t, http.MethodPut, validBrandBody(), "id", "5"))
 
 		require.Equal(t, http.StatusOK, status, "%v", answer)
 		assert.Nil(t, written.FooterLinks)

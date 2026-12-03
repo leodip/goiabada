@@ -2478,6 +2478,10 @@ paths:
         pairs below their minimum contrast. A warning never stops a save. Custom CSS is checked
         when the brand is saved, and is
         refused if it could make a browser load anything.
+
+        Creating a brand with footer links, a support contact or custom CSS needs
+        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
       operationId: createBrand
       requestBody:
         required: true
@@ -2571,6 +2575,13 @@ paths:
         refused, hideAppName left out is false, a slot left out or null is emptied, footer links,
         a contact value or the custom CSS left out or null are removed, and a built-in theme
         drops the palette. A brand read and sent back is unchanged.
+
+        Changing or clearing the footer links, the support contact or the custom CSS needs
+        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `MANAGE_SCOPE_REQUIRED` when any of them would differ from what is stored. To change a
+        brand's look with `authserver:manage-settings`, send `footerLinks`, `supportEmail`,
+        `supportUrl`, `supportPhone` and `customCss` back as read; leaving them out is refused
+        once the brand has any.
       operationId: updateBrand
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'
@@ -4198,10 +4209,10 @@ paths:
         Serve a brand's full stylesheet: its colors, corners, font, background and custom CSS.
         This is a public endpoint that does not require authentication.
 
-        The auth server's pages link it with the stylesheet's fingerprint in `v`, as
-        getPublicSettings' `brand.stylesheetUrl` does. Asked for by that fingerprint, the answer
-        may be kept a year; asked for by any other fingerprint, or none, it is the current
-        stylesheet, kept five minutes.
+        The auth server's pages link it with the stylesheet's current fingerprint in `v`, as
+        getPublicSettings' `brand.stylesheetUrl` does. It answers only when `v` matches the
+        current stylesheet's fingerprint, with `Cache-Control: public, max-age=31536000, immutable`;
+        any other `v` or none gets `404`.
       operationId: getBrandStylesheet
       security: []
       parameters:
@@ -4214,9 +4225,11 @@ paths:
             format: int64
         - name: v
           in: query
-          description: The stylesheet's fingerprint.
+          required: true
+          description: The stylesheet's current twelve-digit lower-case hexadecimal fingerprint.
           schema:
             type: string
+            pattern: '^[0-9a-f]{12}$'
       responses:
         '200':
           description: The stylesheet
@@ -4224,15 +4237,16 @@ paths:
             Cache-Control:
               schema:
                 type: string
-              description: >-
-                "public, max-age=31536000, immutable" when `v` names the current stylesheet,
-                "public, max-age=300" otherwise
+              description: public, max-age=31536000, immutable
           content:
             text/css:
               schema:
                 type: string
         '404':
-          description: No brand has this ID, or the ID is not a positive integer
+          description: >-
+            No brand has this ID, the ID is not a positive integer, the stored brand cannot
+            produce this stylesheet, or `v` is missing, repeated, malformed or does not match the
+            current stylesheet's fingerprint
           headers:
             Cache-Control:
               schema:
@@ -4259,9 +4273,10 @@ paths:
         Serve the stylesheet that sets a brand's colors alone. This is a public endpoint that does
         not require authentication.
 
-        getPublicSettings' `brand.colorsStylesheetUrl` links it with the stylesheet's fingerprint
-        in `v`. Asked for by that fingerprint, the answer may be kept a year; asked for by any
-        other fingerprint, or none, it is the current stylesheet, kept five minutes.
+        getPublicSettings' `brand.colorsStylesheetUrl` links it with the stylesheet's current
+        fingerprint in `v`. It answers only when `v` matches the current stylesheet's fingerprint,
+        with `Cache-Control: public, max-age=31536000, immutable`; any other `v` or none gets
+        `404`.
       operationId: getBrandColorsStylesheet
       security: []
       parameters:
@@ -4274,9 +4289,11 @@ paths:
             format: int64
         - name: v
           in: query
-          description: The stylesheet's fingerprint.
+          required: true
+          description: The stylesheet's current twelve-digit lower-case hexadecimal fingerprint.
           schema:
             type: string
+            pattern: '^[0-9a-f]{12}$'
       responses:
         '200':
           description: The stylesheet
@@ -4284,15 +4301,16 @@ paths:
             Cache-Control:
               schema:
                 type: string
-              description: >-
-                "public, max-age=31536000, immutable" when `v` names the current stylesheet,
-                "public, max-age=300" otherwise
+              description: public, max-age=31536000, immutable
           content:
             text/css:
               schema:
                 type: string
         '404':
-          description: No brand has this ID, or the ID is not a positive integer
+          description: >-
+            No brand has this ID, the ID is not a positive integer, the stored brand cannot
+            produce this stylesheet, or `v` is missing, repeated, malformed or does not match the
+            current stylesheet's fingerprint
           headers:
             Cache-Control:
               schema:
@@ -4319,10 +4337,11 @@ paths:
         Serve an uploaded brand asset: a logo, a favicon, a background image or a font. This is
         a public endpoint that does not require authentication.
 
-        Linked by an asset's `url`, with its content fingerprint in `v`. Asked for by that
-        fingerprint, the answer may be kept a year; asked for by any other fingerprint, or none,
-        it is kept five minutes. A font is answered with `Access-Control-Allow-Origin` naming
-        the admin console's origin, so the console's pages may draw it, and no other site's.
+        Linked by an asset's `url`, with its content fingerprint in `v`. It answers only when `v`
+        matches the asset's fingerprint, with `Cache-Control: public, max-age=31536000, immutable`;
+        any other `v` or none gets `404`. A font is answered with `Access-Control-Allow-Origin`
+        naming the admin console's origin, so the console's pages may draw it, and no other
+        site's.
       operationId: getBrandAssetFile
       security: []
       parameters:
@@ -4335,9 +4354,11 @@ paths:
             format: int64
         - name: v
           in: query
-          description: The asset's content fingerprint, as its `url` names it.
+          required: true
+          description: The asset's twelve-digit lower-case hexadecimal content fingerprint, as its `url` names it.
           schema:
             type: string
+            pattern: '^[0-9a-f]{12}$'
       responses:
         '200':
           description: The asset, under the type its upload was validated as
@@ -4345,9 +4366,7 @@ paths:
             Cache-Control:
               schema:
                 type: string
-              description: >-
-                "public, max-age=31536000, immutable" when `v` names the asset's fingerprint,
-                "public, max-age=300" otherwise
+              description: public, max-age=31536000, immutable
             X-Content-Type-Options:
               schema:
                 type: string
@@ -4374,7 +4393,9 @@ paths:
                 type: string
                 format: binary
         '404':
-          description: No asset has this ID, or the ID is not a positive integer
+          description: >-
+            No asset has this ID, the ID is not a positive integer, or `v` is missing, repeated,
+            malformed or does not match the asset's fingerprint
           headers:
             Cache-Control:
               schema:
@@ -6425,7 +6446,9 @@ components:
         request the administrative scopes, reads an administrator client's secret, adds the
         `authserver` resource to a client's introspection resources, reads or sets the secret of
         a client listed for it, sets or changes a client's back-channel logout URI, changes the
-        email or audit-log settings, or changes an administrative permission's description. It keeps
+        email or audit-log settings, saves, resets or sends a test of an email template, sets,
+        changes or clears a brand's footer links, support contact or custom CSS, or changes an
+        administrative permission's description. It keeps
         full control of everyone else, and still reads administrators. `authserver:manage`
         alone meets 409 LAST_ADMINISTRATOR, on the operations that could leave no enabled user
         holding it.
@@ -6668,13 +6691,16 @@ components:
             secret of a client listed for the `authserver` resource among its
             introspection resources;
           - sets or changes a client's back-channel logout URI;
-          - changes the email or the audit-log settings;
+          - changes the email or the audit-log settings, or saves, resets or
+            sends a test of an email template;
+          - sets, changes or clears a brand's footer links, support contact
+            or custom CSS;
           - changes an administrative permission's description.
-        Granular scopes still read administrators. The refusal is answered
-        after the request's 400 and 404, writes nothing, carries the insufficient_scope challenge of
-        the scheme the token was sent with, such as `WWW-Authenticate: Bearer realm="goiabada",
-        error="insufficient_scope",
-        error_description="...", scope="authserver:manage"`, and leaves an
+        Granular scopes still read administrators. The refusal writes nothing,
+        carries the insufficient_scope challenge of the scheme the token was
+        sent with, such as `WWW-Authenticate: Bearer realm="goiabada",
+        error="insufficient_scope", error_description="...",
+        scope="authserver:manage"`, and leaves an
         `administrator_change_refused` audit record.
 
       headers:

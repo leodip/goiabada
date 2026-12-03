@@ -166,8 +166,9 @@ func (s *Server) initRoutes(branches appBranches) {
 	getAndHead(files, "/userinfo/picture/{subject}", handlers.HandleProfilePictureGet(httpHelper, s.database))
 	getAndHead(files, "/client/logo/{clientIdentifier}", handlers.HandleClientLogoGet(httpHelper, s.database))
 	// A brand's four stylesheets, its own two and the two safe mode links (#816 decision 3), are
-	// answered as a static file is, to anyone and with no session, on the branch without the settings
-	// read and the session load, so no cookie rides on their public year (#813 decision 11).
+	// answered only by their current fingerprint (#946 decision 4) and with no session, on the
+	// branch without the settings read and the session load, so no cookie rides on their public
+	// year (#813 decision 11).
 	getAndHead(public, brandthemes.StylesheetRoute, handlers.HandleBrandStylesheetGet(httpHelper, s.database))
 	getAndHead(public, brandthemes.ColorsStylesheetRoute, handlers.HandleBrandColorsStylesheetGet(httpHelper, s.database))
 	getAndHead(public, brandthemes.SafeStylesheetRoute, handlers.HandleBrandSafeStylesheetGet(httpHelper, s.database))

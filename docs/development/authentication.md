@@ -855,9 +855,12 @@ When user has valid session (`UserSession` in DB + session cookie):
   `ui_locales`, then `Accept-Language`, then English, never a sign-in in progress. What a route
   reads for its own credentials stays its own: the user session a bearer token or an authorization
   code names, and the session store API the admin console keeps its sessions through. A brand's
-  stylesheets and assets, public, and kept for a year when asked by their current fingerprint and
-  five minutes otherwise, are registered on the root as the static files are, and read neither the
-  settings nor the session (#810)
+  stylesheets and assets are registered on the root as the static files are, and read neither the
+  settings nor the session (#810). Each answers only a request naming its id and its current
+  twelve-digit lower-case hex fingerprint in `v` (compared in constant time, kept for a year); a
+  missing, repeated or malformed `v` is refused with a no-store `404` before storage is read, and
+  any other `v` or a stored brand that cannot produce the stylesheet gets that same `404` (#946
+  decision 4)
 - Whether a signed-in cookie outlives the browser is the store's `KeepSignedIn` rule
   (`sessionbackend.NewKeepSignedIn`), asked per cookie write. Under Let each user choose it reads the
   password page's Keep me signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a
