@@ -2433,6 +2433,7 @@
 "handler.client_tokens.offline_idle_timeout_out_of_range" = "El tiempo máximo de inactividad offline debe estar entre 0 y {{.max}} segundos."
 "handler.client_tokens.offline_max_lifetime_out_of_range" = "La duración máxima offline debe estar entre 0 y {{.max}} segundos."
 "handler.client_tokens.offline_idle_timeout_above_max_lifetime" = "El tiempo máximo de inactividad offline no puede superar la duración máxima offline."
+"handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" = "El tiempo máximo de inactividad offline no puede superar la duración máxima offline global de {{.max}} segundos, que usa este cliente."
 "handler.client_tokens.include_claims_in_access_token_invalid" = "El valor de includeOpenIDConnectClaimsInAccessToken no es válido."
 "handler.client_tokens.include_claims_in_id_token_invalid" = "El valor de includeOpenIDConnectClaimsInIdToken no es válido."
 

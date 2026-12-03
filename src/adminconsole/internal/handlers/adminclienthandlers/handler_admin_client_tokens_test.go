@@ -261,3 +261,69 @@ func TestHandleTokensPost_ARefusedTokenSettingsSaveWritesNoRequirement(t *testin
 		})
 	}
 }
+
+// Each token duration refusal from the auth server maps to the field it is about, including an
+// idle timeout that exceeds an inherited global maximum lifetime (#911 decision 2).
+func TestHandleTokensPost_MapsRefusalCodesToTheirDurationField(t *testing.T) {
+	testCases := []struct {
+		name      string
+		code      string
+		message   string
+		wantField string
+	}{
+		{
+			name:      "token expiration out of range",
+			code:      "handler.client_tokens.token_expiration_out_of_range",
+			message:   "Token lifetime must be between 0 and 160000000 seconds.",
+			wantField: "tokenExpirationInSeconds",
+		},
+		{
+			name:      "offline idle timeout out of range",
+			code:      "handler.client_tokens.offline_idle_timeout_out_of_range",
+			message:   "Offline idle timeout must be between 0 and 160000000 seconds.",
+			wantField: "refreshTokenOfflineIdleTimeoutInSeconds",
+		},
+		{
+			name:      "offline idle timeout above client maximum lifetime",
+			code:      "handler.client_tokens.offline_idle_timeout_above_max_lifetime",
+			message:   "The offline idle timeout can't be longer than the offline maximum lifetime.",
+			wantField: "refreshTokenOfflineIdleTimeoutInSeconds",
+		},
+		{
+			name:      "offline idle timeout above inherited global maximum lifetime",
+			code:      "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime",
+			message:   "The offline idle timeout can't be longer than the global offline maximum lifetime of 31536000 seconds, which this client uses.",
+			wantField: "refreshTokenOfflineIdleTimeoutInSeconds",
+		},
+		{
+			name:      "offline max lifetime out of range",
+			code:      "handler.client_tokens.offline_max_lifetime_out_of_range",
+			message:   "Offline maximum lifetime must be between 0 and 160000000 seconds.",
+			wantField: "refreshTokenOfflineMaxLifetimeInSeconds",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubClientTokensAPIClient{
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"},
+				tokensErr: &apiclient.APIError{
+					Code:       tc.code,
+					Message:    tc.message,
+					StatusCode: http.StatusBadRequest,
+				},
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			postTokens(t, apiClient, httpHelper, validTokensForm(url.Values{
+				"refreshTokenOfflineIdleTimeoutInSeconds": {"31536001"},
+				"refreshTokenOfflineMaxLifetimeInSeconds": {"0"},
+			}), "")
+
+			require.NoError(t, httpHelper.err)
+			require.NotNil(t, httpHelper.bind)
+			assert.Equal(t, tc.message, httpHelper.bind["error"])
+			assert.Equal(t, tc.wantField, httpHelper.bind["errorField"])
+		})
+	}
+}

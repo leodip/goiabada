@@ -55,7 +55,7 @@ func testTokenProofs() TokenProofs {
 	if err != nil {
 		panic(err)
 	}
-	return TokenProofs{Checker: checker, Nonces: dpop.NewNonces(dpopSessionKey)}
+	return TokenProofs{Checker: checker, Nonces: dpop.NewNonces(dpopSessionKey, nil)}
 }
 
 // dpopTokenEndpoint is one HandleTokenPost checking proofs for a public base URL under a session
@@ -77,6 +77,11 @@ func (c *countingCredentialFailures) RecordCredentialFailure(*http.Request) { c.
 
 func newDPoPTokenEndpoint(t *testing.T, publicBaseURL string, sessionKey []byte) *dpopTokenEndpoint {
 	t.Helper()
+	return newDPoPTokenEndpointWithPrevious(t, publicBaseURL, sessionKey, nil)
+}
+
+func newDPoPTokenEndpointWithPrevious(t *testing.T, publicBaseURL string, sessionKey, previousSessionKey []byte) *dpopTokenEndpoint {
+	t.Helper()
 	checker, err := dpop.NewChecker(publicBaseURL)
 	require.NoError(t, err)
 	e := &dpopTokenEndpoint{
@@ -88,7 +93,7 @@ func newDPoPTokenEndpoint(t *testing.T, publicBaseURL string, sessionKey []byte)
 		registry:           metrics.NewRegistry(),
 		now:                dpopNow,
 	}
-	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(sessionKey), Replays: e.database, Now: func() time.Time { return e.now }}
+	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(sessionKey, previousSessionKey), Replays: e.database, Now: func() time.Time { return e.now }}
 	e.handler = TokenDPoPNonce(proofs)(HandleTokenPost(render.New(nil, nil, nil), e.database, e.issuer, e.validator, e.auditLogger,
 		e.credentialFailures, tokenmetrics.Register(e.registry), &recordingLogoutTokens{}, proofs)).ServeHTTP
 	return e
@@ -134,7 +139,7 @@ func assertFreshNonce(t *testing.T, rr *httptest.ResponseRecorder, sessionKey []
 	t.Helper()
 	values := rr.Header().Values("DPoP-Nonce")
 	require.Len(t, values, 1, "exactly one DPoP-Nonce header")
-	assert.True(t, dpop.NewNonces(sessionKey).Accepts(values[0], now), "a nonce the server minted, not expired")
+	assert.True(t, dpop.NewNonces(sessionKey, nil).Accepts(values[0], now), "a nonce the server minted, not expired")
 }
 
 func refusalSample(grant, code string) string {
@@ -319,8 +324,8 @@ func TestTokenDPoP_AnInvalidProofIsAnsweredInvalidDPoPProof(t *testing.T) {
 }
 
 // The nonce is stateless: one minted by any instance sharing the session authentication key is
-// accepted, for ten minutes; one minted under another key, as before a rotation, or expired, is
-// answered use_dpop_nonce with a fresh one (#42 decision 7).
+// accepted, for ten minutes; one minted under a key the instance does not hold, or expired, is
+// answered use_dpop_nonce with a fresh one (#42 decision 7, #893).
 func TestTokenDPoP_NoncesAcrossInstances(t *testing.T) {
 	key := dpoptest.RFC7517Key(t)
 	minting := newDPoPTokenEndpoint(t, dpopPublicBaseURL, dpopSessionKey)
@@ -357,6 +362,95 @@ func TestTokenDPoP_NoncesAcrossInstances(t *testing.T) {
 		rr := e.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, e.now, nonce))
 		assertTokenError(t, rr, "use_dpop_nonce", "Authorization server requires nonce in DPoP proof.")
 		assertFreshNonce(t, rr, dpopSessionKey, e.now)
+	})
+}
+
+// During the swap round of a session key rotation, servers with the old key current and the new
+// key previous run side by side with servers holding them swapped: each side mints under its own
+// current key and accepts nonces from both sides within each nonce's own ten minutes (#893). A key
+// that is neither current nor previous is refused, and once the previous key is removed an old
+// nonce is answered use_dpop_nonce with a fresh nonce that the retry succeeds with.
+func TestTokenDPoP_SessionKeyRotationSwapAcceptsBothSidesNonces(t *testing.T) {
+	key := dpoptest.RFC7517Key(t)
+	oldKey := dpopSessionKey
+	newKey := dpopOtherSessionKey
+	thirdKey := []byte(strings.Repeat("t", 64))
+
+	assertMintedUnderOnly := func(t *testing.T, rr *httptest.ResponseRecorder, mintedKey, otherKey []byte, now time.Time) string {
+		t.Helper()
+		values := rr.Header().Values("DPoP-Nonce")
+		require.Len(t, values, 1, "exactly one DPoP-Nonce header")
+		assert.True(t, dpop.NewNonces(mintedKey, nil).Accepts(values[0], now), "minted under the answering server's current key")
+		assert.False(t, dpop.NewNonces(otherKey, nil).Accepts(values[0], now), "not minted under the other key")
+		return values[0]
+	}
+	askForNonce := func(t *testing.T, e *dpopTokenEndpoint, currentKey, previousKey []byte) string {
+		t.Helper()
+		rr := e.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, e.now, ""))
+		assertTokenError(t, rr, "use_dpop_nonce", "Authorization server requires nonce in DPoP proof.")
+		return assertMintedUnderOnly(t, rr, currentKey, previousKey, e.now)
+	}
+	retryAndSucceed := func(t *testing.T, e *dpopTokenEndpoint, nonce string, currentKey, otherKey []byte) {
+		t.Helper()
+		client := &record.Client{ID: 1}
+		e.validates(&protocolvalidation.ClientCredentialsGrant{Client: client, Scope: "r:p"})
+		e.issuer.On("IssueClientCredentialsGrant", mock.Anything, mock.Anything, client, "r:p", key.Thumbprint).
+			Return(&oauth.TokenResponse{AccessToken: "a", TokenType: "DPoP", ExpiresIn: 300}, nil).Once()
+		e.auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return()
+
+		rr := e.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, e.now, nonce))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, "DPoP", body["token_type"])
+		assert.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
+		assertMintedUnderOnly(t, rr, currentKey, otherKey, e.now)
+	}
+
+	beforeSwap := newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, oldKey, newKey)
+	afterSwap := newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey)
+
+	beforeSwapNonce := askForNonce(t, beforeSwap, oldKey, newKey)
+	afterSwapNonce := askForNonce(t, afterSwap, newKey, oldKey)
+
+	t.Run("before-swap nonce succeeds on after-swap server", func(t *testing.T) {
+		retryAndSucceed(t, newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey), beforeSwapNonce, newKey, oldKey)
+	})
+	t.Run("before-swap nonce succeeds on before-swap server", func(t *testing.T) {
+		retryAndSucceed(t, newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, oldKey, newKey), beforeSwapNonce, oldKey, newKey)
+	})
+	t.Run("after-swap nonce succeeds on before-swap server", func(t *testing.T) {
+		retryAndSucceed(t, newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, oldKey, newKey), afterSwapNonce, oldKey, newKey)
+	})
+	t.Run("after-swap nonce succeeds on after-swap server", func(t *testing.T) {
+		retryAndSucceed(t, newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey), afterSwapNonce, newKey, oldKey)
+	})
+	t.Run("previous-key nonce expires at its own ten minutes", func(t *testing.T) {
+		atExpiry := newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey)
+		atExpiry.now = dpopNow.Add(10 * time.Minute)
+		retryAndSucceed(t, atExpiry, beforeSwapNonce, newKey, oldKey)
+
+		pastExpiry := newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey)
+		pastExpiry.now = dpopNow.Add(10*time.Minute + time.Second)
+		rr := pastExpiry.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, pastExpiry.now, beforeSwapNonce))
+		assertTokenError(t, rr, "use_dpop_nonce", "Authorization server requires nonce in DPoP proof.")
+		assertMintedUnderOnly(t, rr, newKey, oldKey, pastExpiry.now)
+	})
+	t.Run("a key that is neither current nor previous is refused", func(t *testing.T) {
+		thirdNonce := newDPoPTokenEndpoint(t, dpopPublicBaseURL, thirdKey).freshNonce(t)
+		e := newDPoPTokenEndpointWithPrevious(t, dpopPublicBaseURL, newKey, oldKey)
+		rr := e.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, e.now, thirdNonce))
+		assertTokenError(t, rr, "use_dpop_nonce", "Authorization server requires nonce in DPoP proof.")
+		assertMintedUnderOnly(t, rr, newKey, oldKey, e.now)
+	})
+	t.Run("once the previous key is removed, its nonce is answered use_dpop_nonce and the retry succeeds", func(t *testing.T) {
+		afterRemoval := newDPoPTokenEndpoint(t, dpopPublicBaseURL, newKey)
+		rr := afterRemoval.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, afterRemoval.now, beforeSwapNonce))
+		assertTokenError(t, rr, "use_dpop_nonce", "Authorization server requires nonce in DPoP proof.")
+		freshNonce := assertMintedUnderOnly(t, rr, newKey, oldKey, afterRemoval.now)
+
+		retryAndSucceed(t, afterRemoval, freshNonce, newKey, oldKey)
 	})
 }
 
@@ -424,7 +518,7 @@ func TestTokenDPoP_ABaseURLWithAPath(t *testing.T) {
 // and no failed sign-in is charged.
 func TestTokenDPoP_TheNonceComesBeforeTheClientsCredentials(t *testing.T) {
 	key := dpoptest.RFC7517Key(t)
-	expiredNonce := dpop.NewNonces(dpopSessionKey).Mint(dpopNow.Add(-11 * time.Minute))
+	expiredNonce := dpop.NewNonces(dpopSessionKey, nil).Mint(dpopNow.Add(-11 * time.Minute))
 	for _, tc := range []struct {
 		name, authorization, form string
 	}{

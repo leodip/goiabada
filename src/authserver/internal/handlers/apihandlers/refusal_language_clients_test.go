@@ -709,6 +709,19 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				return HandleClientTokensPut(database, auditLogger)
 			})
 	}
+	saveWithGlobalMax := func(body string, globalMax int) func(*testing.T, string) *httptest.ResponseRecorder {
+		return func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7}, nil).Once()
+			r := clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7/tokens", body, acceptLanguage)
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{
+				RefreshTokenOfflineMaxLifetimeInSeconds: globalMax,
+			}))
+			rr := httptest.NewRecorder()
+			HandleClientTokensPut(database, handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, r)
+			return rr
+		}
+	}
 	valid := `"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"`
 
 	assertRefusalLanguages(t, []refusalCase{
@@ -743,6 +756,14 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_tokens.offline_idle_timeout_above_max_lifetime",
 			english:    "The offline idle timeout can't be longer than the offline maximum lifetime.",
 			portuguese: "O tempo ocioso offline não pode ser maior que a duração máxima offline.",
+		},
+		{
+			name:       "an offline idle timeout above the inherited global max lifetime",
+			serve:      saveWithGlobalMax(`{"refreshTokenOfflineIdleTimeoutInSeconds":2592001,"refreshTokenOfflineMaxLifetimeInSeconds":0,`+valid+`}`, 2592000),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime",
+			english:    "The offline idle timeout can't be longer than the global offline maximum lifetime of 2592000 seconds, which this client uses.",
+			portuguese: "O tempo ocioso offline não pode ser maior que a duração máxima offline global de 2592000 segundos, usada por este cliente.",
 		},
 		{
 			name:       "an unknown value for the access token's claims",
