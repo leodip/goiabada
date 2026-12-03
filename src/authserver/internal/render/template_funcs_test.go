@@ -60,27 +60,23 @@ func TestVersionCommentFuncMap(t *testing.T) {
 	}
 }
 
-// TestDateTimeAndSinceFuncMap holds the two date entries to being registered
-// under the names the templates call and to reaching the i18n formatters
-// rather than any local copy of them. The formatter's own exhaustive table
-// lives beside it, in core/i18n; these two wrappers own only the name and the
-// clock (#373).
-
-// TestTemplateFuncMap_IsThisApplicationsSix pins the split #385 made. The one map in core held
+// TestTemplateFuncMap_IsThisApplicationsSeven pins the split #385 made. The one map in core held
 // twenty-two entries and both binaries parsed every template with all of them; these are what
 // src/authserver/web/template actually calls. A new entry here means an auth server template calls
 // it, and one the admin console alone calls belongs in the console's copy of this file. Dir came in
 // #936, the direction the layouts write beside lang, and Isolate with it, a value isolated where
-// markup cannot go.
-func TestTemplateFuncMap_IsThisApplicationsSix(t *testing.T) {
+// markup cannot go. SentenceSeparator came in #931, what the page's language writes after a
+// sentence or a colon-ended label before text or a link on the same line.
+func TestTemplateFuncMap_IsThisApplicationsSeven(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	if !reflect.DeepEqual(keys, []string{"Dir", "Isolate", "Lang", "T", "args", "versionComment"}) {
-		t.Errorf("templateFuncMap = %v, want exactly Dir, Isolate, Lang, T, args, versionComment", keys)
+	want := []string{"Dir", "Isolate", "Lang", "SentenceSeparator", "T", "args", "versionComment"}
+	if !reflect.DeepEqual(keys, want) {
+		t.Errorf("templateFuncMap = %v, want %v", keys, want)
 	}
 }
 
@@ -113,6 +109,40 @@ func TestIsolateFuncMap(t *testing.T) {
 		want := `<title>` + tc.want + `</title><a href="/" title="` + tc.want + `">x</a>`
 		if out.String() != want {
 			t.Errorf("%s: got %+q, want %+q", tc.name, out.String(), want)
+		}
+	}
+}
+
+// SentenceSeparator writes what the page's language puts after a sentence or a colon-ended label
+// before text or a link on the same line: a space in twelve built-in languages, nothing in
+// Japanese and Simplified Chinese (#931).
+func TestSentenceSeparatorFuncMap(t *testing.T) {
+	tmpl, err := template.New("p").Funcs(templateFuncMap).Parse(
+		`<p>{{ .first }}{{ SentenceSeparator .ctx }}{{ .second }}</p>`)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	for _, tc := range []struct {
+		lang   string
+		first  string
+		second string
+		want   string
+	}{
+		{"en", "First.", "Second.", "<p>First. Second.</p>"},
+		{"ja", "最初の文。", "次の文。", "<p>最初の文。次の文。</p>"},
+		{"zh-Hans", "第一句。", "第二句。", "<p>第一句。第二句。</p>"},
+		{"ar", "الجملة الأولى.", "الجملة الثانية.", "<p>الجملة الأولى. الجملة الثانية.</p>"},
+	} {
+		var out strings.Builder
+		if err := tmpl.Execute(&out, map[string]any{
+			"ctx":    i18n.WithLocale(context.Background(), true, tc.lang),
+			"first":  tc.first,
+			"second": tc.second,
+		}); err != nil {
+			t.Fatalf("%s: execute: %v", tc.lang, err)
+		}
+		if out.String() != tc.want {
+			t.Errorf("%s: got %+q, want %+q", tc.lang, out.String(), tc.want)
 		}
 	}
 }

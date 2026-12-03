@@ -16,8 +16,8 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// This file is one of two. The auth server's copy declares the six entries its templates call --
-// T, Lang, Dir, Isolate, args and versionComment -- and the thirty-one below include those six. The one map
+// This file is one of two. The auth server's copy declares the seven entries its templates call --
+// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-one below include those seven. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
