@@ -2,17 +2,22 @@ package ratelimit
 
 import (
 	"crypto/sha256"
+	"errors"
 	"time"
 )
+
+// errStoreFull is returned by memStore.Add when a capped store's current window already holds
+// maxKeys distinct keys and the incoming key is not yet counted in that window.
+var errStoreFull = errors.New("ratelimit: store entry cap reached")
 
 // store keeps the per-key counts of a limiter's current and previous window. The
 // window boundaries are computed by the Limiter and handed in, so a store needs no
 // clock of its own.
 //
-// Errors exist so that a store which can fail has a way to say so. The in-process
-// store this package ships never returns one, and it is the only implementation in
-// production; a Limiter treats any error as a refusal, so a store that cannot answer
-// makes the limiter fail closed rather than admit the request (#276).
+// Errors exist so that a store which can fail (or refuse an uncounted key at its entry cap)
+// has a way to say so. The in-process store returns errStoreFull only when capped and full;
+// a Limiter treats any error as a refusal, so a store that cannot count makes the limiter
+// fail closed rather than admit the request (#276, #950).
 //
 // A store is called under the mutex of the Limiter that owns it, and needs no locking of
 // its own.
@@ -25,7 +30,9 @@ type store interface {
 	// It never evicts.
 	Get(key string, current, previous time.Time) (curr, prev int, err error)
 	// Add records one hit for key in the current window, evicting anything older
-	// than the previous window first.
+	// than the previous window first. A capped store returns errStoreFull without
+	// recording anything when the current window is already at its entry cap and
+	// key is not yet counted in it.
 	Add(key string, current time.Time) error
 }
 
@@ -33,9 +40,11 @@ type store interface {
 // for the previous, keyed by each key's SHA-256 digest and swapped when a write arrives
 // in a later window. Every entry is a fixed-size [32]byte digest and a plain int count,
 // so memory per entry does not depend on key length and no caller-supplied string is
-// retained. Eviction happens on write, so there is no goroutine and no timer to own.
-// That is the eviction model httprate gave before this package replaced it, and the
-// reason the replacement can be a drop-in (#276, #950).
+// retained. When maxKeys > 0, the current window holds at most maxKeys distinct entries,
+// refusing uncounted keys with errStoreFull until the window rolls. Eviction happens on
+// write, so there is no goroutine and no timer to own. That is the eviction model httprate
+// gave before this package replaced it, and the reason the replacement can be a drop-in
+// (#276, #950).
 //
 // A limiter that stops receiving writes holds its last two windows of digests until the
 // next write, which is bounded and is what the deployment already had.
@@ -46,6 +55,8 @@ type memStore struct {
 	// window is needed to tell one roll from two: a write two or more windows on
 	// must clear both maps rather than promote a stale current to previous.
 	window time.Duration
+	// maxKeys caps the number of distinct entries held in curr per window; 0 means uncapped.
+	maxKeys int
 	// Keys are stored as fixed-size SHA-256 digests and counts as plain ints, so
 	// neither a caller-supplied string nor a per-entry pointer lives in the maps.
 	curr, prev   map[[sha256.Size]byte]int
@@ -53,10 +64,15 @@ type memStore struct {
 }
 
 func newMemStore(window time.Duration) *memStore {
+	return newCappedMemStore(window, 0)
+}
+
+func newCappedMemStore(window time.Duration, maxKeys int) *memStore {
 	return &memStore{
-		window: window,
-		curr:   make(map[[sha256.Size]byte]int),
-		prev:   make(map[[sha256.Size]byte]int),
+		window:  window,
+		maxKeys: maxKeys,
+		curr:    make(map[[sha256.Size]byte]int),
+		prev:    make(map[[sha256.Size]byte]int),
 	}
 }
 
@@ -66,9 +82,18 @@ func (s *memStore) Get(key string, current, previous time.Time) (int, int, error
 	return curr, prev, nil
 }
 
-// Add implements store. It never returns an error.
+// Add implements store. When the store is capped (maxKeys > 0) and the current window
+// already holds maxKeys distinct keys, an uncounted key is refused with errStoreFull and
+// the store is left unchanged.
 func (s *memStore) Add(key string, current time.Time) error {
-	s.add(key, current)
+	s.roll(current)
+	k := digestKey(key)
+	if s.maxKeys > 0 {
+		if _, ok := s.curr[k]; !ok && len(s.curr) >= s.maxKeys {
+			return errStoreFull
+		}
+	}
+	s.curr[k]++
 	return nil
 }
 
@@ -91,7 +116,27 @@ func (s *memStore) get(key string, current, previous time.Time) (int, int) {
 	}
 }
 
-// add evicts, then records one hit for key in the current window.
+// roll advances the window maps before a write, evicting anything older than the previous
+// window. Fresh maps rather than clear(), so a flood of keys does not leave its backing
+// capacity allocated for the life of the process.
+func (s *memStore) roll(current time.Time) {
+	switch {
+	case s.latestWindow.Equal(current):
+		// Same window as the last write: nothing to evict.
+	case current.Equal(s.latestWindow.Add(s.window)):
+		// One roll: the current window's counts become the previous window's.
+		s.prev, s.curr = s.curr, make(map[[sha256.Size]byte]int)
+	default:
+		// Two or more windows on (or the first write ever): nothing held is recent
+		// enough to count. Fresh maps rather than clear(), so a flood of keys does
+		// not leave its backing capacity allocated for the life of the process.
+		s.prev, s.curr = make(map[[sha256.Size]byte]int), make(map[[sha256.Size]byte]int)
+	}
+	s.latestWindow = current
+}
+
+// add implements gateStore: it evicts and records one hit for key in the current window
+// without a cap (audit gates are uncapped and have no failure path).
 //
 // Each key is hashed with SHA-256 into a fixed-size [32]byte map key before storage, so
 // an entry's size does not depend on what the caller submitted and the map holds no
@@ -106,19 +151,6 @@ func (s *memStore) get(key string, current, previous time.Time) (int, int) {
 // collision (around 2^128 attempts) or a second preimage for a chosen target (around
 // 2^256), preserving bucket isolation without keeping exact key strings.
 func (s *memStore) add(key string, current time.Time) {
-	switch {
-	case s.latestWindow.Equal(current):
-		// Same window as the last write: nothing to evict.
-	case current.Equal(s.latestWindow.Add(s.window)):
-		// One roll: the current window's counts become the previous window's.
-		s.prev, s.curr = s.curr, make(map[[sha256.Size]byte]int)
-	default:
-		// Two or more windows on (or the first write ever): nothing held is recent
-		// enough to count. Fresh maps rather than clear(), so a flood of keys does
-		// not leave its backing capacity allocated for the life of the process.
-		s.prev, s.curr = make(map[[sha256.Size]byte]int), make(map[[sha256.Size]byte]int)
-	}
-	s.latestWindow = current
-
+	s.roll(current)
 	s.curr[digestKey(key)]++
 }

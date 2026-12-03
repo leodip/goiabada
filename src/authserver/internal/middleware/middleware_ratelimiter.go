@@ -172,14 +172,36 @@ func (k countedBy) String() string {
 	return "no kind (" + strconv.Itoa(int(k)) + ")"
 }
 
-// requestTier is a tier every request spends, admitted or refused by Allow before the
+// perEmailMaxKeysPerWindow caps the distinct email addresses forgot_pwd_email and
+// register_email track in one 5-minute window on each auth server instance (#950
+// decisions 3 and 4).
+const perEmailMaxKeysPerWindow = 100_000
+
+// requestTier is a tier every request spends, admitted or refused by Check before the
 // handler runs.
 type requestTier struct {
 	tier
 	limiter *ratelimit.Limiter
+	limit   int
+	// fullAuditGate bounds rate_limit_exceeded events with reason limiter_full to at most
+	// one per limiter per window on this instance, synchronized with limiter's window and
+	// phase. Kept apart from auditGate so a flood past the cap remembers nothing per
+	// refused address (#950 decision 5).
+	fullAuditGate *ratelimit.Gate
 }
 
-// newTier builds the limiter and takes its gate from it, which is the only way the two share
+// capKeys bounds a request tier to at most maxKeys distinct keys per window in its
+// in-process store and re-anchors both audit gates to the new limiter's phase (#950
+// decisions 3 to 5).
+func capKeys(t *requestTier, maxKeys int) *requestTier {
+	limiter := ratelimit.NewCapped(t.limit, t.window, maxKeys)
+	t.limiter = limiter
+	t.auditGate = limiter.Gate()
+	t.fullAuditGate = limiter.Gate()
+	return t
+}
+
+// newTier builds the limiter and takes its gates from it, which is the only way they share
 // a phase: a limiter anchors its windows at its own construction instant, so a gate built
 // independently would roll at a different one and the guarantee above would weaken to at most
 // two events per window length in the worst phase (#276).
@@ -200,7 +222,9 @@ func newTier(name string, counted countedBy, keyField string, limit int, window 
 			auditGate: limiter.Gate(),
 			window:    window,
 		},
-		limiter: limiter,
+		limiter:       limiter,
+		limit:         limit,
+		fullAuditGate: limiter.Gate(),
 	}
 }
 
@@ -590,14 +614,18 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// it a notice, so without this tier one host could mail any account holder 20 notices
 		// every 5 minutes, and many hosts without bound. It used to be argued unneeded, when a
 		// second submission for an address stopped at "already registered" before any mail; the
-		// notice ended that (#207 decision 5).
-		registerEmail: request("register_email", countedByAccount, "", 5, 5*time.Minute),
+		// notice ended that (#207 decision 5). Capped at 100,000 distinct addresses per window
+		// so a flood of made-up addresses cannot grow process memory without bound (#950
+		// decisions 3 and 4).
+		registerEmail: capKeys(request("register_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: 10 reset operations per 5 minutes, at the three requests a reset now
 		// costs (the link's GET, the clean GET, the clean POST). Half of what
 		// forgotPwdIP allows, which is the only other endpoint with an IP tier (#112)
 		resetPwd: request("reset_pwd", countedByIP, "ip", 30, 5*time.Minute),
-		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1)
-		forgotPwd: request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute),
+		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1). Capped
+		// at 100,000 distinct addresses per window so a flood of made-up addresses cannot grow
+		// process memory without bound (#950 decisions 3 and 4).
+		forgotPwd: capKeys(request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: resource DoS protection
 		forgotPwdIP: request("forgot_pwd_ip", countedByIP, "ip", 20, 5*time.Minute),
 		// RFC 7591 §3 DoS protection
@@ -650,25 +678,63 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 	return m
 }
 
-// tripped charges one request against the tier's bucket and, when that trips the budget,
-// reports the trip and writes the rejection. It returns true when the caller must stop.
+// tripped charges one request against the tier's bucket and, when that trips the budget
+// or hits a capped tier's per-window entry cap, reports the refusal and writes the
+// rejection. It returns true when the caller must stop.
 //
-// Allow is check-and-charge under the limiter's own lock, so two concurrent requests on one
-// key cannot both read a budget with one left and both spend it. It answers true when the
+// Check is check-and-charge under the limiter's own lock, so two concurrent requests on one
+// key cannot both read a budget with one left and both spend it. VerdictAllowed means the
 // request is within budget, which is the case where this function has nothing to do; the
 // refusal is everything below.
 //
-// details carries the identifier the audit event records, which is the one this limiter's
-// neighbours in the audit log already carry for the same event: the digest of the typed
-// address for the address tiers, the user id for the OTP tier, the client block for IP tiers.
+// details carries the identifier the audit event records on a per-key budget refusal, which
+// is the one this limiter's neighbours in the audit log already carry for the same event:
+// the digest of the typed address for the address tiers, the user id for the OTP tier, the
+// client block for IP tiers. A limiter-full refusal reports per limiter instead and ignores
+// details (#950 decision 5).
 func (m *RateLimiter) tripped(w http.ResponseWriter, r *http.Request, t *requestTier, key string,
 	class rejectClass, details map[string]interface{}) bool {
 
-	if t.limiter.Allow(key) {
+	switch t.limiter.Check(key) {
+	case ratelimit.VerdictAllowed:
 		return false
+	case ratelimit.VerdictLimiterFull:
+		m.refuseLimiterFull(w, r, t, class)
+		return true
+	default:
+		m.refuse(w, r, &t.tier, key, class, details)
+		return true
 	}
-	m.refuse(w, r, &t.tier, key, class, details)
-	return true
+}
+
+// refuseLimiterFull answers a refusal at a capped tier's per-window entry cap with the
+// tier's usual 429 and Retry-After, reported per limiter rather than per address (#950
+// decision 5).
+func (m *RateLimiter) refuseLimiterFull(w http.ResponseWriter, r *http.Request, t *requestTier, class rejectClass) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(t.window.Seconds())))
+	m.reportLimiterFull(r.Context(), t)
+	m.reject(w, r, class)
+}
+
+// reportLimiterFull records a refusal at a capped tier's entry cap: counts in
+// goiabada_rate_limit_refusals_total, logs the "rate limit reached" warning with
+// reason limiter_full on every refusal, and writes rate_limit_exceeded with limiter and
+// reason limiter_full (and no email_digest or ip) at most once per limiter per window on
+// this instance, remembering nothing per refused address (#950 decision 5).
+func (m *RateLimiter) reportLimiterFull(ctx context.Context, t *requestTier) {
+	m.refusals.Inc(t.name)
+	slog.WarnContext(ctx, "rate limit reached", "limiter", t.name, "reason", audit.RateLimitExceededLimiterFull)
+
+	if m.auditLogger == nil {
+		return
+	}
+	if !t.fullAuditGate.First(t.name) {
+		return
+	}
+	m.auditLogger.Log(ctx, audit.EventRateLimitExceeded, map[string]interface{}{
+		"limiter": t.name,
+		"reason":  audit.RateLimitExceededLimiterFull,
+	})
 }
 
 // refuse writes everything a rejection consists of: the Retry-After RFC 6585 Section 4

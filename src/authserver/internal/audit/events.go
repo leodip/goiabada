@@ -168,6 +168,10 @@ const (
 	// forgot-password form or named by the password grant, never the address itself (#522
 	// decision 10), with the client block beside it on the password tiers; the user id for
 	// the OTP tier; the caller for the account API's tiers; and the client block for IP tiers.
+	// When a capped per-email limiter (forgot_pwd_email or register_email) refuses an
+	// uncounted address at its 100,000-entry per-window cap, it writes limiter and reason
+	// limiter_full with no email_digest or ip, at most once per limiter per window on each
+	// instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
 	EventCreatedUser              = "created_user"
@@ -760,6 +764,16 @@ const (
 	// answered, charged and counted as any wrong code; while setting up an authenticator, it is
 	// answered with the clock message and spends no failure budget.
 	AuthFailedOTPClockAhead = "clock_ahead"
+)
+
+// The reason field of EventRateLimitExceeded, written when a capped per-email limiter refuses an
+// uncounted address because its current window is full. Stored data like the event names: a
+// consumer filters on these strings, so a value here cannot change.
+const (
+	// RateLimitExceededLimiterFull records that a capped per-email limiter (forgot_pwd_email or
+	// register_email) already holds its per-window entry cap (100,000 distinct addresses) and
+	// refused a request for an address not yet counted in the current window (#950 decision 5).
+	RateLimitExceededLimiterFull = "limiter_full"
 )
 
 // EventTypes returns the canonical list of audit event names, which the admin console's
