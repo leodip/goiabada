@@ -195,7 +195,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--grant is not a flag recover accepts")
 		assert.Contains(t, err.Error(),
-			"--email, --password, --password-stdin, --grant-manage, --remove-otp and --disable-turnstile")
+			"--email, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile and --register-admin-console-uris")
 	})
 
 	t.Run("a positional argument is refused", func(t *testing.T) {

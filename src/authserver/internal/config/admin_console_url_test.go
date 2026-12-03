@@ -3,8 +3,9 @@ package config
 // The server start refuses an admin console URL that is plain http on a host other than
 // loopback (#590): the first start registers the console's redirect URIs from it, and a
 // redirect URI like that receives nothing from this release on, so the console would be
-// locked out with nothing at start to say why. `migrate` and `recover` read no console URL and
-// are not refused, so a repair never waits on it.
+// locked out with nothing at start to say why. `migrate` never reads the console URL, and
+// `recover` checks it only when `--register-admin-console-uris` asks for it, so other repairs
+// never wait on it.
 //
 // It reads the environment and the flags and nothing else.
 

@@ -128,6 +128,7 @@ func run() int {
 		if recovery, ok = readRecoverCommand(commandArgs, cfg.Database, os.Stdin, os.Stderr); !ok {
 			return migrateExitUsage
 		}
+		recovery.adminConsoleBaseURL = cfg.AdminConsole.BaseURL
 	}
 	var reencryption reencryptInvocation
 	if command == "reencrypt" {

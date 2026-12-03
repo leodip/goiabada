@@ -200,7 +200,10 @@ const (
 	// (a handover, a same-device sweep); logged_in_user; and reason, one of the DeletedUserSession
 	// values below. Every row carries all four whatever site wrote it (#564 decision 7, #780
 	// decision 5).
-	EventDeletedUserSession         = "deleted_user_session"
+	EventDeletedUserSession = "deleted_user_session"
+	// EventUpdatedRedirectURIs records a committed change to a client's redirect URIs through
+	// PUT /api/v1/admin/clients/{id}/redirect-uris (with client_id and logged_in_user) or
+	// `recover --register-admin-console-uris` (with client_id and command, #738 decision 6).
 	EventUpdatedRedirectURIs        = "updated_redirect_uris"
 	EventUpdatedClientPermissions   = "updated_client_permissions"
 	EventDeletedClient              = "deleted_client"
@@ -692,11 +695,10 @@ const (
 	// Payload: client_id and client_identifier, the client whose secret was read, and logged_in_user.
 	EventViewedClientSecret = "viewed_client_secret"
 
-	// EventUpdatedPostLogoutRedirectURIs records an administrator's save of a client's sign-out
-	// redirect URIs through PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris, written once
-	// the save has committed, as the redirect URI save's event is (#147 decision 5).
-	//
-	// Payload: client_id, the client saved, and logged_in_user.
+	// EventUpdatedPostLogoutRedirectURIs records a committed change to a client's sign-out
+	// redirect URIs through PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris (with
+	// client_id and logged_in_user, #147 decision 5) or `recover --register-admin-console-uris`
+	// (with client_id and command, #738 decision 6).
 	EventUpdatedPostLogoutRedirectURIs = "updated_post_logout_redirect_uris"
 
 	// EventUpdatedClientBackchannelLogout records an administrator's save of a client's

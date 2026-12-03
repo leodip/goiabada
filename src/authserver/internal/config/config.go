@@ -226,7 +226,8 @@ type Config struct {
 // A flag given for the same setting does not rescue the variable, because the value the operator
 // wrote is wrong whichever of the two wins, and a setting only the server reads is refused before
 // `migrate` as well, as its flag already is (#434). The admin console URL is the exception: a
-// start refuses it, `migrate` and `recover` do not, since neither reads it (#590).
+// start refuses it, `migrate` does not since it never reads it, and `recover` checks it only when
+// `--register-admin-console-uris` is given (#590, #738).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090")
@@ -317,8 +318,9 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 		// from its URL, and either one that is plain http off loopback receives nothing, so a
 		// server started with one would lock its administrators out with nothing to say why. Refused
 		// here, before the database is opened, so the refusal changes nothing and the line can
-		// give the order of the move. `migrate` and `recover` read no console URL, and `recover`
-		// is the way back into a locked instance, so neither waits on it (#590).
+		// give the order of the move. `migrate` never reads the console URL, and `recover` checks
+		// it only when `--register-admin-console-uris` asks for it so other recovery actions never
+		// wait on it (#590, #738).
 		if loopback.IsPlainHTTPOff(c.AdminConsole.BaseURL) {
 			malformed.addLine("GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is " + strconv.Quote(c.AdminConsole.BaseURL) +
 				", plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
