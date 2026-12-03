@@ -175,8 +175,8 @@ func writeLegalDocumentNotFound(w http.ResponseWriter) {
 	writeJSONError(w, "Legal document not found", "NOT_FOUND", http.StatusNotFound)
 }
 
-// legalDocumentVersions reads a document's versions, the first first, answering the request when
-// it cannot.
+// legalDocumentVersions reads a document's versions without their Markdown, the first first,
+// answering the request when it cannot.
 func legalDocumentVersions(w http.ResponseWriter, r *http.Request, database legalDocumentsDatabase,
 	doc *record.LegalDocument) ([]record.LegalDocumentVersion, bool) {
 	versions, err := database.GetLegalDocumentVersionsByLegalDocumentID(r.Context(), nil, doc.ID)

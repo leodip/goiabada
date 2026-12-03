@@ -309,7 +309,6 @@ func TestClientLegalDocuments_TheDocumentsThatApplyToTheClient(t *testing.T) {
 	database.On("GetLegalDocumentClientsByClientID", mock.Anything, mock.Anything, int64(4)).
 		Return([]record.LegalDocumentClient{{ID: 70, LegalDocumentID: 2, ClientID: 4}, {ID: 71, LegalDocumentID: 7, ClientID: 4}}, nil).Once()
 	current := publishedVersions(1, 2)[1]
-	current.Markdown = ""
 	database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{1, 2}).
 		Return([]record.LegalDocumentVersion{current}, nil).Once()
 	database.On("GetLegalDocumentClientsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{1, 2}).

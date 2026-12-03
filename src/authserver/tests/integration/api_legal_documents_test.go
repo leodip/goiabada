@@ -153,7 +153,10 @@ func TestAPILegalDocuments_DraftPublishAndVersions(t *testing.T) {
 	stored, err := database.GetLegalDocumentVersionsByLegalDocumentID(context.Background(), nil, id)
 	require.NoError(t, err)
 	require.Len(t, stored, 2)
-	assert.Equal(t, "# Terms\n\nFirst text, fixed.", stored[0].Markdown, "version 1 is never rewritten")
+	storedV1, err := database.GetLegalDocumentVersion(context.Background(), nil, id, 1)
+	require.NoError(t, err)
+	require.NotNil(t, storedV1)
+	assert.Equal(t, "# Terms\n\nFirst text, fixed.", storedV1.Markdown, "version 1 is never rewritten")
 
 	// The list names it by its current version.
 	status, body, _ = legalCall(t, accessToken, http.MethodGet, legalDocumentsPath, nil)

@@ -701,7 +701,8 @@ type Database interface {
 	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
 	DeleteLegalDocument(ctx context.Context, tx *sql.Tx, legalDocumentID int64) error
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
-	// GetLegalDocumentVersionsByLegalDocumentID answers a document's versions, the first first.
+	// GetLegalDocumentVersionsByLegalDocumentID answers a document's versions without their
+	// Markdown (Markdown is left empty), the first first.
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
 	// GetCurrentLegalDocumentVersionsByLegalDocumentIDs answers the latest published version of each
 	// named document without its Markdown (Markdown is left empty). Documents never published and
@@ -711,7 +712,8 @@ type Database interface {
 	// GetLegalDocumentVersionsByIDs answers the named versions without their Markdown (Markdown is
 	// left empty). Unknown ids produce no row; an empty list issues no statement.
 	GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error)
-	// GetLegalDocumentVersion answers one version of a document by its number, or nil.
+	// GetLegalDocumentVersion answers one version of a document by its number, with its Markdown,
+	// or nil.
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	// UpdateLegalDocumentAppliesToAllApps writes a document's Applies to, which UpdateLegalDocument
 	// leaves alone: true is all apps, false the apps its LegalDocumentClient rows list.

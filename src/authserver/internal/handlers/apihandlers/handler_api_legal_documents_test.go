@@ -70,11 +70,12 @@ func draftDocument(id int64) *record.LegalDocument {
 	}
 }
 
+// publishedVersions builds summary versions without Markdown, as the list reads return them (#747).
 func publishedVersions(id int64, n int) []record.LegalDocumentVersion {
 	var versions []record.LegalDocumentVersion
 	for i := 1; i <= n; i++ {
 		versions = append(versions, record.LegalDocumentVersion{
-			ID: int64(100 + i), LegalDocumentID: id, VersionNumber: i, Title: "Terms", Markdown: "Text",
+			ID: int64(100 + i), LegalDocumentID: id, VersionNumber: i, Title: "Terms",
 			PublishedAt: time.Date(2026, 10, i, 9, 0, 0, 0, time.UTC),
 		})
 	}
@@ -599,6 +600,7 @@ func TestLegalDocumentVersionGet(t *testing.T) {
 		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(draftDocument(5), nil).Once()
 		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(publishedVersions(5, 2), nil).Once()
 		version := publishedVersions(5, 2)[0]
+		version.Markdown = "Text"
 		database.On("GetLegalDocumentVersion", mock.Anything, mock.Anything, int64(5), 1).Return(&version, nil).Once()
 
 		status, body := serveLegal(HandleLegalDocumentVersionGet(database), legalRequest(t, http.MethodGet, nil, "id", "5", "version", "1"))
@@ -649,7 +651,6 @@ func TestLegalDocumentsGet_ListsEachWithItsCurrentVersion(t *testing.T) {
 	unpublished.DraftTitle = sql.NullString{String: "Privacy notice", Valid: true}
 	database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{*draftDocument(5), *unpublished}, nil).Once()
 	current := publishedVersions(5, 2)[1]
-	current.Markdown = ""
 	database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5, 6}).
 		Return([]record.LegalDocumentVersion{current}, nil).Once()
 	database.On("GetLegalDocumentClientsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5, 6}).

@@ -181,12 +181,16 @@ func TestLegalDocument_VersionsAreNumberedOncePerDocument(t *testing.T) {
 	versions, err := database.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, doc.ID)
 	require.NoError(t, err)
 	require.Len(t, versions, 2, "the document's two versions and not the other document's")
-	assert.Equal(t, *first, versions[0], "the first version reads back exactly as it was published")
-	assert.Equal(t, *second, versions[1])
+	wantFirst := *first
+	wantFirst.Markdown = ""
+	wantSecond := *second
+	wantSecond.Markdown = ""
+	assert.Equal(t, wantFirst, versions[0], "the list answers every field oldest first, leaving Markdown empty")
+	assert.Equal(t, wantSecond, versions[1])
 
 	got, err := database.GetLegalDocumentVersion(ctx, nil, doc.ID, 1)
 	require.NoError(t, err)
-	assert.Equal(t, first, got)
+	assert.Equal(t, first, got, "the single-version read answers the whole record, Markdown included")
 	missing, err := database.GetLegalDocumentVersion(ctx, nil, doc.ID, 3)
 	require.NoError(t, err)
 	assert.Nil(t, missing, "a number never published answers nil")

@@ -157,14 +157,16 @@ var insertLegalDocumentVersion = statement{
 		"OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, @p5)",
 }
 
+// selectLegalDocumentVersionsByLegalDocumentID reads a document's versions oldest first without
+// their Markdown (#747 decision 3).
 var selectLegalDocumentVersionsByLegalDocumentID = statement{
-	sqlite: "SELECT " + legalDocumentVersionColumns.sqlite + " FROM legal_document_versions " +
+	sqlite: "SELECT " + legalDocumentVersionSummaryColumns.sqlite + " FROM legal_document_versions " +
 		"WHERE legal_document_id = ? ORDER BY version_number",
-	mysql: "SELECT " + legalDocumentVersionColumns.mysql + " FROM legal_document_versions " +
+	mysql: "SELECT " + legalDocumentVersionSummaryColumns.mysql + " FROM legal_document_versions " +
 		"WHERE legal_document_id = ? ORDER BY version_number",
-	postgres: "SELECT " + legalDocumentVersionColumns.postgres + " FROM legal_document_versions " +
+	postgres: "SELECT " + legalDocumentVersionSummaryColumns.postgres + " FROM legal_document_versions " +
 		"WHERE legal_document_id = $1 ORDER BY version_number",
-	mssql: "SELECT " + legalDocumentVersionColumns.mssql + " FROM legal_document_versions " +
+	mssql: "SELECT " + legalDocumentVersionSummaryColumns.mssql + " FROM legal_document_versions " +
 		"WHERE legal_document_id = @p1 ORDER BY version_number",
 }
 
@@ -354,7 +356,7 @@ func (d *Database) CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, v
 func (d *Database) GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx,
 	legalDocumentID int64) ([]record.LegalDocumentVersion, error) {
 	return queryAll(ctx, d, tx, nil, selectLegalDocumentVersionsByLegalDocumentID.text(d.Dialect),
-		[]any{legalDocumentID}, scanLegalDocumentVersion, "legal document version")
+		[]any{legalDocumentID}, scanLegalDocumentVersionSummary, "legal document version")
 }
 
 func (d *Database) GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx,
