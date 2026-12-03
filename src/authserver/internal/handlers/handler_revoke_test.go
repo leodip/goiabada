@@ -380,6 +380,8 @@ func TestHandleRevokePost_RefusesAnotherClientsLiveToken(t *testing.T) {
 // Every request is still refused and counted, and the owner can still revoke its own grant.
 func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 	e := newRevokeEndpoint(t)
+	e.settings.UserSessionIdleTimeoutInSeconds = 3600
+	e.settings.UserSessionMaxLifetimeInSeconds = 86400
 	implicitOn := true
 	owner := &record.Client{
 		ID:                       revokeOwnerID,
@@ -393,6 +395,20 @@ func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 		"client_id": int64(1001), "token_client_id": revokeOwnerID, "token_type": "access_token",
 	}).Return().Once()
 
+	now := time.Now().UTC()
+	const implicitSessionID = "implicit-session-id"
+	implicitToken := grantlessAccessToken(revokeOwnerName, true, now.Add(time.Hour))
+	implicitToken.Claims["sid"] = implicitSessionID
+	implicitSession := &record.UserSession{
+		ID:                  11,
+		SessionIdentifier:   implicitSessionID,
+		UserID:              revokeUserID,
+		Started:             now.Add(-time.Minute),
+		LastAccessed:        now.Add(-time.Second),
+		AuthTime:            now.Add(-time.Minute),
+		AuthStateGeneration: 0,
+	}
+
 	cases := []struct {
 		token     *oauth.JWTToken
 		arm       func(target *revokeEndpoint)
@@ -403,8 +419,10 @@ func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 			target.refreshTokenLive(revokeOwnerID)
 			target.database.On("GetClientByID", mock.Anything, mock.Anything, revokeOwnerID).Return(owner, nil).Once()
 		}, false},
-		{grantlessAccessToken(revokeOwnerName, true, time.Now().Add(time.Hour)), func(target *revokeEndpoint) {
+		{implicitToken, func(target *revokeEndpoint) {
 			target.grantlessAccessTokenLive(owner, true)
+			target.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, implicitSessionID).
+				Return(implicitSession, nil).Once()
 		}, true},
 	}
 	for i, tc := range cases {
