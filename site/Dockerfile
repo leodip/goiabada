@@ -12,7 +12,7 @@ ARG baseRegistry=docker.io/library
 
 # Dependencies and sources, with nothing built yet. CI runs the site checks'
 # tests in this stage, so they run on the Node version the site is built with.
-FROM ${baseRegistry}/node:26.13.1-alpine AS sources
+FROM ${baseRegistry}/node:26.14.0-alpine AS sources
 
 WORKDIR /repo/site
 
