@@ -52,6 +52,10 @@
   reviewer open them in a browser, through `.placido/stack.sh serve`.
 - **Browser tests:** `e2e/` holds a Playwright suite that runs against a real
   deployment on a VPS (see `e2e/README.md`). Placido runs it whole as the last gate,
-  after the review; no agent runs it. In every interview, look at
-  `e2e/playwright/tests/`, decide which specs to add or update for this change, and
-  name them in the agreement, in the slices that change that behavior.
+  after the review; no agent runs it. That holds for the interview too, and for a
+  copy of the suite run against the local stack: a whole pass takes 25 to 35 minutes,
+  and #995's interview ran five. To see how a change meets the existing tests, read
+  the specs, and run in a probe at most the one or two spec files that settle a
+  question; the last gate finds what is left and the run fixes it. In every interview,
+  look at `e2e/playwright/tests/`, decide which specs to add or update for this
+  change, and name them in the agreement, in the slices that change that behavior.

@@ -35,6 +35,9 @@ func TestMigration000077_LegalDocumentAcceptances(t *testing.T) {
 	h := newIsolatedDB(t)
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 76), "migrate to 76")
+	// The fixture users are written through the data layer, whose record follows head; the users
+	// columns added after 000077 are scaffolded on, and no down below 000077 touches them.
+	scaffoldHeadUsersColumns(t, h)
 	before := listTables(t, h)
 	assert.NotContains(t, before, "legal_document_acceptances",
 		"the table must not exist before 000077, so what is found afterwards is what 000077 added")

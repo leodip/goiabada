@@ -34,6 +34,7 @@ var allowedAdminClient = &record.Client{
 	ID:                          7,
 	ClientIdentifier:            clientIdentifier,
 	Enabled:                     true,
+	AuthorizationCodeEnabled:    true,
 	AdministrativeScopesAllowed: true,
 }
 
@@ -62,7 +63,7 @@ func TestAccessToken_AdministrativePermissions_AllSixCoveredScopes(t *testing.T)
 			database := datamocks.NewDatabase(t)
 			expectAllowedAdminClient(database)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-			database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+			database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 				Return([]string{tc.identifier}, nil).Once()
 
@@ -87,7 +88,7 @@ func TestAccessToken_AdministrativePermissions_AllSixCoveredScopes(t *testing.T)
 			database := datamocks.NewDatabase(t)
 			expectAllowedAdminClient(database)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-			database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+			database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 				Return([]string{"manage-account"}, nil).Once()
 
@@ -117,7 +118,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 			Return([]string{"manage-users", "manage-clients"}, nil).Once()
 
@@ -137,7 +138,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 			Return([]string{"manage-users"}, nil).Once()
 
@@ -159,7 +160,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 			Return([]string{"manage"}, nil).Once()
 
@@ -180,7 +181,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -204,7 +205,7 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -229,13 +230,14 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 			ID:                          1,
 			ClientIdentifier:            builtin.AdminConsoleClientIdentifier,
 			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
 			AdministrativeScopesAllowed: false,
 		}
 		database := datamocks.NewDatabase(t)
 		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), builtin.AdminConsoleClientIdentifier).
 			Return(consoleClient, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 			Return([]string{"manage"}, nil).Once()
 
@@ -453,7 +455,7 @@ func TestAccessToken_AdministrativeCheckRunsAfterEveryExistingCheck(t *testing.T
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(false, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -510,7 +512,7 @@ func TestAccessToken_AdministrativeCheckRunsAfterEveryExistingCheck(t *testing.T
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
 			Return(nil, errors.New("db down")).Once()
 

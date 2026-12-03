@@ -11,10 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A brand's custom CSS through the admin API and its stylesheet on a real engine (#816 decision 4):
-// CSS saved with its line endings made uniform, read, listed and written back unchanged, the
-// refusals with error_field /customCss and the line, the audit events recording its size and never
-// its text, and the CSS at the end of the brand's full stylesheet and never in its colors-only one.
+// A brand's custom CSS through the admin API and its stylesheet on a real engine (#816 decision 4,
+// #946 decision 5): CSS saved with its line endings made uniform, read, listed and written back
+// unchanged, the refusals with error_field /customCss and the line, the audit events recording its
+// size and SHA-256 and never its text, and the CSS at the end of the brand's full stylesheet and
+// never in its colors-only one.
 
 // writtenCustomCSS is CSS as a browser's form sends it, with CRLF line endings, and storedCustomCSS
 // the same CSS as it is stored.
@@ -122,12 +123,20 @@ func TestAPIBrandCustomCSS_Refusals(t *testing.T) {
 	assert.Empty(t, stored.CustomCSS)
 }
 
-// The audit events record the CSS's size in bytes as stored, and never its text.
+// The audit events record the CSS's size in bytes and full hex SHA-256 as stored, and never its
+// text; a brand with none records neither detail.
 func TestAPIBrandCustomCSS_ChangesAreAudited(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	accessToken, caller := createAdminClientWithToken(t)
 	who := caller.ClientIdentifier
 	_, created := keepDefaultBrand(t)
+
+	// Digests computed independently with sha256sum over storedCustomCSS (150 bytes, LF line
+	// endings) and ".x{}" (4 bytes).
+	const (
+		storedCustomCSSSHA256 = "4f6f6b6f794ade6644dc8cdb914c43b9ac9505d9c0aa52db74a48c070f53cdc3"
+		shortCustomCSSSHA256  = "b287b4178415800dad0a68f4237b759f636888735021ad2bafa305864d078bbd"
+	)
 
 	name := brandName("AuditCSS")
 	resp, requestID := sendAdmin(t, accessToken, http.MethodPost, brandsPath, brandBody(map[string]any{
@@ -140,14 +149,24 @@ func TestAPIBrandCustomCSS_ChangesAreAudited(t *testing.T) {
 	*created = append(*created, id)
 	createdRows := auditRows(t, accessToken, "created_brand", requestID)
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name,
-		"custom_css_bytes": float64(len(storedCustomCSS)), "logged_in_user": who}}, createdRows)
+		"custom_css_bytes": float64(150), "custom_css_sha256": storedCustomCSSSHA256,
+		"logged_in_user": who}}, createdRows)
 
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
 		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum", "customCss": ".x{}"}))
 	updatedRows := auditRows(t, accessToken, "updated_brand", requestID)
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",
 		"theme": "plum", "corners": "rounded", "font": "system-ui", "background_fit": "cover",
-		"hide_app_name": false, "custom_css_bytes": float64(4), "logged_in_user": who}}, updatedRows)
+		"hide_app_name": false, "custom_css_bytes": float64(4), "custom_css_sha256": shortCustomCSSSHA256,
+		"logged_in_user": who}}, updatedRows)
+
+	// Clearing custom CSS leaves both custom_css_bytes and custom_css_sha256 out.
+	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
+		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum"}))
+	clearedRows := auditRows(t, accessToken, "updated_brand", requestID)
+	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",
+		"theme": "plum", "corners": "rounded", "font": "system-ui", "background_fit": "cover",
+		"hide_app_name": false, "logged_in_user": who}}, clearedRows)
 
 	encoded, err := json.Marshal(createdRows)
 	require.NoError(t, err)

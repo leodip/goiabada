@@ -324,7 +324,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/brandasset/` - A brand's kit as stored files (#813): the rules an upload of each kind
   is held to (a logo, favicon or background by `imageupload`'s rules for it, which refuse an
   animated image; a font by its WOFF2 signature), the fingerprint of an asset's bytes, and `Route`
-  and `Path`, where an asset is served to anyone. `Slots` and `ReadSlots` read the assets in a
+  and `Path`, where an asset is served only by its id and current content fingerprint in `v` (any
+  other request gets a no-store `404`, #946 decision 4). `Slots` and `ReadSlots` read the assets in a
   brand's six slots without their bytes, which the admin API's brand answers, the pages' logo and
   favicon and the full stylesheet share. The admin API's uploads, the public asset handler and the
   request-body table's rows read it. The public asset handler grants a font's answer to the admin

@@ -516,27 +516,27 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// per-subject email verification failures. The code is four letters plus four
 		// digits, 26^4 x 10^4, so 5 failures per 15 minutes puts a hit on the far side of a
 		// human lifetime. It needs a bound at all because the chain in front of it is short:
-		// PUT /api/v1/account/email sets any address not already registered and clears the
-		// verified flag, so guessing the code from there buys email_verified: true on an
-		// address the attacker does not control. That change now needs the account password
-		// too (#404), which shortens the chain without removing it. Failures only, so a user reading the code
+		// PUT /api/v1/account/email stores any well-formed address as pending and mails it a
+		// code, so guessing the code from there buys email_verified: true on an address the
+		// attacker does not control. That change needs the account password too (#404), which
+		// shortens the chain without removing it. Failures only, so a user reading the code
 		// out of their inbox spends nothing (#219).
 		emailVerification: failure("email_verification", countedByTokenUser, 5, 15*time.Minute),
 		// per-subject: verification mails sent, every request counted. The send mails a code to
-		// whatever address the account holds, and the account sets that address itself, so
+		// whatever address the account is verifying (its pending address or current address), so
 		// what this bounds is one account mailing addresses it does not own. The handler's own
 		// cooldown, one code per its five minute lifetime, holds whatever this switch says and
 		// allows 12 an hour; this is 5, which is room for a user whose first code went to spam
 		// or expired before a slow inbox delivered it (#404).
 		emailVerificationSend: request("email_verification_send", countedByTokenUser, "", 5, 60*time.Minute),
-		// per-subject: email changes, every request counted, the taken, the free and the refused
-		// alike. Past the password the change answers whether another account holds the address,
-		// which a user changing theirs has to be told (#404), so what this bounds is one account
-		// asking about addresses: a right password spends nothing on account_password, and with
-		// self-registration on an account is one form away. 5 an hour is the send's figure, room
-		// for a typo and a change of mind, and caps one account at 120 addresses a day on each
-		// replica: the count is held in the process, as every request tier's is, and a restart
-		// starts it again.
+		// per-subject: email change requests, every request counted, the taken, the free and the
+		// refused alike. Past the password the change stores the address as pending and mails a
+		// verification code to it at once, whatever the resend cooldown (#947 decision 7), so
+		// what this bounds is one account mailing addresses it does not own: a right password
+		// spends nothing on account_password, and with self-registration on an account is one
+		// form away. 5 an hour is the send's figure, room for a typo and a change of mind, and
+		// caps one account at 120 change requests a day on each replica: the count is held in
+		// the process, as every request tier's is, and a restart starts it again (#683).
 		accountEmailChange: request("account_email_change", countedByTokenUser, "", 5, 60*time.Minute),
 		// per-subject: the password change, the two-factor change and a new set of recovery codes,
 		// one bucket for the three, every request counted, the refused ones included (#724
@@ -934,9 +934,9 @@ func (m *RateLimiter) LimitOTP(next http.Handler) http.Handler {
 // subject of the access token presented.
 //
 // The endpoint had no bound at all and no failure counter, while comparing a code an
-// attacker can request against an address they chose: PUT /api/v1/account/email accepts any
-// address not already registered and clears email_verified, so what a guessed code buys is
-// a verified claim on somebody else's address (#219).
+// attacker can request against an address they chose: PUT /api/v1/account/email stores any
+// well-formed address as pending and mails it a code, so what a guessed code buys is
+// a verified claim on somebody else's address (#219, #947).
 //
 // The subject rather than the client IP because the budget has to follow the account being
 // attacked rather than the host attacking it, and reaching this route at all requires a
@@ -961,10 +961,10 @@ func (m *RateLimiter) LimitEmailVerificationSend(next http.Handler) http.Handler
 
 // LimitAccountEmailChange rate limits the account's own email change, on the subject of the
 // access token presented. Every request counts, whatever the address and whether the password was
-// right: past the password the change says whether another account holds the address, so a
-// failures-only bound, which LimitAccountPassword is, leaves an account holder free to ask about
-// as many addresses as they like. Mounted before LimitAccountPassword, so a request this refuses
-// never reaches the password check.
+// right: past the password the change mails a verification code to whatever address the user asks
+// for, whatever the resend cooldown (#947 decision 7), so a failures-only bound, which
+// LimitAccountPassword is, leaves an account holder free to mail as many addresses as they like.
+// Mounted before LimitAccountPassword, so a request this refuses never reaches the password check.
 //
 // The subject for LimitEmailVerificationSend's reason: the account chooses the address, so a
 // per-address key would bound nothing. A request with no readable token passes through to the

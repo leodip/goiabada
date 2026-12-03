@@ -417,8 +417,8 @@ export function brandFaviconIcons(faviconUrl: string): string[] {
 
 // A brand's kit set through the Admin API, as an application does, in two steps: a file is uploaded
 // as a brand asset of its kind, then named in the brand's slot (#813 decision 1). The editor's own
-// uploads are uploadInEditor's. The caller is a
-// client of the test's own holding authserver:manage-settings.
+// uploads are uploadInEditor's. The kit caller holds authserver:manage-settings; a caller that
+// writes a brand's footer links or support contact holds authserver:manage (#946 decision 1).
 export interface UploadedBrandAsset {
   id: number;
   url: string;
@@ -431,16 +431,35 @@ export interface BrandKit {
   hideAppName?: boolean;
 }
 
+async function brandApiToken(
+  page: Page,
+  request: APIRequestContext,
+  clients: { create(options: { authorizationCode: boolean; clientCredentials: boolean }): Promise<TestClient> },
+  permission: "manage-settings" | "manage",
+): Promise<string> {
+  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await grantClientPermission(page, caller.id, "authserver", permission);
+  const token = await clientCredentialsToken(request, caller.identifier, await readClientSecret(page, caller.id), `authserver:${permission}`);
+  expect(token.status, JSON.stringify(token.body)).toBe(200);
+  return String(token.body.access_token);
+}
+
 export async function brandKitToken(
   page: Page,
   request: APIRequestContext,
   clients: { create(options: { authorizationCode: boolean; clientCredentials: boolean }): Promise<TestClient> },
 ): Promise<string> {
-  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
-  await grantClientPermission(page, caller.id, "authserver", "manage-settings");
-  const token = await clientCredentialsToken(request, caller.identifier, await readClientSecret(page, caller.id), "authserver:manage-settings");
-  expect(token.status, JSON.stringify(token.body)).toBe(200);
-  return String(token.body.access_token);
+  return brandApiToken(page, request, clients, "manage-settings");
+}
+
+// A token holding authserver:manage, required to write a brand's footer links, support contact or
+// custom CSS (#946 decision 1).
+export async function brandFooterToken(
+  page: Page,
+  request: APIRequestContext,
+  clients: { create(options: { authorizationCode: boolean; clientCredentials: boolean }): Promise<TestClient> },
+): Promise<string> {
+  return brandApiToken(page, request, clients, "manage");
 }
 
 // Uploads a PNG as a brand asset of the kind named, and answers its id and URL.
@@ -485,11 +504,14 @@ export async function setBrandKit(request: APIRequestContext, token: string, bra
       background: slot(brand.background),
       regularFont: slot(brand.regularFont),
       boldFont: slot(brand.boldFont),
-      // The footer as it was read, so it is kept: a member left out would mean none (#814).
+      // The footer, palette and custom CSS as read, so each is kept: a member left out would mean
+      // none, and clearing footer or custom CSS is refused to authserver:manage-settings (#814, #946).
       footerLinks: brand.footerLinks,
       supportEmail: brand.supportEmail,
       supportUrl: brand.supportUrl,
       supportPhone: brand.supportPhone,
+      palette: brand.palette,
+      customCss: brand.customCss,
     },
     failOnStatusCode: false,
   });
@@ -541,6 +563,8 @@ export async function setBrandFooter(request: APIRequestContext, token: string, 
       supportEmail: footer.supportEmail ?? "",
       supportUrl: footer.supportUrl ?? "",
       supportPhone: footer.supportPhone ?? "",
+      palette: brand.palette,
+      customCss: brand.customCss,
     },
     failOnStatusCode: false,
   });

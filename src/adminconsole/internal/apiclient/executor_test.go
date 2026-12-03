@@ -243,6 +243,17 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 			sendsMail: true,
 		},
 		{
+			name: "requesting a self-service email change",
+			call: func(ctx context.Context) error {
+				_, err := client.UpdateAccountEmail(ctx, charAccessToken, &api.UpdateAccountEmailRequest{
+					Email:           "new@example.com",
+					CurrentPassword: "a-long-enough-password",
+				})
+				return err
+			},
+			sendsMail: true,
+		},
+		{
 			name: "creating a user with a password",
 			call: func(ctx context.Context) error {
 				_, err := client.CreateUserAdmin(ctx, charAccessToken, &api.CreateUserAdminRequest{

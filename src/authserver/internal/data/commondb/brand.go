@@ -142,6 +142,15 @@ var selectBrandByID = statement{
 	mssql:    "SELECT " + brandColumns.mssql + " FROM brands WHERE id = @p1",
 }
 
+// selectBrandByIDForUpdate is the locking read GetBrandByIDForUpdate runs, the lock in each
+// engine's own grammar, as selectUserByIDForUpdate spells it.
+var selectBrandByIDForUpdate = statement{
+	sqlite:   "SELECT " + brandColumns.sqlite + " FROM brands WHERE id = ?",
+	mysql:    "SELECT " + brandColumns.mysql + " FROM brands WHERE id = ? FOR UPDATE",
+	postgres: "SELECT " + brandColumns.postgres + " FROM brands WHERE id = $1 FOR UPDATE",
+	mssql:    "SELECT " + brandColumns.mssql + " FROM brands WITH (UPDLOCK, ROWLOCK) WHERE id = @p1",
+}
+
 var selectAllBrands = statement{
 	sqlite:   "SELECT " + brandColumns.sqlite + " FROM brands ORDER BY id",
 	mysql:    "SELECT " + brandColumns.mysql + " FROM brands ORDER BY id",
@@ -242,6 +251,22 @@ func (d *Database) UpdateBrand(ctx context.Context, tx *sql.Tx, brand *record.Br
 
 func (d *Database) GetBrandByID(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error) {
 	return queryOne(ctx, d, tx, selectBrandByID.text(d.Dialect), []any{brandID}, scanBrand(ctx), "brand")
+}
+
+// GetBrandByIDForUpdate reads the brand as last committed and takes its row for the rest of the
+// caller's transaction, without writing it: a locking read, as GetUserByIDForUpdate is a user's. A
+// brand update from a caller without authserver:manage decides on this row whether an
+// administrator changed the footer links, support contact or custom CSS meanwhile (#946 decision
+// 1).
+//
+// tx is required, for the reason GetUserByIDForUpdate gives.
+func (d *Database) GetBrandByIDForUpdate(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error) {
+
+	if tx == nil {
+		return nil, errs.New("a locking read of a brand requires a transaction: an autocommitted statement releases the row before the caller can decide on it")
+	}
+
+	return queryOne(ctx, d, tx, selectBrandByIDForUpdate.text(d.Dialect), []any{brandID}, scanBrand(ctx), "brand")
 }
 
 func (d *Database) GetAllBrands(ctx context.Context, tx *sql.Tx) ([]record.Brand, error) {

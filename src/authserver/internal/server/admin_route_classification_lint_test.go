@@ -34,13 +34,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The four ceilings a row can name, spelled as the policy's refusal records them (#402 decisions
-// 1, 5 and 7, #784 decision 15).
+// The five ceilings a row can name, spelled as the policy's refusal records them (#402 decisions
+// 1, 5 and 7, #784 decision 15, #946 decision 3).
 const (
 	adminCeilingGrant                = "grant"
 	adminCeilingTarget               = "target"
 	adminCeilingSettings             = "settings"
 	adminCeilingBackchannelLogoutURI = "backchannel_logout_uri"
+	adminCeilingBrandContent         = "brand_content"
 )
 
 // adminPolicyCeilings is every function in the handler package that applies a ceiling, and the
@@ -61,6 +62,7 @@ var adminPolicyCeilings = map[string]string{
 	"introspectionResourceCeilingAllows": adminCeilingGrant,
 	"settingsCeilingAllows":              adminCeilingSettings,
 	"backchannelLogoutURICeilingAllows":  adminCeilingBackchannelLogoutURI,
+	"brandContentCeilingAllows":          adminCeilingBrandContent,
 }
 
 // adminPolicyRefusal is the function every ceiling answers a refusal through.
@@ -205,10 +207,10 @@ var adminRouteClassification = map[string]adminRouteClass{
 		"lacks (#402 decision 7)"),
 	"PUT /api/v1/admin/settings/sessions": outsideCeilings("changes posture and gives the caller no authority it " +
 		"lacks (#402 decision 7)"),
-	"POST /api/v1/admin/brands": outsideCeilings("creates a brand, which changes how pages look and gives the " +
-		"caller no authority it lacks (#402 decision 7)"),
-	"PUT /api/v1/admin/brands/{id}": outsideCeilings("changes how pages look and gives the caller no authority " +
-		"it lacks (#402 decision 7)"),
+	// What a brand says — its footer links, support contact and custom CSS — is reserved to
+	// authserver:manage (#946 decision 1).
+	"POST /api/v1/admin/brands":     appliesCeilings(adminCeilingBrandContent),
+	"PUT /api/v1/admin/brands/{id}": appliesCeilings(adminCeilingBrandContent),
 	"DELETE /api/v1/admin/brands/{id}": outsideCeilings("deletes a brand that is not the default, which changes " +
 		"how no page looks and gives the caller no authority it lacks (#402 decision 7)"),
 	"POST /api/v1/admin/brands/{id}/make-default": outsideCeilings("changes how pages look and gives the caller " +
@@ -333,7 +335,7 @@ func adminRouteRowDisagrees(class adminRouteClass, applied []string) string {
 	}
 	for _, ceiling := range class.ceilings {
 		if ceiling != adminCeilingGrant && ceiling != adminCeilingTarget && ceiling != adminCeilingSettings &&
-			ceiling != adminCeilingBackchannelLogoutURI {
+			ceiling != adminCeilingBackchannelLogoutURI && ceiling != adminCeilingBrandContent {
 			return "names \"" + ceiling + "\", which is no ceiling"
 		}
 	}
@@ -836,9 +838,9 @@ func adminCallName(fun ast.Expr) string {
 }
 
 // adminCeilingOrder is the order ceilings are named in: grant, target, settings,
-// backchannel_logout_uri.
+// backchannel_logout_uri, brand_content.
 var adminCeilingOrder = map[string]int{adminCeilingGrant: 0, adminCeilingTarget: 1, adminCeilingSettings: 2,
-	adminCeilingBackchannelLogoutURI: 3}
+	adminCeilingBackchannelLogoutURI: 3, adminCeilingBrandContent: 4}
 
 // sortedCeilings is ceilings in adminCeilingOrder, each once, never nil.
 func sortedCeilings(ceilings []string) []string {

@@ -317,6 +317,23 @@ export function walkPagesIn(translation: Translation) {
       // own letters (#667 decision 17), and the row writes the isolate characters where they stand.
       await expect(signedIn.page.locator("#verification-status")).toHaveText(wording.verificationWait);
       await fitsIn(signedIn.page, translation);
+
+      // A pending email change fits both the Email verification page and the Email page in every
+      // language and direction (#947 decision 10).
+      const pendingEmail = `${uniqueIdentifier("p")}@example.com`;
+      await signedIn.page.goto(`${env.adminUrl}/account/email?ui_locales=${tag}`);
+      await signedIn.page.locator("#email").fill(pendingEmail);
+      await signedIn.page.locator("#emailConfirmation").fill(pendingEmail);
+      await signedIn.page.locator("#currentPassword").fill(unverified.password);
+      await signedIn.page.locator('form[action="/account/email"] button[type="submit"]').click();
+      await expect(signedIn.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+      await signedIn.page.goto(`${env.adminUrl}/account/email-verification?ui_locales=${tag}`);
+      await expect(signedIn.page.locator("#cancelEmailChangeForm")).toBeAttached();
+      await fitsIn(signedIn.page, translation);
+      await signedIn.page.goto(`${env.adminUrl}/account/email?ui_locales=${tag}`);
+      await expect(signedIn.page.locator(".notice-note")).toBeVisible();
+      await fitsIn(signedIn.page, translation);
+
       await signedIn.page.goto(`${env.adminUrl}/unauthorized?ui_locales=${tag}`);
       await expect(signedIn.page.getByRole("heading", { level: 1 })).toHaveText(wording.adminOnly);
       await fitsIn(signedIn.page, translation);

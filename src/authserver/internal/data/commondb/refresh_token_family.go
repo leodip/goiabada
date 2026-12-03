@@ -33,22 +33,28 @@ var selectRefreshTokenFamilyRevocation = statement{
 		"WHERE first_refresh_token_jti = @p1",
 }
 
-// selectRefreshTokenFamilyLiveness answers, in one row, the family's revocation record and one of
-// its members that is not revoked, each as the identifier it matched or NULL. Both read by an
-// index: the record by its key, the members by idx_refresh_tokens_first_refresh_token_jti.
+// selectRefreshTokenFamilyLiveness answers, for each unrevoked member of the family, the family's
+// revocation record (as the identifier it matched or NULL), the member's first_refresh_token_jti,
+// and its code_id (NULL for a password grant, non-NULL for an authorization code grant). Both
+// reads use an index: the record by its key, the members by
+// idx_refresh_tokens_first_refresh_token_jti.
 var selectRefreshTokenFamilyLiveness = statement{
 	sqlite: "SELECT (SELECT first_refresh_token_jti FROM refresh_token_family_revocations " +
 		"WHERE first_refresh_token_jti = ?), " +
-		"(SELECT MIN(first_refresh_token_jti) FROM refresh_tokens WHERE first_refresh_token_jti = ? AND revoked = ?)",
+		"first_refresh_token_jti, code_id " +
+		"FROM refresh_tokens WHERE first_refresh_token_jti = ? AND revoked = ?",
 	mysql: "SELECT (SELECT first_refresh_token_jti FROM refresh_token_family_revocations " +
 		"WHERE first_refresh_token_jti = ?), " +
-		"(SELECT MIN(first_refresh_token_jti) FROM refresh_tokens WHERE first_refresh_token_jti = ? AND revoked = ?)",
+		"first_refresh_token_jti, code_id " +
+		"FROM refresh_tokens WHERE first_refresh_token_jti = ? AND revoked = ?",
 	postgres: "SELECT (SELECT first_refresh_token_jti FROM refresh_token_family_revocations " +
 		"WHERE first_refresh_token_jti = $1), " +
-		"(SELECT MIN(first_refresh_token_jti) FROM refresh_tokens WHERE first_refresh_token_jti = $2 AND revoked = $3)",
+		"first_refresh_token_jti, code_id " +
+		"FROM refresh_tokens WHERE first_refresh_token_jti = $2 AND revoked = $3",
 	mssql: "SELECT (SELECT first_refresh_token_jti FROM refresh_token_family_revocations " +
 		"WHERE first_refresh_token_jti = @p1), " +
-		"(SELECT MIN(first_refresh_token_jti) FROM refresh_tokens WHERE first_refresh_token_jti = @p2 AND revoked = @p3)",
+		"first_refresh_token_jti, code_id " +
+		"FROM refresh_tokens WHERE first_refresh_token_jti = @p2 AND revoked = @p3",
 }
 
 var deleteOrphanedRefreshTokenFamilyRevocations = statement{
@@ -150,48 +156,59 @@ func (d *Database) IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, 
 	return false, nil
 }
 
-// IsRefreshTokenFamilyLive reports whether the family stands for a live grant, which is what an
-// access token carrying grant_id lives by (#676 decision 1): it has no revocation record, and it
-// still has a member that is not revoked. Every revocation that ends a grant writes the record, so
-// a child a rotation inserts after the revocation's sweep read the family is refused with the rest,
-// and a rotation keeps the grant live because it revokes the parent and inserts the child in one
-// transaction. A family with no member left, one
-// whose rows retention or a cascade removed, is no live grant.
+// GetRefreshTokenFamilyLiveness reports whether the family stands for a live grant, which is what
+// an access token carrying grant_id lives by (#676 decision 1), and, when live, which flow issued
+// the grant (#968 decision 1): it has no revocation record and still has a member that is not
+// revoked, and a password grant's refresh tokens name no authorization code (code_id IS NULL)
+// whereas an authorization code grant's do. Every revocation that ends a grant writes the record,
+// so a child a rotation inserts after the revocation's sweep read the family is refused with the
+// rest, and a rotation keeps the grant live because it revokes the parent and inserts the child in
+// one transaction. A family with no member left, one whose rows retention or a cascade removed, is
+// no live grant.
 //
-// One statement answers both halves, each with the identifier it matched, and each is compared with
-// the identifier asked for in Go, for the reason IsRefreshTokenFamilyRevoked states (#283). A match
-// of another spelling is no match: a record of another spelling refuses nothing here, and a live
-// member of another spelling is not this family's, so it answers not live.
+// One statement answers both halves and the grant's flow, each with the identifier it matched, and
+// each is compared with the identifier asked for in Go, for the reason IsRefreshTokenFamilyRevoked
+// states (#283). A match of another spelling is no match: a record of another spelling refuses
+// nothing here, and a live member of another spelling is skipped rather than answering for this
+// family.
 //
-// An error and false are different answers, as for IsRefreshTokenFamilyRevoked: false refuses the
-// token as a dead grant, and an error says the lookup could not be performed.
-func (d *Database) IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error) {
+// An error and a zero answer are different: a zero answer refuses the token as a dead grant, and
+// an error says the lookup could not be performed.
+func (d *Database) GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error) {
 
 	if firstRefreshTokenJTI == "" {
-		return false, errs.New("can't look up a refresh token family with an empty first refresh token jti")
+		return record.RefreshTokenFamilyLiveness{}, errs.New("can't look up a refresh token family with an empty first refresh token jti")
 	}
 
 	rows, err := d.QuerySQL(ctx, tx, selectRefreshTokenFamilyLiveness.text(d.Dialect),
 		firstRefreshTokenJTI, firstRefreshTokenJTI, false)
 	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
+		return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to query database")
 	}
 	defer func() { _ = rows.Close() }()
 
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return false, errs.Wrap(err, "unable to read query results")
+	for rows.Next() {
+		var recorded sql.NullString
+		var liveMember string
+		var codeID sql.NullInt64
+		if err := rows.Scan(&recorded, &liveMember, &codeID); err != nil {
+			return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to scan refresh token family liveness")
 		}
-		return false, errs.New("the refresh token family liveness query returned no row")
+		if recorded.Valid && !engineFoldedTheMatch(recorded.String, firstRefreshTokenJTI) {
+			return record.RefreshTokenFamilyLiveness{}, nil
+		}
+		if engineFoldedTheMatch(liveMember, firstRefreshTokenJTI) {
+			continue
+		}
+		return record.RefreshTokenFamilyLiveness{
+			Live:   true,
+			IsROPC: !codeID.Valid,
+		}, nil
 	}
-	var recorded, liveMember sql.NullString
-	if err := rows.Scan(&recorded, &liveMember); err != nil {
-		return false, errs.Wrap(err, "unable to scan refresh token family liveness")
+	if err := rows.Err(); err != nil {
+		return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to read query results")
 	}
-	if recorded.Valid && !engineFoldedTheMatch(recorded.String, firstRefreshTokenJTI) {
-		return false, nil
-	}
-	return liveMember.Valid && !engineFoldedTheMatch(liveMember.String, firstRefreshTokenJTI), nil
+	return record.RefreshTokenFamilyLiveness{}, nil
 }
 
 // DeleteOrphanedRefreshTokenFamilyRevocations removes the records of families with no refresh

@@ -323,11 +323,19 @@ func routesTestAccessToken(claims jwt.MapClaims) oauth.JWTToken {
 	return oauth.JWTToken{Header: map[string]interface{}{"alg": "RS256", "typ": "at+jwt"}, Claims: all}
 }
 
-// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled, and
-// routesTestAccessJTI not revoked, which it reads of a token without grant_id (#676).
+// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled with its
+// grant-less flows on, and routesTestAccessJTI not revoked, which it reads of a token without
+// grant_id (#676, #968).
 func armRoutesTestAPIClient(database *datamocks.Database) {
+	implicitOn := true
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true}, nil).Maybe()
+		Return(&record.Client{
+			ID:                       3,
+			ClientIdentifier:         routesTestAPIClientID,
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+			ImplicitGrantEnabled:     &implicitOn,
+		}, nil).Maybe()
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
 }
 
@@ -694,8 +702,9 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
-		// Past the password the change says whether an address is taken, so every request
-		// counts, not only a wrong password. An empty password is refused before it is checked
+		// Past the password the change mails a verification code to whatever address the caller
+		// asks for, whatever the resend cooldown, so every request counts, not only a wrong
+		// password (#683, #947 decision 7). An empty password is refused before it is checked
 		// and spends nothing on the shared bucket, which keeps the case about this tier: the
 		// password route still reaches its handler once the email change's budget is gone.
 		server := newRoutesTestServer(t)

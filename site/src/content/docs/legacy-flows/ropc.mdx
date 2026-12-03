@@ -98,7 +98,9 @@ Each grant leaves a `token_issued_ropc_response` entry in the [audit log](/conce
 
 ## Turning it off
 
-Setting the flow to **Disabled**, for the client or globally, stops new grants and refresh tokens already issued alike: the next refresh is refused with `unauthorized_client`, and the user has to sign in another way.
+Turning the flow off — by setting it to **Disabled** on the client, or by turning off the global setting under **Admin**, **General** for clients set to **Use the global setting** — stops new grants, refresh tokens and access tokens already issued alike. The next refresh is refused with `unauthorized_client`, and the user has to sign in another way.
+
+The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) refuse the flow's access tokens, refreshed ones included, while it stays off. Turning the flow back on before a token expires lets it work again, if nothing else has ended it. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 ## Rate limits
 

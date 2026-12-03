@@ -176,7 +176,11 @@ reads the brand under it and writes `clients.brand_id`, and `DeleteBrand` puts t
 back on the default under it before deleting, answering how many it moved, so an assignment racing
 a deletion is either moved and counted or refused as a brand that does not exist, which
 `client_brand_test.go` shows in each order on every engine; `UpdateClient` leaves the column alone
-(`dont-update`), and #622's legal document lifecycle writes
+(`dont-update`), #946's brand content update (`GetBrandByIDForUpdate`): `HandleBrandUpdatePut`
+takes the brand's row in its transaction and, for a token without `authserver:manage`, compares
+the normalized footer links, support contact and custom CSS against that locked row before
+`UpdateBrand`, rolling back with nothing saved when an administrator changed them meanwhile
+(`brand_locking_read_test.go` shows the locking read on every engine), and #622's legal document lifecycle writes
 (`AcquireLegalDocumentRow`): a draft
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document
@@ -242,8 +246,9 @@ them, with `GetBrandAssetByID`.
 A brand's footer links are one `footer_links` text column holding the whole list as JSON
 (`record.BrandFooterLinks`, `[]` for none), not a table (#814 decision 8): at most three, always
 read and written whole with their brand and in order, and never looked up by a URL or a label, so
-a brand save stays one statement, a page's brand read adds no query, and a brand's deletion or a
-new built-in language needs nothing more. The engine cannot check the text, so every value is
+the footer is written in the brand's own `UPDATE` (after `GetBrandByIDForUpdate` on a PUT, which
+holds the row for #946's reserved-field comparison), a page's brand read adds no query, and a
+brand's deletion or a new built-in language needs nothing more. The engine cannot check the text, so every value is
 validated before it is written (`apihandlers.validateBrandFooter`), and a read holds the stored text
 to `record.ParseBrandFooterLinks`: a value that does not parse, or a link with no URL or no label,
 reads as no links and is logged at Warn, and the page is still drawn. The support contact is three

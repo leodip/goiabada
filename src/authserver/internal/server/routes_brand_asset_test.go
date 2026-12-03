@@ -15,12 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A brand asset is answered as a brand's stylesheet is, to anyone and with no session, on the branch
-// without the settings read and the session load (#813 decision 11): its answer is public and kept
-// for a year, so a session cookie set on it would be stored and replayed by a shared cache. The
-// browser carries the cookie of a browser session whose user session has ended, the one case the
-// session middleware reissues the cookie on a read. datamocks.NewDatabase(t) fails the test on any
-// call nobody expected, so the asset read is the only one the route may make.
+// A brand asset is answered as a brand's stylesheet is, only by its current fingerprint and with
+// no session, on the branch without the settings read and the session load (#813 decision 11,
+// #946 decision 4): its answer is public and kept for a year, so a session cookie set on it would
+// be stored and replayed by a shared cache. The browser carries the cookie of a browser session
+// whose user session has ended, the one case the session middleware reissues the cookie on a read.
+// datamocks.NewDatabase(t) fails the test on any call nobody expected, so the asset read is the
+// only one the route may make, and missing, malformed or repeated fingerprints make none.
 //
 // A font's grant names the origin of the configured admin console base URL, as a browser sends it
 // in Origin: scheme, host and port, without the path (decision 8).
@@ -59,5 +60,46 @@ func TestRegisterRoutes_ABrandAssetCarriesNoBrowserSessionAndGrantsAFontToTheCon
 			assert.Equal(t, "https://console.example.com:8443", rr.Header().Get("Access-Control-Allow-Origin"))
 			assert.Empty(t, rr.Header().Values("Set-Cookie"), "a publicly cacheable asset sets no cookie")
 		})
+	}
+}
+
+// Through the route table, a brand asset refuses missing, malformed or repeated fingerprints before
+// reading storage, and answers a wrong well-formed fingerprint with the same no-store 404, carrying
+// neither a cookie nor the font's CORS grant, on GET and HEAD (#946 decision 4).
+func TestRegisterRoutes_ABrandAssetRefusesAnyOtherFingerprint(t *testing.T) {
+	font := record.BrandAsset{ID: 31, Kind: record.BrandAssetKindFont, ContentType: "font/woff2",
+		Fingerprint: "00112233aabb", Content: []byte("wOF2-bytes")}
+	for _, tc := range []struct {
+		name    string
+		target  string
+		readsDB bool
+	}{
+		{"wrong fingerprint", "/brand-assets/31?v=ffffffffffff", true},
+		{"no fingerprint", "/brand-assets/31", false},
+		{"malformed fingerprint", "/brand-assets/31?v=00112233AABB", false},
+		{"repeated fingerprint", "/brand-assets/31?v=00112233aabb&v=00112233aabb", false},
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			t.Run(tc.name+" "+method, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				database.On("PoolStats").Return(testPoolStats).Maybe()
+				if tc.readsDB {
+					database.On("GetBrandAssetByID", mock.Anything, mock.Anything, int64(31)).Return(&font, nil).Once()
+				}
+				cfg := &config.Config{}
+				cfg.AuthServer.ProfilePictureMaxSizeBytes = testProfilePictureMaxSizeBytes
+				cfg.AdminConsole.BaseURL = "https://Console.Example.com:8443/admin/"
+				s := NewServer(routing.New(), database, newTestSessionStore(), nil, nil, cfg, testTokenProofs(t))
+				s.registerRoutes()
+
+				rr := httptest.NewRecorder()
+				s.router.ServeHTTP(rr, httptest.NewRequest(method, tc.target, nil))
+
+				require.Equal(t, http.StatusNotFound, rr.Code)
+				assertNoStore(t, rr)
+				assert.Empty(t, rr.Header().Values("Access-Control-Allow-Origin"))
+				assert.Empty(t, rr.Header().Values("Set-Cookie"))
+			})
+		}
 	}
 }

@@ -58,10 +58,10 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `OTP_ALREADY_ENABLED` | `400` | Two-factor authentication is already on. |
 | `OTP_NOT_ENABLED` | `400` | Two-factor authentication is already off. |
 | `INVALID_OR_EXPIRED_VERIFICATION_CODE` | `400` | The email verification code is wrong or has expired. |
-| `SMTP_NOT_ENABLED` | `400` | The operation needs to send email, and SMTP is off: a test email, or sending or checking an email verification code. |
+| `SMTP_NOT_ENABLED` | `400` | The operation needs to send email, and SMTP is off: a test email, changing your own email address, or sending or checking an email verification code. |
 | `SEND_FAILED` | `400` | The test email couldn't be sent. `error_description` says what to check. |
 | `ACCESS_TOKEN_REQUIRED` | `401` | No access token was sent. |
-| `INVALID_TOKEN` | `401` | The token is malformed, expired, revoked, not an access token for `authserver`, from another issuer, its grant was revoked, or its client, user or session is gone or disabled. For a token carrying an [administrative scope](/concepts/clients/#administrative-scopes), its user or client lacks that permission, or, for a user's token, its client isn't allowed to request administrative scopes. Or a [DPoP](/concepts/dpop/)-bound token was sent as `Bearer`, a token bound to no key was sent with `DPoP`, or its proof is signed by another key. |
+| `INVALID_TOKEN` | `401` | The token is malformed, expired, revoked, not an access token for `authserver`, from another issuer, its grant was revoked, its client, user or session is gone or disabled, or the [flow](/concepts/clients/#flows) that issued it is off for its client. For a token carrying an [administrative scope](/concepts/clients/#administrative-scopes), its user or client lacks that permission, or, for a user's token, its client isn't allowed to request administrative scopes. Or a [DPoP](/concepts/dpop/)-bound token was sent as `Bearer`, a token bound to no key was sent with `DPoP`, or its proof is signed by another key. |
 | `INVALID_DPOP_PROOF` | `401` | The token was sent with the `DPoP` scheme, and its proof is missing, sent twice, fails a [check](/concepts/dpop/#what-a-proof-must-say) or was already used. Make a new proof and retry. |
 | `INSUFFICIENT_USER_AUTHENTICATION` | `401` | The token's sign-in is too old, or below the level the operation needs. Downloading the account's data needs a sign-in in the last 300 seconds at `urn:goiabada:level2_optional` or above. Sign the user in again and retry with the new token. See [Authentication](/reference/api/authentication/#a-recent-sign-in). |
 | `INVALID_SESSION` | `401` | On `POST /api/v1/account/logout-request`: the token carries no session id (`sid`), its session is gone, or the token's client isn't part of that session. |
@@ -70,7 +70,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `CLIENT_NOT_ALLOWED` | `403` | The token was issued to a client other than the admin console's own, for a call only that client may make, whatever its scopes: deleting the account, downloading its data, starting an authenticator's enrollment, or turning two-factor authentication on. Turning it off is open to any client. The `WWW-Authenticate` header says `error="insufficient_scope"`. |
 | `ACCOUNT_DELETION_DISABLED` | `403` | The account can't be deleted by its user, because an administrator turned that off. An administrator can still delete it. |
 | `FORBIDDEN` | `403` | The token is valid, but the consent or session it names belongs to another user. |
-| `MANAGE_SCOPE_REQUIRED` | `403` | The request acts on an administrator or an administrative permission, which only `authserver:manage` may do. See [Administrators](/reference/api/administrators/). |
+| `MANAGE_SCOPE_REQUIRED` | `403` | The request attempts an operation reserved to `authserver:manage`. See [Administrators](/reference/api/administrators/). |
 | `NOT_FOUND` | `404` | Nothing has that id. |
 | `CONCURRENT_UPDATE` | `409` | Another request changed what yours was based on. Nothing was saved: read it again and retry. |
 | `EMAIL_ALREADY_EXISTS` | `409` | Another user already has that email address. |

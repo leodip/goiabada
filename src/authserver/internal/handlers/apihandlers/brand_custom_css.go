@@ -5,6 +5,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/customcss"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -50,11 +51,13 @@ func validateBrandCustomCSS(sent string) (string, error) {
 	return "", refusalAt(i18n.NewLocalizedError(code, args), "customCss")
 }
 
-// brandCustomCSSAudit adds the size of a brand's custom CSS in bytes, as stored, to the details of
-// a brand write's audit event, and never its text. A brand with none adds nothing.
+// brandCustomCSSAudit adds the size in bytes and the full lowercase hex SHA-256 of a brand's custom
+// CSS as stored to the details of a brand write's audit event, and never its text (#816 decision 4,
+// #946 decision 5). A brand with none adds nothing.
 func brandCustomCSSAudit(brand *record.Brand, details map[string]interface{}) {
 	if brand.CustomCSS == "" {
 		return
 	}
 	details["custom_css_bytes"] = len(brand.CustomCSS)
+	details["custom_css_sha256"] = hashutil.HashString(brand.CustomCSS)
 }

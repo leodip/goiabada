@@ -17,7 +17,7 @@ import (
 	"github.com/leodip/goiabada/core/logging"
 )
 
-// generalAPITimeout bounds every request the general AuthServerClient makes but the three that
+// generalAPITimeout bounds every request the general AuthServerClient makes except the calls that
 // send mail, which take mailSendingAPITimeout, and a user's export, which takes
 // passThroughAPITimeout. Ten seconds,
 // matching oauthclient.TokenExchangeTimeout, sessionbackend's httpBackendTimeout and
@@ -30,9 +30,10 @@ import (
 // latency between them is not something an operator varies (#386 decision 7).
 const generalAPITimeout = 10 * time.Second
 
-// mailSendingAPITimeout bounds the three calls that make the auth server send mail during the
-// request: the test email, creating a user with a setup email, and sending an email verification
-// code (#718 decision 8). Fifty seconds outlasts the auth server's SMTP sender, which gives a send
+// mailSendingAPITimeout bounds the calls that make the auth server send mail during the request:
+// the test email, a template's test email, creating a user with a setup email, sending an email
+// verification code, and requesting a self-service email change (#718 decision 8, #947 decision 7).
+// Fifty seconds outlasts the auth server's SMTP sender, which gives a send
 // at most 40, so a slow relay's failure reaches the administrator as the message naming it rather
 // than as the console giving up; and the console giving up would cancel the send, so a setup email
 // or a verification code to a slow relay would stop being sent at all. It stays under the
@@ -98,8 +99,9 @@ type apiRequest struct {
 	readErrorIsNotAnError bool
 
 	// sendsMail gives the call mailSendingAPITimeout instead of generalAPITimeout. Set on
-	// SendTestEmail, SendAccountEmailVerification, and CreateUserAdmin when the new user is sent a
-	// setup email, and on nothing else (#718 decision 8).
+	// SendTestEmail, SendTestEmailTemplate, SendAccountEmailVerification, UpdateAccountEmail, and
+	// CreateUserAdmin when the new user is sent a setup email, and on nothing else (#718 decision
+	// 8, #947 decision 7).
 	sendsMail bool
 }
 

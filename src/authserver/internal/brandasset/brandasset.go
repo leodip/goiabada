@@ -21,7 +21,7 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// Route is the route an asset is served at, to anyone, its id in {id}.
+// Route is the route an asset is served at by its id and current fingerprint in v, its id in {id}.
 const Route = "/brand-assets/{id}"
 
 // FontMaxBytes is the most bytes an uploaded font may hold, fixed as the image kinds' limits are,

@@ -87,13 +87,14 @@ func assertManageScopeRequired(t *testing.T, rr interface {
 	Header() http.Header
 }, status int, code, description string) {
 	t.Helper()
+	const wantDescription = "This operation requires the authserver:manage scope."
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Equal(t, "MANAGE_SCOPE_REQUIRED", code)
-	assert.Contains(t, description, "authserver:manage")
+	assert.Equal(t, wantDescription, description)
 	challenge := rr.Header().Get("WWW-Authenticate")
 	assert.True(t, strings.HasPrefix(challenge, `Bearer realm="`), "a Bearer challenge with its realm: %q", challenge)
 	assert.Contains(t, challenge, `, error="insufficient_scope"`)
-	assert.Contains(t, challenge, `, error_description="`)
+	assert.Contains(t, challenge, `, error_description="`+wantDescription+`"`)
 	assert.True(t, strings.HasSuffix(challenge, `, scope="authserver:manage"`), "the challenge names the scope that would do: %q", challenge)
 }
 
