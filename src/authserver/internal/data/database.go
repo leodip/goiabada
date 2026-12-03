@@ -708,6 +708,9 @@ type Database interface {
 	// ids naming no document produce no row; a retired document's current version is answered like
 	// any other; an empty list issues no statement.
 	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
+	// GetLegalDocumentVersionsByIDs answers the named versions without their Markdown (Markdown is
+	// left empty). Unknown ids produce no row; an empty list issues no statement.
+	GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error)
 	// GetLegalDocumentVersion answers one version of a document by its number, or nil.
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	// UpdateLegalDocumentAppliesToAllApps writes a document's Applies to, which UpdateLegalDocument

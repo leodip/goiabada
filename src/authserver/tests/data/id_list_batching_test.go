@@ -190,6 +190,29 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 			},
 		},
 		{
+			name: "GetLegalDocumentVersionsByIDs",
+			rows: func(t *testing.T) []int64 {
+				doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+				n := 0
+				return idsOfThree(func() int64 {
+					n++
+					return publishVersion(t, doc.ID, n, "Terms", "Stored markdown.").ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				versions, err := database.GetLegalDocumentVersionsByIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(versions))
+				for _, version := range versions {
+					if version.Markdown != "" {
+						t.Errorf("version %d answered non-empty Markdown", version.ID)
+					}
+					found = append(found, version.ID)
+				}
+				return found
+			},
+		},
+		{
 			name: "GetUsersByIDs",
 			rows: func(t *testing.T) []int64 {
 				return idsOfThree(func() int64 { return createTestUser(t).ID })

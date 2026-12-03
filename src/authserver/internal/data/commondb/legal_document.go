@@ -189,6 +189,15 @@ var selectCurrentLegalDocumentVersionsSuffix = statement{
 		"WHERE latest.legal_document_id = legal_document_versions.legal_document_id)",
 }
 
+// selectLegalDocumentVersionsByIDsWhere is completed by an IN list of version ids to read the named
+// versions without their Markdown (#747).
+var selectLegalDocumentVersionsByIDsWhere = statement{
+	sqlite:   "SELECT " + legalDocumentVersionSummaryColumns.sqlite + " FROM legal_document_versions WHERE ",
+	mysql:    "SELECT " + legalDocumentVersionSummaryColumns.mysql + " FROM legal_document_versions WHERE ",
+	postgres: "SELECT " + legalDocumentVersionSummaryColumns.postgres + " FROM legal_document_versions WHERE ",
+	mssql:    "SELECT " + legalDocumentVersionSummaryColumns.mssql + " FROM legal_document_versions WHERE ",
+}
+
 var selectLegalDocumentVersion = statement{
 	sqlite: "SELECT " + legalDocumentVersionColumns.sqlite + " FROM legal_document_versions " +
 		"WHERE legal_document_id = ? AND version_number = ?",
@@ -361,6 +370,29 @@ func (d *Database) GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context
 		query := selectCurrentLegalDocumentVersionsPrefix.text(d.Dialect) +
 			inList(d.Dialect, "legal_document_id", 1, len(batch)) +
 			selectCurrentLegalDocumentVersionsSuffix.text(d.Dialect)
+		var err error
+		versions, err = queryAll(ctx, d, tx, versions, query, int64Args(batch),
+			scanLegalDocumentVersionSummary, "legal document version")
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return versions, nil
+}
+
+func (d *Database) GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx,
+	versionIDs []int64) ([]record.LegalDocumentVersion, error) {
+
+	if len(versionIDs) == 0 {
+		return nil, nil
+	}
+
+	var versions []record.LegalDocumentVersion
+
+	err := forEachIDBatch(versionIDs, func(batch []int64) error {
+		query := selectLegalDocumentVersionsByIDsWhere.text(d.Dialect) + inList(d.Dialect, "id", 1, len(batch))
 		var err error
 		versions, err = queryAll(ctx, d, tx, versions, query, int64Args(batch),
 			scanLegalDocumentVersionSummary, "legal document version")

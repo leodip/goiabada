@@ -308,7 +308,7 @@ func legalDocumentMapping() mappingCase {
 }
 
 // legalDocumentVersionMapping has no update: a published version is never rewritten (#622
-// decision 1). Its current-versions read leaves the Markdown out (#747 decision 2).
+// decision 1). Its id-list reads leave the Markdown out (#747 decision 2).
 func legalDocumentVersionMapping() mappingCase {
 	return mappingCase{
 		name:   "legal document version",
@@ -326,6 +326,12 @@ func legalDocumentVersionMapping() mappingCase {
 			"GetCurrentLegalDocumentVersionsByLegalDocumentIDs": {
 				read: func(ctx context.Context, d *Database) (any, error) {
 					return firstOf(d.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil, []int64{1, 2}))
+				},
+				omits: []string{"markdown"},
+			},
+			"GetLegalDocumentVersionsByIDs": {
+				read: func(ctx context.Context, d *Database) (any, error) {
+					return firstOf(d.GetLegalDocumentVersionsByIDs(ctx, nil, []int64{1, 2}))
 				},
 				omits: []string{"markdown"},
 			},

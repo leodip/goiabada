@@ -46,7 +46,7 @@ type userExportStore struct {
 	sessionClients   map[int64][]record.UserSessionClient
 	acceptances      []record.LegalDocumentAcceptance
 	legalDocuments   []record.LegalDocument
-	legalVersions    map[int64][]record.LegalDocumentVersion
+	legalVersions    map[int64]record.LegalDocumentVersion
 	picture          *record.UserProfilePicture
 	refreshTokens    []record.RefreshToken
 	codes            map[int64]record.Code
@@ -200,11 +200,17 @@ func (d *userExportStore) GetAllLegalDocuments(_ context.Context, _ *sql.Tx) ([]
 	return slices.Clone(d.legalDocuments), nil
 }
 
-func (d *userExportStore) GetLegalDocumentVersionsByLegalDocumentID(_ context.Context, _ *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error) {
-	if err := d.read("GetLegalDocumentVersionsByLegalDocumentID", 0); err != nil {
+func (d *userExportStore) GetLegalDocumentVersionsByIDs(_ context.Context, _ *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error) {
+	if err := d.read("GetLegalDocumentVersionsByIDs", 0); err != nil {
 		return nil, err
 	}
-	return slices.Clone(d.legalVersions[legalDocumentID]), nil
+	versions := make([]record.LegalDocumentVersion, 0, len(versionIDs))
+	for _, id := range versionIDs {
+		if version, ok := d.legalVersions[id]; ok {
+			versions = append(versions, version)
+		}
+	}
+	return versions, nil
 }
 
 func (d *userExportStore) GetUserProfilePictureByUserID(_ context.Context, _ *sql.Tx, userID int64) (*record.UserProfilePicture, error) {
@@ -668,14 +674,10 @@ func exportEverythingDatabase(now time.Time) *userExportStore {
 		{ID: 90, ShortName: "terms"},
 		{ID: 91, ShortName: "house-rules", RetiredAt: at("2026-06-01T00:00:00Z")},
 	}
-	store.legalVersions = map[int64][]record.LegalDocumentVersion{
-		90: {
-			{ID: 900, PublishedAt: instant("2025-01-01T00:00:00Z"), LegalDocumentID: 90, VersionNumber: 1, Title: "Terms of use"},
-			{ID: 901, PublishedAt: instant("2026-01-01T00:00:00Z"), LegalDocumentID: 90, VersionNumber: 2, Title: "Terms of use, revised"},
-		},
-		91: {
-			{ID: 910, PublishedAt: instant("2025-05-01T00:00:00Z"), LegalDocumentID: 91, VersionNumber: 1, Title: "House rules"},
-		},
+	store.legalVersions = map[int64]record.LegalDocumentVersion{
+		900: {ID: 900, PublishedAt: instant("2025-01-01T00:00:00Z"), LegalDocumentID: 90, VersionNumber: 1, Title: "Terms of use"},
+		901: {ID: 901, PublishedAt: instant("2026-01-01T00:00:00Z"), LegalDocumentID: 90, VersionNumber: 2, Title: "Terms of use, revised"},
+		910: {ID: 910, PublishedAt: instant("2025-05-01T00:00:00Z"), LegalDocumentID: 91, VersionNumber: 1, Title: "House rules"},
 	}
 
 	// The first four bytes of a PNG: 89 50 4e 47, which is iVBORw== in base64.
@@ -793,6 +795,7 @@ func TestHandleUserExportGet_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T)
 		"GetUserSessionsByUserID", "GetLegalDocumentAcceptancesByUserID", "GetUserProfilePictureByUserID"} {
 		assert.Equal(t, []int64{42}, database.reads[name], name)
 	}
+	assert.Len(t, database.reads["GetLegalDocumentVersionsByIDs"], 1, "accepted versions are read in one batched call")
 }
 
 // Nothing secret reaches the document from the parts either: the clients loaded onto consents and
@@ -814,7 +817,7 @@ func TestHandleUserExportGet_AFailedReadOfAnyPartIsAFiveHundred(t *testing.T) {
 		"GetUserAttributesByUserID", "UserLoadGroups", "CountGroupMembers", "GetGroupAttributesByGroupID",
 		"GroupLoadPermissions", "UserLoadPermissions", "GetResourceByID", "GetConsentsByUserID",
 		"UserConsentsLoadClients", "GetUserSessionsByUserID", "UserSessionsLoadClients", "GetClientsByIDs",
-		"GetLegalDocumentAcceptancesByUserID", "GetAllLegalDocuments", "GetLegalDocumentVersionsByLegalDocumentID",
+		"GetLegalDocumentAcceptancesByUserID", "GetLegalDocumentVersionsByIDs", "GetAllLegalDocuments",
 		"GetUserProfilePictureByUserID", "GetRefreshTokensByUserID", "GetCodeByID", "IsRefreshTokenFamilyRevoked",
 		"GetAuditLogsByUserID",
 	} {
