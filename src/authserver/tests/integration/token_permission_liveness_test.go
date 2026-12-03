@@ -22,8 +22,7 @@ import (
 // permissions, or administrative scopes (#969 decisions 1 to 4 and 6).
 //
 // Each test changes permissions through the Admin API with an independent administrator's token
-// and checks a token issued beforehand against the auth server's routes and introspection both
-// before and after the change.
+// and presents the same access token before and after the change.
 
 func TestUserTokenPermissionLiveness_CustomPermissionRemovedAndRestored(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
