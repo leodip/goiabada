@@ -43,9 +43,18 @@ type legalDocumentsDatabase interface {
 	DeleteLegalDocument(ctx context.Context, tx *sql.Tx, legalDocumentID int64) error
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
+	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+}
+
+// legalDocumentSummariesDatabase is what mapping a set of legal documents to their list responses
+// needs: each document's current version (without Markdown) and its listed apps (#747).
+type legalDocumentSummariesDatabase interface {
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
+	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
 }
 
 // legalDocumentShortNameRe is the short name's shape: lowercase ASCII letters, digits and hyphens,
@@ -238,6 +247,49 @@ func shortNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+// mapLegalDocuments reads the current versions and listed apps of docs in two batched reads and
+// maps each document to its list response, keeping docs' order and each document's app order
+// (#747). An empty docs slice issues no read and answers an empty non-nil slice.
+func mapLegalDocuments(w http.ResponseWriter, r *http.Request, database legalDocumentSummariesDatabase,
+	docs []record.LegalDocument, logAttrs ...any) ([]api.LegalDocumentResponse, bool) {
+	if len(docs) == 0 {
+		return []api.LegalDocumentResponse{}, true
+	}
+
+	docIDs := make([]int64, len(docs))
+	for i := range docs {
+		docIDs[i] = docs[i].ID
+	}
+
+	versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(r.Context(), nil, docIDs)
+	if err != nil {
+		writeInternalServerError(w, r, errs.Wrap(err, "database error getting current legal document versions"), logAttrs...)
+		return nil, false
+	}
+
+	allLinks, err := database.GetLegalDocumentClientsByLegalDocumentIDs(r.Context(), nil, docIDs)
+	if err != nil {
+		writeInternalServerError(w, r, errs.Wrap(err, "database error getting legal document apps"), logAttrs...)
+		return nil, false
+	}
+
+	currentByDoc := make(map[int64]*record.LegalDocumentVersion, len(versions))
+	for i := range versions {
+		currentByDoc[versions[i].LegalDocumentID] = &versions[i]
+	}
+
+	linksByDoc := make(map[int64][]record.LegalDocumentClient, len(docs))
+	for _, link := range allLinks {
+		linksByDoc[link.LegalDocumentID] = append(linksByDoc[link.LegalDocumentID], link)
+	}
+
+	out := make([]api.LegalDocumentResponse, 0, len(docs))
+	for i := range docs {
+		out = append(out, apimapping.ToLegalDocumentResponse(&docs[i], currentByDoc[docs[i].ID], linksByDoc[docs[i].ID]))
+	}
+	return out, true
+}
+
 func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -248,24 +300,12 @@ func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
 			return
 		}
 
-		response := api.GetLegalDocumentsResponse{LegalDocuments: make([]api.LegalDocumentResponse, 0, len(docs))}
-		for i := range docs {
-			versions, ok := legalDocumentVersions(w, r, database, &docs[i])
-			if !ok {
-				return
-			}
-			links, ok := legalDocumentApps(w, r, database, &docs[i])
-			if !ok {
-				return
-			}
-			var current *record.LegalDocumentVersion
-			if len(versions) > 0 {
-				current = &versions[len(versions)-1]
-			}
-			response.LegalDocuments = append(response.LegalDocuments, apimapping.ToLegalDocumentResponse(&docs[i], current, links))
+		mapped, ok := mapLegalDocuments(w, r, database, docs)
+		if !ok {
+			return
 		}
 
-		writeJSON(w, r, http.StatusOK, response)
+		writeJSON(w, r, http.StatusOK, api.GetLegalDocumentsResponse{LegalDocuments: mapped})
 	}
 }
 

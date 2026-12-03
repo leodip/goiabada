@@ -644,13 +644,16 @@ func TestLegalDocumentGet_AnInvalidIDIsABadRequest(t *testing.T) {
 
 func TestLegalDocumentsGet_ListsEachWithItsCurrentVersion(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	noApps(database)
 	unpublished := draftDocument(6)
 	unpublished.ShortName = "privacy"
 	unpublished.DraftTitle = sql.NullString{String: "Privacy notice", Valid: true}
 	database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{*draftDocument(5), *unpublished}, nil).Once()
-	database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(publishedVersions(5, 2), nil).Once()
-	database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(6)).Return(nil, nil).Once()
+	current := publishedVersions(5, 2)[1]
+	current.Markdown = ""
+	database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5, 6}).
+		Return([]record.LegalDocumentVersion{current}, nil).Once()
+	database.On("GetLegalDocumentClientsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5, 6}).
+		Return(nil, nil).Once()
 
 	status, body := serveLegal(HandleLegalDocumentsGet(database), legalRequest(t, http.MethodGet, nil))
 
@@ -666,7 +669,6 @@ func TestLegalDocumentsGet_ListsEachWithItsCurrentVersion(t *testing.T) {
 
 func TestLegalDocumentsGet_NoDocumentsIsAnEmptyList(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	noApps(database)
 	database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return(nil, nil).Once()
 
 	rr := httptest.NewRecorder()
@@ -674,6 +676,34 @@ func TestLegalDocumentsGet_NoDocumentsIsAnEmptyList(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.JSONEq(t, `{"legalDocuments":[]}`, rr.Body.String())
+}
+
+func TestLegalDocumentsGet_FailedBatchReadIsInternalServerError(t *testing.T) {
+	t.Run("current versions read fails", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{*draftDocument(5)}, nil).Once()
+		database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5}).
+			Return(nil, errs.New("boom")).Once()
+
+		status, body := serveLegal(HandleLegalDocumentsGet(database), legalRequest(t, http.MethodGet, nil))
+
+		assert.Equal(t, http.StatusInternalServerError, status)
+		assert.Equal(t, "INTERNAL_SERVER_ERROR", errorCode(body))
+		database.AssertNotCalled(t, "GetLegalDocumentClientsByLegalDocumentIDs", mock.Anything, mock.Anything, mock.Anything)
+	})
+	t.Run("apps read fails", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{*draftDocument(5)}, nil).Once()
+		database.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5}).
+			Return(nil, nil).Once()
+		database.On("GetLegalDocumentClientsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{5}).
+			Return(nil, errs.New("boom")).Once()
+
+		status, body := serveLegal(HandleLegalDocumentsGet(database), legalRequest(t, http.MethodGet, nil))
+
+		assert.Equal(t, http.StatusInternalServerError, status)
+		assert.Equal(t, "INTERNAL_SERVER_ERROR", errorCode(body))
+	})
 }
 
 // --- preview ------------------------------------------------------------------------------------

@@ -723,6 +723,10 @@ type Database interface {
 	CreateLegalDocumentClient(ctx context.Context, tx *sql.Tx, link *record.LegalDocumentClient) error
 	// GetLegalDocumentClientsByLegalDocumentID answers a document's apps, in id order.
 	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
+	// GetLegalDocumentClientsByLegalDocumentIDs answers the apps of each named document, each
+	// document's in id order (the order they were added). Documents listing no apps and ids naming
+	// no document produce no row; an empty list issues no statement.
+	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
 	// GetLegalDocumentClientsByClientID answers the documents that list a client, in id order.
 	GetLegalDocumentClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.LegalDocumentClient, error)
 	DeleteLegalDocumentClient(ctx context.Context, tx *sql.Tx, legalDocumentClientID int64) error

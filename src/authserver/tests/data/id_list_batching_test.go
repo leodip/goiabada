@@ -213,6 +213,26 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 			},
 		},
 		{
+			name: "GetLegalDocumentClientsByLegalDocumentIDs",
+			rows: func(t *testing.T) []int64 {
+				client := createTestClient(t)
+				return idsOfThree(func() int64 {
+					doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+					linkDocumentToClient(t, doc.ID, client.ID)
+					return doc.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				links, err := database.GetLegalDocumentClientsByLegalDocumentIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(links))
+				for _, link := range links {
+					found = append(found, link.LegalDocumentID)
+				}
+				return found
+			},
+		},
+		{
 			name: "GetUsersByIDs",
 			rows: func(t *testing.T) []int64 {
 				return idsOfThree(func() int64 { return createTestUser(t).ID })

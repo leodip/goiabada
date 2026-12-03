@@ -353,6 +353,9 @@ func legalDocumentClientMapping() mappingCase {
 			"GetLegalDocumentClientsByLegalDocumentID": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetLegalDocumentClientsByLegalDocumentID(ctx, nil, 1))
 			},
+			"GetLegalDocumentClientsByLegalDocumentIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetLegalDocumentClientsByLegalDocumentIDs(ctx, nil, []int64{1, 2}))
+			},
 			"GetLegalDocumentClientsByClientID": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetLegalDocumentClientsByClientID(ctx, nil, 1))
 			},
