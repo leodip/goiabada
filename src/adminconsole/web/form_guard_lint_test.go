@@ -8,9 +8,11 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"text/template/parse"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,26 +46,567 @@ type formGuardCounts struct {
 	hasGuard, hasUtils, hasShell                          bool
 }
 
+type fgCond struct {
+	expr string
+	want bool
+}
+
+func fgCondsImply(have, need []fgCond) bool {
+	for _, n := range need {
+		if !slices.Contains(have, n) {
+			return false
+		}
+	}
+	return true
+}
+
+func fgCondsCompatible(a, b []fgCond) bool {
+	for _, ca := range a {
+		for _, cb := range b {
+			if ca.expr == cb.expr && ca.want != cb.want {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func fgParseIfCond(pipe *parse.PipeNode, nextID *int) fgCond {
+	if pipe != nil && len(pipe.Decl) == 0 && len(pipe.Cmds) == 1 {
+		args := pipe.Cmds[0].Args
+		isPath := func(n parse.Node) bool {
+			switch n.(type) {
+			case *parse.FieldNode, *parse.VariableNode, *parse.ChainNode:
+				return true
+			}
+			return false
+		}
+		if len(args) == 1 && isPath(args[0]) {
+			return fgCond{expr: args[0].String(), want: true}
+		}
+		if len(args) == 2 {
+			if id, ok := args[0].(*parse.IdentifierNode); ok && id.Ident == "not" && isPath(args[1]) {
+				return fgCond{expr: args[1].String(), want: false}
+			}
+		}
+	}
+	*nextID++
+	return fgCond{expr: fmt.Sprintf("#%d", *nextID), want: true}
+}
+
+func fgParseAssetAction(pipe *parse.PipeNode) (string, bool) {
+	if pipe == nil || len(pipe.Decl) != 0 || len(pipe.Cmds) != 1 {
+		return "", false
+	}
+	args := pipe.Cmds[0].Args
+	if len(args) != 2 {
+		return "", false
+	}
+	id, ok1 := args[0].(*parse.IdentifierNode)
+	str, ok2 := args[1].(*parse.StringNode)
+	if !ok1 || !ok2 || id.Ident != "asset" {
+		return "", false
+	}
+	return str.Text, true
+}
+
+type fgAttr struct {
+	name        string
+	value       string
+	hasAction   bool
+	assetPath   string
+	conditional bool
+}
+
 type fgFormTag struct {
-	id             string
-	isAsking       bool
-	isScriptSubmit bool
+	id                    string
+	idUnsupported         bool
+	isPost                bool
+	postUnsupported       bool
+	hasConfirmDialog      bool
+	hasScriptSubmit       bool
+	scriptSubmitCond      bool
+	unsupportedAttrAction bool
+	conds                 []fgCond
+}
+
+func (f fgFormTag) isAsking() bool { return f.isPost && f.hasConfirmDialog }
+
+type fgScriptTag struct {
+	src            string
+	isJSON         bool
+	isDeferOrAsync bool
+	srcUnsupported bool
+	inHead         bool
+	afterHeadSlot  bool
+	conds          []fgCond
+}
+
+type fgTemplateCall struct {
+	name  string
+	conds []fgCond
+}
+
+type fgParsedTree struct {
+	forms      []fgFormTag
+	scripts    []fgScriptTag
+	calls      []fgTemplateCall
+	seenHead   bool
+	seenHTML   bool
+	parseFault []string
+}
+
+type fgTagMode uint8
+
+const (
+	fgModeTagName fgTagMode = iota
+	fgModeSpace
+	fgModeAttrName
+	fgModeAfterAttrName
+	fgModeBeforeVal
+	fgModeValQuoted
+	fgModeValUnquoted
+)
+
+// fgTemplateWalker walks executable Go template AST nodes (comments omitted by parse.Tree.Parse)
+// and extracts <form>, <script>, <head>, <html> tags and {{ template }} calls with their branch
+// conditions. HTML comments and <script> element bodies are skipped.
+type fgTemplateWalker struct {
+	out          fgParsedTree
+	nextCondID   int
+	inHead       bool
+	seenHeadSlot bool
+	inComment    bool
+	inScriptBody bool
+
+	inTag            bool
+	tagNameBuf       strings.Builder
+	tagName          string
+	tagCondDepth     int
+	tagConds         []fgCond
+	tagAttrs         []fgAttr
+	tagHasBareAction bool
+	mode             fgTagMode
+
+	attrName   strings.Builder
+	attrCond   bool
+	valQuote   byte
+	valBuf     strings.Builder
+	valActions int
+	valAsset   string
+	valHasText bool
+}
+
+func (w *fgTemplateWalker) walkList(list *parse.ListNode, conds []fgCond) {
+	if list == nil {
+		return
+	}
+	for _, node := range list.Nodes {
+		switch n := node.(type) {
+		case *parse.TextNode:
+			w.feedText(string(n.Text), conds)
+		case *parse.ActionNode:
+			if w.inComment || w.inScriptBody || !w.inTag {
+				continue
+			}
+			if n.Pipe != nil && len(n.Pipe.Decl) > 0 {
+				continue
+			}
+			w.feedActionInTag(n.Pipe)
+		case *parse.TemplateNode:
+			if w.inComment || w.inScriptBody {
+				continue
+			}
+			if w.inTag {
+				w.feedActionInTag(nil)
+				continue
+			}
+			w.out.calls = append(w.out.calls, fgTemplateCall{name: n.Name, conds: slices.Clone(conds)})
+			if w.inHead && n.Name == "head" {
+				w.seenHeadSlot = true
+			}
+		case *parse.IfNode:
+			w.walkBranch(n.BranchNode, fgParseIfCond(n.Pipe, &w.nextCondID), conds)
+		case *parse.WithNode:
+			w.nextCondID++
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", w.nextCondID), want: true}, conds)
+		case *parse.RangeNode:
+			w.nextCondID++
+			w.walkBranch(n.BranchNode, fgCond{expr: fmt.Sprintf("#%d", w.nextCondID), want: true}, conds)
+		}
+	}
+}
+
+func (w *fgTemplateWalker) walkBranch(b parse.BranchNode, c fgCond, conds []fgCond) {
+	if w.inComment || w.inScriptBody {
+		return
+	}
+	if w.inTag {
+		if w.mode == fgModeValQuoted || w.mode == fgModeValUnquoted {
+			w.valActions++
+			w.valAsset = ""
+			w.walkList(b.List, conds)
+			w.walkList(b.ElseList, conds)
+			return
+		}
+		w.finishPendingAttr()
+		w.tagCondDepth++
+		w.walkList(b.List, conds)
+		w.finishPendingAttr()
+		w.walkList(b.ElseList, conds)
+		w.finishPendingAttr()
+		w.tagCondDepth--
+		return
+	}
+	thenConds := append(slices.Clone(conds), c)
+	w.walkList(b.List, thenConds)
+	if w.inTag {
+		w.out.parseFault = append(w.out.parseFault, "template branch leaves an HTML start tag open; keep start tags whole")
+		w.inTag = false
+	}
+	if b.ElseList != nil {
+		elseConds := append(slices.Clone(conds), fgCond{expr: c.expr, want: !c.want})
+		w.walkList(b.ElseList, elseConds)
+		if w.inTag {
+			w.out.parseFault = append(w.out.parseFault, "template else branch leaves an HTML start tag open; keep start tags whole")
+			w.inTag = false
+		}
+	}
+}
+
+func (w *fgTemplateWalker) feedActionInTag(pipe *parse.PipeNode) {
+	switch w.mode {
+	case fgModeValQuoted, fgModeValUnquoted:
+		w.valActions++
+		if pipe != nil && w.valActions == 1 && !w.valHasText {
+			if p, ok := fgParseAssetAction(pipe); ok {
+				w.valAsset = p
+			}
+		} else {
+			w.valAsset = ""
+		}
+	case fgModeBeforeVal:
+		w.mode = fgModeValUnquoted
+		w.valBuf.Reset()
+		w.valActions = 1
+		w.valAsset = ""
+		w.valHasText = false
+		if pipe != nil {
+			if p, ok := fgParseAssetAction(pipe); ok {
+				w.valAsset = p
+			}
+		}
+	default:
+		w.finishPendingAttr()
+		w.tagHasBareAction = true
+	}
+}
+
+func fgIsSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f'
+}
+
+func fgIsAlpha(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func (w *fgTemplateWalker) feedText(s string, conds []fgCond) {
+	for i := 0; i < len(s); {
+		if w.inComment {
+			if k := strings.Index(s[i:], "-->"); k >= 0 {
+				i += k + 3
+				w.inComment = false
+				continue
+			}
+			return
+		}
+		if w.inScriptBody {
+			if k := strings.Index(strings.ToLower(s[i:]), "</script"); k >= 0 {
+				end := strings.IndexByte(s[i+k:], '>')
+				if end < 0 {
+					return
+				}
+				i += k + end + 1
+				w.inScriptBody = false
+				continue
+			}
+			return
+		}
+		if !w.inTag {
+			if strings.HasPrefix(s[i:], "<!--") {
+				w.inComment = true
+				i += 4
+				continue
+			}
+			if s[i] == '<' && i+1 < len(s) && (fgIsAlpha(s[i+1]) || (s[i+1] == '/' && i+2 < len(s) && fgIsAlpha(s[i+2]))) {
+				w.inTag = true
+				w.tagNameBuf.Reset()
+				w.tagName = ""
+				w.tagCondDepth = 0
+				w.tagConds = slices.Clone(conds)
+				w.tagAttrs = nil
+				w.tagHasBareAction = false
+				w.mode = fgModeTagName
+				i++
+				continue
+			}
+			i++
+			continue
+		}
+
+		c := s[i]
+		switch w.mode {
+		case fgModeTagName:
+			switch {
+			case c == '/' && w.tagNameBuf.Len() == 0:
+				w.tagNameBuf.WriteByte(c)
+			case fgIsSpace(c) || c == '>' || c == '/':
+				w.tagName = strings.ToLower(w.tagNameBuf.String())
+				if c == '>' {
+					w.emitTag()
+				} else {
+					w.mode = fgModeSpace
+				}
+			default:
+				w.tagNameBuf.WriteByte(c)
+			}
+			i++
+		case fgModeSpace:
+			switch {
+			case fgIsSpace(c) || c == '/':
+				i++
+			case c == '>':
+				w.emitTag()
+				i++
+			default:
+				w.attrName.Reset()
+				w.attrName.WriteByte(c)
+				w.attrCond = w.tagCondDepth > 0
+				w.mode = fgModeAttrName
+				i++
+			}
+		case fgModeAttrName:
+			switch {
+			case fgIsSpace(c):
+				w.mode = fgModeAfterAttrName
+			case c == '=':
+				w.mode = fgModeBeforeVal
+			case c == '>':
+				w.pushBoolAttr()
+				w.emitTag()
+			case c == '/':
+				w.pushBoolAttr()
+				w.mode = fgModeSpace
+			default:
+				w.attrName.WriteByte(c)
+			}
+			i++
+		case fgModeAfterAttrName:
+			switch {
+			case fgIsSpace(c):
+				i++
+			case c == '=':
+				w.mode = fgModeBeforeVal
+				i++
+			case c == '>':
+				w.pushBoolAttr()
+				w.emitTag()
+				i++
+			default:
+				w.pushBoolAttr()
+				w.mode = fgModeSpace
+			}
+		case fgModeBeforeVal:
+			switch {
+			case fgIsSpace(c):
+				i++
+			case c == '"' || c == '\'':
+				w.valQuote = c
+				w.valBuf.Reset()
+				w.valActions = 0
+				w.valAsset = ""
+				w.valHasText = false
+				w.mode = fgModeValQuoted
+				i++
+			case c == '>':
+				w.pushBoolAttr()
+				w.emitTag()
+				i++
+			default:
+				w.valBuf.Reset()
+				w.valBuf.WriteByte(c)
+				w.valActions = 0
+				w.valAsset = ""
+				w.valHasText = true
+				w.mode = fgModeValUnquoted
+				i++
+			}
+		case fgModeValQuoted:
+			if c == w.valQuote {
+				w.pushValAttr()
+				w.mode = fgModeSpace
+			} else {
+				w.valBuf.WriteByte(c)
+				w.valHasText = true
+				w.valAsset = ""
+			}
+			i++
+		case fgModeValUnquoted:
+			switch {
+			case fgIsSpace(c):
+				w.pushValAttr()
+				w.mode = fgModeSpace
+			case c == '>':
+				w.pushValAttr()
+				w.emitTag()
+			default:
+				w.valBuf.WriteByte(c)
+				w.valHasText = true
+				w.valAsset = ""
+			}
+			i++
+		}
+	}
+}
+
+func (w *fgTemplateWalker) finishPendingAttr() {
+	switch w.mode {
+	case fgModeAttrName, fgModeAfterAttrName, fgModeBeforeVal:
+		w.pushBoolAttr()
+		w.mode = fgModeSpace
+	case fgModeValUnquoted:
+		w.pushValAttr()
+		w.mode = fgModeSpace
+	}
+}
+
+func (w *fgTemplateWalker) pushBoolAttr() {
+	name := strings.ToLower(w.attrName.String())
+	if name == "" {
+		return
+	}
+	w.tagAttrs = append(w.tagAttrs, fgAttr{name: name, conditional: w.attrCond})
+	w.attrName.Reset()
+}
+
+func (w *fgTemplateWalker) pushValAttr() {
+	name := strings.ToLower(w.attrName.String())
+	if name == "" {
+		return
+	}
+	asset := ""
+	if w.valActions == 1 && !w.valHasText {
+		asset = w.valAsset
+	}
+	w.tagAttrs = append(w.tagAttrs, fgAttr{
+		name:        name,
+		value:       w.valBuf.String(),
+		hasAction:   w.valActions > 0,
+		assetPath:   asset,
+		conditional: w.attrCond,
+	})
+	w.attrName.Reset()
+}
+
+func (w *fgTemplateWalker) emitTag() {
+	w.inTag = false
+	switch w.tagName {
+	case "html":
+		w.out.seenHTML = true
+	case "head":
+		w.inHead = true
+		w.out.seenHead = true
+	case "/head":
+		w.inHead = false
+	case "script":
+		st := fgScriptTag{
+			inHead:        w.inHead,
+			afterHeadSlot: w.seenHeadSlot,
+			conds:         w.tagConds,
+		}
+		var hasSrc bool
+		for _, a := range w.tagAttrs {
+			switch a.name {
+			case "type":
+				if !a.conditional && !a.hasAction && strings.EqualFold(strings.TrimSpace(a.value), "application/json") {
+					st.isJSON = true
+				}
+			case "defer", "async":
+				st.isDeferOrAsync = true
+			case "src":
+				hasSrc = true
+				switch {
+				case a.conditional:
+					st.srcUnsupported = true
+				case !a.hasAction:
+					st.src = a.value
+				case a.assetPath != "":
+					st.src = a.assetPath
+				default:
+					st.srcUnsupported = true
+				}
+			}
+		}
+		if !st.isJSON && (w.tagHasBareAction || !hasSrc) {
+			st.srcUnsupported = true
+		}
+		w.out.scripts = append(w.out.scripts, st)
+		w.inScriptBody = true
+	case "form":
+		f := fgFormTag{
+			unsupportedAttrAction: w.tagHasBareAction,
+			conds:                 w.tagConds,
+		}
+		for _, a := range w.tagAttrs {
+			switch a.name {
+			case "id":
+				if a.conditional || a.hasAction {
+					f.idUnsupported = true
+				} else {
+					f.id = a.value
+				}
+			case "method":
+				if a.conditional || a.hasAction {
+					f.postUnsupported = true
+				} else if strings.EqualFold(strings.TrimSpace(a.value), "post") {
+					f.isPost = true
+				}
+			case "data-confirm-dialog":
+				f.hasConfirmDialog = true
+			case "data-script-submit":
+				f.hasScriptSubmit = true
+				if a.conditional {
+					f.scriptSubmitCond = true
+				}
+			}
+		}
+		w.out.forms = append(w.out.forms, f)
+	}
+}
+
+func parseTemplateTrees(filePath, src string) (map[string]*parse.Tree, error) {
+	tree := parse.New(filePath)
+	tree.Mode = parse.SkipFuncCheck
+	trees := map[string]*parse.Tree{}
+	if _, err := tree.Parse(src, "", "", trees); err != nil {
+		return nil, err
+	}
+	return trees, nil
+}
+
+func walkTemplateTree(tree *parse.Tree) fgParsedTree {
+	if tree == nil || tree.Root == nil {
+		return fgParsedTree{}
+	}
+	var w fgTemplateWalker
+	w.walkList(tree.Root, nil)
+	if w.inTag {
+		w.out.parseFault = append(w.out.parseFault, "unclosed HTML start tag in template")
+	}
+	return w.out
 }
 
 var (
-	fgHeadRe          = regexp.MustCompile(`(?is)<head\b[^>]*>(.*?)</head>`)
-	fgScriptOpenRe    = regexp.MustCompile(`(?is)<script\b[^>]*>`)
-	fgJSONScriptRe    = regexp.MustCompile(`(?i)\btype\s*=\s*"application/json"`)
-	fgDeferOrAsyncRe  = regexp.MustCompile(`(?i)\b(defer|async)\b`)
-	fgHeadBlockRe     = regexp.MustCompile(`\{\{-?\s*template\s+"head"`)
-	fgTemplateCallRe  = regexp.MustCompile(`\{\{-?\s*template\s+"([^"]+)"`)
-	fgDefineBlockRe   = regexp.MustCompile(`\{\{-?\s*define\s+"([^"]+)"`)
-	fgFormOpenRe      = regexp.MustCompile(`(?is)<form\b[^>]*>`)
-	fgFormIDRe        = regexp.MustCompile(`(?i)\bid\s*=\s*"([^"]+)"`)
-	fgPostMethodRe    = regexp.MustCompile(`(?i)\bmethod\s*=\s*"post"`)
-	fgConfirmDialogRe = regexp.MustCompile(`(?i)\bdata-confirm-dialog\b`)
-	fgScriptSubmitRe  = regexp.MustCompile(`(?i)\bdata-script-submit\b`)
-	fgPageScriptSrcRe = regexp.MustCompile(`/static/pages/[a-zA-Z0-9._-]+\.js`)
 	fgHeldSelectorRe  = regexp.MustCompile(`const\s+heldSelector\s*=\s*"([^"]+)"`)
 	fgCaptureSubmitRe = regexp.MustCompile(`(?s)document\.addEventListener\(\s*"submit"\s*,.*?,\s*true\s*\)`)
 )
@@ -78,78 +621,58 @@ type fgLayoutInfo struct {
 	loadsUtils, loadsShell bool
 }
 
-func analyzeFormGuardLayout(filePath, src string) fgLayoutInfo {
-	info := fgLayoutInfo{
-		path:       filePath,
-		loadsUtils: strings.Contains(src, "/static/utils.js"),
-		loadsShell: strings.Contains(src, "/static/shell.js"),
-	}
-	for _, m := range fgTemplateCallRe.FindAllStringSubmatch(src, -1) {
-		if m[1] == "page" || m[1] == "body" {
-			info.slot = m[1]
+func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
+	info := fgLayoutInfo{path: filePath}
+	for _, c := range parsed.calls {
+		if c.name == "page" || c.name == "body" {
+			info.slot = c.name
 			break
 		}
 	}
-	headMatch := fgHeadRe.FindStringSubmatchIndex(src)
-	if headMatch == nil {
+	for _, s := range parsed.scripts {
+		if s.isJSON || s.srcUnsupported {
+			continue
+		}
+		if len(s.conds) == 0 {
+			if s.src == "/static/utils.js" {
+				info.loadsUtils = true
+			}
+			if s.src == "/static/shell.js" {
+				info.loadsShell = true
+			}
+		}
+	}
+	if !parsed.seenHead {
 		info.guardFault = "has no <head> loading /static/form-guard.js"
 		return info
 	}
-	head := src[headMatch[2]:headMatch[3]]
-	headBlock := fgHeadBlockRe.FindStringIndex(head)
-	firstExec, guardIdx, guardTag := -1, -1, ""
-	for _, s := range fgScriptOpenRe.FindAllStringIndex(head, -1) {
-		tag := head[s[0]:s[1]]
-		if fgJSONScriptRe.MatchString(tag) {
+	firstExecIdx, guardIdx := -1, -1
+	var guardScript fgScriptTag
+	for i, s := range parsed.scripts {
+		if !s.inHead || s.isJSON {
 			continue
 		}
-		if firstExec < 0 {
-			firstExec = s[0]
+		if firstExecIdx < 0 {
+			firstExecIdx = i
 		}
-		if strings.Contains(tag, "/static/form-guard.js") {
-			guardIdx, guardTag = s[0], tag
+		if s.src == "/static/form-guard.js" {
+			guardIdx, guardScript = i, s
 			break
 		}
 	}
 	switch {
 	case guardIdx < 0:
 		info.guardFault = "does not load /static/form-guard.js in <head>"
-	case guardIdx != firstExec:
+	case len(guardScript.conds) > 0:
+		info.guardFault = "/static/form-guard.js must be loaded unconditionally in <head>"
+	case guardIdx != firstExecIdx:
 		info.guardFault = "/static/form-guard.js is not the first executable script in <head>"
-	case headBlock != nil && guardIdx > headBlock[0]:
+	case guardScript.afterHeadSlot:
 		info.guardFault = `/static/form-guard.js comes after {{ template "head" }}`
-	case fgDeferOrAsyncRe.MatchString(guardTag):
+	case guardScript.isDeferOrAsync:
 		info.guardFault = "/static/form-guard.js must carry neither defer nor async"
 	}
 	return info
-}
-
-func parseFormTags(src string) []fgFormTag {
-	var forms []fgFormTag
-	for _, tag := range fgFormOpenRe.FindAllString(src, -1) {
-		f := fgFormTag{
-			isAsking:       fgPostMethodRe.MatchString(tag) && fgConfirmDialogRe.MatchString(tag),
-			isScriptSubmit: fgScriptSubmitRe.MatchString(tag),
-		}
-		if m := fgFormIDRe.FindStringSubmatch(tag); m != nil {
-			f.id = m[1]
-		}
-		forms = append(forms, f)
-	}
-	return forms
-}
-
-func pageScriptsLoaded(src string) []string {
-	var scripts []string
-	for _, tag := range fgScriptOpenRe.FindAllString(src, -1) {
-		if fgJSONScriptRe.MatchString(tag) {
-			continue
-		}
-		if m := fgPageScriptSrcRe.FindString(tag); m != "" && !slices.Contains(scripts, m) {
-			scripts = append(scripts, m)
-		}
-	}
-	return scripts
 }
 
 func fgMatchingBracket(toks []guard.ScriptToken, open int) int {
@@ -252,11 +775,14 @@ type fgScriptTakeover struct {
 
 // analyzePageScript scans a static/pages/*.js file for forms whose submit event it takes over
 // unconditionally (event.preventDefault() at the listener's top level), matching each variable to
-// its document.getElementById("...") id and whether markFormReady(<var>) is called.
-func analyzePageScript(src string) []fgScriptTakeover {
+// its document.getElementById("...") id and whether markFormReady(<var>) is called. Any submit
+// listener whose target or callback shape cannot be read (such as a named function reference or
+// an onsubmit handler) is reported with the supported spelling.
+func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 	toks := guard.TokenizeScript(src)
 	idByVar := map[string]string{}
 	readyVars := map[string]bool{}
+	var faults []string
 
 	for i := 0; i < len(toks); i++ {
 		// const|let|var <name> = document.getElementById("<id>")
@@ -280,48 +806,67 @@ func analyzePageScript(src string) []fgScriptTakeover {
 			toks[i+3].Is(guard.ScriptPunct, ")") {
 			readyVars[toks[i+2].Text] = true
 		}
+		if toks[i].Is(guard.ScriptPunct, ".") && i+1 < len(toks) && toks[i+1].Is(guard.ScriptIdent, "onsubmit") {
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported onsubmit handler; use <form>.addEventListener("submit", function (event) { ... })`, toks[i+1].Line))
+		}
 	}
 
 	var takeovers []fgScriptTakeover
-	for i := 0; i+6 < len(toks); i++ {
-		// <target>.addEventListener("submit", function (<ev>) { ... })
-		// or <target>.addEventListener("submit", (<ev>) => { ... })
-		if toks[i].Kind != guard.ScriptIdent ||
-			!toks[i+1].Is(guard.ScriptPunct, ".") ||
-			!toks[i+2].Is(guard.ScriptIdent, "addEventListener") ||
-			!toks[i+3].Is(guard.ScriptPunct, "(") ||
-			!toks[i+4].Is(guard.ScriptString, "submit") ||
-			!toks[i+5].Is(guard.ScriptPunct, ",") {
+	for i := 0; i+2 < len(toks); i++ {
+		if !toks[i].Is(guard.ScriptIdent, "addEventListener") ||
+			!toks[i+1].Is(guard.ScriptPunct, "(") ||
+			(!toks[i+2].Is(guard.ScriptString, "submit") && !toks[i+2].Is(guard.ScriptTemplate, "submit")) {
 			continue
 		}
-		target := toks[i].Text
-		j := i + 6
+		if i < 2 || !toks[i-1].Is(guard.ScriptPunct, ".") || toks[i-2].Kind != guard.ScriptIdent ||
+			(i >= 3 && toks[i-3].Is(guard.ScriptPunct, ".")) {
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener target; bind the form with const <var> = document.getElementById("<id>") and call <var>.addEventListener("submit", function (event) { ... })`, toks[i].Line))
+			continue
+		}
+		target := toks[i-2].Text
+		if i+4 >= len(toks) || !toks[i+3].Is(guard.ScriptPunct, ",") {
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, toks[i].Line, target))
+			continue
+		}
+		j := i + 4
 		var evParam string
 		bodyOpen := -1
-		if j < len(toks) && toks[j].Is(guard.ScriptIdent, "function") && j+1 < len(toks) && toks[j+1].Is(guard.ScriptPunct, "(") {
+		if toks[j].Is(guard.ScriptIdent, "function") && j+1 < len(toks) && toks[j+1].Is(guard.ScriptPunct, "(") {
 			paramClose := fgMatchingBracket(toks, j+1)
 			if paramClose >= 0 && paramClose+1 < len(toks) && toks[paramClose+1].Is(guard.ScriptPunct, "{") {
-				if j+2 < paramClose && toks[j+2].Kind == guard.ScriptIdent {
-					evParam = toks[j+2].Text
+				switch paramClose - (j + 2) {
+				case 0:
+					bodyOpen = paramClose + 1
+				case 1:
+					if toks[j+2].Kind == guard.ScriptIdent {
+						evParam = toks[j+2].Text
+						bodyOpen = paramClose + 1
+					}
 				}
-				bodyOpen = paramClose + 1
 			}
-		} else if j < len(toks) && toks[j].Is(guard.ScriptPunct, "(") {
+		} else if toks[j].Is(guard.ScriptPunct, "(") {
 			paramClose := fgMatchingBracket(toks, j)
 			if paramClose >= 0 && paramClose+2 < len(toks) &&
 				toks[paramClose+1].Is(guard.ScriptPunct, "=>") &&
 				toks[paramClose+2].Is(guard.ScriptPunct, "{") {
-				if j+1 < paramClose && toks[j+1].Kind == guard.ScriptIdent {
-					evParam = toks[j+1].Text
+				switch paramClose - (j + 1) {
+				case 0:
+					bodyOpen = paramClose + 2
+				case 1:
+					if toks[j+1].Kind == guard.ScriptIdent {
+						evParam = toks[j+1].Text
+						bodyOpen = paramClose + 2
+					}
 				}
-				bodyOpen = paramClose + 2
 			}
 		}
 		if bodyOpen < 0 {
+			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener callback on %s; pass an inline function (event) { ... } or (event) => { ... } callback`, toks[i].Line, target))
 			continue
 		}
 		bodyClose := fgMatchingBracket(toks, bodyOpen)
 		if bodyClose < 0 {
+			faults = append(faults, fmt.Sprintf(`line %d: unclosed submit listener callback on %s`, toks[i].Line, target))
 			continue
 		}
 		if fgCallsUnconditionalPreventDefault(toks, bodyOpen, bodyClose, evParam) {
@@ -332,7 +877,7 @@ func analyzePageScript(src string) []fgScriptTakeover {
 			})
 		}
 	}
-	return takeovers
+	return takeovers, faults
 }
 
 func checkFormGuardScripts(static fs.FS, counts *formGuardCounts, add func(string, string)) map[string][]string {
@@ -396,14 +941,26 @@ func checkFormGuardScripts(static fs.FS, counts *formGuardCounts, add func(strin
 
 	takeoversByScript := map[string][]string{}
 	_ = fs.WalkDir(static, ".", func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() || !strings.HasPrefix(p, "static/pages/") || !strings.HasSuffix(p, ".js") {
+		if walkErr != nil || d.IsDir() || !strings.HasSuffix(p, ".js") || strings.HasPrefix(p, "static/vendor/") {
 			return walkErr
+		}
+		if p == "static/form-guard.js" || p == "static/utils.js" {
+			return nil
 		}
 		b, readErr := fs.ReadFile(static, p)
 		if readErr != nil {
 			return readErr
 		}
-		takeovers := analyzePageScript(string(b))
+		takeovers, scriptFaults := analyzePageScript(string(b))
+		if !strings.HasPrefix(p, "static/pages/") {
+			if len(takeovers) > 0 || len(scriptFaults) > 0 {
+				add(p, `registers a submit listener outside static/pages/; place page submit handlers under static/pages/*.js`)
+			}
+			return nil
+		}
+		for _, sf := range scriptFaults {
+			add(p, sf)
+		}
 		if len(takeovers) == 0 {
 			return nil
 		}
@@ -426,6 +983,47 @@ func checkFormGuardScripts(static fs.FS, counts *formGuardCounts, add func(strin
 	return takeoversByScript
 }
 
+func fgFormLabel(f fgFormTag) string {
+	if f.id != "" {
+		return "form #" + f.id
+	}
+	return "form"
+}
+
+func fgCheckFormMarkup(filePath string, forms []fgFormTag, counts *formGuardCounts, add func(string, string)) {
+	for _, f := range forms {
+		if f.isAsking() {
+			counts.asking++
+		}
+		if f.hasScriptSubmit {
+			counts.scriptSubmit++
+		}
+		if f.isAsking() && f.hasScriptSubmit {
+			add(filePath, fmt.Sprintf("%s carries both %s and %s; setUpSaveConfirmations would release it before its page script runs", fgFormLabel(f), fgAskingSelector, fgScriptSubmitSelector))
+		}
+		if f.scriptSubmitCond {
+			add(filePath, fmt.Sprintf("%s places data-script-submit inside a template branch; write data-script-submit unconditionally on the <form> start tag", fgFormLabel(f)))
+		}
+		if f.unsupportedAttrAction {
+			add(filePath, fmt.Sprintf("%s uses a template action in attribute position; write form attributes literally on the <form> start tag", fgFormLabel(f)))
+		}
+		if f.idUnsupported {
+			add(filePath, `form places id inside a template branch or dynamic action; write id="<id>" literally on the <form> start tag`)
+		}
+		if f.postUnsupported {
+			add(filePath, `form places method inside a template branch or dynamic action; write method="post" literally on the <form> start tag`)
+		}
+	}
+}
+
+func fgCheckScriptMarkup(filePath string, scripts []fgScriptTag, add func(string, string)) {
+	for _, s := range scripts {
+		if s.srcUnsupported {
+			add(filePath, `script tag uses an unsupported src expression; write <script src="{{ asset "/static/..." }}" defer></script>`)
+		}
+	}
+}
+
 func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formGuardCounts, error) {
 	var faults []formGuardFault
 	var counts formGuardCounts
@@ -433,12 +1031,11 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 	takeoversByScript := checkFormGuardScripts(static, &counts, add)
 
 	layoutsBySlot := map[string]fgLayoutInfo{}
-	partialForms := map[string][]fgFormTag{}
-	partialScripts := map[string][]string{}
+	partials := map[string]fgParsedTree{}
 	type pageDoc struct {
-		path, src string
-		forms     []fgFormTag
-		scripts   []string
+		path    string
+		defines []string
+		parsed  fgParsedTree
 	}
 	var pages []pageDoc
 	err := fs.WalkDir(templates, ".", func(p string, d fs.DirEntry, walkErr error) error {
@@ -449,47 +1046,67 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		if readErr != nil {
 			return readErr
 		}
-		src, dir := string(b), path.Dir(p)
+		trees, parseErr := parseTemplateTrees(p, string(b))
+		if parseErr != nil {
+			add(p, "does not parse as a Go template: "+parseErr.Error())
+			return nil
+		}
+		names := make([]string, 0, len(trees))
+		for name := range trees {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+
+		dir := path.Dir(p)
 		switch {
 		case strings.HasSuffix(dir, "/layouts") || dir == "layouts":
 			counts.layouts++
-			if info := analyzeFormGuardLayout(p, src); info.slot != "" {
+			parsed := walkTemplateTree(trees[p])
+			for _, pf := range parsed.parseFault {
+				add(p, pf)
+			}
+			fgCheckScriptMarkup(p, parsed.scripts, add)
+			if info := analyzeFormGuardLayout(p, parsed); info.slot != "" {
 				layoutsBySlot[info.slot] = info
 			}
 		case strings.HasSuffix(dir, "/partials") || dir == "partials":
-			forms := parseFormTags(src)
-			scripts := pageScriptsLoaded(src)
-			for _, f := range forms {
-				if f.isAsking {
-					counts.asking++
+			for _, name := range names {
+				if name == p && parse.IsEmptyTree(trees[name].Root) {
+					continue
 				}
-				if f.isScriptSubmit {
-					counts.scriptSubmit++
+				parsed := walkTemplateTree(trees[name])
+				for _, pf := range parsed.parseFault {
+					add(p, pf)
 				}
-				if f.isAsking && f.isScriptSubmit {
-					add(p, fmt.Sprintf("form #%s carries both %s and %s; setUpSaveConfirmations would release it before its page script runs", f.id, fgAskingSelector, fgScriptSubmitSelector))
+				fgCheckFormMarkup(p, parsed.forms, &counts, add)
+				fgCheckScriptMarkup(p, parsed.scripts, add)
+				if name != p {
+					partials[name] = parsed
 				}
-			}
-			for _, m := range fgDefineBlockRe.FindAllStringSubmatch(src, -1) {
-				partialForms[m[1]] = append(partialForms[m[1]], forms...)
-				partialScripts[m[1]] = append(partialScripts[m[1]], scripts...)
 			}
 		default:
 			counts.pages++
-			forms := parseFormTags(src)
-			scripts := pageScriptsLoaded(src)
-			for _, f := range forms {
-				if f.isAsking {
-					counts.asking++
+			var merged fgParsedTree
+			var defines []string
+			for _, name := range names {
+				if name != p {
+					defines = append(defines, name)
+				} else if parse.IsEmptyTree(trees[name].Root) {
+					continue
 				}
-				if f.isScriptSubmit {
-					counts.scriptSubmit++
+				parsed := walkTemplateTree(trees[name])
+				for _, pf := range parsed.parseFault {
+					add(p, pf)
 				}
-				if f.isAsking && f.isScriptSubmit {
-					add(p, fmt.Sprintf("form #%s carries both %s and %s; setUpSaveConfirmations would release it before its page script runs", f.id, fgAskingSelector, fgScriptSubmitSelector))
-				}
+				merged.forms = append(merged.forms, parsed.forms...)
+				merged.scripts = append(merged.scripts, parsed.scripts...)
+				merged.calls = append(merged.calls, parsed.calls...)
+				merged.seenHead = merged.seenHead || parsed.seenHead
+				merged.seenHTML = merged.seenHTML || parsed.seenHTML
 			}
-			pages = append(pages, pageDoc{p, src, forms, scripts})
+			fgCheckFormMarkup(p, merged.forms, &counts, add)
+			fgCheckScriptMarkup(p, merged.scripts, add)
+			pages = append(pages, pageDoc{path: p, defines: defines, parsed: merged})
 		}
 		return nil
 	})
@@ -500,49 +1117,92 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 	checkedGuard := map[string]bool{}
 	checkedShell := map[string]bool{}
 	for _, pg := range pages {
-		allForms := append([]fgFormTag{}, pg.forms...)
-		allScripts := append([]string{}, pg.scripts...)
-		for _, m := range fgTemplateCallRe.FindAllStringSubmatch(pg.src, -1) {
-			allForms = append(allForms, partialForms[m[1]]...)
-			for _, s := range partialScripts[m[1]] {
-				if !slices.Contains(allScripts, s) {
+		allForms := slices.Clone(pg.parsed.forms)
+		allScripts := slices.Clone(pg.parsed.scripts)
+		visited := map[string]bool{}
+		var expandCalls func(calls []fgTemplateCall, outer []fgCond)
+		expandCalls = func(calls []fgTemplateCall, outer []fgCond) {
+			for _, call := range calls {
+				part, ok := partials[call.name]
+				if !ok || visited[call.name] {
+					continue
+				}
+				visited[call.name] = true
+				prefix := append(slices.Clone(outer), call.conds...)
+				for _, f := range part.forms {
+					f.conds = append(slices.Clone(prefix), f.conds...)
+					allForms = append(allForms, f)
+				}
+				for _, s := range part.scripts {
+					s.conds = append(slices.Clone(prefix), s.conds...)
 					allScripts = append(allScripts, s)
 				}
+				expandCalls(part.calls, prefix)
+				delete(visited, call.name)
+			}
+		}
+		expandCalls(pg.parsed.calls, nil)
+
+		var pageScripts []fgScriptTag
+		for _, s := range allScripts {
+			if !s.isJSON && !s.srcUnsupported && strings.HasPrefix(s.src, "/static/pages/") && strings.HasSuffix(s.src, ".js") {
+				pageScripts = append(pageScripts, s)
 			}
 		}
 
-		// Direction 1 (scripts -> templates): every form a loaded page script takes over must carry data-script-submit.
-		takenOverIDs := map[string]string{}
-		for _, s := range allScripts {
-			for _, formID := range takeoversByScript[s] {
-				takenOverIDs[formID] = s
+		// Direction 1 (scripts -> templates): every form a loaded page script takes over must carry
+		// data-script-submit on every branch where the script applies.
+		for _, s := range pageScripts {
+			for _, formID := range takeoversByScript[s.src] {
 				matched := false
 				for _, f := range allForms {
-					if f.id != formID {
+					if f.id != formID || !fgCondsCompatible(f.conds, s.conds) {
 						continue
 					}
 					matched = true
-					if !f.isScriptSubmit {
-						add(pg.path, fmt.Sprintf("form #%s is taken over by %s but lacks data-script-submit", formID, s))
+					if !f.hasScriptSubmit {
+						add(pg.path, fmt.Sprintf("form #%s is taken over by %s but lacks data-script-submit", formID, s.src))
 					}
 				}
 				if !matched {
-					add(pg.path, fmt.Sprintf("loads %s which takes over #%s, but draws no form with that id", s, formID))
+					add(pg.path, fmt.Sprintf("loads %s which takes over #%s, but draws no form with that id", s.src, formID))
 				}
 			}
 		}
 
-		// Direction 2 (templates -> scripts): every data-script-submit form must be taken over by a script this page loads.
+		// Direction 2 (templates -> scripts): every data-script-submit form must be taken over by a
+		// page script loaded on every branch where the form renders.
 		hasAsking, hasScriptSubmit := false, false
 		for _, f := range allForms {
-			if f.isAsking {
+			if f.isAsking() {
 				hasAsking = true
 			}
-			if f.isScriptSubmit {
-				hasScriptSubmit = true
-				if f.id == "" {
+			if !f.hasScriptSubmit {
+				continue
+			}
+			hasScriptSubmit = true
+			if f.id == "" {
+				if !f.idUnsupported {
 					add(pg.path, "carries data-script-submit on a form with no id, so no page script can take it over")
-				} else if takenOverIDs[f.id] == "" {
+				}
+				continue
+			}
+			covered := false
+			narrowScript := ""
+			for _, s := range pageScripts {
+				if !slices.Contains(takeoversByScript[s.src], f.id) {
+					continue
+				}
+				if fgCondsImply(f.conds, s.conds) {
+					covered = true
+					break
+				}
+				narrowScript = s.src
+			}
+			if !covered {
+				if narrowScript != "" {
+					add(pg.path, fmt.Sprintf("form #%s carries data-script-submit, but %s is not loaded on every branch where the form renders; load the script unconditionally or under the same condition as the form", f.id, narrowScript))
+				} else {
 					add(pg.path, fmt.Sprintf("form #%s carries data-script-submit, but no script loaded by this page takes it over", f.id))
 				}
 			}
@@ -552,18 +1212,18 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 			continue
 		}
 		layout, hasLayout := fgLayoutInfo{}, false
-		for _, m := range fgDefineBlockRe.FindAllStringSubmatch(pg.src, -1) {
-			if l, ok := layoutsBySlot[m[1]]; ok {
+		for _, def := range pg.defines {
+			if l, ok := layoutsBySlot[def]; ok {
 				layout, hasLayout = l, true
 				break
 			}
 		}
 		if !hasLayout {
-			if !strings.Contains(strings.ToLower(pg.src), "<html") {
+			if !pg.parsed.seenHTML {
 				add(pg.path, "draws a held form without a layout that loads form-guard.js")
 				continue
 			}
-			layout = analyzeFormGuardLayout(pg.path, pg.src)
+			layout = analyzeFormGuardLayout(pg.path, pg.parsed)
 		}
 		if !checkedGuard[layout.path] {
 			checkedGuard[layout.path] = true
@@ -639,12 +1299,23 @@ func formGuardFixture(overrides map[string]string) (fstest.MapFS, fstest.MapFS) 
 {{ template "header_actions" . }}
 <form method="post" data-confirm-dialog="confirmSave"></form>
 {{end}}`)},
-		// A page whose form's submission a page script takes over.
+		// A page whose form's submission a page script takes over, including a conditional form+script pair.
 		"template/admin_list.html": &fstest.MapFile{Data: []byte(`{{define "head"}}
 <script src="{{ asset "/static/pages/list.js" }}" defer></script>
 {{end}}
 {{define "page"}}
+<form id="listForm" novalidate data-script-submit{{ if .isSystem }} data-confirm-always="warn"{{ end }}></form>
+{{end}}`)},
+		// A page where both the takeover script and its form are gated by the same condition (e.g. introspection/redirect URIs).
+		"template/admin_conditional_list.html": &fstest.MapFile{Data: []byte(`{{define "head"}}
+{{ if not .isPublic }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ if .isPublic }}
+<p>Unavailable</p>
+{{ else }}
 <form id="listForm" novalidate data-script-submit></form>
+{{ end }}
 {{end}}`)},
 		// A page in no_menu_layout with a form a script only sends by calling submit() (sign-out):
 		// must stay unheld and must not demand form-guard.js on no_menu_layout.
@@ -758,7 +1429,7 @@ form.addEventListener("submit", function (event) {
 func TestFormGuard_PassesOnACleanTree(t *testing.T) {
 	templates, static := formGuardFixture(nil)
 	report := guard.Run(func(r guard.Reporter) {
-		assertFormGuard(r, 2, 2, 2, templates, static)
+		assertFormGuard(r, 2, 3, 2, templates, static)
 	})
 	assert.False(t, report.Failed(), report.Text())
 }
@@ -1014,6 +1685,171 @@ listForm.addEventListener("submit", function (event) {
 {{end}}`,
 			},
 			want: "does not load /static/form-guard.js in <head>",
+		},
+		{
+			name: "data-script-submit placed inside a template branch on the form tag",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate{{ if .isSystem }} data-script-submit data-confirm-always="warn"{{ end }}></form>
+{{end}}`,
+			},
+			want: "places data-script-submit inside a template branch",
+		},
+		{
+			name: "takeover script tag inside a Go template comment",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+{{/* <script src="{{ asset "/static/pages/list.js" }}" defer></script> */}}
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "takeover script tag inside an HTML comment",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<!-- <script src="{{ asset "/static/pages/list.js" }}" defer></script> -->
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "takeover script loaded only under a narrower condition than its form",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+{{ if .isSystem }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "is not loaded on every branch where the form renders",
+		},
+		{
+			name: "form-guard.js inside a Go template comment in layout",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  {{/* <script src="{{ asset "/static/form-guard.js" }}"></script> */}}
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want: "does not load /static/form-guard.js in <head>",
+		},
+		{
+			name: "form-guard.js placed in body instead of head",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+</head><body><script src="{{ asset "/static/form-guard.js" }}"></script>{{ template "page" . }}</body></html>`,
+			},
+			want: "does not load /static/form-guard.js in <head>",
+		},
+		{
+			name: "form-guard.js loaded conditionally in layout",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  {{ if .flag }}<script src="{{ asset "/static/form-guard.js" }}"></script>{{ end }}
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want: "must be loaded unconditionally in <head>",
+		},
+		{
+			name: "named submit listener callback on an unmarked form",
+			overrides: map[string]string{
+				"template/admin_named.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/named.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="namedForm" novalidate></form>
+{{end}}`,
+				"static/pages/named.js": `
+const namedForm = document.getElementById("namedForm");
+function handleSubmit(event) {
+  event.preventDefault();
+  save();
+}
+namedForm.addEventListener("submit", handleSubmit);`,
+			},
+			want: "unsupported submit listener callback on namedForm",
+		},
+		{
+			name: "unsupported submit listener target expression",
+			overrides: map[string]string{
+				"static/pages/named.js": `
+document.getElementById("namedForm").addEventListener("submit", function (event) {
+  event.preventDefault();
+});`,
+			},
+			want: "unsupported submit listener target",
+		},
+		{
+			name: "unsupported onsubmit handler in page script",
+			overrides: map[string]string{
+				"static/pages/named.js": `
+const namedForm = document.getElementById("namedForm");
+namedForm.onsubmit = function (event) { event.preventDefault(); };`,
+			},
+			want: "unsupported onsubmit handler",
+		},
+		{
+			name: "unsupported dynamic script src expression",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ .scriptURL }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="listForm" novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: "unsupported src expression",
+		},
+		{
+			name: "submit takeover outside static/pages/",
+			overrides: map[string]string{
+				"static/extra.js": `
+const extraForm = document.getElementById("extraForm");
+extraForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+});`,
+			},
+			want: "registers a submit listener outside static/pages/",
+		},
+		{
+			name: "conditional id attribute on a form",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form {{ if .flag }}id="listForm"{{ end }} novalidate data-script-submit></form>
+{{end}}`,
+			},
+			want: `form places id inside a template branch or dynamic action`,
+		},
+		{
+			name: "template action in attribute position on a form",
+			overrides: map[string]string{
+				"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="listForm" {{ .extraAttrs }} data-script-submit></form>
+{{end}}`,
+			},
+			want: "uses a template action in attribute position",
 		},
 	}
 
