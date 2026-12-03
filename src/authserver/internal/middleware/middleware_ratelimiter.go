@@ -1325,17 +1325,18 @@ func typedAddressDigest(normalized string) string {
 // feeds the audit sinks and the recorded addresses, which need the address an administrator
 // can act on rather than the block it sits in.
 //
-// httpmw.RealIP guarantees the input is a real IP: it drops X-Forwarded-For entries
-// and an X-Real-IP that net.ParseIP rejects, and net/http guarantees RemoteAddr is
-// host:port. That matters because CanonicalizeIP returns anything that is not an IP
-// unchanged, "" included, which would put every such request in one global bucket.
+// httpmw.RealIP guarantees the input is a real IP: it stops the X-Forwarded-For walk
+// at any entry net.ParseIP rejects, ignores an X-Real-IP that net.ParseIP rejects, and
+// net/http guarantees RemoteAddr is host:port. That matters because CanonicalizeIP
+// returns anything that is not an IP unchanged, "" included, which would put every such
+// request in one global bucket.
 //
 // Two keys differ from what the retired library produced (#276). An IPv4-mapped address is
 // unmapped first, so a dual-stack proxy reporting ::ffff:203.0.113.7 spends the same bucket
 // as one reporting 203.0.113.7, where before every such client shared one bucket with
 // loopback and with each other. And a zone is dropped, so fe80::1%eth0 keys as its /64
 // rather than getting a bucket of its own; that is reachable only for a direct link-local
-// peer, since httpmw.RealIP drops a zoned entry in a forwarded header.
+// peer, since httpmw.RealIP stops the walk at a zoned entry in a forwarded header.
 func clientIPRateLimitKey(r *http.Request) string {
 	return ratelimit.CanonicalizeIP(ClientIP(r))
 }

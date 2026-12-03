@@ -141,7 +141,9 @@ With `TRUST_PROXY_HEADERS` off, the default, the client is the address that conn
 
 ### One hop
 
-With `TRUST_PROXY_HEADERS` on and `TRUSTED_PROXIES` empty, the client is the rightmost `X-Forwarded-For` entry, or `X-Real-IP` when there's no `X-Forwarded-For`. An entry that isn't an IP address is skipped.
+With `TRUST_PROXY_HEADERS` on and `TRUSTED_PROXIES` empty, the client is the rightmost non-empty `X-Forwarded-For` entry, or `X-Real-IP` when `X-Forwarded-For` has no non-empty entry. Empty entries are ignored.
+
+If that rightmost entry isn't an IP address (with or without a port) — such as `unknown`, an obfuscated identifier, or an IPv6 address with a zone — Goiabada stops there and uses the address that connected. Nothing to the left of it is read, and `X-Real-IP` doesn't overrule it.
 
 That's sound behind one proxy that sets or appends `X-Forwarded-For`, as Nginx, Envoy, Cloudflare and HAProxy (`option forwardfor`) do: the rightmost entry is the address that proxy received the connection from, and anything the client sent sits to its left.
 
@@ -149,9 +151,20 @@ What one hop doesn't survive is a caller that reaches Goiabada **without passing
 
 ### A list of trusted proxies
 
-With `TRUSTED_PROXIES` set, Goiabada reads the forwarded headers only from a connection whose address is in the list, and ignores them from anywhere else. It then walks `X-Forwarded-For` from the right, past each listed address, to the first one that isn't listed: the client. A forged entry to the left of that one is never reached.
+With `TRUSTED_PROXIES` set and `TRUST_PROXY_HEADERS` on, Goiabada reads the forwarded headers only from a connection whose address is in the list, and ignores them from anywhere else. It then walks `X-Forwarded-For` from the right, ignoring empty entries and passing each listed address, to the first one that isn't listed: the client. A forged entry to the left of that one is never reached.
 
-Each entry is an IP address or a CIDR range, separated by commas. An entry that's neither stops the server at start, even with `TRUST_PROXY_HEADERS` off.
+If the walk reaches an entry that isn't an IP address (with or without a port), it stops there and uses the last listed proxy it passed, or the address that connected if it passed none. Nothing to the left of that entry is read, and `X-Real-IP` is read only when `X-Forwarded-For` has no non-empty entry.
+
+Each entry in `TRUSTED_PROXIES` is an IP address or a CIDR range, separated by commas. An entry that's neither stops the server at start, even with `TRUST_PROXY_HEADERS` off.
+
+### When every client resolves to the proxy
+
+If the request log shows your proxy's address as `ip` for every request, check these four things:
+
+- **`TRUST_PROXY_HEADERS` is on** for the server you're checking.
+- **`TRUSTED_PROXIES` includes the address the proxy connects from** whenever the list isn't empty — under Docker Compose that's the Compose network's gateway, not `127.0.0.1`.
+- **Every proxy hop in front is listed** in `TRUSTED_PROXIES` when more than one proxy appends to `X-Forwarded-For`.
+- **Your proxy appends an IP address to `X-Forwarded-For`.** If a proxy writes a value such as `unknown`, an obfuscated identifier, or an IPv6 address with a zone as its own entry, the walk stops there and every client resolves to that proxy (or to the connecting proxy), so with the rate limiter on everyone shares one per-IP budget. Configure the proxy to append the IP address it received the connection from.
 
 ### The startup warnings
 

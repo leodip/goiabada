@@ -212,7 +212,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	fs.IntVar(&c.AdminConsole.ListenPortHTTPS, "adminconsole-listen-port-https", c.AdminConsole.ListenPortHTTPS, "Admin console https port")
 	fs.StringVar(&c.AdminConsole.ListenHostHTTP, "adminconsole-listen-host-http", c.AdminConsole.ListenHostHTTP, "Admin console http host")
 	fs.IntVar(&c.AdminConsole.ListenPortHTTP, "adminconsole-listen-port-http", c.AdminConsole.ListenPortHTTP, "Admin console http port")
-	fs.BoolVar(&c.AdminConsole.TrustProxyHeaders, "adminconsole-trust-proxy-headers", c.AdminConsole.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Admin console? (X-Forwarded-For, or X-Real-IP when it has no address)")
+	fs.BoolVar(&c.AdminConsole.TrustProxyHeaders, "adminconsole-trust-proxy-headers", c.AdminConsole.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Admin console? (X-Forwarded-For, or X-Real-IP when it has no entry)")
 	*trustedProxies = strings.Join(c.AdminConsole.TrustedProxies, ",")
 	fs.StringVar(trustedProxies, "adminconsole-trusted-proxies", *trustedProxies, "Comma-separated list of trusted reverse-proxy IPs/CIDRs used to resolve the real client IP from X-Forwarded-For (admin console)")
 	fs.BoolVar(&c.AdminConsole.LogHTTPRequests, "adminconsole-log-http-requests", c.AdminConsole.LogHTTPRequests, "Log HTTP requests for admin console")

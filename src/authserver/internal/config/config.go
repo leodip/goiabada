@@ -382,7 +382,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	fs.IntVar(&c.AuthServer.ListenPortHTTPS, "authserver-listen-port-https", c.AuthServer.ListenPortHTTPS, "Auth server https port")
 	fs.StringVar(&c.AuthServer.ListenHostHTTP, "authserver-listen-host-http", c.AuthServer.ListenHostHTTP, "Auth server http host")
 	fs.IntVar(&c.AuthServer.ListenPortHTTP, "authserver-listen-port-http", c.AuthServer.ListenPortHTTP, "Auth server http port")
-	fs.BoolVar(&c.AuthServer.TrustProxyHeaders, "authserver-trust-proxy-headers", c.AuthServer.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Auth server? (X-Forwarded-For, or X-Real-IP when it has no address)")
+	fs.BoolVar(&c.AuthServer.TrustProxyHeaders, "authserver-trust-proxy-headers", c.AuthServer.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Auth server? (X-Forwarded-For, or X-Real-IP when it has no entry)")
 	*trustedProxies = strings.Join(c.AuthServer.TrustedProxies, ",")
 	fs.StringVar(trustedProxies, "authserver-trusted-proxies", *trustedProxies, "Comma-separated list of trusted reverse-proxy IPs/CIDRs used to resolve the real client IP from X-Forwarded-For (auth server)")
 	fs.BoolVar(&c.AuthServer.LogHTTPRequests, "authserver-log-http-requests", c.AuthServer.LogHTTPRequests, "Log HTTP requests for auth server")
