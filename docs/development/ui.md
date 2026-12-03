@@ -421,7 +421,15 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `data-confirm-dialog` asks before a save whose consequences need saying, every one in one
   `modal_dialog` of type `confirm_change`, each from a control marked `data-confirm` against the
   value stored when the page was drawn (`data-stored-value`, `data-stored-checked`), as `shell.js`
-  wires them; a form a script saves calls `confirmChanges`. A script that shows something following
+  wires them; a form a script saves calls `confirmChanges`. To keep a browser-posted asking form
+  (`form[method=post][data-confirm-dialog]`) from being sent unasked before those deferred scripts
+  run, `static/form-guard.js` is loaded first in `menu_layout.html`'s `<head>`, without `defer` or
+  `async`, and stops its submission in capture until `setUpSaveConfirmations` has wired it and
+  called `markFormReady(form)` (#995). Once the guard has run, an early click or Enter does nothing
+  and a form whose deferred script never arrives is never sent; the guard decides from the form's
+  own markup, never from a list of pages or ids, and
+  `TestFormGuard_EveryAskingFormIsHeldAndTakenOver` holds the layouts, templates, guard and
+  confirmation wiring to the rule in both directions. A script that shows something following
   a control's value shows it again on `pageshow`, since a browser restoring the form, as on Back,
   fires no change, and a script asking the server about a choice drops an answer to any request but
   its latest, a failure included, through `sendAjaxRequest`'s `current`; one asking the server to

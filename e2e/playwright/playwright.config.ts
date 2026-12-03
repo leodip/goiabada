@@ -16,6 +16,7 @@ const inEveryEngine = [
   /admin-console\/branding\/preview\.spec\.ts$/,
   /admin-console\/branding\/font-and-logo\.spec\.ts$/,
   /admin-console\/branding\/footer-languages\.spec\.ts$/,
+  /admin-console\/early-submit\.spec\.ts$/,
 ];
 
 export default defineConfig({
@@ -38,14 +39,15 @@ export default defineConfig({
     // Each worker signs the administrator in for itself (lib/fixtures.ts).
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"] },
     // How a browser scrolls a focused field into view, where focus lands after showing or hiding a
-    // control, how it restores a form after Back, how it reads a font and picks a picture's source,
-    // and how it lays a page out right to left, is its engine's own code, so the spec that keeps
-    // the focus clear of the console's header (#722 decision 12), the brand editor's preview (#811
-    // decision 5), the brand's uploaded font and logos (#813), the footer links' on-demand language
-    // labels (#956) and the console's components drawn right to left (#936 decision 10) run in
-    // Firefox and WebKit too. Every other spec runs in Chromium alone. The Firefox and the WebKit
-    // project each run on one worker, since every worker signs the administrator in, under the
-    // seeded cap of sessions per user (e2e/README.md).
+    // control, how it restores a form after Back, how it parses scripts and fires submit events
+    // before deferred scripts run, how it reads a font and picks a picture's source, and how it
+    // lays a page out right to left, is its engine's own code, so the spec that keeps the focus
+    // clear of the console's header (#722 decision 12), the brand editor's preview (#811 decision
+    // 5), the brand's uploaded font and logos (#813), the footer links' on-demand language labels
+    // (#956), the console's components drawn right to left (#936 decision 10), and the early form
+    // submission guard (#995) run in Firefox and WebKit too. Every other spec runs in Chromium
+    // alone. The Firefox and the WebKit project each run on one worker, since every worker signs
+    // the administrator in, under the seeded cap of sessions per user (e2e/README.md).
     { name: "firefox", testMatch: inEveryEngine, use: { ...devices["Desktop Firefox"] }, workers: 1, dependencies: ["setup"] },
     { name: "webkit", testMatch: inEveryEngine, use: { ...devices["Desktop Safari"] }, workers: 1, dependencies: ["setup"] },
     // Changes to what the whole instance shares: the settings, the signing keys, and the guards around
