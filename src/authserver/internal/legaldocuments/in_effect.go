@@ -145,7 +145,7 @@ func (r *Reader) inEffect(ctx context.Context, listed map[int64]bool) ([]InEffec
 	inEffect := []InEffect{}
 	for _, doc := range candidates {
 		current, ok := currentByDocument[doc.ID]
-		// A document never published is shown nowhere (decision 1).
+		// A document with no published version is not in effect (decision 1).
 		if !ok {
 			continue
 		}

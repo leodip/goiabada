@@ -31,7 +31,7 @@ import (
 // never changes (decision 2). Its short name, its public address, is unique and fixed at the first
 // publish (decision 5). A retired document is read only until it is restored.
 
-// legalDocumentsDatabase is what the legal document endpoints need: the documents, their versions,
+// legalDocumentsDatabase is what the single-document endpoints need: the document, its versions,
 // the document's row its lifecycle writes take, and the transaction they run in.
 type legalDocumentsDatabase interface {
 	CreateLegalDocument(ctx context.Context, tx *sql.Tx, legalDocument *record.LegalDocument) error
@@ -39,14 +39,11 @@ type legalDocumentsDatabase interface {
 	UpdateLegalDocument(ctx context.Context, tx *sql.Tx, legalDocument *record.LegalDocument) error
 	GetLegalDocumentByID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) (*record.LegalDocument, error)
 	GetLegalDocumentByShortName(ctx context.Context, tx *sql.Tx, shortName string) (*record.LegalDocument, error)
-	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
 	DeleteLegalDocument(ctx context.Context, tx *sql.Tx, legalDocumentID int64) error
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
-	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
-	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
@@ -55,6 +52,13 @@ type legalDocumentsDatabase interface {
 type legalDocumentSummariesDatabase interface {
 	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
 	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
+}
+
+// legalDocumentListDatabase is what listing every legal document needs: every document, plus each
+// document's current version (without Markdown) and listed apps.
+type legalDocumentListDatabase interface {
+	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
+	legalDocumentSummariesDatabase
 }
 
 // legalDocumentShortNameRe is the short name's shape: lowercase ASCII letters, digits and hyphens,
@@ -288,7 +292,7 @@ func mapLegalDocuments(ctx context.Context, database legalDocumentSummariesDatab
 	return out, nil
 }
 
-func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
+func HandleLegalDocumentsGet(database legalDocumentListDatabase) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
 

@@ -21,9 +21,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The admin API's list of legal documents and a client's legal documents must each make a fixed
-// number of database statements regardless of how many documents or versions exist, and must not
-// load a version's Markdown (#747).
+// The admin API's list of legal documents (batching document IDs) and a client's legal documents
+// (batching candidate document IDs) must each make a fixed number of database statements regardless
+// of how many versions exist and up to 1,000 distinct IDs (two more statements per further 1,000),
+// and must not load a version's Markdown (#747).
 
 func newLoggedLegalSQLiteDB(t *testing.T) *sqlitedb.Database {
 	t.Helper()

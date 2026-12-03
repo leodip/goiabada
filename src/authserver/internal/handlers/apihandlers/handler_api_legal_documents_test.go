@@ -612,7 +612,6 @@ func TestLegalDocumentVersionGet(t *testing.T) {
 	})
 	t.Run("a number never published is 404", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		noApps(database)
 		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(draftDocument(5), nil).Once()
 		database.On("GetLegalDocumentVersion", mock.Anything, mock.Anything, int64(5), 3).Return(nil, nil).Once()
 

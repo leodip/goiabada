@@ -302,8 +302,8 @@ three reads to omitting `markdown` on every engine. The two readers that show a 
 Markdown — the public legal document page (`HandleLegalDocumentGet`) and the admin API's
 single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 `GetLegalDocumentVersion` one version at a time. A document's unpublished draft
-(`legal_documents.draft_markdown`) is still read whole with `record.LegalDocument`, because
-lifecycle writes update the document row whole.
+(`legal_documents.draft_markdown`) is still read with `record.LegalDocument`, because
+`UpdateLegalDocument` writes `draft_markdown` back from the record.
 
 ## Schema golden files
 
