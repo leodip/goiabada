@@ -80,7 +80,7 @@ func TestRequireValidSession_AdministrativeAuthorityRefusals(t *testing.T) {
 		{
 			name:        "permission no longer held",
 			allowed:     true,
-			wantMessage: "rejecting bearer token: user no longer holds administrative permission",
+			wantMessage: "rejecting bearer token: user no longer holds permission",
 			checkAttrs: func(t *testing.T, attrs map[string]any) {
 				assert.Equal(t, user.ID, attrs["user_id"])
 				assert.Equal(t, scope, attrs["scope"])
@@ -370,4 +370,134 @@ func TestRequireValidSession_ClientCredentialsPermissionLookupFaultAnswers500(t 
 	})).ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+}
+
+func TestRequireValidSession_UserPermissionRefusals(t *testing.T) {
+	const grantID = "grant-perm-1"
+	user := &record.User{
+		ID:        52,
+		Subject:   "user-perm-52",
+		Email:     "member@example.com",
+		GivenName: "Grace",
+		Enabled:   true,
+	}
+
+	surfaces := []struct {
+		name      string
+		build     func() *BearerToken
+		checkBody func(t *testing.T, body []byte)
+	}{
+		{
+			name:  "api",
+			build: func() *BearerToken { return NewBearerTokenForAPI(nil, ResourceProofs{}) },
+			checkBody: func(t *testing.T, body []byte) {
+				var resp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(body, &resp))
+				assert.Equal(t, api.ErrorResponse{
+					ErrorCode:        "INVALID_TOKEN",
+					ErrorDescription: "The access token is invalid.",
+				}, resp)
+			},
+		},
+		{
+			name: "userinfo",
+			build: func() *BearerToken {
+				return NewBearerTokenForUserInfo(nil, render.New(nil, nil, nil), ResourceProofs{})
+			},
+			checkBody: func(t *testing.T, body []byte) {
+				var resp map[string]string
+				require.NoError(t, json.Unmarshal(body, &resp))
+				assert.Equal(t, map[string]string{
+					"error":             "invalid_token",
+					"error_description": "The access token is invalid.",
+				}, resp)
+			},
+		},
+	}
+
+	scopes := []string{"product-api:read", "authserver:manage-account"}
+
+	for _, surface := range surfaces {
+		for _, scope := range scopes {
+			t.Run(surface.name+"/"+scope, func(t *testing.T) {
+				logs := logtest.CaptureSlog(t)
+				mockDB := datamocks.NewDatabase(t)
+				mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
+					Return(&record.Client{
+						ID:                          7,
+						ClientIdentifier:            guardClientIdentifier,
+						Enabled:                     true,
+						AdministrativeScopesAllowed: false,
+					}, nil).Once()
+				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).
+					Return(user, nil).Once()
+				mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).
+					Return(true, nil).Once()
+				mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+					Return([]string{}, nil).Once()
+
+				token := issuedAccessToken(map[string]interface{}{
+					"auth_time": float64(1),
+					"sub":       user.Subject,
+					"grant_id":  grantID,
+					"scope":     "openid " + scope,
+				})
+				req := httptest.NewRequest(http.MethodGet, "/test", nil)
+				ctx := reqctx.WithBearerToken(req.Context(), token)
+				req = req.WithContext(reqctx.WithSettings(ctx, guardSettings()))
+				rr := httptest.NewRecorder()
+				nextCalled := false
+
+				surface.build().RequireValidSession(mockDB)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					nextCalled = true
+				})).ServeHTTP(rr, req)
+
+				assert.Equal(t, http.StatusUnauthorized, rr.Code)
+				assert.False(t, nextCalled, "a refused token must not reach the handler")
+				assert.Equal(t, challengeInvalidToken, rr.Header().Get("WWW-Authenticate"))
+				surface.checkBody(t, rr.Body.Bytes())
+
+				records := logs.Records()
+				require.Len(t, records, 1, "one warning per refused request")
+				assert.Equal(t, slog.LevelWarn, records[0].Level)
+				assert.Equal(t, "rejecting bearer token: user no longer holds permission", records[0].Message)
+				assert.Equal(t, user.ID, records[0].Attrs["user_id"])
+				assert.Equal(t, scope, records[0].Attrs["scope"])
+				assert.NotContains(t, records[0].Attrs, "email")
+				assert.NotContains(t, records[0].Attrs, "name")
+				assert.NotContains(t, logs.Text(), user.Email, "warning must never log email")
+				assert.NotContains(t, logs.Text(), user.GivenName, "warning must never log name")
+			})
+		}
+	}
+}
+
+func TestRequireValidSession_AccountAPIScopeGuardAheadStillRefusesFirst(t *testing.T) {
+	// Mirrors the Account API chain: scope "authserver:manage-account" -> user-bound ->
+	// RequireValidSession. A user token carrying a lost custom permission but lacking
+	// authserver:manage-account is answered 403 INSUFFICIENT_SCOPE before RequireValidSession
+	// reads anything (#969 decision 3).
+	mockDB := datamocks.NewDatabase(t)
+
+	token := issuedAccessToken(map[string]interface{}{
+		"auth_time": float64(1),
+		"sub":       "user-1",
+		"grant_id":  "grant-1",
+		"scope":     "openid product-api:read",
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/profile", nil)
+	req = req.WithContext(reqctx.WithSettings(reqctx.WithBearerToken(req.Context(), token), guardSettings()))
+	rr := httptest.NewRecorder()
+
+	chain := apiBearerForTest.RequireBearerTokenScope("authserver:manage-account")(
+		apiBearerForTest.RequireUserBoundToken()(
+			apiBearerForTest.RequireValidSession(mockDB)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Fatal("handler must not run")
+			})),
+		),
+	)
+	chain.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+	mockDB.AssertExpectations(t)
 }

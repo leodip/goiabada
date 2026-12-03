@@ -206,3 +206,97 @@ func TestHandleRevokePost_RefusesAnotherClientForClientCredentialsTokenDuringPer
 	assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 	assert.Equal(t, revokeOutcome("refused"), e.samples(t))
 }
+
+func TestHandleRevokePost_RevokesGrantWhenUserLostNonAdministrativePermission(t *testing.T) {
+	e := newRevokeEndpoint(t)
+	caller := confidentialCaller(t)
+	caller.AdministrativeScopesAllowed = false
+	e.callerFound(caller)
+
+	token := grantAccessToken(revokeCallerName)
+	token.Claims["scope"] = "openid product-api:read"
+	e.parses(token)
+	e.accessTokenLive(caller)
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{}, nil).Once()
+	e.grantRevoked()
+	e.auditLogger.On("Log", mock.Anything, "revoked_grant", map[string]interface{}{
+		"client_id":                  revokeCallerID,
+		"user_id":                    revokeUserID,
+		"grant_id":                   revokeGrantID,
+		"token_type":                 "access_token",
+		"revoked_refresh_token_jtis": []string{revokeRefreshJTI},
+	}).Return().Once()
+
+	rr := e.post(t, callerForm())
+
+	assertRevokedAnswer(t, rr)
+	assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
+}
+
+func TestHandleRevokePost_RevokesGrantlessUserTokenByJTIWhenNonAdministrativePermissionLost(t *testing.T) {
+	e := newRevokeEndpoint(t)
+	caller := confidentialCaller(t)
+	caller.AdministrativeScopesAllowed = false
+	e.callerFound(caller)
+
+	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
+	token := &oauth.JWTToken{
+		TokenBase64: revokeTokenString,
+		Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
+		Claims: map[string]interface{}{
+			"iss": revokeIssuer, "sub": "the-subject", "client_id": revokeCallerName,
+			"jti": revokeAccessJTI, "typ": "Bearer", "auth_time": float64(time.Now().Unix()),
+			"auth_state_generation": float64(0), "exp": float64(expires.Unix()),
+			"scope": "openid product-api:read",
+		},
+	}
+	e.parses(token)
+	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
+	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
+		Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()
+	e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{}, nil).Once()
+	e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, expires).
+		Return(true, nil).Once()
+	e.auditLogger.On("Log", mock.Anything, "revoked_access_token", map[string]interface{}{
+		"client_id": revokeCallerID,
+		"user_id":   revokeUserID,
+		"jti":       revokeAccessJTI,
+	}).Return().Once()
+
+	rr := e.post(t, callerForm())
+
+	assertRevokedAnswer(t, rr)
+	assert.Equal(t, revokeOutcome("revoked"), e.samples(t))
+}
+
+func TestHandleRevokePost_RefusesAnotherClientWhenUserLostNonAdministrativePermission(t *testing.T) {
+	e := newRevokeEndpoint(t)
+	caller := confidentialCaller(t)
+	e.callerFound(caller)
+
+	owner := &record.Client{
+		ID:                          revokeOwnerID,
+		ClientIdentifier:            revokeOwnerName,
+		Enabled:                     true,
+		AdministrativeScopesAllowed: false,
+	}
+	token := grantAccessToken(revokeOwnerName)
+	token.Claims["scope"] = "openid product-api:read"
+	e.parses(token)
+	e.accessTokenLive(owner)
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, revokeUserID).
+		Return([]string{}, nil).Once()
+	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+		"client_id":       revokeCallerID,
+		"token_client_id": revokeOwnerID,
+		"token_type":      "access_token",
+	}).Return().Once()
+
+	rr := e.post(t, callerForm())
+
+	assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+	assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+}

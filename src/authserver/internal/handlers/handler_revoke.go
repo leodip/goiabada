@@ -66,8 +66,9 @@ var errAnotherClientsToken = oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 // only then is its owner compared with the caller (decision 8): a token that is not revocable is
 // answered 200 whatever client it names (RFC 7009 section 2.2), and a revocable one of another
 // client 400 invalid_grant, with nothing revoked. An access token refused only because its holder
-// lost an administrative permission or its client's allowance was switched off is still revocable
-// so restoring the authority afterwards leaves it refused (#944 decision 10).
+// lacks a permission it carries or its client's administrative scope allowance was switched off is
+// still revocable so restoring the authority afterwards leaves it refused (#944 decision 10, #969
+// decision 6).
 //
 // A fault reading the database or the signing keys is 503, never the 200 of an invalid token: RFC 7009
 // section 2.2.1 has the client assume the token still exists and retry. The revocation may have

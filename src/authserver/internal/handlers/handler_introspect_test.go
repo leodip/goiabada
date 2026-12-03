@@ -178,13 +178,15 @@ func apiAccessToken(aud interface{}) *oauth.JWTToken {
 }
 
 // accessTokenLive arms the reads the access-token check makes of apiAccessToken: its client, an
-// enabled user on generation 0, and a live grant.
+// enabled user on generation 0, a live grant, and the permission scope apiAccessToken carries.
 func (e *introspectEndpoint) accessTokenLive() {
 	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
 		Return(tokenOwner(), nil).Once()
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: introspectUserID, Subject: "the-subject", Enabled: true}, nil).Once()
 	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(true, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, introspectUserID).
+		Return([]string{"product-api:read"}, nil).Once()
 }
 
 // callerRefreshToken is a live offline refresh token of the password grant, with fixed times.
@@ -764,4 +766,28 @@ func TestHandleIntrospectPost_AMalformedRequestIsRefused(t *testing.T) {
 		assertNotStored(t, rr)
 		assert.Equal(t, introspectOutcome("refused"), e.samples(t))
 	})
+}
+
+// A user's access token carrying a permission scope the user no longer holds is answered exactly
+// {"active": false}, reads no introspection resources, and writes no warning log (#969 decisions
+// 1, 2, 4 and 6).
+func TestHandleIntrospectPost_AUserAccessTokenWithLostPermissionIsInactive(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+	e := newIntrospectEndpoint(t)
+	e.callerFound(introspectingCaller(t))
+	e.parses(apiAccessToken(introspectResource))
+	e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, introspectOwnerName).
+		Return(tokenOwner(), nil).Once()
+	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
+		Return(&record.User{ID: introspectUserID, Subject: "the-subject", Enabled: true}, nil).Once()
+	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(true, nil).Once()
+	e.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, introspectUserID).
+		Return([]string{}, nil).Once()
+
+	rr := e.post(t, apiForm())
+
+	assertIntrospection(t, rr, inactiveAnswer)
+	assert.Equal(t, introspectOutcome("inactive"), e.samples(t))
+	assertNotAttempted(t, e.database, "GetClientIntrospectionResourcesByClientID")
+	assert.Empty(t, logs.Records(), "introspection logs nothing for an inactive token")
 }

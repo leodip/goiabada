@@ -362,13 +362,15 @@ func TestAdminTokenLiveness_TwoAdministrativeScopesOneLost(t *testing.T) {
 	assertInactive(t, introspector.introspect(t, userToken))
 }
 
-func TestAdminTokenLiveness_NonAdministrativeTokenUnaffected(t *testing.T) {
+func TestAdminTokenLiveness_NonAdministrativeTokenEndsWhenPermissionsRemoved(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	introspector := authserverAPI(t)
+	authIntrospector := authserverAPI(t)
 
 	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
 	customPerm := createPermission(t, customResource.ID)
+	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
 	manageAccountID := authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier)
 	scope := "openid authserver:manage-account " + customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
 
@@ -376,17 +378,24 @@ func TestAdminTokenLiveness_NonAdministrativeTokenUnaffected(t *testing.T) {
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
 	userToken := data["access_token"].(string)
 	user := &code.User
+	profileURL := appConfig.AuthServer.BaseURL + "/api/v1/account/profile"
 
+	resp := makeAPIRequest(t, http.MethodGet, profileURL, userToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assertUserinfoAdmits(t, userToken, user.Subject)
-	assertActive(t, introspector.introspect(t, userToken))
+	assertActive(t, authIntrospector.introspect(t, userToken))
+	assertActive(t, customIntrospector.introspect(t, userToken))
 
-	// Removing manage-account and the custom permission leaves a non-administrative token live.
+	// Removing manage-account and the custom permission ends the token everywhere (#969).
 	heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
 	withoutBoth := withoutID(withoutID(heldBefore, manageAccountID), customPerm.ID)
 	saveUserPermissions(t, adminToken, user.ID, withoutBoth, heldBefore)
 
-	assertUserinfoAdmits(t, userToken, user.Subject)
-	assertActive(t, introspector.introspect(t, userToken))
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, profileURL, userToken, nil)
+	assertUserinfoRefusesTheToken(t, userToken)
+	assertInactive(t, authIntrospector.introspect(t, userToken))
+	assertInactive(t, customIntrospector.introspect(t, userToken))
 }
 
 func TestAdminTokenLiveness_ClientAllowanceSwitch(t *testing.T) {

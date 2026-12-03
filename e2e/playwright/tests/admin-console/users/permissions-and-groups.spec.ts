@@ -3,7 +3,7 @@ import { addPermissionRow, expectFieldError, grantUserPermission, groupUrl, reso
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { passwordToken, userTokens } from "../../../lib/oauth";
+import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
 
 const permissionsSaved = "Permissions saved.";
@@ -43,6 +43,10 @@ test("a permission granted to the user reaches their tokens, and is removed agai
   const tokens = await userTokens(request, client.identifier, secret, user, scope);
   expect(String(tokens.access.scope).split(" ")).toContain(`${resource.identifier}:read`);
   expect(tokens.access.aud).toContain(resource.identifier);
+  const accessToken = String(tokens.body.access_token);
+  const beforeRemoval = await userinfo(request, accessToken);
+  expect(beforeRemoval.status).toBe(200);
+  expect(beforeRemoval.body.sub).toBe(tokens.access.sub);
   // The resource's Users with permission tab lists the user.
   await page.goto(resourceUrl(resource.id, "users-with-permission"));
   await expect(rowWithCell(page, user.email)).toHaveCount(1);
@@ -51,6 +55,9 @@ test("a permission granted to the user reaches their tokens, and is removed agai
   await table.getByRole("button", { name: `Remove ${resource.identifier}:read`, exact: true }).click();
   await page.locator("#btnSave").click();
   await expect(page.getByText(permissionsSaved)).toBeVisible();
+  const afterRemoval = await userinfo(request, accessToken);
+  expect(afterRemoval.status).toBe(401);
+  expect(afterRemoval.body.error).toBe("invalid_token");
   const answer = await passwordToken(request, client.identifier, secret, user.email, user.password, scope);
   expect(answer.body.error).toBe("invalid_scope");
 });

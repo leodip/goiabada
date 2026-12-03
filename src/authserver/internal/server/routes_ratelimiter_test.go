@@ -323,12 +323,15 @@ func routesTestAccessToken(claims jwt.MapClaims) oauth.JWTToken {
 	return oauth.JWTToken{Header: map[string]interface{}{"alg": "RS256", "typ": "at+jwt"}, Claims: all}
 }
 
-// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled, and
-// routesTestAccessJTI not revoked, which it reads of a token without grant_id (#676).
+// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled,
+// routesTestAccessJTI not revoked, which it reads of a token without grant_id (#676), and
+// authserver:manage-account held by the test user (#969).
 func armRoutesTestAPIClient(database *datamocks.Database) {
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
 		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true}, nil).Maybe()
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).
+		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier}, nil).Maybe()
 }
 
 // otpCeremonyCookie mints the session cookie a user part way through the OTP step carries:

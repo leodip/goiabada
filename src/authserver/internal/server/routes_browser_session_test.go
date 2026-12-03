@@ -242,8 +242,8 @@ func guardBearerToken() oauth.JWTToken {
 const guardIssuer = "https://issuer.example"
 
 // armGuardBearerToken has the liveness check find guardBearerToken live: its client enabled and
-// allowed to request administrative scopes, its user enabled and holding browser-sessions, at the
-// generation the token, carrying none, names. Registered ahead of
+// allowed to request administrative scopes, its user enabled and holding manage-account and
+// browser-sessions, at the generation the token, carrying none, names. Registered ahead of
 // answerEveryOtherCallWithNothing, whose nothing would refuse it.
 func armGuardBearerToken(database *datamocks.Database) {
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
@@ -251,7 +251,10 @@ func armGuardBearerToken(database *datamocks.Database) {
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).
 		Return(&record.User{ID: 7, Subject: routesTestSubject, Enabled: true}, nil).Maybe()
 	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(7)).
-		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.BrowserSessionsPermissionIdentifier}, nil).Maybe()
+		Return([]string{
+			builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
+			builtin.AuthServerResourceIdentifier + ":" + builtin.BrowserSessionsPermissionIdentifier,
+		}, nil).Maybe()
 }
 
 // guardRequest is the request the guard sends a route, by the method and the name the walk gives it.

@@ -15,18 +15,18 @@ import (
 )
 
 // Administrative authority checks for user and client credentials access tokens (#944 decisions 1
-// to 3 and 10):
+// to 3 and 10, #969 decisions 1 to 6):
 //
 //   - A user's token carrying any of the six administrative scopes is refused if its client is no
 //     longer allowed to request administrative scopes (AdministrativeScopeNotAllowed, 0 extra
-//     reads) or if the user no longer holds each administrative permission the token carries
-//     (AdministrativePermissionNotHeld, 1 extra read).
+//     reads) or if the user no longer holds every permission scope the token carries
+//     (PermissionNotHeld, 1 extra read).
 //   - A client's own token (no auth_time) carrying any of the six administrative scopes is never
 //     judged by the allowance switch and is refused if the client no longer holds each
-//     administrative permission the token carries (AdministrativePermissionNotHeld, 1 extra read).
+//     administrative permission the token carries (PermissionNotHeld, 1 extra read).
 //   - The admin console's own client is always allowed regardless of its stored flag.
-//   - A token carrying no administrative scope costs no extra read, even when the client is not
-//     allowed administrative scopes or the holder lost manage-account or a non-admin permission.
+//   - A user's token carrying only OpenID Connect scopes costs no extra read, even when the client
+//     is not allowed administrative scopes.
 //   - Every existing check runs ahead of this one, so a token refused by an earlier check never
 //     pays the extra read and is not revocable, whereas a token refused only here is revocable.
 
@@ -97,7 +97,7 @@ func TestAccessToken_AdministrativePermissions_AllSixCoveredScopes(t *testing.T)
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 			require.NoError(t, err)
-			assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 			assert.False(t, verdict.Live())
 			assert.True(t, verdict.Revocable(), "refused only for lost permission remains revocable")
 			assert.Equal(t, scope, verdict.Scope)
@@ -147,7 +147,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage-clients", verdict.Scope)
 		assert.True(t, verdict.Revocable())
 	})
@@ -169,11 +169,11 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage", verdict.Scope)
 	})
 
-	t.Run("administrative scope beside lost manage-account stays live", func(t *testing.T) {
+	t.Run("administrative scope beside lost manage-account is refused", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
@@ -190,10 +190,12 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, Live, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "authserver:manage-account", verdict.Scope)
+		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("non-administrative scopes cost no extra read and are not refused by the allowance switch", func(t *testing.T) {
+	t.Run("OIDC-only scopes cost no extra read and are not refused by the allowance switch", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
@@ -204,7 +206,7 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 			"auth_time": float64(1),
 			"sub":       user.Subject,
 			"grant_id":  "grant-1",
-			"scope":     "openid profile authserver:manage-account authserver:custom other-api:manage",
+			"scope":     "openid profile email address phone groups attributes offline_access",
 		})
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
@@ -342,7 +344,7 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_AllSixCoveredSco
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 			require.NoError(t, err)
-			assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 			assert.False(t, verdict.Live())
 			assert.True(t, verdict.Revocable(), "refused only for lost client permission remains revocable")
 			assert.Equal(t, scope, verdict.Scope)
@@ -385,7 +387,7 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage-clients", verdict.Scope)
 		assert.True(t, verdict.Revocable())
 	})
@@ -404,7 +406,7 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage", verdict.Scope)
 	})
 
