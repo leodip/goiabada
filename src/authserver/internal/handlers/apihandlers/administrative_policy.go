@@ -3,6 +3,7 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -52,13 +53,16 @@ const manageScopeRequiredDescription = "Only a token with the authserver:manage 
 // ceiling is any other write on an administrator, switching a client's allowance to request the
 // administrative scopes, and changing the description of an administrative permission; the settings
 // ceiling is changing the email or the audit-log settings, or saving or resetting an email template;
-// the back-channel logout URI ceiling is setting or changing a client's back-channel logout URI (#402
-// decisions 1, 5 and 7, #499 decision 4, #676 decision 14, #784 decision 15, #818 decision 9).
+// the back-channel logout URI ceiling is setting or changing a client's back-channel logout URI;
+// the brand content ceiling is setting, changing or clearing a brand's footer links, support
+// contact or custom CSS (#402 decisions 1, 5 and 7, #499 decision 4, #676 decision 14, #784
+// decision 15, #818 decision 9, #946 decisions 1 and 3).
 const (
 	ceilingGrant                = "grant"
 	ceilingTarget               = "target"
 	ceilingSettings             = "settings"
 	ceilingBackchannelLogoutURI = "backchannel_logout_uri"
+	ceilingBrandContent         = "brand_content"
 )
 
 // The kind of target a refusal names.
@@ -67,6 +71,7 @@ const (
 	targetKindGroup    = "group"
 	targetKindClient   = "client"
 	targetKindResource = "resource"
+	targetKindBrand    = "brand"
 )
 
 // administrativePolicyDatabase is what the policy reads to resolve the administrative set to rows,
@@ -108,8 +113,9 @@ func callerHoldsManage(r *http.Request) bool {
 // administratorChangeRefusal is what one refusal records beside the caller and the route.
 type administratorChangeRefusal struct {
 	ceiling string
-	// targetKind and targetID name the user, group, client or resource the request acts on. A
-	// request with no target, a settings write, leaves targetKind empty and the record names neither.
+	// targetKind and targetID name the user, group, client, resource or brand the request acts on.
+	// A request with no target, such as a settings write or a brand create, leaves targetKind empty
+	// and the record names neither.
 	targetKind string
 	targetID   int64
 	// permissionIDs is the administrative permissions whose change caused a grant refusal, or
@@ -121,6 +127,9 @@ type administratorChangeRefusal struct {
 	// resourceIDs is the resources whose listing on a client's introspection resources caused a
 	// grant refusal: the authserver resource, the one listing reserved to authserver:manage.
 	resourceIDs []int64
+	// fields is the reserved brand content fields a refused brand create or update would have
+	// changed, from footer_links, support_contact and custom_css, in that order.
+	fields []string
 }
 
 // refuseAdministratorChange answers a request the policy refused: one administrator_change_refused
@@ -153,6 +162,9 @@ func refuseAdministratorChange(w http.ResponseWriter, r *http.Request, auditLogg
 	}
 	if refusal.resourceIDs != nil {
 		details["resource_ids"] = refusal.resourceIDs
+	}
+	if refusal.fields != nil {
+		details["fields"] = refusal.fields
 	}
 	auditLogger.Log(r.Context(), audit.EventAdministratorChangeRefused, details)
 
@@ -504,6 +516,83 @@ func backchannelLogoutURICeilingAllows(w http.ResponseWriter, r *http.Request, a
 		targetKind: targetKindClient,
 		targetID:   client.ID,
 	})
+	return false
+}
+
+// The reserved brand content fields named in a brand_content refusal, in canonical order (#946
+// decisions 1 and 3).
+const (
+	brandContentFieldFooterLinks    = "footer_links"
+	brandContentFieldSupportContact = "support_contact"
+	brandContentFieldCustomCSS      = "custom_css"
+)
+
+// brandFooterLinksEqual reports whether two stored footer-link slices are identical in order,
+// URLs, fallback labels and per-language labels. Nil and empty slices or maps are equal.
+func brandFooterLinksEqual(a, b record.BrandFooterLinks) bool {
+	return slices.EqualFunc(a, b, func(x, y record.BrandFooterLink) bool {
+		return x.URL == y.URL && x.Label == y.Label && maps.Equal(x.Labels, y.Labels)
+	})
+}
+
+// brandContentChanges returns which of a brand's reserved content fields wanted would change from
+// stored, in canonical order: footer_links, support_contact, custom_css. Both records hold values
+// as stored, after trimming and normalising; stored is nil on a create, where any non-empty field
+// counts as changed (#946 decisions 1 and 3).
+func brandContentChanges(stored, wanted *record.Brand) []string {
+	var oldLinks record.BrandFooterLinks
+	var oldEmail, oldURL, oldPhone, oldCSS string
+	if stored != nil {
+		oldLinks = stored.FooterLinks
+		oldEmail = stored.SupportEmail
+		oldURL = stored.SupportURL
+		oldPhone = stored.SupportPhone
+		oldCSS = stored.CustomCSS
+	}
+	var changed []string
+	if !brandFooterLinksEqual(oldLinks, wanted.FooterLinks) {
+		changed = append(changed, brandContentFieldFooterLinks)
+	}
+	if oldEmail != wanted.SupportEmail || oldURL != wanted.SupportURL || oldPhone != wanted.SupportPhone {
+		changed = append(changed, brandContentFieldSupportContact)
+	}
+	if oldCSS != wanted.CustomCSS {
+		changed = append(changed, brandContentFieldCustomCSS)
+	}
+	return changed
+}
+
+// refuseBrandContentChange answers a brand create or update refused under the brand content
+// ceiling: ceiling brand_content, target_kind brand and target_id on an update (brandID > 0) and
+// neither on a create (brandID == 0), and fields naming the reserved fields that differed, never
+// the refused content (#946 decision 3).
+func refuseBrandContentChange(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, brandID int64, fields []string) {
+	refusal := administratorChangeRefusal{
+		ceiling: ceilingBrandContent,
+		fields:  fields,
+	}
+	if brandID > 0 {
+		refusal.targetKind = targetKindBrand
+		refusal.targetID = brandID
+	}
+	refuseAdministratorChange(w, r, auditLogger, refusal)
+}
+
+// brandContentCeilingAllows applies the brand content ceiling to a brand create (stored == nil,
+// brandID == 0) or update (stored != nil, brandID == stored.ID): only authserver:manage sets,
+// changes or clears a brand's footer links, support contact or custom CSS. It reports whether the
+// write may go on, and when it may not it has answered the request. On an update the save runs
+// brandContentChanges once more under GetBrandByIDForUpdate (#946 decisions 1 and 3).
+func brandContentCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
+	brandID int64, stored, wanted *record.Brand) bool {
+	if callerHoldsManage(r) {
+		return true
+	}
+	changed := brandContentChanges(stored, wanted)
+	if len(changed) == 0 {
+		return true
+	}
+	refuseBrandContentChange(w, r, auditLogger, brandID, changed)
 	return false
 }
 

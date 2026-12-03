@@ -7810,6 +7810,80 @@ func (_c *Database_GetBrandByID_Call) RunAndReturn(run func(ctx context.Context,
 	return _c
 }
 
+// GetBrandByIDForUpdate provides a mock function for the type Database
+func (_mock *Database) GetBrandByIDForUpdate(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error) {
+	ret := _mock.Called(ctx, tx, brandID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetBrandByIDForUpdate")
+	}
+
+	var r0 *record.Brand
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.Brand, error)); ok {
+		return returnFunc(ctx, tx, brandID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.Brand); ok {
+		r0 = returnFunc(ctx, tx, brandID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.Brand)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, brandID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetBrandByIDForUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBrandByIDForUpdate'
+type Database_GetBrandByIDForUpdate_Call struct {
+	*mock.Call
+}
+
+// GetBrandByIDForUpdate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - brandID int64
+func (_e *Database_Expecter) GetBrandByIDForUpdate(ctx any, tx any, brandID any) *Database_GetBrandByIDForUpdate_Call {
+	return &Database_GetBrandByIDForUpdate_Call{Call: _e.mock.On("GetBrandByIDForUpdate", ctx, tx, brandID)}
+}
+
+func (_c *Database_GetBrandByIDForUpdate_Call) Run(run func(ctx context.Context, tx *sql.Tx, brandID int64)) *Database_GetBrandByIDForUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetBrandByIDForUpdate_Call) Return(brand *record.Brand, err error) *Database_GetBrandByIDForUpdate_Call {
+	_c.Call.Return(brand, err)
+	return _c
+}
+
+func (_c *Database_GetBrandByIDForUpdate_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)) *Database_GetBrandByIDForUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetBrowserSessionByOwnerAndSessionIDHash provides a mock function for the type Database
 func (_mock *Database) GetBrowserSessionByOwnerAndSessionIDHash(ctx context.Context, tx *sql.Tx, owner string, sessionIDHash string, now time.Time) (*record.BrowserSession, error) {
 	ret := _mock.Called(ctx, tx, owner, sessionIDHash, now)

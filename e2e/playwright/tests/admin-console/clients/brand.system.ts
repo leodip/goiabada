@@ -13,6 +13,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 import { clientBrandChoice, clientIdFromList, deleteClient, setClientBrand } from "../../../lib/admin-console";
 import {
   brandFaviconIcons,
+  brandFooterToken,
   brandKitToken,
   brandingUrl,
   defaultBrand,
@@ -139,7 +140,7 @@ test("the console's own client given a brand with footer links and a support con
   clients,
   browser,
 }) => {
-  const token = await brandKitToken(page, request, clients);
+  const token = await brandFooterToken(page, request, clients);
   const consoleClient = await clientIdFromList(page, "admin-console-client");
 
   await withBrand(page, { appearance: "auto", theme: "plum" }, async (brand) => {

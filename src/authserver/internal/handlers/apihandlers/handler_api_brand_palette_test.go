@@ -425,9 +425,7 @@ func TestBrandPalette_ACustomBrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 				Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Twice()
 			database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Twice()
 			var written record.Brand
-			database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-				written = *args.Get(2).(*record.Brand)
-			}).Return(nil).Once()
+			expectBrandUpdateTx(database, stored(), &written, nil)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, mock.Anything).Once()
 
@@ -460,9 +458,7 @@ func TestBrandPalette_ABuiltInThemeSavedOverACustomOneDropsThePalette(t *testing
 				Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 			database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
 			var written record.Brand
-			database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-				written = *args.Get(2).(*record.Brand)
-			}).Return(nil).Once()
+			expectBrandUpdateTx(database, storedCustomBrand(record.BrandAppearanceAuto), &written, nil)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, mock.Anything).Once()
 			body := validBrandBody()
@@ -498,9 +494,9 @@ func TestBrandPalette_TheAuditEventsRecordTheThemeAndTheMode(t *testing.T) {
 	})
 	t.Run("update", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).
-			Return(storedBrand(3, "Acme", record.BrandAppearanceDark, "plum"), nil).Once()
-		database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+		stored := storedBrand(3, "Acme", record.BrandAppearanceDark, "plum")
+		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(stored, nil).Once()
+		expectBrandUpdateTx(database, stored, nil, nil)
 		database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 			Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 		database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()

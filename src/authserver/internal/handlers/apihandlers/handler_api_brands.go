@@ -26,16 +26,19 @@ import (
 // The admin API's brands (#810), in the settings domain: a brand is a name, an appearance and one
 // of the built-in themes, with its kit's choices (#813 decision 10), and the one the settings row
 // points at is the default, which a client with no brand of its own is drawn in (decisions 1 and 5;
-// #812 decision 1). Every brand answer says how many clients are drawn in it (#812 decision 3). The
-// last write of a brand wins, as for resources and groups.
+// #812 decision 1). Every brand answer says how many clients are drawn in it (#812 decision 3).
+// Only authserver:manage sets, changes or clears a brand's footer links, support contact or custom
+// CSS (#946 decision 1); otherwise the last write of a brand wins, as for resources and groups.
 
-// brandsDatabase is what the brand endpoints need: the brands, the default pointer, the count of
-// clients drawn in each, the assets the brands' slots name, read without their bytes, and the
-// transaction the pointer's writes take the settings row's lock in.
+// brandsDatabase is what the brand endpoints need: the brands (including the locking read an
+// update takes before writing), the default pointer, the count of clients drawn in each, the
+// assets the brands' slots name, read without their bytes, and the transaction the pointer's
+// writes and brand updates run in.
 type brandsDatabase interface {
 	CreateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
 	UpdateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
 	GetBrandByID(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
+	GetBrandByIDForUpdate(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
 	GetAllBrands(ctx context.Context, tx *sql.Tx) ([]record.Brand, error)
 	GetDefaultBrand(ctx context.Context, tx *sql.Tx) (*record.Brand, error)
 	MakeBrandDefault(ctx context.Context, tx *sql.Tx, brandID int64) (int64, error)
@@ -354,6 +357,11 @@ func HandleBrandsGet(database brandsDatabase, baseURL string) http.HandlerFunc {
 	}
 }
 
+// errBrandContentCeiling is returned inside HandleBrandUpdatePut's transaction when a caller
+// without authserver:manage would change the brand's footer links, support contact or custom CSS
+// against the row read under GetBrandByIDForUpdate (#946 decision 1).
+var errBrandContentCeiling = errors.New("a brand content change reserved to authserver:manage")
+
 // HandleBrandCreatePost - POST /api/v1/admin/brands
 func HandleBrandCreatePost(database brandsDatabase, auditLogger AuditLogger, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -370,6 +378,9 @@ func HandleBrandCreatePost(database brandsDatabase, auditLogger AuditLogger, bas
 		slots, err := validateBrandSlots(r.Context(), database, &brand)
 		if err != nil {
 			writeBrandSlotsError(w, r, err)
+			return
+		}
+		if !brandContentCeilingAllows(w, r, auditLogger, 0, nil, &brand) {
 			return
 		}
 
@@ -422,7 +433,7 @@ func HandleBrandGet(database brandsDatabase, baseURL string) http.HandlerFunc {
 // HandleBrandUpdatePut - PUT /api/v1/admin/brands/{id}
 func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		brand, ok := loadBrand(w, r, database)
+		stored, ok := loadBrand(w, r, database)
 		if !ok {
 			return
 		}
@@ -441,21 +452,64 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		// An update is a full replace: every field, each slot included, takes what the request
 		// names, and a slot it leaves out is emptied (#813 decision 10). The asset a slot named
 		// before is left unattached unless another slot names it, for the sweep.
-		fields.ID = brand.ID
-		fields.CreatedAt = brand.CreatedAt
-		fields.UpdatedAt = brand.UpdatedAt
-		brand = &fields
-		slots, err := validateBrandSlots(r.Context(), database, brand)
+		fields.ID = stored.ID
+		fields.CreatedAt = stored.CreatedAt
+		fields.UpdatedAt = stored.UpdatedAt
+		slots, err := validateBrandSlots(r.Context(), database, &fields)
 		if err != nil {
 			writeBrandSlotsError(w, r, err)
 			return
 		}
-		if err := database.UpdateBrand(r.Context(), nil, brand); err != nil {
-			if !brandNameTaken(w, r, err) && !brandSlotSwept(w, r, database, brand) {
-				writeInternalServerError(w, r, errs.Wrap(err, "database error updating brand"), "brand_id", brand.ID)
+		if !brandContentCeilingAllows(w, r, auditLogger, stored.ID, stored, &fields) {
+			return
+		}
+		holdsManage := callerHoldsManage(r)
+
+		// On an update, the brand content comparison is made once more as part of the save against
+		// the row held by GetBrandByIDForUpdate (#946 decision 1): if an administrator changed the
+		// footer links, support contact or custom CSS meanwhile, the transaction rolls back and the
+		// whole update is refused with nothing saved.
+		var saved *record.Brand
+		var refusedFields []string
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			saved, refusedFields = nil, nil
+			current, readErr := database.GetBrandByIDForUpdate(r.Context(), tx, stored.ID)
+			if readErr != nil {
+				return readErr
+			}
+			if current == nil {
+				return errs.WithStack(data.ErrBrandNotFound)
+			}
+			candidate := fields
+			candidate.ID = current.ID
+			candidate.CreatedAt = current.CreatedAt
+			candidate.UpdatedAt = current.UpdatedAt
+			if !holdsManage {
+				if changed := brandContentChanges(current, &candidate); len(changed) > 0 {
+					refusedFields = changed
+					return errBrandContentCeiling
+				}
+			}
+			if updateErr := database.UpdateBrand(r.Context(), tx, &candidate); updateErr != nil {
+				return updateErr
+			}
+			saved = &candidate
+			return nil
+		})
+		switch {
+		case errors.Is(err, data.ErrBrandNotFound):
+			writeBrandNotFound(w)
+			return
+		case errors.Is(err, errBrandContentCeiling):
+			refuseBrandContentChange(w, r, auditLogger, stored.ID, refusedFields)
+			return
+		case err != nil:
+			if !brandNameTaken(w, r, err) && !brandSlotSwept(w, r, database, &fields) {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error updating brand"), "brand_id", stored.ID)
 			}
 			return
 		}
+		brand := saved
 
 		details := map[string]interface{}{
 			"brand_id":       brand.ID,

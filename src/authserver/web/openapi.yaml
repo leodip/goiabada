@@ -2476,6 +2476,10 @@ paths:
         pairs below their minimum contrast. A warning never stops a save. Custom CSS is checked
         when the brand is saved, and is
         refused if it could make a browser load anything.
+
+        Creating a brand with footer links, a support contact or custom CSS needs
+        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
       operationId: createBrand
       requestBody:
         required: true
@@ -2569,6 +2573,13 @@ paths:
         refused, hideAppName left out is false, a slot left out or null is emptied, footer links,
         a contact value or the custom CSS left out or null are removed, and a built-in theme
         drops the palette. A brand read and sent back is unchanged.
+
+        Changing or clearing the footer links, the support contact or the custom CSS needs
+        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `MANAGE_SCOPE_REQUIRED` when any of them would differ from what is stored. To change a
+        brand's look with `authserver:manage-settings`, send `footerLinks`, `supportEmail`,
+        `supportUrl`, `supportPhone` and `customCss` back as read; leaving them out is refused
+        once the brand has any.
       operationId: updateBrand
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'

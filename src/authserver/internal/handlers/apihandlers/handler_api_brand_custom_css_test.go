@@ -150,7 +150,7 @@ func TestBrandCustomCSS_StoredAsWrittenWithUniformLineEndings(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventCreatedBrand, mock.Anything).Once()
 
 			status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-				brandRequest(t, http.MethodPost, c.body))
+				brandManageRequest(t, http.MethodPost, c.body))
 
 			require.Equal(t, http.StatusCreated, status, "%v", answer)
 			assert.Equal(t, c.stored, stored.CustomCSS, "stored")
@@ -176,9 +176,7 @@ func TestBrandCustomCSS_AnUpdateReplacesTheCSS(t *testing.T) {
 			before.CustomCSS = ".auth-card { border-width: 3px; }"
 			database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(before, nil).Once()
 			var written record.Brand
-			database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-				written = *args.Get(2).(*record.Brand)
-			}).Return(nil).Once()
+			expectBrandUpdateTx(database, before, &written, nil)
 			database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 				Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 			database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -186,7 +184,7 @@ func TestBrandCustomCSS_AnUpdateReplacesTheCSS(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedBrand, mock.Anything).Once()
 
 			status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-				brandRequest(t, http.MethodPut, c.body, "id", "3"))
+				brandManageRequest(t, http.MethodPut, c.body, "id", "3"))
 
 			require.Equal(t, http.StatusOK, status, "%v", answer)
 			assert.Equal(t, c.stored, written.CustomCSS)
@@ -210,9 +208,7 @@ func TestBrandCustomCSS_ABrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 	write := datamocks.NewDatabase(t)
 	write.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(stored, nil).Once()
 	var written record.Brand
-	write.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Run(func(args mock.Arguments) {
-		written = *args.Get(2).(*record.Brand)
-	}).Return(nil).Once()
+	expectBrandUpdateTx(write, stored, &written, nil)
 	write.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 		Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 	write.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -240,15 +236,15 @@ func TestBrandCustomCSS_TheAuditEventsRecordTheSizeAndNotTheText(t *testing.T) {
 		}).Once()
 
 		status, answer := serveBrand(HandleBrandCreatePost(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPost, withCustomCSS(written)))
+			brandManageRequest(t, http.MethodPost, withCustomCSS(written)))
 
 		require.Equal(t, http.StatusCreated, status, "%v", answer)
 	})
 	t.Run("update", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).
-			Return(storedBrand(3, "Acme", record.BrandAppearanceDark, "plum"), nil).Once()
-		database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+		before := storedBrand(3, "Acme", record.BrandAppearanceDark, "plum")
+		database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(before, nil).Once()
+		expectBrandUpdateTx(database, before, nil, nil)
 		database.On("GetDefaultBrand", mock.Anything, (*sql.Tx)(nil)).
 			Return(storedBrand(1, "Default", record.BrandAppearanceAuto, "blueberry"), nil).Once()
 		database.On("CountClientsPerBrand", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]int{}, nil).Once()
@@ -260,7 +256,7 @@ func TestBrandCustomCSS_TheAuditEventsRecordTheSizeAndNotTheText(t *testing.T) {
 		}).Once()
 
 		status, answer := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-			brandRequest(t, http.MethodPut, withCustomCSS(written), "id", "3"))
+			brandManageRequest(t, http.MethodPut, withCustomCSS(written), "id", "3"))
 
 		require.Equal(t, http.StatusOK, status, "%v", answer)
 	})

@@ -355,8 +355,9 @@ func TestBrandWrites_AnAssetSweptBeforeTheWriteIsRefusedAtItsSlot(t *testing.T) 
 					handler = HandleBrandCreatePost(database, handlersmocks.NewAuditLogger(t), brandBaseURL)
 					req = brandRequest(t, method, body)
 				} else {
-					database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(4)).Return(storedKitBrand(), nil).Once()
-					database.On("UpdateBrand", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(foreignKey).Once()
+					stored := storedKitBrand()
+					database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(4)).Return(stored, nil).Once()
+					expectBrandUpdateTx(database, stored, nil, foreignKey)
 					handler = HandleBrandUpdatePut(database, handlersmocks.NewAuditLogger(t), brandBaseURL)
 					req = brandRequest(t, method, body, "id", "4")
 				}

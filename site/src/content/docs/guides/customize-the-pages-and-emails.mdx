@@ -286,6 +286,8 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
   }'
 ```
 
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl` or `supportPhone` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). A token with `authserver:manage-settings` alone can still update a brand's look, provided it sends these four members back as read; leaving them out is refused with `403` `MANAGE_SCOPE_REQUIRED` once the brand has any.
+
 ## Custom CSS
 
 A brand's custom CSS restyles its pages beyond what its other choices do, such as a page's layout, a heading's size or a card's border.
@@ -340,6 +342,8 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
 ```
 
 An answer carries `customCss` as it was saved, with each line break turned into a line feed, or `""` for a brand with none, blank CSS included.
+
+Setting, changing or clearing `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). A token with `authserver:manage-settings` alone can still update a brand's look, provided it sends `customCss` back as read; leaving it out is refused with `403` `MANAGE_SCOPE_REQUIRED` once the brand has custom CSS.
 
 ## Branded emails
 

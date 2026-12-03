@@ -1003,6 +1003,14 @@ func brandMapping() mappingCase {
 			"GetBrandByID": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetBrandByID(ctx, nil, 1)
 			},
+			"GetBrandByIDForUpdate": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = d.RollbackTransaction(ctx, tx) }()
+				return d.GetBrandByIDForUpdate(ctx, tx, 1)
+			},
 			"GetAllBrands": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetAllBrands(ctx, nil))
 			},
