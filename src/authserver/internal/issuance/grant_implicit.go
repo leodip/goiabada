@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rsa"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -60,8 +62,9 @@ func (t *TokenIssuer) IssueImplicitTx(ctx context.Context, settings *record.Sett
 	input *ImplicitGrantInput, issueAccessToken bool, issueIDToken bool) (*ImplicitGrantResponse, error) {
 
 	// Opened through RunInTransaction, so a deadlock reruns the body (#301). It is safe to rerun:
-	// input is only read, the user's groups and attributes are loaded afresh each time, and
-	// response is whatever the attempt that committed signed.
+	// each attempt reloads and replaces the group and attribute fields the scope asks for on
+	// input.User, leaves the rest of input untouched, and response is whatever the attempt that
+	// committed signed.
 	var response *ImplicitGrantResponse
 	err := t.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -105,14 +108,14 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 		return nil, errs.New("issuing implicit tokens requires a transaction: the session row it takes first is released by an autocommitted statement")
 	}
 
-	// Existence only, as IssueAuthCode asks it: ownership and the two timeouts were asked by the
-	// caller a few statements ago, and the only thing this narrower question misses is an idle
-	// timeout elapsing in the microseconds between the two (#139 decision 7).
 	// The code claim recheck IssueAuthCode makes, for the tokens signed here (#542).
 	if err := input.OTPClaim.Recheck(ctx, t.database, tx, input.User.ID); err != nil {
 		return nil, err
 	}
 
+	// Existence only, as IssueAuthCode asks it: ownership and the two timeouts were asked by the
+	// caller a few statements ago, and the only thing this narrower question misses is an idle
+	// timeout elapsing in the microseconds between the two (#139 decision 7).
 	live, err := t.database.AcquireUserSessionRow(ctx, tx, input.SessionIdentifier)
 	if err != nil {
 		return nil, err
@@ -136,18 +139,8 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 
 	now := time.Now().UTC()
 
-	// Load user groups and attributes for token claims
-	err = t.database.UserLoadGroups(ctx, tx, input.User)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.GroupsLoadAttributes(ctx, tx, input.User.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.UserLoadAttributes(ctx, tx, input.User)
+	scopes := strings.Split(input.Scope, " ")
+	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, input.User, scopes)
 	if err != nil {
 		return nil, err
 	}

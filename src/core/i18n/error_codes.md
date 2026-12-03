@@ -300,6 +300,7 @@ cause, each a whole sentence.
 | `handler.client_tokens.offline_idle_timeout_out_of_range` | `max` (int) | Offline idle timeout must be between 0 and {{.max}} seconds. |
 | `handler.client_tokens.offline_max_lifetime_out_of_range` | `max` (int) | Offline maximum lifetime must be between 0 and {{.max}} seconds. |
 | `handler.client_tokens.offline_idle_timeout_above_max_lifetime` | (none) | The offline idle timeout can't be longer than the offline maximum lifetime. |
+| `handler.client_tokens.offline_idle_timeout_above_global_max_lifetime` | `max` (int) | The offline idle timeout can't be longer than the global offline maximum lifetime of {{.max}} seconds, which this client uses. |
 | `handler.client_tokens.include_claims_in_access_token_invalid` | (none) | Invalid value for includeOpenIDConnectClaimsInAccessToken. |
 | `handler.client_tokens.include_claims_in_id_token_invalid` | (none) | Invalid value for includeOpenIDConnectClaimsInIdToken. |
 | `handler.resource.identifier_required` | (none) | Resource identifier is required |

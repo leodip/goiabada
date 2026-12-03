@@ -126,11 +126,14 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
   client-authentication refusal or a charged password guess, however the credentials read (#42
   decision 7). `handlers.TokenProofs` holds the `dpop.Checker` for the public base URL,
   never the internal one, and the `dpop.Nonces`; `main` builds both, from
-  `GOIABADA_AUTHSERVER_BASEURL` and the current session authentication key.
+  `GOIABADA_AUTHSERVER_BASEURL`, the current session authentication key and, when configured, the
+  previous one (`newTokenNonces`).
 - Freshness comes from the nonce alone (decision 8). A nonce is a Unix-seconds timestamp and its
-  HMAC-SHA256 tag under an HKDF-derived key, base64url: accepted for ten minutes after minting, and
-  up to a minute before by an instance whose clock runs behind, by every instance sharing the key.
-  The previous session key does not keep old nonces: a rotation costs a client one retry.
+  HMAC-SHA256 tag under an HKDF-derived key, base64url: minted under the current session
+  authentication key and accepted under the current key or, when configured, the previous key, for
+  ten minutes after minting and up to a minute before by an instance whose clock runs behind (#893).
+  During a session key rotation's swap round, instances on opposite keys hold both and accept each
+  other's nonces; replay records still key on the proof and outlive whichever nonce it carried.
 - `dpop.ErrNonceRequired` is answered `use_dpop_nonce` with a Debug record; `dpop.ErrInvalidProof`
   is `invalid_dpop_proof` with the Warn record `dpop proof refused at the token endpoint`. Both are
   400 and values of the token-refusal metric's error label. A valid proof's thumbprint goes to the

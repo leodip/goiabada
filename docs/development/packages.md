@@ -353,9 +353,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   freshness by the nonce or by `iat` within 60 seconds. A failure carries `ErrInvalidProof`; a
   proof whose only fault is its nonce carries `ErrNonceRequired` instead. It returns the key's RFC
   7638 thumbprint, `jti` and the normalized `htu`, and leaves the answer, the log record and the
-  replay record to its caller. `Nonces` mints and judges the token endpoint's stateless server
-  nonces under a key derived from the session authentication key. `dpoptest` builds ES256 proofs
-  from two published P-256 keys for tests, importing nothing from `dpop` (#42)
+  replay record to its caller. `Nonces` mints the token endpoint's stateless server nonces under a
+  key derived from the current session authentication key and accepts nonces made under the current
+  key or, when configured, the previous one (#42, #893). `dpoptest` builds ES256 proofs from two
+  published P-256 keys for tests, importing nothing from `dpop` (#42)
 - `internal/introspectionmetrics/` - `goiabada_introspection_requests_total`, the introspection
   endpoint's answers by outcome, a closed set (#676)
 - `internal/liveness/` - Whether a token the auth server issued is still live. An access token:
@@ -415,14 +416,17 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   ASCII ones too, for a recovery code and a verification code. Each check keeps its own trimming
   and refusals around it (#662 decision 9)
 - `internal/userclaims/` - The one stored-user-to-OIDC-claims conversion, serving `/userinfo` and
-  issuance from the same mapper, with the two places those two disagree — the base URLs, the auth
-  server's that `picture` is built on and the admin console's that `profile` is (#527), and which
-  include flag filters groups and attributes — as inputs rather than merged away. `updated_at` was a
-  third until it turned out to be a defect: it rides with the `profile` scope at every site now,
-  which is what OIDC Core 5.4 and this repository's own docs site both say it is, where issuance
-  used to emit it for any scope beyond a lone `openid` and, in an access token, for a lone `openid`
-  too, because the audience loop extends the scope slice before the claim block reads it (#387,
-  #422)
+  issuance from the same mapper, and the one loader (`LoadGroupsAndAttributes`) deciding which group
+  and attribute rows a granted scope reads so the read half and the write half share their scope
+  tests (`groups` reads memberships, `attributes` reads memberships, the groups' attributes and the
+  user's attributes, and a scope with neither reads none; #912). The two places `/userinfo` and
+  issuance disagree — the base URLs, the auth server's that `picture` is built on and the admin
+  console's that `profile` is (#527), and which include flag filters groups and attributes — stay as
+  inputs rather than merged away. `updated_at` was a third until it turned out to be a defect: it
+  rides with the `profile` scope at every site now, which is what OIDC Core 5.4 and this
+  repository's own docs site both say it is, where issuance used to emit it for any scope beyond a
+  lone `openid` and, in an access token, for a lone `openid` too, because the audience loop extends
+  the scope slice before the claim block reads it (#387, #422)
 - `internal/userconsent/` - The stored consent a user gives a client: `Record` reads the row and
   creates or rewrites it with the scope the consent screen granted, replacing it whole. The handler
   parses, decides and answers (#437)

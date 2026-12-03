@@ -2456,6 +2456,7 @@
 "handler.client_tokens.offline_idle_timeout_out_of_range" = "오프라인 유휴 시간 제한은 0초에서 {{.max}}초 사이여야 합니다."
 "handler.client_tokens.offline_max_lifetime_out_of_range" = "오프라인 최대 수명은 0초에서 {{.max}}초 사이여야 합니다."
 "handler.client_tokens.offline_idle_timeout_above_max_lifetime" = "오프라인 유휴 시간 제한은 오프라인 최대 수명보다 길 수 없습니다."
+"handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" = "오프라인 유휴 시간 제한은 이 client가 사용하는 전역 오프라인 최대 수명({{.max}}초)보다 길 수 없습니다."
 "handler.client_tokens.include_claims_in_access_token_invalid" = "includeOpenIDConnectClaimsInAccessToken 값이 올바르지 않습니다."
 "handler.client_tokens.include_claims_in_id_token_invalid" = "includeOpenIDConnectClaimsInIdToken 값이 올바르지 않습니다."
 

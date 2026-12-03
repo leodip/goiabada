@@ -193,6 +193,40 @@ test("an offline idle timeout longer than the offline maximum lifetime is refuse
   await expectFieldRefusal(page, "refreshTokenOfflineIdleTimeoutInSeconds", "The offline idle timeout can't be longer than the offline maximum lifetime.");
 });
 
+test("an offline idle timeout is saved while the offline maximum lifetime stays at 0", async ({ page, clients }) => {
+  const client = await clients.create();
+  await page.goto(clientUrl(client.id, "tokens"));
+  const globalMax = Number(await page.locator("#refreshTokenOfflineMaxLifetimeDescription").getAttribute("data-duration-global"));
+  expect(globalMax).toBeGreaterThan(1);
+  const idle = String(Math.min(604800, globalMax - 1));
+  await page.locator("#refreshTokenOfflineIdleTimeoutInSeconds").fill(idle);
+  await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds")).toHaveValue("0");
+  await saveAndExpectSaved(page, saved);
+
+  await page.reload();
+  await expect(page.locator("#refreshTokenOfflineIdleTimeoutInSeconds")).toHaveValue(idle);
+  await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds")).toHaveValue("0");
+});
+
+test("an offline idle timeout longer than the inherited global maximum lifetime is refused at the idle timeout", async ({ page, clients }) => {
+  const client = await clients.create();
+  await page.goto(clientUrl(client.id, "tokens"));
+  const globalMax = Number(await page.locator("#refreshTokenOfflineMaxLifetimeDescription").getAttribute("data-duration-global"));
+  expect(globalMax).toBeGreaterThan(0);
+  expect(globalMax).toBeLessThan(160000000);
+  const tooLong = String(globalMax + 1);
+  await page.locator("#refreshTokenOfflineIdleTimeoutInSeconds").fill(tooLong);
+  await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds")).toHaveValue("0");
+  await page.locator("#btnSave").click();
+  await expectFieldRefusal(
+    page,
+    "refreshTokenOfflineIdleTimeoutInSeconds",
+    `The offline idle timeout can't be longer than the global offline maximum lifetime of ${globalMax} seconds, which this client uses.`,
+  );
+  await expect(page.locator("#refreshTokenOfflineIdleTimeoutInSeconds")).toHaveValue(tooLong);
+  await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds")).toHaveValue("0");
+});
+
 test("a refused save keeps what was typed, both claim choices included", async ({ page, clients }) => {
   const client = await clients.create();
   const accessOff = page.locator('input[name="includeOpenIDConnectClaimsInAccessToken"][value="off"]');

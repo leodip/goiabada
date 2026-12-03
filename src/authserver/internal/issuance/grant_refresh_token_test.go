@@ -80,9 +80,6 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	code.Client = *client
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	code.User = *user
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &code.User).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, code.User.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &code.User).Return(nil)
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 	var capturedRefreshToken *record.RefreshToken
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).
@@ -275,9 +272,6 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 	code.Client = *client
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	code.User = *user
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &code.User).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, code.User.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &code.User).Return(nil)
 	var capturedRefreshToken *record.RefreshToken
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).
 		Run(func(args mock.Arguments) {
@@ -432,9 +426,6 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 	// Set up mocks
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil)
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &refreshToken.User).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, refreshToken.User.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &refreshToken.User).Return(nil)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
@@ -546,9 +537,6 @@ func TestMintROPCRefreshTokens_ScopeDowngrade(t *testing.T) {
 
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil)
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &refreshToken.User).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, refreshToken.User.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &refreshToken.User).Return(nil)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),

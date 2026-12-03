@@ -86,10 +86,10 @@ func TestForEachIDBatch_DeduplicatesAcrossTheWholeList(t *testing.T) {
 	}
 }
 
-// The first occurrence is what survives, and the order is the caller's. Not a property anything
-// depends on today -- no lookup here carries an ORDER BY -- but it is what makes a failure
-// readable, and a helper that returned a map's iteration order would make these cases flaky rather
-// than wrong.
+// The first occurrence is what survives, and the order is the caller's. Callers do not rely on
+// batch order for row order — per-document app order comes from SQL ORDER BY within the batch
+// containing that document — but keeping the caller's order makes a failure readable, and a helper
+// that returned a map's iteration order would make these cases flaky rather than wrong.
 func TestForEachIDBatch_KeepsTheCallersOrder(t *testing.T) {
 	var seen []int64
 	require.NoError(t, forEachIDBatch([]int64{9, 4, 9, 7, 4}, func(batch []int64) error {

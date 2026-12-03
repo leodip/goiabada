@@ -70,8 +70,18 @@ func newImplicitFixture(t *testing.T) *implicitFixture {
 	}
 }
 
-// expectEveryRead arms the signing read, the three loads and the picture lookup, each on issueTx,
-// appending its name to order as it is made.
+// expectProfileReads arms the signing read and the picture lookup on issueTx, for the fixture's
+// default openid profile scope (which skips the group and attribute loads).
+func (f *implicitFixture) expectProfileReads(order *[]string, hasPicture bool) {
+	note := func(name string) func(mock.Arguments) {
+		return func(mock.Arguments) { *order = append(*order, name) }
+	}
+	f.mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Run(note("signing key")).Return(f.keyPair, nil).Once()
+	f.mockDB.On("UserHasProfilePicture", mock.Anything, issueTx, f.input.User.ID).Run(note("picture")).Return(hasPicture, nil).Twice()
+}
+
+// expectEveryRead arms the signing read, the three group/attribute loads and the picture lookup,
+// each on issueTx, appending its name to order as it is made.
 func (f *implicitFixture) expectEveryRead(order *[]string, hasPicture bool) {
 	note := func(name string) func(mock.Arguments) {
 		return func(mock.Arguments) { *order = append(*order, name) }
@@ -84,11 +94,12 @@ func (f *implicitFixture) expectEveryRead(order *[]string, hasPicture bool) {
 }
 
 // The whole sequence, in order, on one transaction: begin, the session row, then every read the
-// signing makes, then commit. The row is first because it is what orders this ceremony against a
-// termination of the session, and it is held to the commit (#139); the picture lookup is made
-// twice, once per token, and both are on the transaction (#437).
+// signing makes under openid profile attributes, then commit. The row is first because it is what
+// orders this ceremony against a termination of the session, and it is held to the commit (#139);
+// the picture lookup is made twice, once per token, and both are on the transaction (#437).
 func TestIssueImplicitTx_TakesTheSessionRowFirstAndReadsOnTheTransaction(t *testing.T) {
 	f := newImplicitFixture(t)
+	f.input.Scope = "openid profile attributes"
 
 	var order []string
 	datamocks.ExpectRunInTransaction(f.mockDB, issueTx, func(edge string) { order = append(order, edge) })
@@ -115,7 +126,7 @@ func TestIssueImplicitTx_KeepsThePictureInBothTokens(t *testing.T) {
 	var order []string
 	datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Once()
-	f.expectEveryRead(&order, true)
+	f.expectProfileReads(&order, true)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 	require.NoError(t, err)
@@ -133,7 +144,7 @@ func TestIssueImplicitTx_NoPictureNoClaim(t *testing.T) {
 	var order []string
 	datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Once()
-	f.expectEveryRead(&order, false)
+	f.expectProfileReads(&order, false)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 	require.NoError(t, err)
@@ -149,6 +160,7 @@ func TestIssueImplicitTx_NoPictureNoClaim(t *testing.T) {
 // request (#197).
 func TestIssueImplicitTx_NoSessionRowIsRefusedBeforeAnythingIsRead(t *testing.T) {
 	f := newImplicitFixture(t)
+	f.input.Scope = "openid profile attributes"
 	stub := datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(false, nil).Once()
 
@@ -224,6 +236,7 @@ func TestIssueImplicitTx_AFailedReadStopsTheSigning(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newImplicitFixture(t)
+			f.input.Scope = "openid profile attributes"
 			datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
 			f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Once()
 			tc.arm(f)
@@ -245,7 +258,7 @@ func TestIssueImplicitTx_AFailedCommitIsNotAResponse(t *testing.T) {
 	datamocks.ExpectRunInTransactionThenFail(f.mockDB, issueTx, boom)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Once()
 	var order []string
-	f.expectEveryRead(&order, true)
+	f.expectProfileReads(&order, true)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 
@@ -266,24 +279,30 @@ func TestIssueImplicitTx_ATransactionThatCannotOpenIsAnError(t *testing.T) {
 }
 
 // The deadlock shape: RunInTransaction reruns the body, and the response is the second attempt's
-// alone. The user's groups are loaded afresh each time, so nothing the aborted attempt left on the
-// input reaches the tokens.
+// alone. Under a scope with attributes, the user's groups and attributes are loaded afresh each
+// time, so nothing the aborted attempt left on the input reaches the tokens.
 func TestIssueImplicitTx_ARerunBodySignsAgainFromScratch(t *testing.T) {
 	f := newImplicitFixture(t)
+	f.input.Scope = "openid profile attributes"
 	datamocks.ExpectRunInTransactionRerun(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Twice()
 	f.mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(f.keyPair, nil).Twice()
-	f.mockDB.On("UserLoadGroups", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
-	f.mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
-	f.mockDB.On("UserLoadAttributes", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
+	armScopedAttributesReads(f.mockDB, issueTx, f.input.User.ID, true, true, "stale-team", "stale-role")
+	armScopedAttributesReads(f.mockDB, issueTx, f.input.User.ID, true, true, "fresh-team", "fresh-role")
 	f.mockDB.On("UserHasProfilePicture", mock.Anything, issueTx, f.input.User.ID).Return(false, nil).Times(4)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 
 	require.NoError(t, err)
 	require.NotNil(t, response)
-	assert.NotEmpty(t, response.AccessToken)
-	assert.NotEmpty(t, response.IDToken)
+	wantFresh := map[string]interface{}{
+		"role": "fresh-role",
+		"team": "fresh-team",
+	}
+	publicKey := getTestPublicKey(t)
+	assertAttributesWithoutGroupsTokenClaims(t, response.AccessToken, publicKey, wantFresh)
+	assertAttributesWithoutGroupsTokenClaims(t, response.IDToken, publicKey, wantFresh)
+	f.mockDB.AssertExpectations(t)
 }
 
 // IssueImplicit is the form the data tier holds open across a termination, and like IssueAuthCode it
@@ -309,7 +328,7 @@ func TestIssueImplicitTx_SignsWhatTheInputSays(t *testing.T) {
 	datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Once()
 	var order []string
-	f.expectEveryRead(&order, false)
+	f.expectProfileReads(&order, false)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 	require.NoError(t, err)

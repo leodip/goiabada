@@ -118,7 +118,7 @@ func (p TokenProofs) checkTokenProof(r *http.Request, values []string, clientIde
 func (p TokenProofs) recordTokenProof(r *http.Request, proof *dpop.Proof, clientIdentifier string) error {
 	expiresAt, ok := p.Nonces.ExpiresAt(proof.Nonce)
 	if !ok {
-		// Unreachable: the checker accepted this nonce under these nonces' key.
+		// Unreachable: the checker accepted this nonce under these nonces' keys.
 		return errs.New("the accepted DPoP proof carries a nonce with no expiry")
 	}
 	if !p.Nonces.Accepts(proof.Nonce, p.now()) {

@@ -3613,6 +3613,20 @@ paths:
       description: |
         Update token expiration settings for a client.
 
+        Each duration (`tokenExpirationInSeconds`, `refreshTokenOfflineIdleTimeoutInSeconds` and
+        `refreshTokenOfflineMaxLifetimeInSeconds`) must be between 0 and 160,000,000 seconds. A
+        value of 0 uses the global setting of the same name in `updateSettingsTokens` and is stored
+        and returned as 0.
+
+        Within that range, a `refreshTokenOfflineIdleTimeoutInSeconds` above 0 is refused with 400
+        when it is longer than the offline maximum lifetime the client uses:
+        `handler.client_tokens.offline_idle_timeout_above_max_lifetime` when
+        `refreshTokenOfflineMaxLifetimeInSeconds` is above 0, or
+        `handler.client_tokens.offline_idle_timeout_above_global_max_lifetime` when
+        `refreshTokenOfflineMaxLifetimeInSeconds` is 0 and the global offline maximum lifetime is
+        shorter. A `refreshTokenOfflineIdleTimeoutInSeconds` of 0 is not refused against the
+        maximum lifetime.
+
         `includeOpenIDConnectClaimsInAccessToken` and `includeOpenIDConnectClaimsInIdToken` each take
         "on", "off" or "default". "default" follows the global setting of the same name in
         `updateSettingsTokens`.

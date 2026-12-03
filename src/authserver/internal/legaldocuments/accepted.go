@@ -16,18 +16,18 @@ type Accepted struct {
 	Version    record.LegalDocumentVersion
 }
 
-// AcceptedDatabase is what reading a user's acceptances needs: the acceptances, every document, and
-// each one's versions. data.Database satisfies it.
+// AcceptedDatabase is what reading a user's acceptances needs: the acceptances, the versions they
+// name, and every document. data.Database satisfies it.
 type AcceptedDatabase interface {
 	GetLegalDocumentAcceptancesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.LegalDocumentAcceptance, error)
+	GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error)
 	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
-	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
 }
 
 // AcceptedBy answers every version the user accepted, the latest acceptance first, retired
 // documents included (#622 decision 10). An acceptance is written once, at the moment the user
-// accepts, so the latest is the one stored last. Only the documents the user accepted a version of
-// have their versions read.
+// accepts, so the latest is the one stored last. Only the versions the user accepted are read,
+// without their Markdown (#747).
 func AcceptedBy(ctx context.Context, db AcceptedDatabase, userID int64) ([]Accepted, error) {
 	acceptances, err := db.GetLegalDocumentAcceptancesByUserID(ctx, nil, userID)
 	if err != nil {
@@ -36,45 +36,50 @@ func AcceptedBy(ctx context.Context, db AcceptedDatabase, userID int64) ([]Accep
 	if len(acceptances) == 0 {
 		return []Accepted{}, nil
 	}
-	wanted := make(map[int64]bool, len(acceptances))
+
+	versionIDs := make([]int64, 0, len(acceptances))
+	seen := make(map[int64]bool, len(acceptances))
 	for _, acceptance := range acceptances {
-		wanted[acceptance.LegalDocumentVersionID] = true
+		if !seen[acceptance.LegalDocumentVersionID] {
+			seen[acceptance.LegalDocumentVersionID] = true
+			versionIDs = append(versionIDs, acceptance.LegalDocumentVersionID)
+		}
+	}
+
+	versions, err := db.GetLegalDocumentVersionsByIDs(ctx, nil, versionIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the legal document versions")
+	}
+	versionsByID := make(map[int64]record.LegalDocumentVersion, len(versions))
+	for _, version := range versions {
+		versionsByID[version.ID] = version
+	}
+	for _, id := range versionIDs {
+		if _, ok := versionsByID[id]; !ok {
+			// The version's foreign key has no cascade, so a version a user accepted is never
+			// deleted, and neither is its document.
+			return nil, errs.New("a legal document version the user accepted was not found")
+		}
 	}
 
 	docs, err := db.GetAllLegalDocuments(ctx, nil)
 	if err != nil {
 		return nil, errs.Wrap(err, "unable to read the legal documents")
 	}
-	type found struct {
-		document record.LegalDocument
-		version  record.LegalDocumentVersion
-	}
-	byVersionID := make(map[int64]found, len(wanted))
+	docsByID := make(map[int64]record.LegalDocument, len(docs))
 	for _, doc := range docs {
-		if len(byVersionID) == len(wanted) {
-			break
-		}
-		versions, err := db.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, doc.ID)
-		if err != nil {
-			return nil, errs.Wrap(err, "unable to read the legal document's versions")
-		}
-		for _, version := range versions {
-			if wanted[version.ID] {
-				byVersionID[version.ID] = found{document: doc, version: version}
-			}
-		}
+		docsByID[doc.ID] = doc
 	}
 
 	accepted := make([]Accepted, 0, len(acceptances))
 	for i := len(acceptances) - 1; i >= 0; i-- {
 		acceptance := acceptances[i]
-		f, ok := byVersionID[acceptance.LegalDocumentVersionID]
+		version := versionsByID[acceptance.LegalDocumentVersionID]
+		doc, ok := docsByID[version.LegalDocumentID]
 		if !ok {
-			// The version's foreign key has no cascade, so a version a user accepted is never
-			// deleted, and neither is its document.
-			return nil, errs.New("a legal document version the user accepted was not found")
+			return nil, errs.New("a legal document the user accepted was not found")
 		}
-		accepted = append(accepted, Accepted{Acceptance: acceptance, Document: f.document, Version: f.version})
+		accepted = append(accepted, Accepted{Acceptance: acceptance, Document: doc, Version: version})
 	}
 	return accepted, nil
 }
