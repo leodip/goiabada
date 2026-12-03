@@ -871,6 +871,54 @@ func fgRangeHasReturn(toks []guard.ScriptToken, start, end int) bool {
 	return false
 }
 
+func fgIsPreventDefaultCall(toks []guard.ScriptToken, i, limit int, evParam string) bool {
+	return i+4 < limit &&
+		(i == 0 || !toks[i-1].Is(guard.ScriptPunct, ".")) &&
+		toks[i].Is(guard.ScriptIdent, evParam) &&
+		toks[i+1].Is(guard.ScriptPunct, ".") &&
+		toks[i+2].Is(guard.ScriptIdent, "preventDefault") &&
+		toks[i+3].Is(guard.ScriptPunct, "(") &&
+		toks[i+4].Is(guard.ScriptPunct, ")")
+}
+
+func fgReturnExprPreventDefaultLine(toks []guard.ScriptToken, kw, limit int, evParam string) int {
+	if kw+1 >= limit || toks[kw+1].Is(guard.ScriptPunct, ";") {
+		return 0
+	}
+	if toks[kw].Text == "return" && toks[kw+1].Newline {
+		return 0
+	}
+	depth := 0
+	for j := kw + 1; j < limit; j++ {
+		tok := toks[j]
+		if depth == 0 {
+			if tok.Is(guard.ScriptPunct, ";") {
+				return 0
+			}
+			if j > kw+1 && tok.Newline &&
+				(toks[j-1].Is(guard.ScriptPunct, "}") || fgCanEndStatement(toks[j-1])) &&
+				fgCanStartNextStatement(tok) {
+				return 0
+			}
+		}
+		if fgIsPreventDefaultCall(toks, j, limit, evParam) {
+			return tok.Line
+		}
+		if tok.Kind == guard.ScriptPunct {
+			switch tok.Text {
+			case "(", "{", "[":
+				depth++
+			case ")", "}", "]":
+				if depth == 0 {
+					return 0
+				}
+				depth--
+			}
+		}
+	}
+	return 0
+}
+
 // fgClassifySubmitPreventDefault reports whether a submit listener body between bodyOpen ('{')
 // and bodyClose ('}') cancels submission unconditionally with a standalone <evParam>.preventDefault()
 // statement at its top level, conditionally inside an if/else/loop/switch/catch statement
@@ -915,15 +963,15 @@ func fgClassifySubmitPreventDefault(toks []guard.ScriptToken, bodyOpen, bodyClos
 				i = bodyEnd
 				continue
 			case "return", "throw":
-				return fgPreventNone, 0
+				if i == bodyOpen+1 || !toks[i-1].Is(guard.ScriptPunct, ".") {
+					if line := fgReturnExprPreventDefaultLine(toks, i, bodyClose, evParam); line > 0 {
+						return fgPreventUnsupported, line
+					}
+					return fgPreventNone, 0
+				}
 			}
 		}
-		if i+4 < bodyClose &&
-			toks[i].Is(guard.ScriptIdent, evParam) &&
-			toks[i+1].Is(guard.ScriptPunct, ".") &&
-			toks[i+2].Is(guard.ScriptIdent, "preventDefault") &&
-			toks[i+3].Is(guard.ScriptPunct, "(") &&
-			toks[i+4].Is(guard.ScriptPunct, ")") {
+		if fgIsPreventDefaultCall(toks, i, bodyClose, evParam) {
 			if !sawConditionalExit &&
 				fgAtStatementStart(toks, i, bodyOpen+1) &&
 				fgAtStatementEnd(toks, i+5, bodyClose) {
@@ -2369,6 +2417,23 @@ if (typeof markFormReady === "function") {
 }`,
 			},
 			want: "unsupported submit cancellation on condForm",
+		},
+		{
+			name: "returned expression preventDefault on an unmarked form is rejected as unsupported",
+			overrides: map[string]string{
+				"template/admin_return_cancel.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/return-cancel.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="returnForm" novalidate></form>
+{{end}}`,
+				"static/pages/return-cancel.js": `
+const returnForm = document.getElementById("returnForm");
+returnForm.addEventListener("submit", function (event) {
+  return event.preventDefault();
+});`,
+			},
+			want: "unsupported submit cancellation on returnForm",
 		},
 		{
 			name: "markFormReady called inside submit listener does not release form",
