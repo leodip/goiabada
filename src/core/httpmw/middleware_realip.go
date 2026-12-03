@@ -12,7 +12,10 @@ import (
 // RealIP resolves the real client IP for each request and writes it
 // into r.RemoteAddr (as a bare IP, without a port), so that every downstream
 // consumer (rate limiter, session/audit IP, request logger) shares one
-// trustworthy value.
+// trustworthy value. An address read from X-Forwarded-For or X-Real-IP is
+// written in canonical text: IPv6 in RFC 5952 §4 form, with an IPv4-mapped
+// IPv6 address unmapped to IPv4 dotted decimal (as the rate limiter and the
+// connection's own address already are).
 //
 // It replaces chi's middleware.RealIP, which trusts the leftmost
 // X-Forwarded-For entry and is therefore spoofable: a client can put anything
@@ -84,7 +87,9 @@ func singleFieldLine(h http.Header, name string) string {
 // (with or without a port) is an unidentified hop (RFC 7239 §8.1): the walk
 // stops there, returning the last listed proxy passed or the peer when none was
 // passed, without reading anything to its left or falling back to X-Real-IP. A
-// forged leftmost entry is never reached.
+// forged leftmost entry is never reached. Any address taken from
+// X-Forwarded-For or X-Real-IP is returned in canonical text (RFC 5952 §4 for
+// IPv6, with IPv4-mapped IPv6 unmapped to IPv4).
 func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, trusted []*net.IPNet) string {
 	peer := hostOnly(remoteAddr)
 
@@ -104,9 +109,10 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 		// X-Real-IP is read only when X-Forwarded-For has no non-empty entry.
 		// A header that does not carry an IP is not evidence of anything, and
 		// adopting it would put a bucket, an audit entry and a session record
-		// under a caller-chosen string (#219).
-		if ip := hostOnly(xRealIP); net.ParseIP(ip) != nil {
-			return ip
+		// under a caller-chosen string (#219). Return canonical text (RFC 5952
+		// §4 for IPv6, IPv4-mapped unmapped) (#717, #950).
+		if parsed := net.ParseIP(hostOnly(xRealIP)); parsed != nil {
+			return parsed.String()
 		}
 		return peer
 	}
@@ -116,15 +122,16 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 	// entry is a listed proxy. An entry that does not parse as an IP (with or
 	// without a port) ends the walk at the last listed proxy passed, or at peer
 	// when none was passed, so an unparseable value written by a proxy never
-	// exposes entries to its left (#950).
+	// exposes entries to its left (#950). Each parsed address is formatted in
+	// canonical text (RFC 5952 §4 for IPv6, IPv4-mapped unmapped) (#717, #950).
 	client := peer
 	for i := len(entries) - 1; i >= 0; i-- {
-		ip := hostOnly(entries[i])
-		if net.ParseIP(ip) == nil {
+		parsed := net.ParseIP(hostOnly(entries[i]))
+		if parsed == nil {
 			break
 		}
-		client = ip
-		if !ipInAny(client, trusted) {
+		client = parsed.String()
+		if !parsedInAny(parsed, trusted) {
 			break
 		}
 	}
@@ -223,6 +230,11 @@ func ipInAny(ip string, ranges []*net.IPNet) bool {
 	if parsed == nil {
 		return false
 	}
+	return parsedInAny(parsed, ranges)
+}
+
+// parsedInAny reports whether parsed falls inside any of the ranges.
+func parsedInAny(parsed net.IP, ranges []*net.IPNet) bool {
 	for _, r := range ranges {
 		if r.Contains(parsed) {
 			return true

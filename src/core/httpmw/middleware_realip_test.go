@@ -291,6 +291,159 @@ var resolveClientIPCases = []resolveClientIPCase{
 		trustProxyHeaders: true,
 		want:              "10.0.0.5",
 	},
+	// Header-derived client addresses are returned in canonical text (RFC 5952
+	// §4 for IPv6, with IPv4-mapped IPv6 unmapped to IPv4), matching the
+	// connection's own address and the rate limiter (#717, #950).
+	{
+		name:              "XFF uppercase IPv6 -> canonical lowercase",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:DB8::ABCD",
+		trustProxyHeaders: true,
+		want:              "2001:db8::abcd",
+	},
+	{
+		name:              "XFF zero-padded IPv6 -> canonical without leading zeros",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0db8::0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF uncompressed uppercase zero-padded IPv6 -> canonical compressed",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0DB8:0000:0000:0000:0000:0000:0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF single zero field shortened with :: -> expanded per RFC 5952 §4.2.2",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:db8::1:1:1:1:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8:0:1:1:1:1:1",
+	},
+	{
+		name:              "XFF equal zero runs -> leftmost compressed per RFC 5952 §4.2.3",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:db8:0:0:1:0:0:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1:0:0:1",
+	},
+	{
+		name:              "XFF IPv4-mapped IPv6 -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "::ffff:192.0.2.1",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF IPv4-mapped IPv6 in uppercase hex -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "::FFFF:c000:0201",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF bracketed uncompressed IPv6 with port -> canonical bare IPv6",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "[2001:0DB8:0000:0000:0000:0000:0000:0001]:443",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF bracketed IPv4-mapped IPv6 with port -> unmapped bare IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "[::ffff:192.0.2.1]:443",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF non-canonical IPv6 client past IPv4-mapped listed proxy -> canonical client",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0DB8::0001, ::ffff:10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF walk stops at non-canonical IPv4-mapped listed proxy -> unmapped proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown, ::ffff:10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.6",
+	},
+	{
+		name:              "XFF walk stops at non-canonical IPv6 listed proxy -> canonical proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown, 2001:0DB8:0000:0000:0000:0000:0000:0007",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange, "2001:db8::/32"},
+		want:              "2001:db8::7",
+	},
+	{
+		name:              "X-Real-IP uppercase IPv6 -> canonical lowercase",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:DB8::ABCD",
+		trustProxyHeaders: true,
+		want:              "2001:db8::abcd",
+	},
+	{
+		name:              "X-Real-IP zero-padded IPv6 -> canonical without leading zeros",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:0db8::0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP uncompressed uppercase zero-padded IPv6 -> canonical compressed",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:0DB8:0000:0000:0000:0000:0000:0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP single zero field shortened with :: -> expanded per RFC 5952 §4.2.2",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:db8::1:1:1:1:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8:0:1:1:1:1:1",
+	},
+	{
+		name:              "X-Real-IP equal zero runs -> leftmost compressed per RFC 5952 §4.2.3",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:db8:0:0:1:0:0:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1:0:0:1",
+	},
+	{
+		name:              "X-Real-IP IPv4-mapped IPv6 -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "::ffff:192.0.2.1",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "X-Real-IP IPv4-mapped IPv6 in uppercase hex -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "::FFFF:c000:0201",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "X-Real-IP bracketed uncompressed IPv6 with port -> canonical bare IPv6",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "[2001:0DB8:0000:0000:0000:0000:0000:0001]:443",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP bracketed IPv4-mapped IPv6 with port -> unmapped bare IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "[::ffff:192.0.2.1]:443",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
 }
 
 func TestResolveClientIP(t *testing.T) {
@@ -475,6 +628,24 @@ func TestRealIP_ReadsEveryXForwardedForLine(t *testing.T) {
 			[]string{"203.0.113.9", "198.51.100.7", "10.0.0.6"}, nil)
 		assert.Equal(t, "203.0.113.9", got)
 	})
+}
+
+// Every row of the resolution table holds through the RealIP middleware seam,
+// including X-Real-IP rows that the split-header test below skips.
+func TestRealIP_ResolvesResolutionTable(t *testing.T) {
+	for _, tt := range resolveClientIPCases {
+		t.Run(tt.name, func(t *testing.T) {
+			var xffLines, xRealIPLines []string
+			if tt.xff != "" {
+				xffLines = []string{tt.xff}
+			}
+			if tt.xRealIP != "" {
+				xRealIPLines = []string{tt.xRealIP}
+			}
+			got := serveRealIP(t, tt.trustProxyHeaders, tt.trusted, tt.remoteAddr, xffLines, xRealIPLines)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // A value split over several field lines resolves exactly as it does on one line (RFC 9110
