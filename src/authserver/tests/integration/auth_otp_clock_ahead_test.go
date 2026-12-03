@@ -30,7 +30,8 @@ import (
 //     audited as auth_failed_otp with reason clock_ahead.
 
 // wrongOTPCodeMessage is what the user is told about a wrong authenticator code.
-const wrongOTPCodeMessage = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+const wrongOTPCodeMessage = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+	"If your codes keep being refused, check that your device sets its date and time automatically."
 
 // clockAheadMessage is what the user is told about a code from the next step during setup.
 const clockAheadMessage = "Your device's clock seems to be ahead. Check that its date and time are set " +

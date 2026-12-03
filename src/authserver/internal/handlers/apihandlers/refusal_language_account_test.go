@@ -460,10 +460,12 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
 				return put(map[string]interface{}{"enabled": true, "password": password, "otpCode": wrongButWellFormedCode(t)}, enrolling)(t, acceptLanguage)
 			},
-			status:     http.StatusBadRequest,
-			code:       "INVALID_OTP_CODE",
-			english:    "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now.",
-			portuguese: "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora.",
+			status: http.StatusBadRequest,
+			code:   "INVALID_OTP_CODE",
+			english: "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+				"If your codes keep being refused, check that your device sets its date and time automatically.",
+			portuguese: "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora. " +
+				"Se os seus códigos continuarem sendo recusados, verifique se o seu dispositivo define a data e a hora automaticamente.",
 		},
 		{
 			name:       "a disable with OTP not enabled",

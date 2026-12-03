@@ -2219,7 +2219,7 @@
 
 "handler.otp.clock_ahead" = "Jam perangkat Anda tampaknya lebih cepat. Pastikan tanggal dan waktunya diatur otomatis, lalu masukkan kode yang ditampilkan aplikasi Anda."
 "handler.otp.code_required" = "Masukkan kode 6 digit dari aplikasi autentikator Anda."
-"handler.otp.incorrect_code" = "Kode itu salah. Kode berubah setiap 30 detik, jadi masukkan kode yang ditampilkan aplikasi Anda sekarang."
+"handler.otp.incorrect_code" = "Kode itu salah. Kode berubah setiap 30 detik, jadi masukkan kode yang ditampilkan aplikasi Anda sekarang. Jika kode Anda terus ditolak, pastikan perangkat Anda mengatur tanggal dan waktunya secara otomatis."
 "handler.otp.incorrect_recovery_code" = "Kode pemulihan itu salah, atau sudah pernah digunakan."
 "handler.otp.recovery_code_required" = "Masukkan salah satu kode pemulihan Anda."
 

@@ -2251,7 +2251,8 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 // with reason clock_ahead; on the setup form during sign-in, it keeps the clock message (#142) and
 // counts nothing. The limiter's half is TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly.
 func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.T) {
-	const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+	const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+		"If your codes keep being refused, check that your device sets its date and time automatically."
 	const clockAhead = "Your device's clock seems to be ahead. Check that its date and time are set " +
 		"automatically, then enter the code your app shows."
 

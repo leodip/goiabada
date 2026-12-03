@@ -414,7 +414,8 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 	lastAdministrator := "You're the last administrator, so you can't delete your account. Give another user authserver:manage first."
 	wrongPassword := "That password isn't right. Try again."
 	codeRequired := "Enter the 6-digit code from your authenticator app."
-	wrongCode := "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+	wrongCode := "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+		"If your codes keep being refused, check that your device sets its date and time automatically."
 
 	for _, tc := range []struct {
 		name        string

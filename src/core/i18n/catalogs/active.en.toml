@@ -2223,7 +2223,7 @@
 
 "handler.otp.clock_ahead" = "Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows."
 "handler.otp.code_required" = "Enter the 6-digit code from your authenticator app."
-"handler.otp.incorrect_code" = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+"handler.otp.incorrect_code" = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. If your codes keep being refused, check that your device sets its date and time automatically."
 "handler.otp.incorrect_recovery_code" = "That recovery code isn't right, or it was already used."
 "handler.otp.recovery_code_required" = "Enter one of your recovery codes."
 

@@ -2219,7 +2219,7 @@
 
 "handler.otp.clock_ahead" = "L’horloge de votre appareil semble avancer. Vérifiez que la date et l’heure sont réglées automatiquement, puis saisissez le code qu’affiche votre application."
 "handler.otp.code_required" = "Saisissez le code à 6 chiffres de votre application d’authentification."
-"handler.otp.incorrect_code" = "Ce code est incorrect. Les codes changent toutes les 30 secondes. Saisissez celui qu’affiche votre application maintenant."
+"handler.otp.incorrect_code" = "Ce code est incorrect. Les codes changent toutes les 30 secondes. Saisissez celui qu’affiche votre application maintenant. Si vos codes continuent d’être refusés, vérifiez que votre appareil règle automatiquement la date et l’heure."
 "handler.otp.incorrect_recovery_code" = "Ce code de récupération est incorrect ou a déjà été utilisé."
 "handler.otp.recovery_code_required" = "Saisissez l’un de vos codes de récupération."
 

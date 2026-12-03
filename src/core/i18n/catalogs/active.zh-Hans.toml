@@ -2231,7 +2231,7 @@
 
 "handler.otp.clock_ahead" = "您设备的时钟似乎走快了。请检查其日期和时间是否设为自动，然后输入应用显示的一次性验证码。"
 "handler.otp.code_required" = "请输入身份验证器应用中的6位一次性验证码。"
-"handler.otp.incorrect_code" = "一次性验证码不正确。一次性验证码每30秒变化一次，请输入应用当前显示的一次性验证码。"
+"handler.otp.incorrect_code" = "一次性验证码不正确。一次性验证码每30秒变化一次，请输入应用当前显示的一次性验证码。如果您的一次性验证码持续被拒绝，请检查您的设备是否自动设置日期和时间。"
 "handler.otp.incorrect_recovery_code" = "恢复代码无效或已使用。"
 "handler.otp.recovery_code_required" = "请输入您的一个恢复代码。"
 

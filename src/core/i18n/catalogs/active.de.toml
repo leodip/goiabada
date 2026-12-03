@@ -2220,7 +2220,7 @@
 
 "handler.otp.clock_ahead" = "Die Uhr Ihres Geräts scheint vorzugehen. Prüfen Sie, ob Datum und Uhrzeit automatisch eingestellt werden, und geben Sie dann den Code ein, den Ihre App anzeigt."
 "handler.otp.code_required" = "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein."
-"handler.otp.incorrect_code" = "Dieser Code ist falsch. Codes ändern sich alle 30 Sekunden. Geben Sie den Code ein, den Ihre App jetzt anzeigt."
+"handler.otp.incorrect_code" = "Dieser Code ist falsch. Codes ändern sich alle 30 Sekunden. Geben Sie den Code ein, den Ihre App jetzt anzeigt. Wenn Ihre Codes weiterhin abgelehnt werden, prüfen Sie, ob Ihr Gerät Datum und Uhrzeit automatisch einstellt."
 "handler.otp.incorrect_recovery_code" = "Dieser Wiederherstellungscode ist falsch oder wurde bereits verwendet."
 "handler.otp.recovery_code_required" = "Geben Sie einen Ihrer Wiederherstellungscodes ein."
 

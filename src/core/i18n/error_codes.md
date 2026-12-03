@@ -109,7 +109,7 @@ the validator layer.
 | Code | Args | English message |
 |---|---|---|
 | `handler.otp.code_required` | (none) | Enter the 6-digit code from your authenticator app. |
-| `handler.otp.incorrect_code` | (none) | That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. |
+| `handler.otp.incorrect_code` | (none) | That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. If your codes keep being refused, check that your device sets its date and time automatically. |
 | `handler.otp.clock_ahead` | (none) | Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows. |
 | `handler.otp.recovery_code_required` | (none) | Enter one of your recovery codes. |
 | `handler.otp.incorrect_recovery_code` | (none) | That recovery code isn't right, or it was already used. |

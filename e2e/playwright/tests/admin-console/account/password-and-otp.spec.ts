@@ -9,7 +9,8 @@ import { linksIn, waitForMail } from "../../../lib/mailpit";
 import { freshTotp, nextStepTotp, totp } from "../../../lib/totp";
 
 const wrongPassword = "That password isn't right. Try again.";
-const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now.";
+const wrongCode =
+  "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. If your codes keep being refused, check that your device sets its date and time automatically.";
 const noCode = "Enter the 6-digit code from your authenticator app.";
 const clockAhead =
   "Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows.";
