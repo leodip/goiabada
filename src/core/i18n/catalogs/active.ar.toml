@@ -2525,6 +2525,7 @@
 "handler.client_tokens.offline_idle_timeout_out_of_range" = "يجب أن تكون مهلة الخمول دون اتصال بين 0 و{{.max}} ثانية."
 "handler.client_tokens.offline_max_lifetime_out_of_range" = "يجب أن تكون المدة القصوى دون اتصال بين 0 و{{.max}} ثانية."
 "handler.client_tokens.offline_idle_timeout_above_max_lifetime" = "لا يمكن أن تكون مهلة الخمول دون اتصال أطول من المدة القصوى دون اتصال."
+"handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" = "لا يمكن أن تكون مهلة الخمول دون اتصال أطول من المدة القصوى العامة دون اتصال البالغة {{.max}} ثانية، والتي يستخدمها هذا الـ client."
 "handler.client_tokens.include_claims_in_access_token_invalid" = "قيمة غير صالحة لـ includeOpenIDConnectClaimsInAccessToken."
 "handler.client_tokens.include_claims_in_id_token_invalid" = "قيمة غير صالحة لـ includeOpenIDConnectClaimsInIdToken."
 

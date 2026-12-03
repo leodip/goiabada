@@ -45,6 +45,23 @@ var selectLegalDocumentClientsByLegalDocumentID = statement{
 	mssql:    "SELECT " + legalDocumentClientColumns.mssql + " FROM legal_documents_clients WHERE legal_document_id = @p1 ORDER BY id",
 }
 
+// selectLegalDocumentClientsByLegalDocumentIDsPrefix and
+// selectLegalDocumentClientsByLegalDocumentIDsSuffix surround the IN list of legal_document_id
+// values to read each named document's apps in the order they were added (#747).
+var selectLegalDocumentClientsByLegalDocumentIDsPrefix = statement{
+	sqlite:   "SELECT " + legalDocumentClientColumns.sqlite + " FROM legal_documents_clients WHERE ",
+	mysql:    "SELECT " + legalDocumentClientColumns.mysql + " FROM legal_documents_clients WHERE ",
+	postgres: "SELECT " + legalDocumentClientColumns.postgres + " FROM legal_documents_clients WHERE ",
+	mssql:    "SELECT " + legalDocumentClientColumns.mssql + " FROM legal_documents_clients WHERE ",
+}
+
+var selectLegalDocumentClientsByLegalDocumentIDsSuffix = statement{
+	sqlite:   " ORDER BY id",
+	mysql:    " ORDER BY id",
+	postgres: " ORDER BY id",
+	mssql:    " ORDER BY id",
+}
+
 var selectLegalDocumentClientsByClientID = statement{
 	sqlite:   "SELECT " + legalDocumentClientColumns.sqlite + " FROM legal_documents_clients WHERE client_id = ? ORDER BY id",
 	mysql:    "SELECT " + legalDocumentClientColumns.mysql + " FROM legal_documents_clients WHERE client_id = ? ORDER BY id",
@@ -87,6 +104,31 @@ func (d *Database) GetLegalDocumentClientsByLegalDocumentID(ctx context.Context,
 	legalDocumentID int64) ([]record.LegalDocumentClient, error) {
 	return queryAll(ctx, d, tx, nil, selectLegalDocumentClientsByLegalDocumentID.text(d.Dialect),
 		[]any{legalDocumentID}, scanLegalDocumentClient, "legal document client")
+}
+
+func (d *Database) GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx,
+	legalDocumentIDs []int64) ([]record.LegalDocumentClient, error) {
+
+	if len(legalDocumentIDs) == 0 {
+		return nil, nil
+	}
+
+	var links []record.LegalDocumentClient
+
+	err := forEachIDBatch(legalDocumentIDs, func(batch []int64) error {
+		query := selectLegalDocumentClientsByLegalDocumentIDsPrefix.text(d.Dialect) +
+			inList(d.Dialect, "legal_document_id", 1, len(batch)) +
+			selectLegalDocumentClientsByLegalDocumentIDsSuffix.text(d.Dialect)
+		var err error
+		links, err = queryAll(ctx, d, tx, links, query, int64Args(batch),
+			scanLegalDocumentClient, "legal document client")
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return links, nil
 }
 
 func (d *Database) GetLegalDocumentClientsByClientID(ctx context.Context, tx *sql.Tx,

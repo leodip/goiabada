@@ -2474,6 +2474,7 @@
 "handler.client_tokens.offline_idle_timeout_out_of_range" = "ऑफ़लाइन निष्क्रियता टाइमआउट 0 और {{.max}} सेकंड के बीच होना चाहिए।"
 "handler.client_tokens.offline_max_lifetime_out_of_range" = "ऑफ़लाइन अधिकतम अवधि 0 और {{.max}} सेकंड के बीच होनी चाहिए।"
 "handler.client_tokens.offline_idle_timeout_above_max_lifetime" = "ऑफ़लाइन निष्क्रियता टाइमआउट ऑफ़लाइन अधिकतम अवधि से लंबा नहीं हो सकता।"
+"handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" = "ऑफ़लाइन निष्क्रियता टाइमआउट {{.max}} सेकंड की ग्लोबल ऑफ़लाइन अधिकतम अवधि से लंबा नहीं हो सकता, जिसका उपयोग यह client करता है।"
 "handler.client_tokens.include_claims_in_access_token_invalid" = "includeOpenIDConnectClaimsInAccessToken का मान अमान्य है।"
 "handler.client_tokens.include_claims_in_id_token_invalid" = "includeOpenIDConnectClaimsInIdToken का मान अमान्य है।"
 

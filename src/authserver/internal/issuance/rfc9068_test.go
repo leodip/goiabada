@@ -60,15 +60,13 @@ func rfc9068Settings() *record.Settings {
 	}
 }
 
-// expectSigningKeyAndUserLoads arms the reads every user grant makes besides its own.
-func expectSigningKeyAndUserLoads(t *testing.T, mockDB *datamocks.Database) {
+// expectSigningKey arms the signing-key read (and optional profile-picture lookup) a user grant
+// makes besides its own.
+func expectSigningKey(t *testing.T, mockDB *datamocks.Database) {
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe()
 }
 
@@ -109,7 +107,7 @@ func TestRFC9068_AuthorizationCodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintAuthorizationCodeTokens(context.Background(), rfc9068Settings(), code, "")
@@ -143,7 +141,7 @@ func TestRFC9068_RefreshOfACodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintCodeRefreshTokens(context.Background(), nil, rfc9068Settings(), code, parent, "", "")
@@ -159,7 +157,7 @@ func TestRFC9068_RefreshOfACodeGrant(t *testing.T) {
 func TestRFC9068_PasswordGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	expectPasswordGrantClientRow(mockDB, 3, &record.Client{ID: 3, ClientIdentifier: "legacy-app"})
@@ -196,7 +194,7 @@ func TestRFC9068_RefreshOfAPasswordGrant(t *testing.T) {
 	}
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, parent).Return(nil)
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, parent).Return(nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintROPCRefreshTokens(context.Background(), nil, rfc9068Settings(), parent, "", "")
@@ -238,9 +236,6 @@ func TestRFC9068_ImplicitFlow(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 	input := &ImplicitGrantInput{
 		Client:            &record.Client{ID: 5, ClientIdentifier: "old-spa"},
 		User:              user,

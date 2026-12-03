@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -138,7 +139,7 @@ func TestValidateTokenRequest_ROPC_ALegalDocumentOwedIsRefused(t *testing.T) {
 			mockDB.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{
 				{ID: 3, ShortName: "terms", Kind: record.LegalDocumentKindMustAccept},
 			}, nil).Once()
-			mockDB.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(3)).
+			mockDB.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", mock.Anything, mock.Anything, []int64{3}).
 				Return([]record.LegalDocumentVersion{{ID: 31, LegalDocumentID: 3, VersionNumber: 1}}, nil).Once()
 			mockDB.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, int64(1)).
 				Return([]record.LegalDocumentAcceptance{}, nil).Once()
@@ -193,7 +194,6 @@ func TestValidateTokenRequest_ROPC_AFailedReadOfTheDocumentsOwedIsAnError(t *tes
 
 	assert.Nil(t, result)
 	require.ErrorIs(t, err, failure)
-	mockDB.AssertNotCalled(t, "UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestValidateTokenRequest_ROPC_Success(t *testing.T) {
@@ -237,8 +237,6 @@ func TestValidateTokenRequest_ROPC_Success(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -331,8 +329,6 @@ func TestValidateTokenRequest_ROPC_ClientOverrideEnabled(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -997,8 +993,6 @@ func TestValidateTokenRequest_ROPC_ClientACRLevel2MandatoryWithCodeFlowOffStillV
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1056,8 +1050,6 @@ func TestValidateTokenRequest_ROPC_ClientACRLevel2OptionalStillValidates(t *test
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1244,8 +1236,6 @@ func TestValidateTokenRequest_ROPC_ConfidentialClient_Success(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1296,8 +1286,6 @@ func TestValidateTokenRequest_ROPC_EmptyScope_DefaultsToOpenID(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1346,8 +1334,6 @@ func TestValidateTokenRequest_ROPC_WithOfflineAccess(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1403,8 +1389,6 @@ func TestValidateTokenRequest_ROPC_ClaimScopesWithoutOpenid(t *testing.T) {
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 			mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 			expectNoLegalDocumentsOwed(mockDB)
-			mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-			mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 			result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1456,8 +1440,6 @@ func TestValidateTokenRequest_ROPC_InvalidScopeFormat(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 
 	result, err := validator.ValidateTokenRequest(ctx, settings, input)
 
@@ -1520,8 +1502,6 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_Success(t *testing.T) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
 	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(permissions, nil).Once()
 	mockPermissionChecker.On("UserHasScopePermission", mock.Anything, int64(1), "api:read").Return(true, nil).Once()
@@ -1582,8 +1562,6 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_UserLacksPermission(t *tes
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 	mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 	expectNoLegalDocumentsOwed(mockDB)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
 	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(permissions, nil).Once()
 	mockPermissionChecker.On("UserHasScopePermission", mock.Anything, int64(1), "api:read").Return(false, nil).Once()
@@ -1675,8 +1653,6 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_ResolutionFailures(t *test
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
 			mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
 			expectNoLegalDocumentsOwed(mockDB)
-			mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-			mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 			tc.setup(mockDB)
 
 			result, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
@@ -1787,8 +1763,6 @@ func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
 			}
 			if !tc.wantMalformed && !tc.wantWrongCreds {
 				expectNoLegalDocumentsOwed(mockDB)
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
 			}
 
 			result, err := validator.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
@@ -1817,6 +1791,139 @@ func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
 				"only malformed scope syntax may match ErrMalformedScope; offline_access alone must stay audited as token_scope_denied")
 			var wrongCreds *WrongCredentialsError
 			assert.Equal(t, tc.wantWrongCreds, errors.As(err, &wrongCreds))
+		})
+	}
+}
+
+// TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads pins decision 2 of #912: the
+// password grant's validator makes neither UserLoadPermissions nor UserLoadGroups on its own
+// database port, and the permission check is untouched — a resource scope the user holds (directly
+// or through a group) is allowed and one they do not hold is refused with the same invalid_scope
+// answer. The validator and the real permissions.Checker each read from their own strict database
+// stub, so neither removed read can be hidden behind the checker's own fresh loads.
+func TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads(t *testing.T) {
+	passwordHash, err := passwordhash.Hash("correctpassword")
+	require.NoError(t, err)
+
+	resource := &record.Resource{ID: 1, ResourceIdentifier: "api"}
+	resourcePermissions := []record.Permission{
+		{ID: 10, PermissionIdentifier: "read", ResourceID: 1},
+		{ID: 11, PermissionIdentifier: "report", ResourceID: 1},
+		{ID: 12, PermissionIdentifier: "write", ResourceID: 1},
+	}
+
+	for _, tc := range []struct {
+		name             string
+		scope            string
+		hasResourceScope bool
+		wantScope        string
+		wantErrorCode    string
+		wantErrorDesc    string
+	}{
+		{
+			name:      "email-only scope validates without loading permissions or groups",
+			scope:     "openid email",
+			wantScope: "openid email",
+		},
+		{
+			name:             "resource scope held directly is allowed without validator user loads",
+			scope:            "openid api:read",
+			hasResourceScope: true,
+			wantScope:        "openid api:read",
+		},
+		{
+			name:             "resource scope held through a group is allowed without validator user loads",
+			scope:            "openid api:report",
+			hasResourceScope: true,
+			wantScope:        "openid api:report",
+		},
+		{
+			name:             "resource scope not held is refused without validator user loads",
+			scope:            "openid api:write",
+			hasResourceScope: true,
+			wantErrorCode:    "invalid_scope",
+			wantErrorDesc:    "The user does not have permission for scope 'api:write'.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validatorDB := datamocks.NewDatabase(t)
+			checkerDB := datamocks.NewDatabase(t)
+			validator := NewTokenValidator(validatorDB, nil, permissions.NewChecker(checkerDB), testDataCipher)
+
+			user := &record.User{
+				ID:           1,
+				Email:        "user@example.com",
+				PasswordHash: passwordHash,
+				Enabled:      true,
+			}
+			ropcEnabled := true
+			client := &record.Client{
+				ID:                                      7,
+				ClientIdentifier:                        "ropc-client",
+				Enabled:                                 true,
+				IsPublic:                                true,
+				ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
+			}
+
+			// Neither UserLoadPermissions nor UserLoadGroups is stubbed on validatorDB.
+			validatorDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+			validatorDB.On("GetUserByEmail", mock.Anything, mock.Anything, "user@example.com").Return(user, nil).Once()
+			expectNoLegalDocumentsOwed(validatorDB)
+
+			if tc.hasResourceScope {
+				validatorDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
+				validatorDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(resourcePermissions, nil).Once()
+
+				checkerUser := &record.User{ID: 1, Email: "user@example.com", Enabled: true}
+				checkerDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(checkerUser, nil).Once()
+				checkerDB.On("UserLoadPermissions", mock.Anything, mock.Anything, checkerUser).
+					Run(func(args mock.Arguments) {
+						u := args.Get(2).(*record.User)
+						u.Permissions = []record.Permission{{ID: 10, PermissionIdentifier: "read", ResourceID: 1}}
+					}).Return(nil).Once()
+				checkerDB.On("UserLoadGroups", mock.Anything, mock.Anything, checkerUser).
+					Run(func(args mock.Arguments) {
+						u := args.Get(2).(*record.User)
+						u.Groups = []record.Group{{ID: 5, GroupIdentifier: "reporters"}}
+					}).Return(nil).Once()
+				checkerDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).
+					Run(func(args mock.Arguments) {
+						groups := args.Get(2).([]record.Group)
+						if len(groups) == 1 && groups[0].ID == 5 {
+							groups[0].Permissions = []record.Permission{{ID: 11, PermissionIdentifier: "report", ResourceID: 1}}
+						}
+					}).Return(nil).Once()
+				checkerDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
+				checkerDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(resourcePermissions, nil).Once()
+			}
+
+			result, err := validator.ValidateTokenRequest(context.Background(),
+				&record.Settings{ResourceOwnerPasswordCredentialsEnabled: true},
+				&ValidateTokenRequestInput{
+					GrantType: "password",
+					ClientID:  "ropc-client",
+					Username:  "user@example.com",
+					Password:  "correctpassword",
+					Scope:     tc.scope,
+				})
+
+			if tc.wantErrorCode == "" {
+				require.NoError(t, err)
+				grant := grantAs[*PasswordGrant](t, result)
+				assert.Same(t, client, grant.Client)
+				assert.Same(t, user, grant.User)
+				assert.Equal(t, tc.wantScope, grant.Scope)
+				assert.Empty(t, user.Permissions)
+				assert.Empty(t, user.Groups)
+				return
+			}
+
+			assert.Nil(t, result)
+			var detail *oauth.ErrorDetail
+			require.ErrorAs(t, err, &detail)
+			assert.Equal(t, tc.wantErrorCode, detail.Code())
+			assert.Equal(t, tc.wantErrorDesc, detail.Description())
+			assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
 		})
 	}
 }

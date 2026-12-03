@@ -701,9 +701,19 @@ type Database interface {
 	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
 	DeleteLegalDocument(ctx context.Context, tx *sql.Tx, legalDocumentID int64) error
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
-	// GetLegalDocumentVersionsByLegalDocumentID answers a document's versions, the first first.
+	// GetLegalDocumentVersionsByLegalDocumentID answers a document's versions without their
+	// Markdown (Markdown is left empty), the first first.
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
-	// GetLegalDocumentVersion answers one version of a document by its number, or nil.
+	// GetCurrentLegalDocumentVersionsByLegalDocumentIDs answers the latest published version of each
+	// named document without its Markdown (Markdown is left empty). Documents never published and
+	// ids naming no document produce no row; a retired document's current version is answered like
+	// any other; an empty list issues no statement.
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
+	// GetLegalDocumentVersionsByIDs answers the named versions without their Markdown (Markdown is
+	// left empty). Unknown ids produce no row; an empty list issues no statement.
+	GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error)
+	// GetLegalDocumentVersion answers one version of a document by its number, with its Markdown,
+	// or nil.
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	// UpdateLegalDocumentAppliesToAllApps writes a document's Applies to, which UpdateLegalDocument
 	// leaves alone: true is all apps, false the apps its LegalDocumentClient rows list.
@@ -715,6 +725,10 @@ type Database interface {
 	CreateLegalDocumentClient(ctx context.Context, tx *sql.Tx, link *record.LegalDocumentClient) error
 	// GetLegalDocumentClientsByLegalDocumentID answers a document's apps, in id order.
 	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
+	// GetLegalDocumentClientsByLegalDocumentIDs answers the apps of each named document, each
+	// document's in id order (the order they were added). Documents listing no apps and ids naming
+	// no document produce no row; an empty list issues no statement.
+	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
 	// GetLegalDocumentClientsByClientID answers the documents that list a client, in id order.
 	GetLegalDocumentClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.LegalDocumentClient, error)
 	DeleteLegalDocumentClient(ctx context.Context, tx *sql.Tx, legalDocumentClientID int64) error

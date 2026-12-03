@@ -45,9 +45,6 @@ func armCodeMint(t *testing.T, mockDB *datamocks.Database, note func(string)) *r
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil).Once()
 	mockDB.On("CodeLoadUser", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), &code.User).Return(nil).Once()
-	mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), code.User.Groups).Return(nil).Once()
-	mockDB.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), &code.User).Return(nil).Once()
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sid-2").Return(&record.UserSession{
 		ID: 1, UserID: 2, Started: now.Add(-30 * time.Minute), LastAccessed: now.Add(-5 * time.Minute),
 	}, nil).Once()

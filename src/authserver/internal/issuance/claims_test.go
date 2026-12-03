@@ -870,9 +870,6 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
@@ -914,9 +911,6 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
@@ -943,9 +937,6 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 
 	t.Run("ROPC flow - always pwd array", func(t *testing.T) {
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
 
 		input := &ROPCGrantInput{
@@ -975,9 +966,6 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 
 	t.Run("Implicit flow - AMR array", func(t *testing.T) {
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 		input := &ImplicitGrantInput{
 			Client:            client,
@@ -1064,9 +1052,6 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 	expectAuthCodeCalls := func() {
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
@@ -1076,9 +1061,6 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 
 	expectImplicitCalls := func() {
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	}
 
 	// An empty auth_methods is what a user_sessions row with no recorded method produces: the
@@ -1994,10 +1976,15 @@ func issueCharacterizationTokens(t *testing.T, scope string, baseURL string, adm
 	code.Client = *client
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	code.User = *user
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &code.User).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, code.User.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &code.User).Return(nil)
-	if slices.Contains(strings.Split(scope, " "), "profile") {
+	scopes := strings.Split(scope, " ")
+	if slices.Contains(scopes, "groups") || slices.Contains(scopes, "attributes") {
+		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, &code.User).Return(nil)
+	}
+	if slices.Contains(scopes, "attributes") {
+		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, code.User.Groups).Return(nil)
+		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, &code.User).Return(nil)
+	}
+	if slices.Contains(scopes, "profile") {
 		mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).
 			Return(hasProfilePicture, nil)
 	}
@@ -2224,9 +2211,14 @@ func issueForScopeIsTheGrant(t *testing.T, flow string, grant string, storedRefr
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	grantScopes := strings.Split(grant, " ")
+	if slices.Contains(grantScopes, "groups") || slices.Contains(grantScopes, "attributes") {
+		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	}
+	if slices.Contains(grantScopes, "attributes") {
+		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	}
 	// Only a grant with the profile scope asks for the picture, and only a session-bound refresh
 	// token asks for the session: both depend on the grant, not the flow.
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Maybe()

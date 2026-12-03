@@ -184,13 +184,12 @@ func HandleLegalDocumentAppsPut(database legalDocumentAppsDatabase, auditLogger 
 }
 
 // clientLegalDocumentsDatabase is what a client's documents need: the client, every document, the
-// documents that list the client, and each document's versions and apps.
+// documents that list the client, and the matching documents' current versions and apps.
 type clientLegalDocumentsDatabase interface {
 	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
 	GetLegalDocumentClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.LegalDocumentClient, error)
-	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
-	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
+	legalDocumentSummariesDatabase
 }
 
 // HandleClientLegalDocumentsGet - GET /api/v1/admin/clients/{id}/legal-documents
@@ -233,32 +232,23 @@ func HandleClientLegalDocumentsGet(database clientLegalDocumentsDatabase) http.H
 			listedOn[link.LegalDocumentID] = true
 		}
 
-		response := api.GetClientLegalDocumentsResponse{
-			Client:         *apimapping.ToClientResponse(r.Context(), client),
-			LegalDocuments: []api.LegalDocumentResponse{},
-		}
-		for i := range docs {
-			doc := &docs[i]
+		candidates := make([]record.LegalDocument, 0, len(docs))
+		for _, doc := range docs {
 			if doc.IsRetired() || (!doc.AppliesToAllApps && !listedOn[doc.ID]) {
 				continue
 			}
-			versions, err := database.GetLegalDocumentVersionsByLegalDocumentID(r.Context(), nil, doc.ID)
-			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "database error getting legal document versions"), "legal_document_id", doc.ID)
-				return
-			}
-			links, err := database.GetLegalDocumentClientsByLegalDocumentID(r.Context(), nil, doc.ID)
-			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "database error getting legal document apps"), "legal_document_id", doc.ID)
-				return
-			}
-			var current *record.LegalDocumentVersion
-			if len(versions) > 0 {
-				current = &versions[len(versions)-1]
-			}
-			response.LegalDocuments = append(response.LegalDocuments, apimapping.ToLegalDocumentResponse(doc, current, links))
+			candidates = append(candidates, doc)
 		}
 
-		writeJSON(w, r, http.StatusOK, response)
+		mapped, err := mapLegalDocuments(r.Context(), database, candidates)
+		if err != nil {
+			writeInternalServerError(w, r, err, "client_id", client.ID)
+			return
+		}
+
+		writeJSON(w, r, http.StatusOK, api.GetClientLegalDocumentsResponse{
+			Client:         *apimapping.ToClientResponse(r.Context(), client),
+			LegalDocuments: mapped,
+		})
 	}
 }

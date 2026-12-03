@@ -1,9 +1,13 @@
 // Package userclaims owns the one conversion from a stored user row to the OIDC claims a client
-// reads: the profile, email, address and phone block, and the group and attribute blocks.
+// reads: the profile, email, address and phone block, and the group and attribute blocks, together
+// with the rule for which group and attribute rows a scope reads (LoadGroupsAndAttributes).
 //
 // Both /userinfo and issuance build their claims here, so the two cannot drift apart, and building
 // the address claim is not on record.User, which is a persistence record with no business
-// constructing an OIDC claim (#387 decision 5).
+// constructing an OIDC claim (#387 decision 5). LoadGroupsAndAttributes shares its scope tests
+// with AddGroupClaims and AddAttributeClaims so the read half and the write half of the rule
+// cannot disagree (#912 decision 1): groups reads memberships; attributes reads memberships, the
+// groups' attributes and the user's attributes; neither reads none of them.
 //
 // The two things each caller chooses are inputs here, not merges. Each is observable on the wire,
 // so the mapper reads neither from anywhere else, and tests pin both (#387 decision 6):
@@ -48,13 +52,56 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// Database is what claim construction needs: the one row behind the picture claim.
+// Database is what claim loading and construction need: the profile-picture check and the three
+// loads behind the groups and attributes claims.
 //
-// Declared here rather than taken whole, following #386: the consumer names the method it calls.
-// Both callers already hold a port carrying this method and hand it on unchanged, so neither
+// Declared here rather than taken whole, following #386: the consumer names the methods it calls.
+// Both callers already hold a port carrying these methods and hand it on unchanged, so neither
 // changes which database it reads.
 type Database interface {
+	GroupsLoadAttributes(ctx context.Context, tx *sql.Tx, groups []record.Group) error
 	UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
+	UserLoadAttributes(ctx context.Context, tx *sql.Tx, user *record.User) error
+	UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.User) error
+}
+
+// LoadGroupsAndAttributes loads the group memberships, group attributes and user attributes that
+// the given scopes can return, on tx (nil when the caller runs in no transaction).
+//
+// The rule shares its scope tests with AddGroupClaims and AddAttributeClaims so the read half and
+// the write half cannot disagree (#912 decision 1):
+//   - groups reads the user's group memberships;
+//   - attributes reads the user's group memberships, those groups' attributes and the user's own
+//     attributes, because the attributes claim merges the user's attributes with every group's;
+//   - a scope with neither reads none of them.
+func LoadGroupsAndAttributes(ctx context.Context, db Database, tx *sql.Tx, user *record.User, scopes []string) error {
+	wantGroups := hasGroupsScope(scopes)
+	wantAttributes := hasAttributesScope(scopes)
+	if !wantGroups && !wantAttributes {
+		return nil
+	}
+
+	if err := db.UserLoadGroups(ctx, tx, user); err != nil {
+		return err
+	}
+
+	if !wantAttributes {
+		return nil
+	}
+
+	if err := db.GroupsLoadAttributes(ctx, tx, user.Groups); err != nil {
+		return err
+	}
+
+	return db.UserLoadAttributes(ctx, tx, user)
+}
+
+func hasGroupsScope(scopes []string) bool {
+	return slices.Contains(scopes, "groups")
+}
+
+func hasAttributesScope(scopes []string) bool {
+	return slices.Contains(scopes, "attributes")
 }
 
 // Inclusion names which of the two include flags a group or an attribute is filtered by. The zero
@@ -162,7 +209,7 @@ func (m Mapper) AddOpenIDConnectClaims(ctx context.Context, tx *sql.Tx, claims j
 // groups carries this mapper's include flag. An empty result writes no claim rather than an empty
 // array, which is what both callers did before this package.
 func (m Mapper) AddGroupClaims(claims jwt.MapClaims, user *record.User, scopes []string) {
-	if !slices.Contains(scopes, "groups") {
+	if !hasGroupsScope(scopes) {
 		return
 	}
 
@@ -181,7 +228,7 @@ func (m Mapper) AddGroupClaims(claims jwt.MapClaims, user *record.User, scopes [
 // attributes of every group the user belongs to, each filtered by this mapper's include flag. The
 // group pass runs second and therefore wins a key collision, as it did at both sites before.
 func (m Mapper) AddAttributeClaims(claims jwt.MapClaims, user *record.User, scopes []string) {
-	if !slices.Contains(scopes, "attributes") {
+	if !hasAttributesScope(scopes) {
 		return
 	}
 

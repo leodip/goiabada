@@ -242,6 +242,7 @@ var clientTargetWrites = []clientTargetWrite{
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
 				`{"tokenExpirationInSeconds":160000000,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`, scope)
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 			rr := httptest.NewRecorder()
 			HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr

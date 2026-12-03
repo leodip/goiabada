@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
@@ -76,18 +77,8 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 
 	now := time.Now().UTC()
 
-	// Load user groups and attributes for token claims
-	err = t.database.UserLoadGroups(ctx, nil, input.User)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.GroupsLoadAttributes(ctx, nil, input.User.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	err = t.database.UserLoadAttributes(ctx, nil, input.User)
+	scopes := strings.Split(input.Scope, " ")
+	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, nil, input.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +104,6 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	response.Scope = input.Scope
 
 	// Generate id_token if openid scope is present
-	scopes := strings.Split(input.Scope, " ")
 	if slices.Contains(scopes, "openid") {
 		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, nil, settings, input, input.Scope, now, privKey, keyIdentifier)
 		if idTokenErr != nil {

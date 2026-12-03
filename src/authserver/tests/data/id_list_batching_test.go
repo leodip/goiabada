@@ -24,7 +24,7 @@ const absentIDBase = int64(1_000_000_000)
 // without a bound; they read long lists in several statements now, through forEachIDBatch, and
 // this is the case that says so on every engine.
 //
-// One table rather than a case per file, because the property is one property and the thirteen
+// One table rather than a case per file, because the property is one property and the id-list
 // lookups differ only in what they select. A new lookup adds a row here and the lint in
 // src/authserver/internal/data adds nothing by itself: it can see that forEachIDBatch is called
 // and not that the IN list was built from the batch rather than from the whole list. This is
@@ -159,6 +159,75 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 				found := make([]int64, 0, len(assets))
 				for _, asset := range assets {
 					found = append(found, asset.ID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetCurrentLegalDocumentVersionsByLegalDocumentIDs",
+			rows: func(t *testing.T) []int64 {
+				return idsOfThree(func() int64 {
+					doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+					publishVersion(t, doc.ID, 1, "Terms v1", "First text.")
+					publishVersion(t, doc.ID, 2, "Terms v2", "Second text.")
+					return doc.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(versions))
+				for _, version := range versions {
+					if version.VersionNumber != 2 {
+						t.Errorf("document %d answered version %d, want 2", version.LegalDocumentID, version.VersionNumber)
+					}
+					if version.Markdown != "" {
+						t.Errorf("document %d answered non-empty Markdown", version.LegalDocumentID)
+					}
+					found = append(found, version.LegalDocumentID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetLegalDocumentVersionsByIDs",
+			rows: func(t *testing.T) []int64 {
+				doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+				n := 0
+				return idsOfThree(func() int64 {
+					n++
+					return publishVersion(t, doc.ID, n, "Terms", "Stored markdown.").ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				versions, err := database.GetLegalDocumentVersionsByIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(versions))
+				for _, version := range versions {
+					if version.Markdown != "" {
+						t.Errorf("version %d answered non-empty Markdown", version.ID)
+					}
+					found = append(found, version.ID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetLegalDocumentClientsByLegalDocumentIDs",
+			rows: func(t *testing.T) []int64 {
+				client := createTestClient(t)
+				return idsOfThree(func() int64 {
+					doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+					linkDocumentToClient(t, doc.ID, client.ID)
+					return doc.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				links, err := database.GetLegalDocumentClientsByLegalDocumentIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(links))
+				for _, link := range links {
+					found = append(found, link.LegalDocumentID)
 				}
 				return found
 			},

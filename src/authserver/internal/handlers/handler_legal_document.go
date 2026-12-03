@@ -13,10 +13,12 @@ import (
 )
 
 // legalDocumentPageDatabase is what a legal document's public page needs: the document its short
-// name names, and its versions.
+// name names, its versions without Markdown to list and choose from, and the one version it shows
+// with its Markdown.
 type legalDocumentPageDatabase interface {
 	GetLegalDocumentByShortName(ctx context.Context, tx *sql.Tx, shortName string) (*record.LegalDocument, error)
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
+	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 }
 
 // legalDocumentVersionLink is one version the page lists.
@@ -58,21 +60,33 @@ func HandleLegalDocumentGet(pageRenderer PageRenderer, database legalDocumentPag
 		}
 		current := versions[len(versions)-1]
 
-		shown := &current
+		targetNumber := current.VersionNumber
 		if requested := r.PathValue("version"); requested != "" {
-			shown = nil
+			found := false
 			number, parseErr := strconv.Atoi(requested)
 			if parseErr == nil && strconv.Itoa(number) == requested {
 				for i := range versions {
 					if versions[i].VersionNumber == number {
-						shown = &versions[i]
+						targetNumber = number
+						found = true
+						break
 					}
 				}
 			}
-			if shown == nil {
+			if !found {
 				pageRenderer.NotFound(w, r)
 				return
 			}
+		}
+
+		shown, err := database.GetLegalDocumentVersion(r.Context(), nil, doc.ID, targetNumber)
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, errs.Wrap(err, "unable to read the legal document's version"))
+			return
+		}
+		if shown == nil {
+			pageRenderer.NotFound(w, r)
+			return
 		}
 
 		documentHTML, err := legalmarkdown.Render(shown.Markdown)

@@ -564,6 +564,7 @@ command itself and fails on a tree it changed.
 | `core/i18n` | `ErrCodeClientTermsOfServiceURLTooLong` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientTokensIncludeClaimsInAccessTokenInvalid` | contract | Catalog key of an admin API refusal that answers it as its `error_code`, its `error_description` written in the request's language (#559). Only the auth server writes it, and it is a stable identifier because it is the refusal's wire `error_code`. |
 | `core/i18n` | `ErrCodeClientTokensIncludeClaimsInIDTokenInvalid` | contract | Catalog key of an admin API refusal that answers it as its `error_code`, its `error_description` written in the request's language (#559). Only the auth server writes it, and it is a stable identifier because it is the refusal's wire `error_code`. |
+| `core/i18n` | `ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime` | both-apps | — |
 | `core/i18n` | `ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientTokensOfflineIdleTimeoutOutOfRange` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |
 | `core/i18n` | `ErrCodeClientTokensOfflineMaxLifetimeOutOfRange` | both-apps | Catalog key of an admin API refusal whose `error_description` is written in the request's language (#559). |

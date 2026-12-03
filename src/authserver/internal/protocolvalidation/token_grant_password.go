@@ -195,16 +195,6 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 	// Validate scopes - follow authorization code flow pattern
 	// Note: consent_required is BYPASSED for ROPC (user providing credentials = implicit consent)
-	err = val.database.UserLoadPermissions(ctx, nil, user)
-	if err != nil {
-		return nil, err
-	}
-
-	err = val.database.UserLoadGroups(ctx, nil, user)
-	if err != nil {
-		return nil, err
-	}
-
 	validatedScope, err := val.validateROPCScopes(ctx, input.Scope, client, user)
 	if err != nil {
 		return nil, err

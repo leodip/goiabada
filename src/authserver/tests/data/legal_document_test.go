@@ -181,12 +181,16 @@ func TestLegalDocument_VersionsAreNumberedOncePerDocument(t *testing.T) {
 	versions, err := database.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, doc.ID)
 	require.NoError(t, err)
 	require.Len(t, versions, 2, "the document's two versions and not the other document's")
-	assert.Equal(t, *first, versions[0], "the first version reads back exactly as it was published")
-	assert.Equal(t, *second, versions[1])
+	wantFirst := *first
+	wantFirst.Markdown = ""
+	wantSecond := *second
+	wantSecond.Markdown = ""
+	assert.Equal(t, wantFirst, versions[0], "the list answers every field oldest first, leaving Markdown empty")
+	assert.Equal(t, wantSecond, versions[1])
 
 	got, err := database.GetLegalDocumentVersion(ctx, nil, doc.ID, 1)
 	require.NoError(t, err)
-	assert.Equal(t, first, got)
+	assert.Equal(t, first, got, "the single-version read answers the whole record, Markdown included")
 	missing, err := database.GetLegalDocumentVersion(ctx, nil, doc.ID, 3)
 	require.NoError(t, err)
 	assert.Nil(t, missing, "a number never published answers nil")
@@ -255,4 +259,145 @@ func TestLegalDocument_AllDocumentsInIDOrder(t *testing.T) {
 	}
 	assert.Equal(t, b.ShortName, all[positions[b.ID]].ShortName)
 	assert.True(t, all[positions[b.ID]].IsRetired())
+}
+
+// GetCurrentLegalDocumentVersionsByLegalDocumentIDs answers the latest published version of each
+// named document without its Markdown (#747 decisions 1 and 2): no row for a document never
+// published or an id naming no document, a retired document's like any other, and nothing with no
+// statement for an empty list.
+func TestLegalDocument_CurrentVersionsByDocumentIDs(t *testing.T) {
+	ctx := context.Background()
+
+	multi := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	publishVersion(t, multi.ID, 1, "Terms v1", "# Terms v1\n\nFirst.")
+	publishVersion(t, multi.ID, 2, "Terms v2", "# Terms v2\n\nSecond.")
+	multiLatest := publishVersion(t, multi.ID, 3, "Terms v3", "# Terms v3\n\nThird.")
+
+	single := createLegalDocument(t, record.LegalDocumentKindForInformation)
+	singleLatest := publishVersion(t, single.ID, 1, "Privacy v1", "# Privacy\n\nOnly version.")
+
+	retired := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	publishVersion(t, retired.ID, 1, "Old v1", "# Old v1")
+	retiredLatest := publishVersion(t, retired.ID, 2, "Old v2", "# Old v2")
+	retired.RetiredAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true}
+	require.NoError(t, database.UpdateLegalDocument(ctx, nil, retired))
+
+	unpublished := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+
+	unasked := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	publishVersion(t, unasked.ID, 1, "Unasked v1", "# Unasked")
+
+	versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil,
+		[]int64{multi.ID, single.ID, retired.ID, unpublished.ID, multi.ID + 1_000_000, multi.ID})
+	require.NoError(t, err)
+	require.Len(t, versions, 3, "one current version per published named document; none for unpublished, unknown, or unasked")
+
+	byDoc := map[int64]record.LegalDocumentVersion{}
+	for _, v := range versions {
+		byDoc[v.LegalDocumentID] = v
+	}
+
+	assertSummary := func(want *record.LegalDocumentVersion, label string) {
+		t.Helper()
+		got, ok := byDoc[want.LegalDocumentID]
+		require.Truef(t, ok, "%s is answered", label)
+		assert.Equal(t, want.ID, got.ID)
+		assert.Equal(t, want.LegalDocumentID, got.LegalDocumentID)
+		assert.Equal(t, want.VersionNumber, got.VersionNumber, "%s answers the latest version", label)
+		assert.Equal(t, want.Title, got.Title)
+		assert.True(t, want.PublishedAt.Equal(got.PublishedAt), "%s published_at reads back: wrote %v, read %v",
+			label, want.PublishedAt, got.PublishedAt)
+		assert.Empty(t, got.Markdown, "%s leaves Markdown empty", label)
+	}
+
+	assertSummary(multiLatest, "multi-version document")
+	assertSummary(singleLatest, "single-version document")
+	assertSummary(retiredLatest, "retired document")
+	_, hasUnpublished := byDoc[unpublished.ID]
+	assert.False(t, hasUnpublished, "a document never published has no row")
+	_, hasUnasked := byDoc[unasked.ID]
+	assert.False(t, hasUnasked, "an unasked document is not returned")
+
+	// The single-version read still returns the whole record with its Markdown intact.
+	whole, err := database.GetLegalDocumentVersion(ctx, nil, multi.ID, 3)
+	require.NoError(t, err)
+	require.NotNil(t, whole)
+	assert.Equal(t, multiLatest.Markdown, whole.Markdown)
+
+	// An empty list returns nothing and issues no statement: a cancelled context would fail if any
+	// statement reached the driver.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	none, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(cancelledCtx, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	none, err = database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(cancelledCtx, nil, []int64{})
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+// GetLegalDocumentVersionsByIDs answers the named versions without their Markdown (#747 decisions
+// 1 and 2): nothing for an unknown or unasked id, a retired document's versions like any other,
+// deduplication of repeated ids, and nothing with no statement for an empty list.
+func TestLegalDocument_VersionsByIDs(t *testing.T) {
+	ctx := context.Background()
+
+	terms := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	termsV1 := publishVersion(t, terms.ID, 1, "Terms v1", "# Terms v1\n\nFirst.")
+	termsV2 := publishVersion(t, terms.ID, 2, "Terms v2", "# Terms v2\n\nSecond.")
+	publishVersion(t, terms.ID, 3, "Terms v3", "# Terms v3\n\nUnasked.")
+
+	retired := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	retiredV1 := publishVersion(t, retired.ID, 1, "House rules v1", "# House rules")
+	retired.RetiredAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true}
+	require.NoError(t, database.UpdateLegalDocument(ctx, nil, retired))
+
+	other := createLegalDocument(t, record.LegalDocumentKindForInformation)
+	otherV1 := publishVersion(t, other.ID, 1, "Other v1", "# Other")
+
+	versions, err := database.GetLegalDocumentVersionsByIDs(ctx, nil,
+		[]int64{termsV1.ID, retiredV1.ID, termsV2.ID, termsV1.ID + 1_000_000, termsV1.ID})
+	require.NoError(t, err)
+	require.Len(t, versions, 3, "one row per distinct existing named version; none for unknown or unasked")
+
+	byID := map[int64]record.LegalDocumentVersion{}
+	for _, v := range versions {
+		byID[v.ID] = v
+	}
+
+	assertSummary := func(want *record.LegalDocumentVersion, label string) {
+		t.Helper()
+		got, ok := byID[want.ID]
+		require.Truef(t, ok, "%s is answered", label)
+		assert.Equal(t, want.ID, got.ID)
+		assert.Equal(t, want.LegalDocumentID, got.LegalDocumentID)
+		assert.Equal(t, want.VersionNumber, got.VersionNumber)
+		assert.Equal(t, want.Title, got.Title)
+		assert.True(t, want.PublishedAt.Equal(got.PublishedAt), "%s published_at reads back: wrote %v, read %v",
+			label, want.PublishedAt, got.PublishedAt)
+		assert.Empty(t, got.Markdown, "%s leaves Markdown empty", label)
+	}
+
+	assertSummary(termsV1, "earlier version")
+	assertSummary(termsV2, "later version of same document")
+	assertSummary(retiredV1, "retired document's version")
+	_, hasOther := byID[otherV1.ID]
+	assert.False(t, hasOther, "an unasked version is not returned")
+
+	// The single-version read still returns the whole record with its Markdown intact.
+	whole, err := database.GetLegalDocumentVersion(ctx, nil, terms.ID, 1)
+	require.NoError(t, err)
+	require.NotNil(t, whole)
+	assert.Equal(t, termsV1.Markdown, whole.Markdown)
+
+	// An empty list returns nothing and issues no statement: a cancelled context would fail if any
+	// statement reached the driver.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	none, err := database.GetLegalDocumentVersionsByIDs(cancelledCtx, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	none, err = database.GetLegalDocumentVersionsByIDs(cancelledCtx, nil, []int64{})
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }

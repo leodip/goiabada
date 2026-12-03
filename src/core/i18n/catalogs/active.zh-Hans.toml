@@ -2440,6 +2440,7 @@
 "handler.client_tokens.offline_idle_timeout_out_of_range" = "离线空闲超时必须介于0到{{.max}}秒之间。"
 "handler.client_tokens.offline_max_lifetime_out_of_range" = "离线最长有效期必须介于0到{{.max}}秒之间。"
 "handler.client_tokens.offline_idle_timeout_above_max_lifetime" = "离线空闲超时不能长于离线最长有效期。"
+"handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" = "离线空闲超时不能长于此 client 使用的全局离线最长有效期（{{.max}}秒）。"
 "handler.client_tokens.include_claims_in_access_token_invalid" = "includeOpenIDConnectClaimsInAccessToken 的值无效。"
 "handler.client_tokens.include_claims_in_id_token_invalid" = "includeOpenIDConnectClaimsInIdToken 的值无效。"
 
