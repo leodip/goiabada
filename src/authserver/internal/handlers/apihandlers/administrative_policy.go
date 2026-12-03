@@ -562,27 +562,14 @@ func brandContentChanges(stored, wanted *record.Brand) []string {
 	return changed
 }
 
-// refuseBrandContentChange answers a brand create or update refused under the brand content
-// ceiling: ceiling brand_content, target_kind brand and target_id on an update (brandID > 0) and
-// neither on a create (brandID == 0), and fields naming the reserved fields that differed, never
-// the refused content (#946 decision 3).
-func refuseBrandContentChange(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, brandID int64, fields []string) {
-	refusal := administratorChangeRefusal{
-		ceiling: ceilingBrandContent,
-		fields:  fields,
-	}
-	if brandID > 0 {
-		refusal.targetKind = targetKindBrand
-		refusal.targetID = brandID
-	}
-	refuseAdministratorChange(w, r, auditLogger, refusal)
-}
-
 // brandContentCeilingAllows applies the brand content ceiling to a brand create (stored == nil,
 // brandID == 0) or update (stored != nil, brandID == stored.ID): only authserver:manage sets,
 // changes or clears a brand's footer links, support contact or custom CSS. It reports whether the
-// write may go on, and when it may not it has answered the request. On an update the save runs
-// brandContentChanges once more under GetBrandByIDForUpdate (#946 decisions 1 and 3).
+// write may go on, and when it may not it has answered the request: ceiling brand_content,
+// target_kind brand and target_id on an update (brandID > 0) and neither on a create
+// (brandID == 0), and fields naming the reserved fields that differed, never the refused content.
+// On an update the save runs brandContentChanges once more under GetBrandByIDForUpdate (#946
+// decisions 1 and 3).
 func brandContentCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
 	brandID int64, stored, wanted *record.Brand) bool {
 	if callerHoldsManage(r) {
@@ -592,7 +579,15 @@ func brandContentCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogg
 	if len(changed) == 0 {
 		return true
 	}
-	refuseBrandContentChange(w, r, auditLogger, brandID, changed)
+	refusal := administratorChangeRefusal{
+		ceiling: ceilingBrandContent,
+		fields:  changed,
+	}
+	if brandID > 0 {
+		refusal.targetKind = targetKindBrand
+		refusal.targetID = brandID
+	}
+	refuseAdministratorChange(w, r, auditLogger, refusal)
 	return false
 }
 

@@ -163,30 +163,25 @@ var brandSlotRules = []struct {
 	{func(b *record.Brand) sql.NullInt64 { return b.BoldFontAssetID }, record.BrandAssetKindFont, i18n.ErrCodeBrandBoldFontAssetInvalid},
 }
 
-// validateBrandSlots holds the slots brand is written with to #813 decisions 5, 7 and 10, and answers
-// the assets they name, read without their bytes. A dark logo is drawn in place of the logo, so it is
-// refused without one; the uploaded font is drawn from the regular font file, so it is refused while
-// that slot is empty, a bold file alone included; and a bold file is refused without a regular one.
-// Then each filled slot must name a stored asset of its kind, or the write is refused at that slot,
-// an asset since swept being none. A refusal is an *i18n.LocalizedError; a read that fails is not.
-func validateBrandSlots(ctx context.Context, assets brandasset.SlotsReader, brand *record.Brand) (brandasset.Slots, error) {
+// validateBrandSlotCombinations holds the slots brand is written with to #813 decisions 5, 7 and
+// 10's combination rules: a dark logo is drawn in place of the logo, so it is refused without one;
+// the uploaded font is drawn from the regular font file, so it is refused while that slot is empty,
+// a bold file alone included; and a bold file is refused without a regular one.
+func validateBrandSlotCombinations(brand *record.Brand) error {
 	switch {
 	case brand.DarkLogoAssetID.Valid && !brand.LogoAssetID.Valid:
-		return brandasset.Slots{}, i18n.NewLocalizedError(i18n.ErrCodeBrandDarkLogoLogoRequired, nil)
+		return i18n.NewLocalizedError(i18n.ErrCodeBrandDarkLogoLogoRequired, nil)
 	case brand.Font == record.BrandFontUploaded && !brand.RegularFontAssetID.Valid:
-		return brandasset.Slots{}, i18n.NewLocalizedError(i18n.ErrCodeBrandUploadedFontRegularRequired, nil)
+		return i18n.NewLocalizedError(i18n.ErrCodeBrandUploadedFontRegularRequired, nil)
 	case brand.BoldFontAssetID.Valid && !brand.RegularFontAssetID.Valid:
-		return brandasset.Slots{}, i18n.NewLocalizedError(i18n.ErrCodeBrandBoldFontRegularRequired, nil)
+		return i18n.NewLocalizedError(i18n.ErrCodeBrandBoldFontRegularRequired, nil)
 	}
+	return nil
+}
 
-	ids := brandasset.SlotIDs(brand)
-	if len(ids) == 0 {
-		return brandasset.Slots{}, nil
-	}
-	stored, err := assets.GetBrandAssetsByIDs(ctx, nil, ids)
-	if err != nil {
-		return brandasset.Slots{}, errs.Wrap(err, "database error reading the assets a brand's slots name")
-	}
+// matchBrandSlots holds each filled slot of brand to naming a stored asset of its kind in stored,
+// answering the resolved slots or the slot's localized refusal (#813 decisions 5, 7 and 10).
+func matchBrandSlots(brand *record.Brand, stored []record.BrandAsset) (brandasset.Slots, error) {
 	for _, rule := range brandSlotRules {
 		slot := rule.slot(brand)
 		if !slot.Valid {
@@ -200,16 +195,6 @@ func validateBrandSlots(ctx context.Context, assets brandasset.SlotsReader, bran
 		}
 	}
 	return brandasset.SlotsOf(brand, stored), nil
-}
-
-// writeBrandSlotsError answers a write whose slots validateBrandSlots refused or could not read.
-func writeBrandSlotsError(w http.ResponseWriter, r *http.Request, err error) {
-	var localized *i18n.LocalizedError
-	if errors.As(err, &localized) {
-		writeValidationError(w, r, err)
-		return
-	}
-	writeInternalServerError(w, r, err)
 }
 
 // readBrandSlots reads the assets brand's slots name, answering the request when it cannot: an answer
@@ -241,10 +226,15 @@ func brandNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
 // their assets, or whose slots cannot be read again, failed for another reason and is the caller's
 // to answer.
 func brandSlotSwept(w http.ResponseWriter, r *http.Request, assets brandasset.SlotsReader, brand *record.Brand) bool {
-	if len(brandasset.SlotIDs(brand)) == 0 {
+	ids := brandasset.SlotIDs(brand)
+	if len(ids) == 0 {
 		return false
 	}
-	_, err := validateBrandSlots(r.Context(), assets, brand)
+	stored, err := assets.GetBrandAssetsByIDs(r.Context(), nil, ids)
+	if err != nil {
+		return false
+	}
+	_, err = matchBrandSlots(brand, stored)
 	var localized *i18n.LocalizedError
 	if !errors.As(err, &localized) {
 		return false
@@ -375,9 +365,21 @@ func HandleBrandCreatePost(database brandsDatabase, auditLogger AuditLogger, bas
 			writeValidationError(w, r, err)
 			return
 		}
-		slots, err := validateBrandSlots(r.Context(), database, &brand)
+		if err = validateBrandSlotCombinations(&brand); err != nil {
+			writeValidationError(w, r, err)
+			return
+		}
+		var storedAssets []record.BrandAsset
+		if ids := brandasset.SlotIDs(&brand); len(ids) > 0 {
+			storedAssets, err = database.GetBrandAssetsByIDs(r.Context(), nil, ids)
+			if err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error reading the assets a brand's slots name"))
+				return
+			}
+		}
+		slots, err := matchBrandSlots(&brand, storedAssets)
 		if err != nil {
-			writeBrandSlotsError(w, r, err)
+			writeValidationError(w, r, err)
 			return
 		}
 		if !brandContentCeilingAllows(w, r, auditLogger, 0, nil, &brand) {
@@ -433,13 +435,22 @@ func HandleBrandGet(database brandsDatabase, baseURL string) http.HandlerFunc {
 // HandleBrandUpdatePut - PUT /api/v1/admin/brands/{id}
 func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		stored, ok := loadBrand(w, r, database)
+		id, ok := brandID(w, r)
 		if !ok {
+			return
+		}
+		stored, err := database.GetBrandByID(r.Context(), nil, id)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting brand by ID"), "brand_id", id)
+			return
+		}
+		if stored == nil {
+			writeBrandNotFound(w)
 			return
 		}
 
 		var req api.UpdateBrandRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err = json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
@@ -455,9 +466,21 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		fields.ID = stored.ID
 		fields.CreatedAt = stored.CreatedAt
 		fields.UpdatedAt = stored.UpdatedAt
-		slots, err := validateBrandSlots(r.Context(), database, &fields)
+		if err = validateBrandSlotCombinations(&fields); err != nil {
+			writeValidationError(w, r, err)
+			return
+		}
+		var storedAssets []record.BrandAsset
+		if ids := brandasset.SlotIDs(&fields); len(ids) > 0 {
+			storedAssets, err = database.GetBrandAssetsByIDs(r.Context(), nil, ids)
+			if err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error reading the assets a brand's slots name"))
+				return
+			}
+		}
+		slots, err := matchBrandSlots(&fields, storedAssets)
 		if err != nil {
-			writeBrandSlotsError(w, r, err)
+			writeValidationError(w, r, err)
 			return
 		}
 		if !brandContentCeilingAllows(w, r, auditLogger, stored.ID, stored, &fields) {
@@ -470,9 +493,9 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		// footer links, support contact or custom CSS meanwhile, the transaction rolls back and the
 		// whole update is refused with nothing saved.
 		var saved *record.Brand
-		var refusedFields []string
+		var refusedRow *record.Brand
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			saved, refusedFields = nil, nil
+			saved, refusedRow = nil, nil
 			current, readErr := database.GetBrandByIDForUpdate(r.Context(), tx, stored.ID)
 			if readErr != nil {
 				return readErr
@@ -486,7 +509,7 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 			candidate.UpdatedAt = current.UpdatedAt
 			if !holdsManage {
 				if changed := brandContentChanges(current, &candidate); len(changed) > 0 {
-					refusedFields = changed
+					refusedRow = current
 					return errBrandContentCeiling
 				}
 			}
@@ -501,7 +524,12 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 			writeBrandNotFound(w)
 			return
 		case errors.Is(err, errBrandContentCeiling):
-			refuseBrandContentChange(w, r, auditLogger, stored.ID, refusedFields)
+			// The same ceiling as before the transaction, judging the row read under the lock, so the
+			// same refusal and record, written now that the transaction has rolled back.
+			if !brandContentCeilingAllows(w, r, auditLogger, stored.ID, refusedRow, &fields) {
+				return
+			}
+			writeInternalServerError(w, r, errs.New("the brand content ceiling refused under the brand's row and allowed after it"), "brand_id", stored.ID)
 			return
 		case err != nil:
 			if !brandNameTaken(w, r, err) && !brandSlotSwept(w, r, database, &fields) {
