@@ -39,7 +39,7 @@ func TestRender_SettingsUnavailable(t *testing.T) {
 	assert.Contains(t, out, `<title>Não foi possível acessar o servidor de autenticação</title>`)
 	assert.Contains(t, out, `<h1 class="auth-title">Não foi possível acessar o servidor de autenticação</h1>`)
 	assert.Contains(t, out, "<p>"+html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), true, "pt-BR"), "adminconsole.error.settings_unavailable"))+"</p>")
-	assert.Contains(t, out, `<code class="break-all font-mono text-ink" dir="ltr">`+requestID+`</code>`)
+	assert.Contains(t, out, `ID da requisição: <code class="break-all font-mono text-ink" dir="ltr">`+requestID+`</code>`)
 	assert.Regexp(t, `<link rel="stylesheet" href="/static/main.css\?v=[0-9a-f]+">`, out)
 }
 

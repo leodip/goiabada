@@ -8,7 +8,7 @@
   <h1 class="auth-title">{{ T $.ctx .titleKey }}</h1>
   <p>{{ T $.ctx .messageKey "description" .description "code" .code }}</p>
   {{ if .serverFault }}
-  <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.sign_in_error.log_line" }} <code class="break-all font-mono text-ink" dir="ltr">{{ .requestId }}</code></p>
+  <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.sign_in_error.log_line" }}{{ SentenceSeparator $.ctx }}<code class="break-all font-mono text-ink" dir="ltr">{{ .requestId }}</code></p>
   {{ else }}
   <a class="button button-primary button-block" href="{{ .startAgainLink }}">{{ T $.ctx "adminconsole.sign_in_error.start_again" }}</a>
   {{ end }}

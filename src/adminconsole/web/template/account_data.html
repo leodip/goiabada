@@ -25,7 +25,7 @@
     </div>
     {{ end }}
 
-    <p><strong>{{ T $.ctx "adminconsole.account.data.included_label" }}</strong> {{ T $.ctx "adminconsole.account.data.included" }}</p>
+    <p><strong>{{ T $.ctx "adminconsole.account.data.included_label" }}</strong>{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.account.data.included" }}</p>
     <p>{{ T $.ctx "adminconsole.account.data.sign_in_again" }}</p>
 
     {{ if .signedInAgain }}

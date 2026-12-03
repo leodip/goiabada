@@ -15,7 +15,7 @@
 </div>
 
 {{/* Emails are drawn in a brand too; what they say is the email templates' (#818 decision 14). */}}
-<p class="mb-6" id="brandingEmailsNote">{{ T $.ctx "adminconsole.admin_branding.list.emails_note" }} <a class="text-link" href="/admin/settings/email/templates">{{ T $.ctx "adminconsole.admin_branding.list.emails_link" }}</a></p>
+<p class="mb-6" id="brandingEmailsNote">{{ T $.ctx "adminconsole.admin_branding.list.emails_note" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/email/templates">{{ T $.ctx "adminconsole.admin_branding.list.emails_link" }}</a></p>
 
 {{/* The default brand is marked, and is the one brand with no Delete: the auth server refuses
      deleting it. A brand with contrast pairs below their minimum is marked with how many (#815

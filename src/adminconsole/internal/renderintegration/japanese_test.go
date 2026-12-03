@@ -18,6 +18,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/requestid"
+	"github.com/leodip/goiabada/core/routing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -305,6 +307,171 @@ func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
 			"doc": active,
 		}, "ja", true))
 		assert.Contains(t, retireOut, `data-confirm-always="`+retireBody+retireMustAccept+`"`)
+	})
+}
+
+// Japanese writes no space after 。 or ： before a link that follows on the same line (#931
+// decision 4).
+func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
+	t.Run("email verification no email notice", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/account_email_verification.html", map[string]interface{}{}, "ja", true))
+		assert.Contains(t, out,
+			`<p>アカウントにメールアドレスが登録されていません。<a class="text-link" href="/account/email">追加する</a></p>`)
+	})
+
+	t.Run("client legacy flows hint", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_clients_oauth2_flows.html", map[string]interface{}{
+			"client": struct {
+				ClientID                                      int64
+				ClientIdentifier                              string
+				IsPublic                                      bool
+				AuthorizationCodeEnabled                      bool
+				ClientCredentialsEnabled                      bool
+				IsSystemLevelClient                           bool
+				PKCERequired                                  *bool
+				GlobalPKCERequired                            bool
+				ImplicitGrantEnabled                          *bool
+				GlobalImplicitFlowEnabled                     bool
+				ResourceOwnerPasswordCredentialsEnabled       *bool
+				GlobalResourceOwnerPasswordCredentialsEnabled bool
+			}{ClientID: 7, ClientIdentifier: "portal"},
+		}, "ja", true))
+		assert.Contains(t, out,
+			`<p class="field-hint mt-1">authorization code フローを使用できないソフトウェアの場合にのみオンにしてください。<a class="text-link" href="/admin/settings/general">グローバル設定</a></p>`)
+	})
+
+	t.Run("client tokens lead", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_clients_tokens.html", map[string]interface{}{
+			"client":   storedTokensClient(),
+			"settings": storedTokensClient(),
+			"global":   &api.SettingsTokensResponse{},
+		}, "ja", true))
+		assert.Contains(t, out,
+			`<p class="text-ink-muted">これらの設定は、グローバル設定の代わりにこの client に適用されます。期間を 0 にするとグローバル設定を使用します。<a class="text-link" href="/admin/settings/tokens">グローバルの token 設定</a></p>`)
+	})
+
+	t.Run("audit log viewer not stored notice", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_audit_log_viewer.html", map[string]interface{}{
+			"auditLogsInDatabase": false,
+			"pageResult":          adminsettingshandlers.AuditLogsPageResult{},
+		}, "ja", true))
+		assert.Contains(t, out,
+			`<p>認証サーバーは監査イベントをデータベースに保存していないため、新しいイベントはここに表示されません。監査ログの記録の設定で保存をオンにしてください：<a class="text-link" href="/admin/settings/audit-logs">監査ログの記録</a></p>`)
+	})
+
+	t.Run("brand list emails note", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_branding.html", map[string]interface{}{}, "ja", true))
+		assert.Contains(t, out,
+			`<p class="mb-6" id="brandingEmailsNote">メールもこれらのブランドで表示されます。各メールは送信元のページのブランド、またはデフォルトのブランドで表示されます。メールの内容はメールテンプレートで設定します。<a class="text-link" href="/admin/settings/email/templates">メールテンプレートへ</a></p>`)
+	})
+
+	t.Run("send test email smtp disabled notice", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_email_sendtest.html", map[string]interface{}{}, "ja", false))
+		assert.Contains(t, out,
+			`<p>メールの送信はオフになっています。テストメールを送信するには、メールの送信をオンにして SMTP サーバーを設定してください：<a class="text-link" href="/admin/settings/email">構成</a></p>`)
+	})
+
+	t.Run("email template editor send test smtp disabled notice", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_email_template.html", map[string]interface{}{
+			"email": "password_reset_link", "known": true, "language": "ja", "hasButton": true,
+			"form":     adminsettingshandlers.EmailTemplateText{Subject: "リセット", ButtonLabel: "リセット", Body: "本文"},
+			"pagePath": "/admin/settings/email/templates/password_reset_link/ja",
+		}, "ja", false))
+		assert.Contains(t, out,
+			`<p class="field-hint" id="sendTestOff">メールの送信はオフになっています。テストメールを送信するには、メールの送信をオンにして SMTP サーバーを設定してください：<a class="text-link" href="/admin/settings/email">構成</a></p>`)
+	})
+
+	t.Run("email templates list branding note", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_email_templates.html", map[string]interface{}{}, "ja", true))
+		assert.Contains(t, out,
+			`<p>メールの見た目（色、ロゴ、フッター）は、メールの表示に使われるブランドに従います。<a class="text-link" href="/admin/settings/branding">ブランディングへ移動</a></p>`)
+	})
+
+	t.Run("general settings self registration email warning", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings": adminsettingshandlers.SettingsGeneral{
+				AppName: "Test", PasswordPolicy: "nist",
+				SelfRegistrationEnabled:                   true,
+				SelfRegistrationRequiresEmailVerification: true,
+				PKCERequired:                              true,
+			},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{},
+		}, "ja", false))
+		assert.Contains(t, out,
+			`<p>メールが設定されていないため、誰も登録できません。メールを設定するか、メールアドレスの確認を必須にしないでください。<a class="text-link" href="/admin/settings/email">メール設定</a></p>`)
+	})
+
+	t.Run("brand preview sample notices", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_branding_brand.html", map[string]interface{}{
+			"isNew":           false,
+			"storedBrand":     api.BrandResponse{ID: 1, Name: "標準", Appearance: "auto", Theme: "blueberry", IsDefault: true},
+			"brand":           adminsettingshandlers.BrandForm{Name: "標準", Appearance: "auto", Theme: "blueberry"},
+			"brandThemes":     renderThemes,
+			"appearanceTheme": renderThemes[0],
+		}, "ja", true))
+		assert.Contains(t, out, `<p>パスワードの期限が間近です。<span class="text-link">変更する</span></p>`)
+		assert.Contains(t, out, `<p>利用規約が変更されました。<span class="text-link">確認する</span></p>`)
+	})
+}
+
+// Japanese writes no space after a label ending in ： before text or a value that follows on the
+// same line (#931 decision 5).
+func TestJapanese_ColonEndedLabelsLeaveNoGapAfterColon(t *testing.T) {
+	t.Run("error page request ID", func(t *testing.T) {
+		out := renderPage(t, "/layouts/no_menu_layout.html", "/error.html", map[string]interface{}{
+			"requestId": "req-ja-error",
+		}, nil, "ja", true)
+		assert.Contains(t, out,
+			`<p class="text-sm text-ink-muted">リクエスト ID：<code class="break-all font-mono text-ink" dir="ltr">req-ja-error</code></p>`)
+	})
+
+	t.Run("sign-in error page request ID", func(t *testing.T) {
+		out := renderPage(t, "/layouts/no_menu_layout.html", "/sign_in_error.html", map[string]interface{}{
+			"titleKey":    "adminconsole.sign_in_error.failed.title",
+			"messageKey":  "adminconsole.sign_in_error.exchange.body",
+			"serverFault": true,
+			"requestId":   "req-ja-signin",
+		}, nil, "ja", true)
+		assert.Contains(t, out,
+			`<p class="text-sm text-ink-muted">原因は、次のリクエスト ID でサーバーログに記録されています：<code class="break-all font-mono text-ink" dir="ltr">req-ja-signin</code></p>`)
+	})
+
+	t.Run("settings unavailable page request ID", func(t *testing.T) {
+		router := routing.New()
+		router.Use(requestid.Middleware)
+		router.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			r = r.WithContext(i18n.WithLocale(r.Context(), true, "ja"))
+			render.New(web.TemplateFS(), web.StaticFS()).SettingsUnavailable(w, r,
+				"adminconsole.error.settings_unavailable_title", "adminconsole.error.settings_unavailable")
+		})
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Request-Id", "req-ja-settings")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Contains(t, w.Body.String(),
+			`<p class="text-sm text-ink-muted">リクエスト ID：<code class="break-all font-mono text-ink" dir="ltr">req-ja-settings</code></p>`)
+	})
+
+	t.Run("signing keys public key dialog key identifier", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_keys.html", map[string]interface{}{}, "ja", true)
+		assert.Contains(t, out,
+			`<p class="text-ink-muted">鍵 ID：<span class="font-mono break-all text-ink" id="publicKeyDialogKeyId" dir="ltr"></span></p>`)
+	})
+
+	t.Run("account data included label", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/account_data.html", map[string]interface{}{}, "ja", true)
+		assert.Contains(t, out,
+			`<p><strong>含まれるもの：</strong>プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。</p>`)
+	})
+
+	t.Run("account delete deleted and kept labels", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/account_delete.html", map[string]interface{}{}, "ja", true)
+		assert.Contains(t, out,
+			`<p><strong>削除されるもの：</strong>プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。</p>`)
+		assert.Contains(t, out,
+			`<p><strong>削除されないもの：</strong>アカウントに関する監査ログのエントリー（メールアドレスではなく ID でアカウントを示し、組織の保持期間が過ぎると削除されます）。サーバーログ（IP アドレスが含まれる場合があります）。本日より前に作成されたバックアップ（置き換えられるまで）。アプリケーションがすでに受け取ったあなたの情報（名前やメールアドレスなど）。保持している情報の削除は、各アプリケーションに依頼してください。</p>`)
 	})
 }
 

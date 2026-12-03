@@ -84,7 +84,7 @@
 <dialog class="dialog dialog-wide" id="publicKeyDialog" aria-labelledby="publicKeyDialogTitle" data-title-pem="{{ T $.ctx "adminconsole.admin_settings.keys.dialog_pem_title" }}" data-title-jwk="{{ T $.ctx "adminconsole.admin_settings.keys.dialog_jwk_title" }}" data-title-der="{{ T $.ctx "adminconsole.admin_settings.keys.dialog_asn1der_title" }}">
   <form method="dialog" class="dialog-panel">
     <h2 class="dialog-title" id="publicKeyDialogTitle">{{ T $.ctx "adminconsole.admin_settings.keys.dialog_pem_title" }}</h2>
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.keys.dialog_key_identifier_label" }} <span class="font-mono break-all text-ink" id="publicKeyDialogKeyId" dir="ltr"></span></p>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_settings.keys.dialog_key_identifier_label" }}{{ SentenceSeparator $.ctx }}<span class="font-mono break-all text-ink" id="publicKeyDialogKeyId" dir="ltr"></span></p>
     <pre class="max-h-[50vh] overflow-auto rounded-md border border-line bg-subtle p-3 font-mono text-sm whitespace-pre-wrap break-all" id="publicKeyContent" dir="ltr" role="region" tabindex="0" aria-labelledby="publicKeyDialogTitle"></pre>
     <p class="sr-only" id="publicKeyCopied" role="status"></p>
     <div class="dialog-actions">

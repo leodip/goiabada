@@ -182,7 +182,7 @@
       <button id="btnSendTest" class="button" type="submit">{{ T $.ctx "adminconsole.admin_settings.email_sendtest.send_button" }}</button>
       {{ else }}
       <button id="btnSendTest" class="button" type="submit" disabled aria-describedby="sendTestOff">{{ T $.ctx "adminconsole.admin_settings.email_sendtest.send_button" }}</button>
-      <p class="field-hint" id="sendTestOff">{{ T $.ctx "adminconsole.admin_settings.email_sendtest.smtp_disabled" }} <a class="text-link" href="/admin/settings/email">{{ T $.ctx "adminconsole.email_tabs.configuration" }}</a></p>
+      <p class="field-hint" id="sendTestOff">{{ T $.ctx "adminconsole.admin_settings.email_sendtest.smtp_disabled" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/email">{{ T $.ctx "adminconsole.email_tabs.configuration" }}</a></p>
       {{ end }}
     </div>
   </form>
