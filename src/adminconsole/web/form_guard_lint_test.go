@@ -780,12 +780,15 @@ const (
 type fgLayoutInfo struct {
 	path, slot, guardFault string
 	loadsUtils, loadsShell bool
+	hasHeadCall            bool
+	invokesHeadWithRoot    bool
 	calls                  []fgTemplateCall
 	slotFaults             []string
 }
 
 func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
 	info := fgLayoutInfo{path: filePath, calls: parsed.calls}
+	hasValidHeadCall, hasInvalidHeadCall := false, false
 	for _, c := range parsed.calls {
 		if c.name == "page" || c.name == "body" {
 			if info.slot == "" {
@@ -793,13 +796,26 @@ func analyzeFormGuardLayout(filePath string, parsed fgParsedTree) fgLayoutInfo {
 			}
 		}
 		if c.name == "head" || c.name == "page" || c.name == "body" {
-			if len(c.conds) > 0 {
+			if c.name == "head" {
+				info.hasHeadCall = true
+			}
+			switch {
+			case len(c.conds) > 0:
 				info.slotFaults = append(info.slotFaults, fmt.Sprintf("calls layout slot {{ template %q . }} conditionally; invoke {{ template %q . }} unconditionally in the layout", c.name, c.name))
-			} else if !c.argSupported || c.argPath != "" {
+				if c.name == "head" {
+					hasInvalidHeadCall = true
+				}
+			case !c.argSupported || c.argPath != "":
 				info.slotFaults = append(info.slotFaults, fmt.Sprintf("calls layout slot {{ template %q }} with non-root data; invoke {{ template %q . }} with the root data", c.name, c.name))
+				if c.name == "head" {
+					hasInvalidHeadCall = true
+				}
+			case c.name == "head":
+				hasValidHeadCall = true
 			}
 		}
 	}
+	info.invokesHeadWithRoot = hasValidHeadCall && !hasInvalidHeadCall
 	for _, s := range parsed.scripts {
 		if s.isJSON || s.srcUnsupported || s.typeUnsupported {
 			continue
@@ -1063,7 +1079,7 @@ func fgParseInlineCallback(toks []guard.ScriptToken, j int) (param string, param
 	return "", 0, -1, false
 }
 
-func fgEnclosingBlockBounds(toks []guard.ScriptToken, pos int) (int, int) {
+func fgEnclosingBraceStack(toks []guard.ScriptToken, pos int) []int {
 	var stack []int
 	for i := 0; i < pos && i < len(toks); i++ {
 		if toks[i].Is(guard.ScriptPunct, "{") {
@@ -1072,6 +1088,11 @@ func fgEnclosingBlockBounds(toks []guard.ScriptToken, pos int) (int, int) {
 			stack = stack[:len(stack)-1]
 		}
 	}
+	return stack
+}
+
+func fgEnclosingBlockBounds(toks []guard.ScriptToken, pos int) (int, int) {
+	stack := fgEnclosingBraceStack(toks, pos)
 	if len(stack) == 0 {
 		return 0, len(toks)
 	}
@@ -1080,6 +1101,46 @@ func fgEnclosingBlockBounds(toks []guard.ScriptToken, pos int) (int, int) {
 		return open + 1, end
 	}
 	return open + 1, len(toks)
+}
+
+// fgIsTopLevelIIFE reports whether the brace block starting at open is the body of a standalone
+// top-level immediately invoked function expression: (function () { ... })();
+func fgIsTopLevelIIFE(toks []guard.ScriptToken, open int) bool {
+	if open < 4 {
+		return false
+	}
+	if !toks[open-4].Is(guard.ScriptPunct, "(") ||
+		!toks[open-3].Is(guard.ScriptIdent, "function") ||
+		!toks[open-2].Is(guard.ScriptPunct, "(") ||
+		!toks[open-1].Is(guard.ScriptPunct, ")") {
+		return false
+	}
+	closeIdx := fgMatchingBracket(toks, open)
+	if closeIdx < 0 || closeIdx+3 >= len(toks) {
+		return false
+	}
+	if !toks[closeIdx+1].Is(guard.ScriptPunct, ")") ||
+		!toks[closeIdx+2].Is(guard.ScriptPunct, "(") ||
+		!toks[closeIdx+3].Is(guard.ScriptPunct, ")") {
+		return false
+	}
+	iifeStart := open - 4
+	if iifeStart > 0 && !toks[iifeStart-1].Is(guard.ScriptPunct, ";") && !toks[iifeStart-1].Is(guard.ScriptPunct, "}") {
+		return false
+	}
+	return fgAtStatementEnd(toks, closeIdx+4, len(toks))
+}
+
+func fgSupportedTakeoverEnclosingBlocks(toks []guard.ScriptToken, pos int) bool {
+	stack := fgEnclosingBraceStack(toks, pos)
+	switch len(stack) {
+	case 0:
+		return true
+	case 1:
+		return fgIsTopLevelIIFE(toks, stack[0])
+	default:
+		return false
+	}
 }
 
 func fgMatchStandaloneMarkFormReady(toks []guard.ScriptToken, i, blockStart, blockEnd int, target string) bool {
@@ -1164,7 +1225,7 @@ func fgHasMarkFormReadyInBlock(toks []guard.ScriptToken, start, blockEnd int, ta
 		}
 		if toks[k].Kind == guard.ScriptIdent && (k == start || !toks[k-1].Is(guard.ScriptPunct, ".")) {
 			switch toks[k].Text {
-			case "if", "else", "for", "while", "do", "switch", "try", "catch", "finally", "return", "throw":
+			case "if", "else", "for", "while", "do", "switch", "try", "catch", "finally", "return", "throw", "break", "continue":
 				return false
 			}
 		}
@@ -1256,10 +1317,26 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 		case fgPreventUnsupported:
 			faults = append(faults, fmt.Sprintf(`line %d: unsupported submit cancellation on %s; write %s.preventDefault(); as the first statement of the listener for a takeover, or if (...) { %s.preventDefault(); } for a conditional listener`, cancelLine, target, evParam, evParam))
 		case fgPreventUnconditional:
+			supported := true
+			if callClose != bodyClose+1 {
+				faults = append(faults, fmt.Sprintf(`line %d: unsupported submit listener options on %s; register %s.addEventListener("submit", function (event) { ... }) with two arguments`, toks[i].Line, target, target))
+				supported = false
+			}
+			if !fgSupportedTakeoverEnclosingBlocks(toks, i) {
+				faults = append(faults, fmt.Sprintf(`line %d: unsupported enclosing block for submit listener on %s; register %s.addEventListener("submit", function (event) { ... }) at top level or directly inside a top-level (function () { ... })()`, toks[i].Line, target, target))
+				supported = false
+			}
+			callsReady := fgHasMarkFormReadyAfter(toks, callClose+1, blockEnd, target)
+			if !supported {
+				if !callsReady {
+					faults = append(faults, fmt.Sprintf(`takes over %s's submission without calling markFormReady(%s) unconditionally after registering its submit listener; place if (typeof markFormReady === "function") { markFormReady(%s); } directly after %s.addEventListener("submit", ...)`, target, target, target, target))
+				}
+				continue
+			}
 			takeovers = append(takeovers, fgScriptTakeover{
 				varName:    target,
 				formID:     idByVar[target],
-				callsReady: fgHasMarkFormReadyAfter(toks, callClose+1, blockEnd, target),
+				callsReady: callsReady,
 			})
 		}
 	}
@@ -1313,6 +1390,10 @@ func checkSetUpSaveConfirmations(body string, add func(string, string)) {
 				callClose := fgMatchingBracket(toks, k+3)
 				if cbClose < 0 || callClose < 0 || callClose >= loopClose {
 					add("static/utils.js", fmt.Sprintf("setUpSaveConfirmations has an unclosed submit listener on %s", formVar))
+					return
+				}
+				if callClose != cbClose+1 {
+					add("static/utils.js", fmt.Sprintf(`setUpSaveConfirmations uses unsupported submit listener options on %s; register %s.addEventListener("submit", function (event) { ... }) with two arguments`, formVar, formVar))
 					return
 				}
 				if !fgAtStatementStart(toks, k, loopOpen+1) || !fgAtStatementEnd(toks, callClose+1, loopClose) {
@@ -1524,6 +1605,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 	type pageDoc struct {
 		path    string
 		defines []string
+		head    fgParsedTree
 		parsed  fgParsedTree
 	}
 	var pages []pageDoc
@@ -1583,6 +1665,7 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 			}
 		default:
 			counts.pages++
+			var headParsed fgParsedTree
 			var merged fgParsedTree
 			var defines []string
 			for _, name := range names {
@@ -1595,15 +1678,21 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 				for _, pf := range parsed.parseFault {
 					add(p, pf)
 				}
-				merged.forms = append(merged.forms, parsed.forms...)
-				merged.scripts = append(merged.scripts, parsed.scripts...)
-				merged.calls = append(merged.calls, parsed.calls...)
-				merged.seenHead = merged.seenHead || parsed.seenHead
-				merged.seenHTML = merged.seenHTML || parsed.seenHTML
+				dst := &merged
+				if name == "head" {
+					dst = &headParsed
+				}
+				dst.forms = append(dst.forms, parsed.forms...)
+				dst.scripts = append(dst.scripts, parsed.scripts...)
+				dst.calls = append(dst.calls, parsed.calls...)
+				dst.seenHead = dst.seenHead || parsed.seenHead
+				dst.seenHTML = dst.seenHTML || parsed.seenHTML
 			}
+			fgCheckFormMarkup(p, headParsed.forms, &counts, add)
 			fgCheckFormMarkup(p, merged.forms, &counts, add)
+			fgCheckScriptMarkup(p, headParsed.scripts, add)
 			fgCheckScriptMarkup(p, merged.scripts, add)
-			pages = append(pages, pageDoc{path: p, defines: defines, parsed: merged})
+			pages = append(pages, pageDoc{path: p, defines: defines, head: headParsed, parsed: merged})
 		}
 		return nil
 	})
@@ -1613,99 +1702,122 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 
 	checkedGuard := map[string]bool{}
 	checkedShell := map[string]bool{}
+	checkedHeadSlot := map[string]bool{}
 	checkedExtraSlot := map[string]bool{}
 	for _, pg := range pages {
-		allForms := slices.Clone(pg.parsed.forms)
-		allScripts := slices.Clone(pg.parsed.scripts)
-		visited := map[string]bool{}
-		var expandCalls func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string)
-		expandCalls = func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string) {
-			appendUnique := func(dst []string, item string) []string {
-				if item == "" || slices.Contains(dst, item) {
-					return dst
-				}
-				return append(dst, item)
-			}
-			for _, call := range calls {
-				part, ok := partials[call.name]
-				if !ok || visited[call.name] {
-					continue
-				}
-				visited[call.name] = true
-				prefix := append(slices.Clone(outer), call.conds...)
-				prefixReassigned := outerReassigned || call.reassignedRoot
-				childScope := scope
-				childUnsupported := unsupportedCall
-				if childUnsupported == "" {
-					if call.argSupported {
-						childScope = scope + call.argPath
-					} else {
-						childUnsupported = call.name
-					}
-				}
-				remap := map[string]string{}
-				remapConds := func(cs []fgCond) ([]fgCond, bool) {
-					out := make([]fgCond, len(cs))
-					usedUnsupported := false
-					for i, c := range cs {
-						switch {
-						case childUnsupported != "":
-							usedUnsupported = true
-							mapped, ok := remap[c.expr]
-							if !ok {
-								nextCondID++
-								mapped = fmt.Sprintf("#%d", nextCondID)
-								remap[c.expr] = mapped
-							}
-							c.expr = mapped
-						case strings.HasPrefix(c.expr, "#"):
-							mapped, ok := remap[c.expr]
-							if !ok {
-								nextCondID++
-								mapped = fmt.Sprintf("#%d", nextCondID)
-								remap[c.expr] = mapped
-							}
-							c.expr = mapped
-						case strings.HasPrefix(c.expr, "$"):
-							c.expr = childScope + strings.TrimPrefix(c.expr, "$")
-						}
-						out[i] = c
-					}
-					return out, usedUnsupported
-				}
-				for _, f := range part.forms {
-					remapped, usedUnsupported := remapConds(f.conds)
-					f.conds = append(slices.Clone(prefix), remapped...)
-					f.reassignedRoot = f.reassignedRoot || prefixReassigned
-					f.unsupportedCalls = slices.Clone(outerUnsupported)
-					if usedUnsupported {
-						f.unsupportedCalls = appendUnique(f.unsupportedCalls, childUnsupported)
-					}
-					allForms = append(allForms, f)
-				}
-				for _, s := range part.scripts {
-					remapped, usedUnsupported := remapConds(s.conds)
-					s.conds = append(slices.Clone(prefix), remapped...)
-					s.reassignedRoot = s.reassignedRoot || prefixReassigned
-					s.unsupportedCalls = slices.Clone(outerUnsupported)
-					if usedUnsupported {
-						s.unsupportedCalls = appendUnique(s.unsupportedCalls, childUnsupported)
-					}
-					allScripts = append(allScripts, s)
-				}
-				for _, sc := range part.calls {
-					remapped, usedUnsupported := remapConds(sc.conds)
-					sc.conds = remapped
-					subOuterUnsupported := slices.Clone(outerUnsupported)
-					if usedUnsupported {
-						subOuterUnsupported = appendUnique(subOuterUnsupported, childUnsupported)
-					}
-					expandCalls([]fgTemplateCall{sc}, prefix, prefixReassigned, childScope, childUnsupported, subOuterUnsupported)
-				}
-				delete(visited, call.name)
+		layout, hasLayout := fgLayoutInfo{}, false
+		for _, def := range pg.defines {
+			if l, ok := layoutsBySlot[def]; ok {
+				layout, hasLayout = l, true
+				break
 			}
 		}
-		expandCalls(pg.parsed.calls, nil, false, "$", "", nil)
+		if !hasLayout && pg.parsed.seenHTML {
+			layout = analyzeFormGuardLayout(pg.path, pg.parsed)
+		}
+		headInvoked := (hasLayout || pg.parsed.seenHTML) && layout.invokesHeadWithRoot
+
+		expandTree := func(tree fgParsedTree) ([]fgFormTag, []fgScriptTag) {
+			forms := slices.Clone(tree.forms)
+			scripts := slices.Clone(tree.scripts)
+			visited := map[string]bool{}
+			var expandCalls func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string)
+			expandCalls = func(calls []fgTemplateCall, outer []fgCond, outerReassigned bool, scope, unsupportedCall string, outerUnsupported []string) {
+				appendUnique := func(dst []string, item string) []string {
+					if item == "" || slices.Contains(dst, item) {
+						return dst
+					}
+					return append(dst, item)
+				}
+				for _, call := range calls {
+					part, ok := partials[call.name]
+					if !ok || visited[call.name] {
+						continue
+					}
+					visited[call.name] = true
+					prefix := append(slices.Clone(outer), call.conds...)
+					prefixReassigned := outerReassigned || call.reassignedRoot
+					childScope := scope
+					childUnsupported := unsupportedCall
+					if childUnsupported == "" {
+						if call.argSupported {
+							childScope = scope + call.argPath
+						} else {
+							childUnsupported = call.name
+						}
+					}
+					remap := map[string]string{}
+					remapConds := func(cs []fgCond) ([]fgCond, bool) {
+						out := make([]fgCond, len(cs))
+						usedUnsupported := false
+						for i, c := range cs {
+							switch {
+							case childUnsupported != "":
+								usedUnsupported = true
+								mapped, ok := remap[c.expr]
+								if !ok {
+									nextCondID++
+									mapped = fmt.Sprintf("#%d", nextCondID)
+									remap[c.expr] = mapped
+								}
+								c.expr = mapped
+							case strings.HasPrefix(c.expr, "#"):
+								mapped, ok := remap[c.expr]
+								if !ok {
+									nextCondID++
+									mapped = fmt.Sprintf("#%d", nextCondID)
+									remap[c.expr] = mapped
+								}
+								c.expr = mapped
+							case strings.HasPrefix(c.expr, "$"):
+								c.expr = childScope + strings.TrimPrefix(c.expr, "$")
+							}
+							out[i] = c
+						}
+						return out, usedUnsupported
+					}
+					for _, f := range part.forms {
+						remapped, usedUnsupported := remapConds(f.conds)
+						f.conds = append(slices.Clone(prefix), remapped...)
+						f.reassignedRoot = f.reassignedRoot || prefixReassigned
+						f.unsupportedCalls = slices.Clone(outerUnsupported)
+						if usedUnsupported {
+							f.unsupportedCalls = appendUnique(f.unsupportedCalls, childUnsupported)
+						}
+						forms = append(forms, f)
+					}
+					for _, s := range part.scripts {
+						remapped, usedUnsupported := remapConds(s.conds)
+						s.conds = append(slices.Clone(prefix), remapped...)
+						s.reassignedRoot = s.reassignedRoot || prefixReassigned
+						s.unsupportedCalls = slices.Clone(outerUnsupported)
+						if usedUnsupported {
+							s.unsupportedCalls = appendUnique(s.unsupportedCalls, childUnsupported)
+						}
+						scripts = append(scripts, s)
+					}
+					for _, sc := range part.calls {
+						remapped, usedUnsupported := remapConds(sc.conds)
+						sc.conds = remapped
+						subOuterUnsupported := slices.Clone(outerUnsupported)
+						if usedUnsupported {
+							subOuterUnsupported = appendUnique(subOuterUnsupported, childUnsupported)
+						}
+						expandCalls([]fgTemplateCall{sc}, prefix, prefixReassigned, childScope, childUnsupported, subOuterUnsupported)
+					}
+					delete(visited, call.name)
+				}
+			}
+			expandCalls(tree.calls, nil, false, "$", "", nil)
+			return forms, scripts
+		}
+
+		allForms, allScripts := expandTree(pg.parsed)
+		headForms, headScripts := expandTree(pg.head)
+		if headInvoked {
+			allForms = append(allForms, headForms...)
+			allScripts = append(allScripts, headScripts...)
+		}
 
 		var pageScripts []fgScriptTag
 		for _, s := range allScripts {
@@ -1792,19 +1904,31 @@ func findFormGuardFaults(templates fs.FS, static fs.FS) ([]formGuardFault, formG
 		if !hasAsking && !hasScriptSubmit {
 			continue
 		}
-		layout, hasLayout := fgLayoutInfo{}, false
-		for _, def := range pg.defines {
-			if l, ok := layoutsBySlot[def]; ok {
-				layout, hasLayout = l, true
-				break
-			}
+		if !hasLayout && !pg.parsed.seenHTML {
+			add(pg.path, "draws a held form without a layout that loads form-guard.js")
+			continue
 		}
-		if !hasLayout {
-			if !pg.parsed.seenHTML {
-				add(pg.path, "draws a held form without a layout that loads form-guard.js")
-				continue
+		if !layout.hasHeadCall && !checkedHeadSlot[layout.path] {
+			headSuppliesTakeover := false
+			for _, s := range headScripts {
+				if s.isJSON || s.srcUnsupported || s.typeUnsupported {
+					continue
+				}
+				takeoverIDs := takeoversByScript[s.src]
+				for _, f := range allForms {
+					if f.hasScriptSubmit && f.id != "" && slices.Contains(takeoverIDs, f.id) {
+						headSuppliesTakeover = true
+						break
+					}
+				}
+				if headSuppliesTakeover {
+					break
+				}
 			}
-			layout = analyzeFormGuardLayout(pg.path, pg.parsed)
+			if headSuppliesTakeover {
+				checkedHeadSlot[layout.path] = true
+				add(layout.path, `draws a held form (e.g. `+pg.path+`) whose takeover script is defined in {{define "head"}} without invoking {{ template "head" . }} unconditionally with root data`)
+			}
 		}
 		for _, c := range layout.calls {
 			if c.name == "head" || c.name == "page" || c.name == "body" || !slices.Contains(pg.defines, c.name) {
@@ -2044,6 +2168,28 @@ func TestFormGuard_PassesOnACleanTree(t *testing.T) {
 			assertFormGuard(r, 2, 3, 2, rootTemplates, rootStatic)
 		})
 		assert.False(t, rootReport.Failed(), rootReport.Text())
+	})
+
+	t.Run("top-level immediately invoked wrapper passes", func(t *testing.T) {
+		iifeTemplates, iifeStatic := formGuardFixture(map[string]string{
+			"static/pages/list.js": `(function () {
+  const listForm = document.getElementById("listForm");
+  if (!listForm) {
+    return;
+  }
+  listForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(listForm);
+  }
+})();`,
+		})
+		iifeReport := guard.Run(func(r guard.Reporter) {
+			assertFormGuard(r, 2, 3, 2, iifeTemplates, iifeStatic)
+		})
+		assert.False(t, iifeReport.Failed(), iifeReport.Text())
 	})
 }
 
@@ -2790,7 +2936,194 @@ if (typeof markFormReady === "function") {
   {{ if .Enabled }}{{ template "head" . }}{{ end }}
 </head><body>{{ template "page" . }}</body></html>`,
 			},
-			want: `calls layout slot {{ template "head" . }} conditionally`,
+			want:     `calls layout slot {{ template "head" . }} conditionally`,
+			alsoWant: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "layout calls head slot with non-root data",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script src="{{ asset "/static/form-guard.js" }}"></script>
+  <script type="application/json" id="js-i18n">{}</script>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+  {{ template "head" .Child }}
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want:     `calls layout slot {{ template "head" }} with non-root data`,
+			alsoWant: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "layout omits head slot supplying takeover script",
+			overrides: map[string]string{
+				"template/layouts/menu_layout.html": `<!DOCTYPE html><html><head>
+  <script src="{{ asset "/static/form-guard.js" }}"></script>
+  <script type="application/json" id="js-i18n">{}</script>
+  <script src="{{ asset "/static/utils.js" }}" defer></script>
+  <script src="{{ asset "/static/shell.js" }}" defer></script>
+</head><body>{{ template "page" . }}</body></html>`,
+			},
+			want:     `without invoking {{ template "head" . }} unconditionally with root data`,
+			alsoWant: "form #listForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "labeled break between submit listener and markFormReady does not release form",
+			overrides: map[string]string{
+				"template/admin_break_ready.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/break-ready.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="breakForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/break-ready.js": `
+outer: {
+  const breakForm = document.getElementById("breakForm");
+  breakForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  break outer;
+  if (typeof markFormReady === "function") {
+    markFormReady(breakForm);
+  }
+}`,
+			},
+			want:     "without calling markFormReady(breakForm)",
+			alsoWant: "unsupported enclosing block for submit listener on breakForm",
+		},
+		{
+			name: "loop continue between submit listener and markFormReady does not release form",
+			overrides: map[string]string{
+				"template/admin_continue_ready.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/continue-ready.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="continueForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/continue-ready.js": `
+for (let i = 0; i < 1; i++) {
+  const continueForm = document.getElementById("continueForm");
+  continueForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  continue;
+  if (typeof markFormReady === "function") {
+    markFormReady(continueForm);
+  }
+}`,
+			},
+			want:     "without calling markFormReady(continueForm)",
+			alsoWant: "unsupported enclosing block for submit listener on continueForm",
+		},
+		{
+			name: "passive submit listener option on takeover form is rejected",
+			overrides: map[string]string{
+				"template/admin_passive_submit.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/passive-submit.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="passiveForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/passive-submit.js": `
+const passiveForm = document.getElementById("passiveForm");
+passiveForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  save();
+}, { passive: true });
+if (typeof markFormReady === "function") {
+  markFormReady(passiveForm);
+}`,
+			},
+			want:     "unsupported submit listener options on passiveForm",
+			alsoWant: "form #passiveForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "extra submit listener option on takeover form is rejected",
+			overrides: map[string]string{
+				"template/admin_extra_opt_submit.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/extra-opt-submit.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="extraOptForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/extra-opt-submit.js": `
+const extraOptForm = document.getElementById("extraOptForm");
+extraOptForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  save();
+}, true);
+if (typeof markFormReady === "function") {
+  markFormReady(extraOptForm);
+}`,
+			},
+			want:     "unsupported submit listener options on extraOptForm",
+			alsoWant: "form #extraOptForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "utils.js passes passive option to submit listener",
+			overrides: map[string]string{
+				"static/utils.js": `function setUpSaveConfirmations() {
+  document.querySelectorAll("form[method=post][data-confirm-dialog]").forEach(function (form) {
+    form.addEventListener("submit", function () {}, { passive: true });
+    if (typeof markFormReady === "function") {
+      markFormReady(form);
+    }
+  });
+}
+`,
+			},
+			want: "uses unsupported submit listener options on form",
+		},
+		{
+			name: "conditional enclosing block around takeover submit listener and markFormReady is rejected",
+			overrides: map[string]string{
+				"template/admin_cond_block.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/cond-block.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="condBlockForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/cond-block.js": `
+const condBlockForm = document.getElementById("condBlockForm");
+if (enabled) {
+  condBlockForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(condBlockForm);
+  }
+}`,
+			},
+			want:     "unsupported enclosing block for submit listener on condBlockForm",
+			alsoWant: "form #condBlockForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "conditional enclosing block inside an immediately invoked function is rejected",
+			overrides: map[string]string{
+				"template/admin_iife_cond_block.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/iife-cond-block.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="iifeCondForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/iife-cond-block.js": `
+(function () {
+  const iifeCondForm = document.getElementById("iifeCondForm");
+  if (enabled) {
+    iifeCondForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      save();
+    });
+    if (typeof markFormReady === "function") {
+      markFormReady(iifeCondForm);
+    }
+  }
+})();`,
+			},
+			want:     "unsupported enclosing block for submit listener on iifeCondForm",
+			alsoWant: "form #iifeCondForm carries data-script-submit, but no script loaded by this page takes it over",
 		},
 	}
 
