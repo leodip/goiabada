@@ -55,8 +55,10 @@ type brandAssetDatabase interface {
 // upload was validated as, with nosniff and kept for a year. Missing, repeated or malformed
 // fingerprints are refused with a no-store 404 (ResourceNotFound) before anything is read from
 // storage, and a fingerprint that does not match the stored asset's, compared in constant time,
-// gets that same 404 an unknown asset gets. Whether a brand uses the asset is not asked: its URL is
-// only ever published by a brand or by the upload's own answer.
+// gets that same 404 an unknown asset gets. Whether a brand uses the asset is not asked: a request
+// carrying the published URL is answered for an unattached file too (the URL is returned by the
+// upload response, by the authenticated Admin API read GET /api/v1/admin/brand-assets/{id}, and by
+// any brand that uses the file).
 //
 // A font is answered with Access-Control-Allow-Origin naming fontOrigin, the admin console's
 // origin, so the console's pages may draw it: a browser loads a font from another origin only when

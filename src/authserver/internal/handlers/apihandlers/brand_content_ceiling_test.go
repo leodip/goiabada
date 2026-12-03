@@ -19,12 +19,14 @@ import (
 )
 
 // The brand content ceiling on POST /api/v1/admin/brands and PUT /api/v1/admin/brands/{id}:
-// a brand's footer links, support contact and custom CSS are what the brand says on every page
-// and email drawn in it, so only an authserver:manage token sets, changes or clears them (#946
-// decisions 1 and 3). A caller without authserver:manage is refused 403 MANAGE_SCOPE_REQUIRED
-// with an insufficient_scope challenge naming authserver:manage, writes nothing, and leaves one
-// administrator_change_refused event naming ceiling brand_content, the brand on an update, and
-// the reserved fields the request would have changed in canonical order, with no refused value.
+// a brand's footer links and support contact appear on branded emails and end-user pages (such
+// as the password reset email and sign-in page), and its custom CSS styles branded end-user
+// pages (and can rewrite or hide text on sign-in and consent), so only an authserver:manage
+// token sets, changes or clears them (#946 decisions 1 and 3). A caller without
+// authserver:manage is refused 403 MANAGE_SCOPE_REQUIRED with an insufficient_scope challenge
+// naming authserver:manage, writes nothing, and leaves one administrator_change_refused event
+// naming ceiling brand_content, the brand on an update, and the reserved fields the request
+// would have changed in canonical order, with no refused value.
 
 // brandScopedRequest is an admin API request to /api/v1/admin/brands with a validated token
 // carrying scope, or with no validated token when scope is empty.

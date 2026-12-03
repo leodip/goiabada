@@ -37,6 +37,8 @@ The default brand can't be deleted, so make another one the default first.
 
 The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so a member you leave out is emptied. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
 
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` alone, you can still update a brand's appearance: start with the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) returns, keep all five reserved members unchanged, and change only the appearance fields you intend to update. Leaving any populated one out clears it and is refused with `403` `MANAGE_SCOPE_REQUIRED`.
+
 ### Custom palettes
 
 A custom palette draws a brand's pages in colors you choose, light and dark.
@@ -286,7 +288,7 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
   }'
 ```
 
-Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl` or `supportPhone` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). A token with `authserver:manage-settings` alone can still update a brand's look, provided it sends these four members back as read; leaving them out is refused with `403` `MANAGE_SCOPE_REQUIRED` once the brand has any.
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl` or `supportPhone` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). To update a brand's appearance with `authserver:manage-settings` alone, follow the full-brand update rule in [Brands and themes](#brands-and-themes) so all five reserved members stay unchanged.
 
 ## Custom CSS
 
@@ -343,7 +345,7 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
 
 An answer carries `customCss` as it was saved, with each line break turned into a line feed, or `""` for a brand with none, blank CSS included.
 
-Setting, changing or clearing `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). A token with `authserver:manage-settings` alone can still update a brand's look, provided it sends `customCss` back as read; leaving it out is refused with `403` `MANAGE_SCOPE_REQUIRED` once the brand has custom CSS.
+Setting, changing or clearing `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). To update a brand's appearance with `authserver:manage-settings` alone, follow the full-brand update rule in [Brands and themes](#brands-and-themes) so all five reserved members stay unchanged.
 
 ## Branded emails
 

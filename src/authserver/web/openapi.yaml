@@ -6375,7 +6375,9 @@ components:
         request the administrative scopes, reads an administrator client's secret, adds the
         `authserver` resource to a client's introspection resources, reads or sets the secret of
         a client listed for it, sets or changes a client's back-channel logout URI, changes the
-        email or audit-log settings, or changes an administrative permission's description. It keeps
+        email or audit-log settings, saves, resets or sends a test of an email template, sets,
+        changes or clears a brand's footer links, support contact or custom CSS, or changes an
+        administrative permission's description. It keeps
         full control of everyone else, and still reads administrators. `authserver:manage`
         alone meets 409 LAST_ADMINISTRATOR, on the operations that could leave no enabled user
         holding it.
@@ -6618,13 +6620,16 @@ components:
             secret of a client listed for the `authserver` resource among its
             introspection resources;
           - sets or changes a client's back-channel logout URI;
-          - changes the email or the audit-log settings;
+          - changes the email or the audit-log settings, or saves, resets or
+            sends a test of an email template;
+          - sets, changes or clears a brand's footer links, support contact
+            or custom CSS;
           - changes an administrative permission's description.
-        Granular scopes still read administrators. The refusal is answered
-        after the request's 400 and 404, writes nothing, carries the insufficient_scope challenge of
-        the scheme the token was sent with, such as `WWW-Authenticate: Bearer realm="goiabada",
-        error="insufficient_scope",
-        error_description="...", scope="authserver:manage"`, and leaves an
+        Granular scopes still read administrators. The refusal writes nothing,
+        carries the insufficient_scope challenge of the scheme the token was
+        sent with, such as `WWW-Authenticate: Bearer realm="goiabada",
+        error="insufficient_scope", error_description="...",
+        scope="authserver:manage"`, and leaves an
         `administrator_change_refused` audit record.
 
       headers:
