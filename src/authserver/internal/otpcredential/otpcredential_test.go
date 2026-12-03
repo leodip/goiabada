@@ -139,20 +139,26 @@ func TestEstablish_WritesTheAuthenticatorTheGenerationAndTheClearInOneTransactio
 			calls = append(calls, "recovery-codes")
 			return nil
 		}).Once()
+	// Sweeps the user's password-grant refresh tokens in the same transaction (#949 decision 5).
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).
+		RunAndReturn(func(context.Context, *sql.Tx, int64) ([]*record.RefreshToken, error) {
+			calls = append(calls, "password-grants")
+			return nil, nil
+		}).Once()
 	// The row the writes hold, read last for the notice's address (#724).
 	expectHeldRead(database, &calls)
 
-	generation, _, current, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.NoError(t, err)
-	assert.True(t, established)
-	assert.Equal(t, heldRow(), current,
+	assert.True(t, established.Established)
+	assert.Equal(t, heldRow(), established.Current,
 		"the caller tells the account as the establish's transaction holds it, not the user it was handed")
-	assert.EqualValues(t, 9, generation,
+	assert.EqualValues(t, 9, established.Generation,
 		"the caller gets the value the increment read back: the browser ceremony overwrites the "+
 			"pre-enrollment snapshot with it, and computing N+1 here would launder a concurrent change into it")
-	assert.Equal(t, []string{"begin", "establish", "increment", "clear", "clear-count", "recovery-codes", "read", "commit"}, calls,
-		"all five writes belong to one transaction, and the row is read under their lock; committed separately, an authenticator can be "+
+	assert.Equal(t, []string{"begin", "establish", "increment", "clear", "clear-count", "recovery-codes", "password-grants", "read", "commit"}, calls,
+		"all writes belong to one transaction, and the row is read under their lock; committed separately, an authenticator can be "+
 			"on with the counter unmoved and every live session still satisfied (#242 decision 2)")
 	assert.True(t, user.OTPEnabled)
 	assert.True(t, isEncryptedOTPSeed(user.OTPSecretEncrypted), "the user carries what landed")
@@ -171,14 +177,15 @@ func TestEstablish_ALostCompareAndSetWritesNothingElse(t *testing.T) {
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(false, nil).Once()
 
-	generation, _, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.NoError(t, err, "a lost compare-and-set is an answer, not a fault")
-	assert.False(t, established)
-	assert.Zero(t, generation)
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
 	require.NoError(t, stub.BodyErr)
 	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClearPendingOTPEnrollment", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "GetPasswordGrantRefreshTokensByUserID", mock.Anything, mock.Anything, mock.Anything)
 	assert.False(t, user.OTPEnabled, "the user must not claim an authenticator that was never stored")
 	assert.Empty(t, user.OTPSecretEncrypted)
 }
@@ -193,11 +200,11 @@ func TestEstablish_AFailedWriteRollsTheWholeTransactionBack(t *testing.T) {
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(false, writeErr).Once()
 
-	generation, _, _, established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
 
 	require.ErrorIs(t, err, writeErr)
-	assert.False(t, established)
-	assert.Zero(t, generation)
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
 	require.ErrorIs(t, stub.BodyErr, writeErr,
 		"the body must hand the error to the helper rather than swallow it, because that is what "+
 			"makes the pending enrolment survive a failed enable (#247)")
@@ -218,15 +225,17 @@ func TestEstablish_ACommitFailureYieldsNoGeneration(t *testing.T) {
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
 
 	user := enrollableUser()
-	generation, _, current, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.ErrorIs(t, err, commitErr)
-	assert.False(t, established)
-	assert.Nil(t, current, "a row read in an attempt that did not commit must not be told")
-	assert.Zero(t, generation, "a generation from an attempt that did not commit must not reach the ceremony")
+	assert.False(t, established.Established)
+	assert.Nil(t, established.Current, "a row read in an attempt that did not commit must not be told")
+	assert.Zero(t, established.Generation, "a generation from an attempt that did not commit must not reach the ceremony")
+	assert.Empty(t, established.RevokedPasswordGrants.RevokedRefreshTokenJTIs)
 	assert.False(t, user.OTPEnabled)
 }
 
@@ -238,11 +247,11 @@ func TestEstablish_ARefusedTransactionWritesNothing(t *testing.T) {
 
 	datamocks.ExpectRunInTransactionRefused(database, beginErr)
 
-	generation, _, _, established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
 
 	require.ErrorIs(t, err, beginErr)
-	assert.False(t, established)
-	assert.Zero(t, generation)
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
 	database.AssertNotCalled(t, "TryEstablishUserOTP",
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

@@ -182,6 +182,16 @@ var selectSessionBoundRefreshTokensBySessionIdentifierAndClientID = statement{
 		"WHERE codes.session_identifier = @p1 AND codes.client_id = @p2 AND refresh_tokens.session_identifier = @p3",
 }
 
+// selectPasswordGrantRefreshTokensByUserID reads every password-grant refresh token of one user
+// across every client: direct user_id linkage with no originating authorization code (#949
+// decision 5). Uses idx_refresh_tokens_user_id.
+var selectPasswordGrantRefreshTokensByUserID = statement{
+	sqlite:   "SELECT " + refreshTokenColumns.sqlite + " FROM refresh_tokens WHERE refresh_tokens.user_id = ? AND refresh_tokens.code_id IS NULL",
+	mysql:    "SELECT " + refreshTokenColumns.mysql + " FROM refresh_tokens WHERE refresh_tokens.user_id = ? AND refresh_tokens.code_id IS NULL",
+	postgres: "SELECT " + refreshTokenColumns.postgres + " FROM refresh_tokens WHERE refresh_tokens.user_id = $1 AND refresh_tokens.code_id IS NULL",
+	mssql:    "SELECT " + refreshTokenColumns.mssql + " FROM refresh_tokens WHERE refresh_tokens.user_id = @p1 AND refresh_tokens.code_id IS NULL",
+}
+
 // selectRefreshTokensByUserID binds the user id once per branch: the code's user, then the token's.
 var selectRefreshTokensByUserID = statement{
 	sqlite: "SELECT " + refreshTokenColumns.sqlite + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
@@ -754,6 +764,20 @@ func (d *Database) GetRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, use
 	}
 
 	return queryRefreshTokens(ctx, d, tx, selectRefreshTokensByUserID.text(d.Dialect), []any{userID, userID})
+}
+
+// GetPasswordGrantRefreshTokensByUserID returns every password-grant refresh token belonging to a
+// user across every client, live and revoked alike, leaving out tokens descended from an
+// authorization code (#949 decision 5).
+//
+// A zero userID names no user and returns nil with no error, following GetRefreshTokensByUserID.
+func (d *Database) GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error) {
+
+	if userID == 0 {
+		return nil, nil
+	}
+
+	return queryRefreshTokens(ctx, d, tx, selectPasswordGrantRefreshTokensByUserID.text(d.Dialect), []any{userID})
 }
 
 // GetUsableRefreshTokenClientIDsByUserID answers the clients holding one of the user's refresh tokens that

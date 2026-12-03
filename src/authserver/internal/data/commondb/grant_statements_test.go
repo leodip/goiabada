@@ -243,6 +243,16 @@ func grantStatements() []narrowWrite {
 			},
 		},
 		{
+			name: "GetPasswordGrantRefreshTokensByUserID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				_, err := d.GetPasswordGrantRefreshTokensByUserID(ctx, nil, grantUserID)
+				return nil, err
+			},
+			statements: []string{
+				"SELECT <columns> FROM refresh_tokens WHERE refresh_tokens.user_id = 7 AND refresh_tokens.code_id IS NULL",
+			},
+		},
+		{
 			name: "GetRefreshTokensByUserIDAndClientID",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				_, err := d.GetRefreshTokensByUserIDAndClientID(ctx, nil, grantUserID, grantClientID)

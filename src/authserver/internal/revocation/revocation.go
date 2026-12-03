@@ -383,7 +383,9 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 // and ReasonSessionTerminated and ReasonAuthCodeReuse the ones it carries when a session's
 // termination or the response to a reused authorization code wrote it (#676).
 // ReasonClientSignedOut is the one it carries when a sign-out with a confirmed id_token_hint revoked
-// the departing client's session-bound grants (#135 decision 9).
+// the departing client's session-bound grants (#135 decision 9), and ReasonTwoFactorEnabled the one
+// it carries when turning two-factor authentication on revoked the user's password-grant grants
+// (#949 decision 5).
 // Constants rather than inline strings so the sites cannot drift and a log consumer has
 // something to match against, and one block so the next site's reason has one place to go.
 // Every value is stored data: renaming a constant is free, changing its string is not.
@@ -406,6 +408,7 @@ const (
 	ReasonSessionTerminated       = "session_terminated"
 	ReasonClientSignedOut         = "client_signed_out"
 	ReasonAuthCodeReuse           = "auth_code_reuse"
+	ReasonTwoFactorEnabled        = "two_factor_enabled"
 )
 
 // RevokeUserAuthStateTx runs a narrow credential write and the revocation sweep inside ONE
@@ -1601,6 +1604,86 @@ func RevokeGrantTx(ctx context.Context, db Database, grantID string) (GrantRevoc
 		return GrantRevocationResult{}, err
 	}
 	return result, nil
+}
+
+// PasswordGrantDatabase is what RevokePasswordGrants reads and writes: the user's password-grant
+// refresh tokens across every client, each family's revocation record, and the conditional revoke
+// write. Exported so otpcredential.Database can embed it (#949 decision 5).
+type PasswordGrantDatabase interface {
+	familyRecorder
+	refreshTokenMarker
+
+	GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
+}
+
+// PasswordGrantResult reports what revoking a user's password-grant grants actually did (#949
+// decision 5).
+type PasswordGrantResult struct {
+	// RevokedRefreshTokenJTIs lists only the tokens this call moved from live to revoked, per
+	// markRefreshTokensRevoked. A token already revoked before the call, or revoked by an
+	// overlapping revocation that committed first, is absent. Non-nil on the success path, so a
+	// JSON audit payload carries [] rather than null.
+	RevokedRefreshTokenJTIs []string
+}
+
+// RevokePasswordGrants revokes every live password-grant refresh token the user holds, at every
+// client, and records their rotation families revoked under reason, on the caller's transaction
+// (#949 decision 5). Browser sign-in tokens (descended from an authorization code) are untouched,
+// and no back-channel logout token is sent because no session ends.
+//
+// The caller owns the transaction, which is REQUIRED so that recording the families and revoking
+// their tokens commit or roll back with the caller's own write (establishing the authenticator).
+// The caller opens its transaction through data.RunInTransactionRetryingConflict, so a family
+// record lost to an overlapping revocation runs the whole transaction again.
+//
+// A family already recorded revoked, by /auth/revoke for one, keeps its first reason and time,
+// and its tokens are already revoked so they are not reported in RevokedRefreshTokenJTIs.
+func RevokePasswordGrants(ctx context.Context, db PasswordGrantDatabase, tx *sql.Tx, userID int64,
+	reason string) (PasswordGrantResult, error) {
+
+	if tx == nil {
+		return PasswordGrantResult{}, errs.New("revoking a user's password grants requires a transaction: recording the families and revoking their tokens must not be separable")
+	}
+
+	tokens, err := db.GetPasswordGrantRefreshTokensByUserID(ctx, tx, userID)
+	if err != nil {
+		return PasswordGrantResult{}, err
+	}
+
+	// Record each family before flipping its tokens, as every other grant revocation does (#259,
+	// #676 decision 1): liveness.AccessToken refuses the grant's access tokens at once at the auth
+	// server's own endpoints and at introspection.
+	if err = recordFamilies(ctx, db, tx, tokens, reason); err != nil {
+		return PasswordGrantResult{}, err
+	}
+
+	revokedJTIs, err := markRefreshTokensRevoked(ctx, db, tx, tokens)
+	if err != nil {
+		return PasswordGrantResult{}, err
+	}
+
+	return PasswordGrantResult{RevokedRefreshTokenJTIs: revokedJTIs}, nil
+}
+
+// LogRevokedPasswordGrants emits EventRevokedPasswordGrants, the security record of password-grant
+// grants revoked when a user turned two-factor authentication on (#949 decision 5). One function
+// beside the other Log* helpers so both enrolment sites write one payload shape.
+//
+// Call this only after the committing transaction returned without error AND only when
+// len(result.RevokedRefreshTokenJTIs) > 0: a user with no live password-grant token, or holding
+// only families already revoked earlier, gets no entry. loggedInUser is the caller's subject on
+// the Account API and "" on the sign-in setup step.
+//
+// ctx is the request's, for the reason LogRevokedClientGrants states (#328).
+func LogRevokedPasswordGrants(ctx context.Context, auditLogger AuditLogger, userID int64, reason string,
+	loggedInUser string, result PasswordGrantResult) {
+
+	auditLogger.Log(ctx, audit.EventRevokedPasswordGrants, map[string]interface{}{
+		"user_id":                    userID,
+		"reason":                     reason,
+		"logged_in_user":             loggedInUser,
+		"revoked_refresh_token_jtis": result.RevokedRefreshTokenJTIs,
+	})
 }
 
 // AuditLogger records one security event. This package declares only the shape its Log*

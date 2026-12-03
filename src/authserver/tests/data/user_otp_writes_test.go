@@ -280,18 +280,18 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 
 		// Another enrolment wins from the same read.
 		winning := reloadUser(t, read.ID)
-		_, _, _, established, err := otpcredential.Establish(ctx, database, dataCipher, winning, enrolledSeed)
-		if err != nil || !established {
-			t.Fatalf("the first enrolment must land: established=%v err=%v", established, err)
+		first, err := otpcredential.Establish(ctx, database, dataCipher, winning, enrolledSeed)
+		if err != nil || !first.Established {
+			t.Fatalf("the first enrolment must land: established=%v err=%v", first.Established, err)
 		}
 		won := reloadUser(t, read.ID)
 
-		generation, _, _, established, err := otpcredential.Establish(ctx, database, dataCipher, read, enrolledSeed)
+		second, err := otpcredential.Establish(ctx, database, dataCipher, read, enrolledSeed)
 		if err != nil {
 			t.Fatalf("Establish failed: %v", err)
 		}
-		if established || generation != 0 {
-			t.Errorf("the losing enrolment reported established=%v generation=%d, want false and 0", established, generation)
+		if second.Established || second.Generation != 0 {
+			t.Errorf("the losing enrolment reported established=%v generation=%d, want false and 0", second.Established, second.Generation)
 		}
 		after := reloadUser(t, read.ID)
 		compareUsers(t, won, after)
@@ -311,9 +311,9 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 			t.Fatalf("the pending enrolment must install: installed=%v err=%v", installed, err)
 		}
 
-		_, _, _, established, err := otpcredential.Establish(ctx, database, dataCipher, read, enrolledSeed)
-		if err != nil || established {
-			t.Fatalf("Establish from a stale generation: established=%v err=%v, want false and no error", established, err)
+		result, err := otpcredential.Establish(ctx, database, dataCipher, read, enrolledSeed)
+		if err != nil || result.Established {
+			t.Fatalf("Establish from a stale generation: established=%v err=%v, want false and no error", result.Established, err)
 		}
 		if got := reloadUser(t, read.ID).OTPEnrollmentSecretEncrypted; string(got) != string(pending) {
 			t.Error("a lost enrolment cleared a pending enrolment it did not complete")

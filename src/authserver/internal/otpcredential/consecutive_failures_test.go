@@ -180,12 +180,13 @@ func TestEstablish_ClearsTheConsecutiveFailuresCountInTheRebind(t *testing.T) {
 			return nil
 		}).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
 
-	_, _, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.NoError(t, err)
-	assert.True(t, established)
+	assert.True(t, established.Established)
 	assert.Equal(t, []string{"begin", "increment", "clear", "clear-count", "commit"}, calls,
 		"the rebind's clear belongs to the establish's transaction: a count left standing would "+
 			"disable the enrolment that exists to clear it (#489)")
@@ -206,11 +207,11 @@ func TestEstablish_AFailedCountClearEstablishesNothing(t *testing.T) {
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(clearErr).Once()
 
-	generation, _, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.ErrorIs(t, err, clearErr)
 	require.ErrorIs(t, stub.BodyErr, clearErr, "the body hands the error to the helper, which rolls back")
-	assert.False(t, established)
-	assert.Zero(t, generation)
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
 	assert.False(t, user.OTPEnabled, "the user carries nothing that did not commit")
 }

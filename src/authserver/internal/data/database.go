@@ -1090,6 +1090,11 @@ type Database interface {
 	// substitute for it, because that query joins through codes and so excludes ROPC
 	// rows, and because it needs a live session row to supply the identifier (#106).
 	GetRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
+	// GetPasswordGrantRefreshTokensByUserID returns every password-grant refresh token belonging to
+	// a user across every client (refresh_tokens.user_id = userID and code_id IS NULL), live and
+	// revoked alike, excluding tokens descended from an authorization code. Turning two-factor
+	// authentication on sweeps these in the enrolment's transaction (#949 decision 5).
+	GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
 	// GetUsableRefreshTokenClientIDsByUserID answers the clients holding one of the user's refresh
 	// tokens that is unrevoked and unexpired at now, each once, through either linkage shape. It is
 	// the grants a user-wide end tells (#784 decision 3).

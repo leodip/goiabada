@@ -150,9 +150,13 @@ the identifier checks it owes against the row it read under it, and on that answ
 client's grants in the same transaction, through `revocation.RevokeClientGrantsTx`; `UpdateClient`
 leaves the column alone (`dont-update`), and `client_identifier_test.go` shows two renames meeting
 on every engine and on SQL Server with READ_COMMITTED_SNAPSHOT on (`rcsi_test.go`'s fixture). The
-initial password grant reads the client with `GetClientByIDForUpdate`, a locking read that writes
-nothing, before it inserts its first refresh token, so it and a rename serialize on the row
-(`password_grant_rename_ordering_test.go`). Code issuance reads its client's row again with
+initial password grant reads the user with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
+users-before-clients lock order, so it and `otpcredential.Establish` serialize on the user's row;
+`otpcredential.Establish` runs in `data.RunInTransactionRetryingConflict` and revokes the user's
+password-grant grants in the same transaction, #949 decisions 5 and 8,
+`password_grant_otp_ordering_test.go`) and then reads the client with `GetClientByIDForUpdate`, a
+locking read that writes nothing, before it inserts its first refresh token, so it and a rename
+serialize on the row (`password_grant_rename_ordering_test.go`). Code issuance reads its client's row again with
 `GetClientByIDForShare` before inserting the code, a shared lock that a rename or a deletion waits
 for and that waits for theirs, and refuses when the identifier is no longer the one it looked up
 (`code_issuance_rename_ordering_test.go`); on MySQL, PostgreSQL and SQL Server two issuances' reads

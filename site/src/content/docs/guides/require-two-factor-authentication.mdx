@@ -105,7 +105,7 @@ A user who still has their authenticator can turn it off themselves, with their 
 ## What a code can't protect
 
 - **A silent request** (`prompt=none`) can't show the code page. When a code is due, it gets `interaction_required`. See [prompt](/concepts/prompt/#the-silent-checks).
-- **The password grant** ([ROPC](/legacy-flows/ropc/#who-cant-use-it)) can't ask for a code, so it refuses every user who has an authenticator, and everyone at a level 3 client.
+- **The password grant** ([ROPC](/legacy-flows/ropc/#who-cant-use-it)) can't ask for a code, so it refuses every user who has an authenticator, and everyone at a level 3 client. Turning two-factor authentication on also permanently revokes every password-grant refresh token the user already holds at every client, and their access tokens are refused at once at the auth server's own endpoints and at [introspection](/reference/endpoints/introspect/).
 - **The client credentials flow** has no user, so nothing asks for a code.
 
 ## Next steps

@@ -26,10 +26,12 @@ import (
 // passwordGrantTx is the transaction the password grant writes its first refresh token in.
 var passwordGrantTx = &sql.Tx{}
 
-// expectPasswordGrantClientRow registers that transaction and the locking read of the client in it,
-// answering row.
+// expectPasswordGrantClientRow registers that transaction and the locking reads of the user and
+// client in it, answering row for the client and an account without two-factor authentication.
 func expectPasswordGrantClientRow(db *datamocks.Database, clientID int64, row *record.Client) *datamocks.RunInTransactionStub {
 	stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, mock.Anything).
+		Return(&record.User{OTPEnabled: false}, nil).Once()
 	db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, clientID).Return(row, nil).Once()
 	return stub
 }
@@ -80,8 +82,44 @@ func TestIssuePasswordGrant_WritesItsFirstRefreshTokenUnderTheClientsRow(t *test
 	require.NoError(t, stub.BodyErr)
 	require.NotNil(t, written)
 	assert.Equal(t, int64(5), written.ClientID.Int64)
+	assert.Less(t, callIndexOn(t, db, "GetUserByIDForUpdate"), callIndexOn(t, db, "GetClientByIDForUpdate"),
+		"the user's row is taken before the client's row, matching IssueAuthCode's lock order (#949 decision 8)")
 	assert.Less(t, callIndexOn(t, db, "GetClientByIDForUpdate"), callIndexOn(t, db, "CreateRefreshToken"),
 		"the client's row is read under its lock before the refresh token is written")
+}
+
+// Two-factor authentication was turned on after validation read the user row and before this
+// grant wrote its first refresh token: the grant is refused with ErrPasswordGrantTwoFactorEnabled,
+// reads no client row, writes no refresh token and hands back no token at all (#949 decision 8).
+func TestIssuePasswordGrant_TwoFactorEnabledMeanwhileIsRefused(t *testing.T) {
+	issuer, db, input, settings := passwordGrantIssuer(t)
+	stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+		Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()
+
+	response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+	require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+	assert.Nil(t, response, "nothing is issued")
+	require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled, "the transaction is rolled back")
+	db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A failed read of the user's row is a fault, never read as two-factor enabled or off.
+func TestIssuePasswordGrant_AFailedReadOfTheUsersRowIsAFault(t *testing.T) {
+	issuer, db, input, settings := passwordGrantIssuer(t)
+	datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+	boom := errors.New("connection reset")
+	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).Return(nil, boom).Once()
+
+	response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+	require.ErrorIs(t, err, boom)
+	require.NotErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+	assert.Nil(t, response)
+	db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // The client was renamed, or deleted, after the request named it: the grant is refused with the
@@ -115,6 +153,8 @@ func TestIssuePasswordGrant_AClientNoLongerHoldingTheIdentifierIsRefused(t *test
 func TestIssuePasswordGrant_AFailedReadOfTheClientsRowIsAFault(t *testing.T) {
 	issuer, db, input, settings := passwordGrantIssuer(t)
 	datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+		Return(&record.User{ID: 1, OTPEnabled: false}, nil).Once()
 	boom := errors.New("connection reset")
 	db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).Return(nil, boom).Once()
 

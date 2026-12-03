@@ -22,6 +22,13 @@ import (
 // package-level sentinel on stdlib errors.New, for the reason ErrIssuingClientGone states.
 var ErrPasswordGrantClientRenamed = errors.New("the client the password grant named no longer holds that identifier")
 
+// ErrPasswordGrantTwoFactorEnabled is returned by IssuePasswordGrant when the user enabled
+// two-factor authentication after password validation and before the grant wrote its first refresh
+// token (#949 decision 8). Nothing is issued. The token endpoint answers it with the password
+// grant's existing two-factor refusal, writes ropc_auth_failed, and charges no wrong-password
+// budget. A package-level sentinel on stdlib errors.New, for the reason ErrIssuingClientGone states.
+var ErrPasswordGrantTwoFactorEnabled = errors.New("the user enabled two-factor authentication before the password grant committed")
+
 // ROPCGrantInput contains the parameters needed to generate tokens for ROPC flow.
 // RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant
 // SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks.
@@ -113,25 +120,37 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	}
 
 	// The first refresh token, with direct UserID/ClientID (no Code entity needed), written in a
-	// transaction that first takes the client's row with a locking read, which writes nothing, and
-	// reads the identifier again. A rename of the client revokes its grants in the rename's
-	// transaction, and a password grant has no code for that sweep to mark and, until this row is
-	// written, no family to record, so the row is what orders the two (#710 decision 5): either this
-	// commits first and the rename's sweep finds the token, or the rename commits first and this
-	// reads the identifier it gave the client. Then the request named an identifier the client no
-	// longer holds, and the grant is refused with nothing issued: the access and ID tokens signed
-	// above are never handed out. A client deleted meanwhile is refused the same way.
+	// transaction that first takes the user's row (reading otp_enabled again) and then the client's
+	// row (reading the identifier again), both with locking reads that write nothing:
 	//
-	// Compared byte for byte with the copy the token endpoint loaded by the identifier the request
-	// named, which is the row's own spelling, so an engine's case-folding lookup cannot make an
-	// unchanged client look renamed, and a rename that changed only the case is one.
+	//  - User's row first (#949 decision 8, matching IssueAuthCode's users-before-clients order):
+	//    two-factor enrolment takes the user's row first and sweeps the user's password-grant
+	//    refresh tokens in the same transaction. Either this grant commits first and the enrolment
+	//    finds and revokes its family, or the enrolment commits first and this read sees
+	//    otp_enabled = true and refuses with ErrPasswordGrantTwoFactorEnabled, issuing nothing.
+	//  - Client's row second (#710 decision 5): a rename of the client revokes its grants in the
+	//    rename's transaction, and a password grant has no code for that sweep to mark and, until
+	//    this row is written, no family to record. Either this commits first and the rename's sweep
+	//    finds the token, or the rename commits first and this reads the identifier it gave the
+	//    client and refuses with ErrPasswordGrantClientRenamed, issuing nothing. Compared byte for
+	//    byte with the copy the token endpoint loaded by the identifier the request named, which is
+	//    the row's own spelling, so an engine's case-folding lookup cannot make an unchanged client
+	//    look renamed, and a rename that changed only the case is one. A client deleted meanwhile
+	//    is refused the same way.
 	//
-	// Opened through RunInTransaction, so a deadlock reruns the read and the insert together (#301).
-	// Safe to rerun: the body reads the row afresh and writes one fixed row, and the token it signs is
-	// the committing attempt's.
+	// Opened through RunInTransaction, so a deadlock reruns the reads and the insert together (#301).
+	// Safe to rerun: the body reads the rows afresh and writes one fixed row, and the token it signs
+	// is the committing attempt's.
 	var refreshToken string
 	var refreshExpiresIn int64
 	err = t.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		currentUser, readErr := t.database.GetUserByIDForUpdate(ctx, tx, input.User.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if currentUser != nil && currentUser.OTPEnabled {
+			return errs.WithStack(ErrPasswordGrantTwoFactorEnabled)
+		}
 		current, readErr := t.database.GetClientByIDForUpdate(ctx, tx, input.Client.ID)
 		if readErr != nil {
 			return readErr

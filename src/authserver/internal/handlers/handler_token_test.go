@@ -315,6 +315,61 @@ func TestHandleTokenPost(t *testing.T) {
 		endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 
+	// An authenticator enrolment that committed before the grant wrote its first refresh token
+	// refuses the grant with the password grant's existing two-factor refusal, writes
+	// ropc_auth_failed, and spends no wrong-password budget (#949 decision 8).
+	t.Run("Password: two-factor turned on before the grant is answered invalid_grant and audited without charging", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		tokenValidator := handlersmocks.NewTokenValidator(t)
+		tokenIssuer := handlersmocks.NewTokenIssuer(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		rateLimiter := newTestRateLimiter(nil)
+		handler := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), tokenIssuer, tokenValidator, auditLogger, rateLimiter, testTokenMetrics(), testTokenProofs()))
+
+		grant := &protocolvalidation.PasswordGrant{
+			Client: &record.Client{ID: 1, ClientIdentifier: "test_client"},
+			User:   &record.User{ID: 42, Email: "victim@example.com"},
+			Scope:  "openid",
+		}
+		tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).Return(grant, nil)
+		tokenIssuer.On("IssuePasswordGrant", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, errs.WithStack(issuance.ErrPasswordGrantTwoFactorEnabled))
+		jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+			var detail *oauth.ErrorDetail
+			return errors.As(err, &detail) && detail.Code() == "invalid_grant" &&
+				detail.Description() == protocolvalidation.PasswordGrantTwoFactorRefusal().Description() &&
+				detail.HTTPStatus() == http.StatusBadRequest
+		})).Return()
+		// SHA-256 of "victim@example.com", computed independently.
+		auditLogger.On("Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
+			"email_digest":      "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"client_identifier": "test_client",
+		}).Return()
+
+		// Past the account-wide wrong-password budget (10) and IP budget (30): none is spent.
+		for i := 0; i < 40; i++ {
+			form := url.Values{
+				"grant_type": {"password"},
+				"client_id":  {"test_client"},
+				"username":   {"  Victim@Example.COM "},
+				"password":   {"right-password"},
+				"scope":      {"openid"},
+			}
+			req, _ := http.NewRequest("POST", "/auth/token", strings.NewReader(form.Encode()))
+			req = withSettings(req, &record.Settings{})
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.RemoteAddr = "203.0.113.7:5000"
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusOK, rr.Code, "attempt %d must not be rate-limited", i+1)
+		}
+
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventTokenIssuedROPCResponse, mock.Anything)
+		jsonWriter.AssertExpectations(t)
+		tokenIssuer.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
 	t.Run("Password successful flow", func(t *testing.T) {
 		endpoint := newTokenEndpoint(t)
 		grant := &protocolvalidation.PasswordGrant{

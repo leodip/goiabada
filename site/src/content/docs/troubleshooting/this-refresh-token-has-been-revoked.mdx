@@ -23,7 +23,7 @@ Or every refresh token your app got from the password grant fails at once, for e
 
 ## Why it happens
 
-There are seven causes: a refresh token that came back after it was rotated, which is the usual one, a replayed authorization code, your app disconnected from the user, a changed client identifier, a client made public, your app revoking the grant, and your app signing the user out.
+There are eight causes: a refresh token that came back after it was rotated, which is the usual one, a replayed authorization code, your app disconnected from the user, a changed client identifier, a client made public, your app revoking the grant, your app signing the user out, and the user turning two-factor authentication on.
 
 A refresh token is good for one refresh. Each refresh returns a new one and retires the old one, and that's called rotation.
 
@@ -65,6 +65,12 @@ When your app sends one of a grant's tokens to [`/auth/revoke`](/reference/endpo
 ### A sign-out with your app's ID token
 
 When your app signs the user out at [`/auth/logout`](/reference/endpoints/logout/) with its ID token as an `id_token_hint` the auth server confirms, its normal refresh tokens from that session are revoked, even while other apps keep the session. The audit log holds a `revoked_sign_out_grants` event for your client. A refresh token your app needs after the user signs out has to be an offline one, from the `offline_access` scope. A hint the auth server can't confirm revokes nothing: once the user confirms, the whole session ends, and its normal refresh tokens are refused as an ended session's. See [Signing out](/concepts/ending-sessions/#signing-out).
+
+### Two-factor authentication turned on
+
+When a user sets up an authenticator, every live refresh token they hold from the [password grant](/legacy-flows/ropc/) is revoked permanently at every client, and the access tokens of those grants are refused at once at the auth server's own endpoints and at [introspection](/reference/endpoints/introspect/). Browser sign-in tokens are untouched, and removing the authenticator later doesn't restore the revoked grants. If audit logging is on, the audit log holds a `revoked_password_grants` event beside `enabled_otp`, with the reason `two_factor_enabled`.
+
+Sign the user in through the browser with the authorization code flow instead.
 
 ## Fix it
 

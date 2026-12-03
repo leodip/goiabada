@@ -11645,6 +11645,80 @@ func (_c *Database_GetParkedRequestByEndpointAndHandleHash_Call) RunAndReturn(ru
 	return _c
 }
 
+// GetPasswordGrantRefreshTokensByUserID provides a mock function for the type Database
+func (_mock *Database) GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPasswordGrantRefreshTokensByUserID")
+	}
+
+	var r0 []*record.RefreshToken
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]*record.RefreshToken, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []*record.RefreshToken); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*record.RefreshToken)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetPasswordGrantRefreshTokensByUserID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPasswordGrantRefreshTokensByUserID'
+type Database_GetPasswordGrantRefreshTokensByUserID_Call struct {
+	*mock.Call
+}
+
+// GetPasswordGrantRefreshTokensByUserID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) GetPasswordGrantRefreshTokensByUserID(ctx any, tx any, userID any) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	return &Database_GetPasswordGrantRefreshTokensByUserID_Call{Call: _e.mock.On("GetPasswordGrantRefreshTokensByUserID", ctx, tx, userID)}
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) Return(refreshTokens []*record.RefreshToken, err error) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Return(refreshTokens, err)
+	return _c
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetPermissionByID provides a mock function for the type Database
 func (_mock *Database) GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error) {
 	ret := _mock.Called(ctx, tx, permissionID)

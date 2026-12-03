@@ -5619,6 +5619,12 @@ paths:
         This response is the only time they are returned, since the server stores only their
         hashes, so show them to the user now. A disable answers without the field and deletes the
         user's recovery codes with the authenticator.
+
+        Enabling also permanently revokes every live password-grant refresh token the user holds at
+        every client, so their access tokens are refused at once at the auth server's own endpoints
+        and at introspection, and records `revoked_password_grants` with `reason`
+        `two_factor_enabled` when at least one token was revoked. Browser sign-in tokens are
+        untouched.
       operationId: updateAccountOTP
       requestBody:
         required: true

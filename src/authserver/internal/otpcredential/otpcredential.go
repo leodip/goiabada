@@ -32,10 +32,12 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 )
 
 // Database is what the OTP credential lifecycle needs: the authenticator's two compare-and-sets on
@@ -52,6 +54,8 @@ import (
 // ceremony never reaches. Three ports in a package this small would name the same six methods
 // between them and leave each consumer choosing which to embed.
 type Database interface {
+	revocation.PasswordGrantDatabase
+
 	ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, userID int64) error
 	// GetUserByIDForUpdate reads the user's row, which the operation's own write already holds,
 	// after that write: the account as the change commits it, which a caller notifying the user
@@ -119,14 +123,35 @@ type VerifyResult struct {
 	Current  *record.User
 }
 
+// EstablishResult reports what Establish committed.
+type EstablishResult struct {
+	// Established is true when this call installed the authenticator; false when the user's
+	// authenticator state had already moved past the generation read before the transaction.
+	Established bool
+	// Generation is the otp_config_generation that landed.
+	Generation int64
+	// RecoveryCodes is the set of recovery codes created with the authenticator, shown once.
+	RecoveryCodes []string
+	// Current is the user's row as the committing transaction read it after its writes, under the
+	// lock they hold, which a caller notifying the user addresses (#724).
+	Current *record.User
+	// RevokedPasswordGrants reports the password-grant refresh tokens this call moved from live
+	// to revoked in the same transaction (#949 decision 5). The caller audits
+	// EventRevokedPasswordGrants after commit only when len(RevokedRefreshTokenJTIs) > 0.
+	RevokedPasswordGrants revocation.PasswordGrantResult
+}
+
 // Establish installs a user's authenticator: it encrypts the seed at rest and, only while OTP is
 // still off at the otp_config_generation user was read with, stores it and turns otp_enabled on,
-// advances the generation and discards any pending enrolment. It reports whether it did and, when
-// it did, the generation that landed, the set of recovery codes created with the authenticator,
-// which the caller shows once: only their hashes are stored (#257 decision 1), and the user's row
-// as the committing transaction read it after its writes, under the lock they hold. A caller that
-// tells the user addresses that row rather than user, which was read before the transaction: an
-// address changed, verified or unverified meanwhile is the one the change committed beside (#724).
+// advances the generation, discards any pending enrolment, clears the consecutive-failure count,
+// replaces recovery codes, and revokes every live password-grant refresh token the user holds at
+// every client, recording their families revoked under revocation.ReasonTwoFactorEnabled (#949
+// decision 5). It reports whether it did and, when it did, the generation that landed, the set of
+// recovery codes created with the authenticator, which the caller shows once: only their hashes
+// are stored (#257 decision 1), the password-grant revocation result, and the user's row as the
+// committing transaction read it after its writes, under the lock they hold. A caller that tells
+// the user addresses that row rather than user, which was read before the transaction: an address
+// changed, verified or unverified meanwhile is the one the change committed beside (#724).
 //
 // **A compare-and-set on the authenticator, not on the flag** (#471 decision 2). The write names
 // only the seed and otp_enabled, so it cannot undo a disable or a password change made since the
@@ -134,8 +159,9 @@ type VerifyResult struct {
 // overlapping enrolments the second is refused rather than replacing the first's secret, and an
 // enable and a disable landing entirely between the read and the write, which leave otp_enabled
 // where it was, still move the generation and refuse it (#144). When it matches nothing, nothing
-// else runs either: the generation does not advance and the pending enrolment stays, and the caller
-// gets false with no error and answers from what the row now shows.
+// else runs either: the generation does not advance, no password grant is revoked, and the pending
+// enrolment stays, and the caller gets EstablishResult{Established: false} with no error and
+// answers from what the row now shows.
 //
 // **The writes commit together, and that is the point of this function**, exactly as for Remove
 // below and for the reason #242 decision 2 gives. A separate increment whose error is merely
@@ -144,6 +170,11 @@ type VerifyResult struct {
 // ["pwd"] for a user who now has an authenticator. The caller cannot recover from it either: a
 // retry is refused with OTP_ALREADY_ENABLED and the only way out is to disable and enrol again.
 // With the transaction the enrollment rolls back and the retry is clean.
+//
+// **Opened through RunInTransactionRetryingConflict** (#949 decision 5): recording a password-grant
+// family's revocation can collide on its key with an overlapping revocation of the same family
+// (such as /auth/revoke or a disconnect), and retrying the transaction once lets the second attempt
+// read the committed family record and leave its first reason and time untouched.
 //
 // The TOTP code is spent either way, which is not new: #111 claims the time step before the
 // enable write precisely so a failed enable cannot leave OTP switched on, so a rolled back or lost
@@ -154,38 +185,38 @@ type VerifyResult struct {
 // writes were the caller's before #387 and are folded in here, so a site that establishes an
 // authenticator cannot store the seed without moving the counter.
 //
-// The browser caller needs the returned value: it captured the pre-enrollment generation at
+// The browser caller needs the returned generation: it captured the pre-enrollment generation at
 // /auth/level2, and promoting that at /auth/completed would leave a session that just enrolled
 // and verified owing another second-factor prompt at once.
 func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCipher, user *record.User,
-	seed string) (generation int64, recoveryCodes []string, current *record.User, established bool, err error) {
+	seed string) (EstablishResult, error) {
 
 	encrypted, err := encryptSecret(dataCipher, seed)
 	if err != nil {
-		return 0, nil, nil, false, err
+		return EstablishResult{}, err
 	}
-	// Drawn before the transaction opens, so a deadlocked attempt's rerun stores the same set it
-	// returns rather than a set nobody was shown.
+	// Drawn before the transaction opens, so a deadlocked or conflict-retried attempt's rerun
+	// stores the same set it returns rather than a set nobody was shown.
 	codes, codeHashes, err := newRecoveryCodes()
 	if err != nil {
-		return 0, nil, nil, false, err
+		return EstablishResult{}, err
 	}
 
-	// Opened through RunInTransaction, so a deadlock reruns the writes together (#301).
-	// Safe to rerun: the ciphertext and the generation compared are fixed above, before this
-	// opened, and established, generation and current are the committing attempt's.
-	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		generation = 0
-		current = nil
-		var writeErr error
-		established, writeErr = db.TryEstablishUserOTP(ctx, tx, user.ID, user.OTPConfigGeneration, encrypted)
+	// Opened through RunInTransactionRetryingConflict, so a deadlock (#301) or an overlapping
+	// family revocation record (#949 decision 5) reruns the writes together. Safe to rerun: the
+	// ciphertext, the recovery code hashes and the generation compared are fixed above, before
+	// this opened, and result is whatever the committing attempt produced.
+	var result EstablishResult
+	err = data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
+		result = EstablishResult{}
+		established, writeErr := db.TryEstablishUserOTP(ctx, tx, user.ID, user.OTPConfigGeneration, encrypted)
 		if writeErr != nil {
 			return writeErr
 		}
 		if !established {
 			return nil
 		}
-		generation, writeErr = db.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
+		generation, writeErr := db.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
 		if writeErr != nil {
 			return writeErr
 		}
@@ -218,21 +249,41 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 		if writeErr = db.ReplaceUserRecoveryCodes(ctx, tx, user.ID, codeHashes); writeErr != nil {
 			return writeErr
 		}
+		// Turning two-factor on permanently revokes every live password-grant grant the user holds
+		// at every client, in the same transaction (#949 decision 5). TryEstablishUserOTP took the
+		// user's row lock first, so any initial password grant overlapping this enrolment either
+		// committed first (and its first refresh token is swept here) or waits for this commit and
+		// sees otp_enabled = true and is refused (#949 decision 8).
+		revokedPasswordGrants, revokeErr := revocation.RevokePasswordGrants(ctx, db, tx, user.ID,
+			revocation.ReasonTwoFactorEnabled)
+		if revokeErr != nil {
+			return revokeErr
+		}
 		// The row the establish holds, read last, so it is the account the change commits beside.
-		current, writeErr = db.GetUserByIDForUpdate(ctx, tx, user.ID)
-		return writeErr
+		current, writeErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
+		if writeErr != nil {
+			return writeErr
+		}
+		result = EstablishResult{
+			Established:           true,
+			Generation:            generation,
+			RecoveryCodes:         codes,
+			Current:               current,
+			RevokedPasswordGrants: revokedPasswordGrants,
+		}
+		return nil
 	})
 	if err != nil {
-		return 0, nil, nil, false, err
+		return EstablishResult{}, err
 	}
-	if !established {
-		return 0, nil, nil, false, nil
+	if !result.Established {
+		return EstablishResult{}, nil
 	}
 
 	user.OTPSecretEncrypted = encrypted
 	user.OTPEnabled = true
-	user.OTPConfigGeneration = generation
-	return generation, codes, current, true, nil
+	user.OTPConfigGeneration = result.Generation
+	return result, nil
 }
 
 // Remove removes a user's authenticator: only while OTP is still on at the otp_config_generation
