@@ -1338,6 +1338,9 @@
       font-weight: 600;
       unicode-bidi: isolate;
     }
+    .data-table-stack td[data-label]:lang(fr)::before {
+      content: attr(data-label) "\00a0: ";
+    }
     .data-table-stack td[data-label]:lang(ja)::before, .data-table-stack td[data-label]:lang(zh)::before {
       content: attr(data-label) "：";
     }
