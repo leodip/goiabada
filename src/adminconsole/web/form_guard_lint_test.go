@@ -2707,17 +2707,19 @@ if (typeof markFormReady === "function") {
 			name: "early return branch before typeof markFormReady guard does not release form",
 			overrides: map[string]string{
 				"static/pages/list.js": `
-const listForm = document.getElementById("listForm");
-listForm.addEventListener("submit", function (event) {
-  event.preventDefault();
-  save();
-});
-if (pending) {
-  return;
-}
-if (typeof markFormReady === "function") {
-  markFormReady(listForm);
-}`,
+(function () {
+  const listForm = document.getElementById("listForm");
+  listForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (pending) {
+    return;
+  }
+  if (typeof markFormReady === "function") {
+    markFormReady(listForm);
+  }
+})();`,
 			},
 			want: "without calling markFormReady(listForm)",
 		},
@@ -2725,17 +2727,19 @@ if (typeof markFormReady === "function") {
 			name: "early return branch inside typeof markFormReady guard does not release form",
 			overrides: map[string]string{
 				"static/pages/list.js": `
-const listForm = document.getElementById("listForm");
-listForm.addEventListener("submit", function (event) {
-  event.preventDefault();
-  save();
-});
-if (typeof markFormReady === "function") {
-  if (pending) {
-    return;
+(function () {
+  const listForm = document.getElementById("listForm");
+  listForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    if (pending) {
+      return;
+    }
+    markFormReady(listForm);
   }
-  markFormReady(listForm);
-}`,
+})();`,
 			},
 			want: "without calling markFormReady(listForm)",
 		},
