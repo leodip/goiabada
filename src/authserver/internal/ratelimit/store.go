@@ -1,7 +1,7 @@
 package ratelimit
 
 import (
-	"strings"
+	"crypto/sha256"
 	"time"
 )
 
@@ -30,12 +30,14 @@ type store interface {
 }
 
 // memStore is the in-process store: one map of counts for the current window and one
-// for the previous, swapped when a write arrives in a later window. Memory is bounded
-// by the keys written in the last two windows, and eviction happens on write, so there
-// is no goroutine and no timer to own. That is the bound httprate gave before this
-// package replaced it, and the reason the replacement can be a drop-in (#276).
+// for the previous, keyed by each key's SHA-256 digest and swapped when a write arrives
+// in a later window. Every entry is a fixed-size [32]byte digest and a plain int count,
+// so memory per entry does not depend on key length and no caller-supplied string is
+// retained. Eviction happens on write, so there is no goroutine and no timer to own.
+// That is the eviction model httprate gave before this package replaced it, and the
+// reason the replacement can be a drop-in (#276, #950).
 //
-// A limiter that stops receiving writes holds its last two windows of keys until the
+// A limiter that stops receiving writes holds its last two windows of digests until the
 // next write, which is bounded and is what the deployment already had.
 //
 // memStore holds no lock of its own: every access goes through the Limiter or Gate
@@ -44,20 +46,17 @@ type memStore struct {
 	// window is needed to tell one roll from two: a write two or more windows on
 	// must clear both maps rather than promote a stale current to previous.
 	window time.Duration
-	// The counts are behind pointers so that a hit on a key already present can be
-	// incremented without assigning to the map. Go's map assignment overwrites the
-	// stored key with the caller's string ("so it can be garbage collected", says the
-	// runtime), so `m[key]++` would put the caller's uncloned string back into the map
-	// on every hit after the first and undo the clone add makes. See add.
-	curr, prev   map[string]*int
+	// Keys are stored as fixed-size SHA-256 digests and counts as plain ints, so
+	// neither a caller-supplied string nor a per-entry pointer lives in the maps.
+	curr, prev   map[[sha256.Size]byte]int
 	latestWindow time.Time
 }
 
 func newMemStore(window time.Duration) *memStore {
 	return &memStore{
 		window: window,
-		curr:   make(map[string]*int),
-		prev:   make(map[string]*int),
+		curr:   make(map[[sha256.Size]byte]int),
+		prev:   make(map[[sha256.Size]byte]int),
 	}
 }
 
@@ -73,59 +72,53 @@ func (s *memStore) Add(key string, current time.Time) error {
 	return nil
 }
 
+// digestKey hashes key into the fixed-size map key memStore retains.
+func digestKey(key string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(key))
+}
+
 // get reads without evicting. When the store's latest write is older than the window
 // being asked about, the counts it holds belong to earlier windows and read as zero.
 func (s *memStore) get(key string, current, previous time.Time) (int, int) {
 	switch {
 	case s.latestWindow.Equal(current):
-		return count(s.curr, key), count(s.prev, key)
+		k := digestKey(key)
+		return s.curr[k], s.prev[k]
 	case s.latestWindow.Equal(previous):
-		return 0, count(s.curr, key)
+		return 0, s.curr[digestKey(key)]
 	default:
 		return 0, 0
 	}
 }
 
-func count(m map[string]*int, key string) int {
-	if n, ok := m[key]; ok {
-		return *n
-	}
-	return 0
-}
-
 // add evicts, then records one hit for key in the current window.
 //
-// A key not already present is inserted as a copy. A map entry keeps the whole backing
-// array of the string it holds alive, and a rate-limit key is often a substring of a
-// parsed request body -- the account key comes from the submitted form, whose backing
-// array also holds the submitted password -- so storing the caller's string would keep
-// that password in the heap for as long as the entry lives. httprate never retained the
-// caller's string because it hashed the key to a uint64; this package stores exact keys
-// so that no two clients can share a bucket by collision, and the copy at this one
-// boundary is what that costs (#276). Removing it reintroduces the retention for every
-// caller, not just the ones that pass a substring today. The counts are held behind
-// pointers for the same reason: incrementing through the pointer is the only way to
-// raise a count without assigning to the map, and an assignment would store the
-// caller's string over the clone.
+// Each key is hashed with SHA-256 into a fixed-size [32]byte map key before storage, so
+// an entry's size does not depend on what the caller submitted and the map holds no
+// reference to the caller's string or its backing array. A rate-limit key is often a
+// substring of a parsed request body -- the account key comes from the submitted form,
+// whose backing array also holds the submitted password -- and storing the digest instead
+// of the string means neither that backing array nor a cloned copy of the key is retained,
+// and counts can be plain ints updated in place rather than values behind pointers (#276,
+// #950).
+//
+// SHA-256 is 256 bits wide, so making two distinct keys share a bucket requires a SHA-256
+// collision (around 2^128 attempts) or a second preimage for a chosen target (around
+// 2^256), preserving bucket isolation without keeping exact key strings.
 func (s *memStore) add(key string, current time.Time) {
 	switch {
 	case s.latestWindow.Equal(current):
 		// Same window as the last write: nothing to evict.
 	case current.Equal(s.latestWindow.Add(s.window)):
 		// One roll: the current window's counts become the previous window's.
-		s.prev, s.curr = s.curr, make(map[string]*int)
+		s.prev, s.curr = s.curr, make(map[[sha256.Size]byte]int)
 	default:
 		// Two or more windows on (or the first write ever): nothing held is recent
 		// enough to count. Fresh maps rather than clear(), so a flood of keys does
 		// not leave its backing capacity allocated for the life of the process.
-		s.prev, s.curr = make(map[string]*int), make(map[string]*int)
+		s.prev, s.curr = make(map[[sha256.Size]byte]int), make(map[[sha256.Size]byte]int)
 	}
 	s.latestWindow = current
 
-	if n, ok := s.curr[key]; ok {
-		*n++
-		return
-	}
-	n := 1
-	s.curr[strings.Clone(key)] = &n
+	s.curr[digestKey(key)]++
 }

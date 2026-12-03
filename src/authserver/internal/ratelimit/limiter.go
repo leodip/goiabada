@@ -4,8 +4,10 @@
 // The HTTP half -- tier names, audit reporting and refusal shapes -- is the middleware's.
 //
 // A Limiter divides time into fixed windows anchored at its own construction instant
-// and keeps a count per key for the current window and the previous one. The rate it
-// answers with is the current window's count plus the previous window's, decayed
+// and keeps a count per key for the current window and the previous one. The in-process
+// store used by limiters and audit gates keys its window maps by a SHA-256 digest of each
+// key with plain int counts, never retaining caller-supplied key strings. The rate a
+// Limiter answers with is the current window's count plus the previous window's, decayed
 // linearly by how far into the current window the request arrived:
 //
 //	rate = prev*(window-elapsed)/window + curr
