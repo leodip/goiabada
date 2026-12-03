@@ -60,15 +60,6 @@ func TestIssuePasswordGrant_BasicOpenIDScope(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -160,15 +151,6 @@ func TestIssuePasswordGrant_WithOfflineAccess(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -242,15 +224,6 @@ func TestIssuePasswordGrant_WithProfileScope(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
@@ -321,15 +294,6 @@ func TestIssuePasswordGrant_WithEmailScope(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -396,15 +360,6 @@ func TestIssuePasswordGrant_WithResourcePermissions(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -487,11 +442,6 @@ func TestIssuePasswordGrant_WithGroups(t *testing.T) {
 			{ID: 2, GroupIdentifier: "users", IncludeInAccessToken: true, IncludeInIDToken: false},
 		}
 	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -565,15 +515,6 @@ func TestIssuePasswordGrant_WithoutOpenID(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -680,15 +621,6 @@ func TestIssuePasswordGrant_DatabaseError_CreateRefreshToken(t *testing.T) {
 
 	// Set up mock expectations with CreateRefreshToken error
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(fmt.Errorf("refresh token creation failed"))
 
 	input := &ROPCGrantInput{
@@ -751,15 +683,6 @@ func TestIssuePasswordGrant_ClientTokenExpiration(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{
@@ -822,15 +745,6 @@ func TestIssuePasswordGrant_GlobalTokenExpiration(t *testing.T) {
 
 	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Groups = []record.Group{}
-	})
-	mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, user).Return(nil).Run(func(args mock.Arguments) {
-		u := args.Get(2).(*record.User)
-		u.Attributes = []record.UserAttribute{}
-	})
 	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
 
 	input := &ROPCGrantInput{

@@ -254,6 +254,7 @@ test("removing a refused language row clears its refusal, keeps the hint, and le
 
   await expect(page).toHaveURL(newBrandUrl);
   await expectFieldRefusal(page, "footerLinks-0-labels-pt-BR", "The pt-BR label of link 1 cannot contain the characters < or >.");
+  await page.waitForLoadState();
   const ptBrInput = page.locator("#footerLinks-0-labels-pt-BR");
   await expect(ptBrInput).toHaveAttribute("aria-describedby", "footerLinks-0-labels-pt-BR-error footerLinks-0-labelsHint");
   expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);

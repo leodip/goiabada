@@ -80,7 +80,7 @@ func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintAuthorizationCodeTokens(context.Background(), rfc9068Settings(), code, "")
@@ -130,7 +130,7 @@ func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintCodeRefreshTokens(context.Background(), nil, rfc9068Settings(), code, parent, "", "")
@@ -159,7 +159,7 @@ func TestAccessToken_PasswordGrant(t *testing.T) {
 	testStart := time.Now().UTC()
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 	user := &record.User{ID: 1, Subject: fake.UUID(), AuthStateGeneration: 2}
 
@@ -211,7 +211,7 @@ func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 	}
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, parent).Return(nil)
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, parent).Return(nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintROPCRefreshTokens(context.Background(), nil, rfc9068Settings(), parent, "", "")
@@ -300,9 +300,6 @@ func TestAccessToken_ImplicitFlow(t *testing.T) {
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
-	mockDB.On("UserLoadGroups", mock.Anything, issueTx, user).Return(nil)
-	mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, user.Groups).Return(nil)
-	mockDB.On("UserLoadAttributes", mock.Anything, issueTx, user).Return(nil)
 	authenticatedAt := testStart.Add(-2 * time.Minute)
 	input := &ImplicitGrantInput{
 		Client:              &record.Client{ID: 5, ClientIdentifier: "old-spa", TokenExpirationInSeconds: 900},

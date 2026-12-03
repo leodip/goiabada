@@ -139,6 +139,71 @@ func TestLegalDocumentClient_ListsAndReadsFromBothSides(t *testing.T) {
 	assert.Equal(t, []int64{other.ID}, linkedDocumentIDs(t, first.ID))
 }
 
+// GetLegalDocumentClientsByLegalDocumentIDs answers whole app rows for each named document, each
+// document's in the order they were added (#747 decision 1): nothing for a document listing no
+// apps, an unknown id or an unasked document, deduplication of repeated ids, and nothing with no
+// statement for an empty list.
+func TestLegalDocumentClient_ListsAppsByDocumentIDs(t *testing.T) {
+	ctx := context.Background()
+	doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	other := createLegalDocument(t, record.LegalDocumentKindForInformation)
+	none := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+	unasked := createLegalDocument(t, record.LegalDocumentKindMustAccept)
+
+	first := createTestClient(t)
+	second := createTestClient(t)
+	third := createTestClient(t)
+
+	// Link clients to doc in non-ascending client_id order (third, first, second) so added order
+	// (link id order) differs from the unique (legal_document_id, client_id) index order.
+	docLink1 := linkDocumentToClient(t, doc.ID, third.ID)
+	docLink2 := linkDocumentToClient(t, doc.ID, first.ID)
+	docLink3 := linkDocumentToClient(t, doc.ID, second.ID)
+	otherLink1 := linkDocumentToClient(t, other.ID, second.ID)
+	otherLink2 := linkDocumentToClient(t, other.ID, first.ID)
+	linkDocumentToClient(t, unasked.ID, first.ID)
+
+	got, err := database.GetLegalDocumentClientsByLegalDocumentIDs(ctx, nil,
+		[]int64{doc.ID, other.ID, none.ID, doc.ID + 1_000_000, doc.ID})
+	require.NoError(t, err)
+	require.Len(t, got, 5, "only the named documents' links, each once")
+
+	byDoc := map[int64][]record.LegalDocumentClient{}
+	for _, link := range got {
+		byDoc[link.LegalDocumentID] = append(byDoc[link.LegalDocumentID], link)
+	}
+
+	assertWholeRows := func(want []*record.LegalDocumentClient, gotRows []record.LegalDocumentClient, label string) {
+		t.Helper()
+		require.Lenf(t, gotRows, len(want), "%s row count", label)
+		for i, w := range want {
+			g := gotRows[i]
+			assert.Equalf(t, w.ID, g.ID, "%s[%d] id", label, i)
+			assert.Equalf(t, w.LegalDocumentID, g.LegalDocumentID, "%s[%d] legal_document_id", label, i)
+			assert.Equalf(t, w.ClientID, g.ClientID, "%s[%d] client_id", label, i)
+			assert.Truef(t, g.CreatedAt.Valid, "%s[%d] created_at is read", label, i)
+			assert.WithinDurationf(t, w.CreatedAt.Time, g.CreatedAt.Time, time.Microsecond,
+				"%s[%d] created_at reads back: wrote %v, read %v", label, i, w.CreatedAt.Time, g.CreatedAt.Time)
+		}
+	}
+
+	assertWholeRows([]*record.LegalDocumentClient{docLink1, docLink2, docLink3}, byDoc[doc.ID], "doc")
+	assertWholeRows([]*record.LegalDocumentClient{otherLink1, otherLink2}, byDoc[other.ID], "other")
+	assert.Empty(t, byDoc[none.ID], "a document listing no apps has no rows")
+	assert.Empty(t, byDoc[unasked.ID], "an unasked document's apps are not returned")
+
+	// An empty list returns nothing and issues no statement: a cancelled context would fail if any
+	// statement reached the driver.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	empty, err := database.GetLegalDocumentClientsByLegalDocumentIDs(cancelledCtx, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+	empty, err = database.GetLegalDocumentClientsByLegalDocumentIDs(cancelledCtx, nil, []int64{})
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}
+
 func TestLegalDocumentClient_ADocumentListsAnAppOnce(t *testing.T) {
 	ctx := context.Background()
 	doc := createLegalDocument(t, record.LegalDocumentKindMustAccept)

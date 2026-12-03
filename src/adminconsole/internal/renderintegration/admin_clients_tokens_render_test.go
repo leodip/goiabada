@@ -171,11 +171,13 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 // stored one, so the page showed values nobody had submitted beside the refusal (#562).
 func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T) {
 	const apiRefusal = "Token lifetime must be between 0 and 160000000 seconds."
+	const globalMaxRefusal = "O tempo ocioso offline não pode ser maior que a duração máxima offline global de 2592000 segundos, usada por este cliente."
 	testCases := []struct {
 		name        string
 		expiration  string
 		idle        string
 		maxLife     string
+		code        string
 		message     string
 		field       string
 		describedBy string
@@ -192,14 +194,17 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 			message: "Informe a duração máxima offline como um número inteiro de segundos.", field: "refreshTokenOfflineMaxLifetimeInSeconds",
 			describedBy: "refreshTokenOfflineMaxLifetimeInSeconds-error refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint", nextID: "refreshTokenOfflineMaxLifetimeDescription"},
 		{name: "numbers the auth server refuses", expiration: "160000001", idle: "7200", maxLife: "90000",
-			message: apiRefusal, field: "tokenExpirationInSeconds",
+			code: "handler.client_tokens.token_expiration_out_of_range", message: apiRefusal, field: "tokenExpirationInSeconds",
 			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription", wantSaved: true},
+		{name: "an idle timeout above the inherited global maximum lifetime", expiration: "600", idle: "2592001", maxLife: "0",
+			code: "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", message: globalMaxRefusal, field: "refreshTokenOfflineIdleTimeoutInSeconds",
+			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription", wantSaved: true},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			apiClient := &tokensTabAPI{stored: storedTokensClient(), refusal: apiRefusal,
-				code: "handler.client_tokens.token_expiration_out_of_range"}
+			apiClient := &tokensTabAPI{stored: storedTokensClient(), refusal: tc.message,
+				code: tc.code}
 
 			out := serveClientTokens(t,
 				adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),

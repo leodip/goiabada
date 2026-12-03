@@ -54,7 +54,7 @@ func TestBoundAccessToken_AuthorizationCodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.IssueAuthorizationCodeGrant(context.Background(), rfc9068Settings(), code, boundThumbprint)
@@ -97,7 +97,7 @@ func TestBoundAccessToken_RefreshOfACodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintCodeRefreshTokens(context.Background(), nil, rfc9068Settings(), code, parent, "", boundThumbprint)
@@ -110,7 +110,7 @@ func TestBoundAccessToken_RefreshOfACodeGrant(t *testing.T) {
 func TestBoundAccessToken_PasswordGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	expectPasswordGrantClientRow(mockDB, 3, &record.Client{ID: 3, ClientIdentifier: "legacy-app"})
@@ -143,7 +143,7 @@ func TestBoundAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 	}
 	mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, parent).Return(nil)
 	mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, parent).Return(nil)
-	expectSigningKeyAndUserLoads(t, mockDB)
+	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.mintROPCRefreshTokens(context.Background(), nil, rfc9068Settings(), parent, "", boundThumbprint)

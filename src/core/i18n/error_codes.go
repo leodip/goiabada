@@ -337,12 +337,13 @@ const (
 	ErrCodeClientWebOriginsDuplicate       = "handler.client_web_origins.duplicate"
 	ErrCodeClientWebOriginsExpectedInvalid = "handler.client_web_origins.expected_invalid" // Args: {"origin": string}
 
-	ErrCodeClientTokensTokenExpirationOutOfRange          = "handler.client_tokens.token_expiration_out_of_range"     // Args: {"max": int}
-	ErrCodeClientTokensOfflineIdleTimeoutOutOfRange       = "handler.client_tokens.offline_idle_timeout_out_of_range" // Args: {"max": int}
-	ErrCodeClientTokensOfflineMaxLifetimeOutOfRange       = "handler.client_tokens.offline_max_lifetime_out_of_range" // Args: {"max": int}
-	ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime = "handler.client_tokens.offline_idle_timeout_above_max_lifetime"
-	ErrCodeClientTokensIncludeClaimsInAccessTokenInvalid  = "handler.client_tokens.include_claims_in_access_token_invalid"
-	ErrCodeClientTokensIncludeClaimsInIDTokenInvalid      = "handler.client_tokens.include_claims_in_id_token_invalid"
+	ErrCodeClientTokensTokenExpirationOutOfRange                = "handler.client_tokens.token_expiration_out_of_range"     // Args: {"max": int}
+	ErrCodeClientTokensOfflineIdleTimeoutOutOfRange             = "handler.client_tokens.offline_idle_timeout_out_of_range" // Args: {"max": int}
+	ErrCodeClientTokensOfflineMaxLifetimeOutOfRange             = "handler.client_tokens.offline_max_lifetime_out_of_range" // Args: {"max": int}
+	ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime       = "handler.client_tokens.offline_idle_timeout_above_max_lifetime"
+	ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime = "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime" // Args: {"max": int}
+	ErrCodeClientTokensIncludeClaimsInAccessTokenInvalid        = "handler.client_tokens.include_claims_in_access_token_invalid"
+	ErrCodeClientTokensIncludeClaimsInIDTokenInvalid            = "handler.client_tokens.include_claims_in_id_token_invalid"
 
 	// Settings: general, sessions, tokens, email, signing keys and audit logs. A settings
 	// refusal sentence that a client's tokens or the account already say reuses that key: the offline

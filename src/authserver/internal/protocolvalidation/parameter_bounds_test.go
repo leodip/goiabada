@@ -308,8 +308,6 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 	t.Run("a scope filling the bound is granted whole", func(t *testing.T) {
 		validator, mockDB, permissionChecker, settings := setup(t)
 		expectNoLegalDocumentsOwed(mockDB)
-		mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		scope, permissionList := resourceScopesOfBytes(t, record.ScopeMaxBytes)
 		mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "r").
 			Return(&record.Resource{ID: 1, ResourceIdentifier: "r"}, nil)
@@ -325,8 +323,6 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 	t.Run("one byte over the bound, with the right password, is invalid_scope", func(t *testing.T) {
 		validator, mockDB, _, settings := setup(t)
 		expectNoLegalDocumentsOwed(mockDB)
-		mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		scope, _ := resourceScopesOfBytes(t, record.ScopeMaxBytes+1)
 
 		result, err := validator.ValidateTokenRequest(context.Background(), settings, request("correctpassword", scope))

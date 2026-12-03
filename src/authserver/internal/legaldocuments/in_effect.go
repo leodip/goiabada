@@ -21,11 +21,12 @@ type InEffect struct {
 	Current  record.LegalDocumentVersion
 }
 
-// Database is what the reader needs: every document, each one's versions, the client a sign-in
-// names, the documents that list it, and a user's acceptances. data.Database satisfies it.
+// Database is what the reader needs: every document, the current version of each candidate, the
+// client a sign-in names, the documents that list it, and a user's acceptances. data.Database
+// satisfies it.
 type Database interface {
 	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
-	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetLegalDocumentClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.LegalDocumentClient, error)
 	GetLegalDocumentAcceptancesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.LegalDocumentAcceptance, error)
@@ -117,22 +118,38 @@ func (r *Reader) inEffect(ctx context.Context, listed map[int64]bool) ([]InEffec
 	if err != nil {
 		return nil, errs.Wrap(err, "unable to read the legal documents")
 	}
-	inEffect := []InEffect{}
+	candidates := make([]record.LegalDocument, 0, len(docs))
+	candidateIDs := make([]int64, 0, len(docs))
 	for _, doc := range docs {
 		// A retired document applies to no app (decision 2), and one set to selected apps applies to
 		// the apps it lists alone, never to all apps, even when it lists none.
 		if doc.IsRetired() || (!doc.AppliesToAllApps && !listed[doc.ID]) {
 			continue
 		}
-		versions, err := r.database.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, doc.ID)
-		if err != nil {
-			return nil, errs.Wrap(err, "unable to read the legal document's versions")
-		}
-		// A document never published is shown nowhere (decision 1).
-		if len(versions) == 0 {
+		candidates = append(candidates, doc)
+		candidateIDs = append(candidateIDs, doc.ID)
+	}
+	if len(candidateIDs) == 0 {
+		return []InEffect{}, nil
+	}
+
+	currentVersions, err := r.database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil, candidateIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the legal documents' current versions")
+	}
+	currentByDocument := make(map[int64]record.LegalDocumentVersion, len(currentVersions))
+	for _, version := range currentVersions {
+		currentByDocument[version.LegalDocumentID] = version
+	}
+
+	inEffect := []InEffect{}
+	for _, doc := range candidates {
+		current, ok := currentByDocument[doc.ID]
+		// A document with no published version is not in effect (decision 1).
+		if !ok {
 			continue
 		}
-		inEffect = append(inEffect, InEffect{Document: doc, Current: versions[len(versions)-1]})
+		inEffect = append(inEffect, InEffect{Document: doc, Current: current})
 	}
 	return inEffect, nil
 }

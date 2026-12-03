@@ -31,7 +31,7 @@ import (
 // never changes (decision 2). Its short name, its public address, is unique and fixed at the first
 // publish (decision 5). A retired document is read only until it is restored.
 
-// legalDocumentsDatabase is what the legal document endpoints need: the documents, their versions,
+// legalDocumentsDatabase is what the single-document endpoints need: the document, its versions,
 // the document's row its lifecycle writes take, and the transaction they run in.
 type legalDocumentsDatabase interface {
 	CreateLegalDocument(ctx context.Context, tx *sql.Tx, legalDocument *record.LegalDocument) error
@@ -39,13 +39,26 @@ type legalDocumentsDatabase interface {
 	UpdateLegalDocument(ctx context.Context, tx *sql.Tx, legalDocument *record.LegalDocument) error
 	GetLegalDocumentByID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) (*record.LegalDocument, error)
 	GetLegalDocumentByShortName(ctx context.Context, tx *sql.Tx, shortName string) (*record.LegalDocument, error)
-	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
 	DeleteLegalDocument(ctx context.Context, tx *sql.Tx, legalDocumentID int64) error
 	CreateLegalDocumentVersion(ctx context.Context, tx *sql.Tx, version *record.LegalDocumentVersion) error
 	GetLegalDocumentVersionsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentVersion, error)
 	GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)
 	GetLegalDocumentClientsByLegalDocumentID(ctx context.Context, tx *sql.Tx, legalDocumentID int64) ([]record.LegalDocumentClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+}
+
+// legalDocumentSummariesDatabase is what mapping a set of legal documents to their list responses
+// needs: each document's current version (without Markdown) and its listed apps (#747).
+type legalDocumentSummariesDatabase interface {
+	GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)
+	GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)
+}
+
+// legalDocumentListDatabase is what listing every legal document needs: every document, plus each
+// document's current version (without Markdown) and listed apps.
+type legalDocumentListDatabase interface {
+	GetAllLegalDocuments(ctx context.Context, tx *sql.Tx) ([]record.LegalDocument, error)
+	legalDocumentSummariesDatabase
 }
 
 // legalDocumentShortNameRe is the short name's shape: lowercase ASCII letters, digits and hyphens,
@@ -166,8 +179,8 @@ func writeLegalDocumentNotFound(w http.ResponseWriter) {
 	writeJSONError(w, "Legal document not found", "NOT_FOUND", http.StatusNotFound)
 }
 
-// legalDocumentVersions reads a document's versions, the first first, answering the request when
-// it cannot.
+// legalDocumentVersions reads a document's versions without their Markdown, the first first,
+// answering the request when it cannot.
 func legalDocumentVersions(w http.ResponseWriter, r *http.Request, database legalDocumentsDatabase,
 	doc *record.LegalDocument) ([]record.LegalDocumentVersion, bool) {
 	versions, err := database.GetLegalDocumentVersionsByLegalDocumentID(r.Context(), nil, doc.ID)
@@ -238,7 +251,48 @@ func shortNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
-func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
+// mapLegalDocuments reads the current versions and listed apps of docs in two batched reads and
+// maps each document to its list response, keeping docs' order and each document's app order
+// (#747). An empty docs slice issues no read and answers an empty non-nil slice.
+func mapLegalDocuments(ctx context.Context, database legalDocumentSummariesDatabase,
+	docs []record.LegalDocument) ([]api.LegalDocumentResponse, error) {
+	if len(docs) == 0 {
+		return []api.LegalDocumentResponse{}, nil
+	}
+
+	docIDs := make([]int64, len(docs))
+	for i := range docs {
+		docIDs[i] = docs[i].ID
+	}
+
+	versions, err := database.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil, docIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "database error getting current legal document versions")
+	}
+
+	allLinks, err := database.GetLegalDocumentClientsByLegalDocumentIDs(ctx, nil, docIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "database error getting legal document apps")
+	}
+
+	currentByDoc := make(map[int64]*record.LegalDocumentVersion, len(versions))
+	for i := range versions {
+		currentByDoc[versions[i].LegalDocumentID] = &versions[i]
+	}
+
+	linksByDoc := make(map[int64][]record.LegalDocumentClient, len(docs))
+	for _, link := range allLinks {
+		linksByDoc[link.LegalDocumentID] = append(linksByDoc[link.LegalDocumentID], link)
+	}
+
+	out := make([]api.LegalDocumentResponse, 0, len(docs))
+	for i := range docs {
+		out = append(out, apimapping.ToLegalDocumentResponse(&docs[i], currentByDoc[docs[i].ID], linksByDoc[docs[i].ID]))
+	}
+	return out, nil
+}
+
+func HandleLegalDocumentsGet(database legalDocumentListDatabase) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
 
@@ -248,24 +302,13 @@ func HandleLegalDocumentsGet(database legalDocumentsDatabase) http.HandlerFunc {
 			return
 		}
 
-		response := api.GetLegalDocumentsResponse{LegalDocuments: make([]api.LegalDocumentResponse, 0, len(docs))}
-		for i := range docs {
-			versions, ok := legalDocumentVersions(w, r, database, &docs[i])
-			if !ok {
-				return
-			}
-			links, ok := legalDocumentApps(w, r, database, &docs[i])
-			if !ok {
-				return
-			}
-			var current *record.LegalDocumentVersion
-			if len(versions) > 0 {
-				current = &versions[len(versions)-1]
-			}
-			response.LegalDocuments = append(response.LegalDocuments, apimapping.ToLegalDocumentResponse(&docs[i], current, links))
+		mapped, err := mapLegalDocuments(r.Context(), database, docs)
+		if err != nil {
+			writeInternalServerError(w, r, err)
+			return
 		}
 
-		writeJSON(w, r, http.StatusOK, response)
+		writeJSON(w, r, http.StatusOK, api.GetLegalDocumentsResponse{LegalDocuments: mapped})
 	}
 }
 

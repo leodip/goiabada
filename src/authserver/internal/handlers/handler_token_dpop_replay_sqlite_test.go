@@ -44,6 +44,11 @@ func newReplaySQLiteDB(t *testing.T) *sqlitedb.Database {
 // proofs in replays, with a validator that accepts every request as a client credentials grant.
 func newDPoPTokenInstance(t *testing.T, replays *sqlitedb.Database) *dpopTokenEndpoint {
 	t.Helper()
+	return newDPoPTokenInstanceWithKeys(t, replays, dpopSessionKey, nil)
+}
+
+func newDPoPTokenInstanceWithKeys(t *testing.T, replays *sqlitedb.Database, currentKey, previousKey []byte) *dpopTokenEndpoint {
+	t.Helper()
 	checker, err := dpop.NewChecker(dpopPublicBaseURL)
 	require.NoError(t, err)
 	e := &dpopTokenEndpoint{
@@ -54,7 +59,7 @@ func newDPoPTokenInstance(t *testing.T, replays *sqlitedb.Database) *dpopTokenEn
 		registry:    metrics.NewRegistry(),
 		now:         dpopNow,
 	}
-	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(dpopSessionKey), Replays: replays, Now: func() time.Time { return e.now }}
+	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(currentKey, previousKey), Replays: replays, Now: func() time.Time { return e.now }}
 	e.handler = TokenDPoPNonce(proofs)(HandleTokenPost(render.New(nil, nil, nil), e.database, e.issuer, e.validator, e.auditLogger,
 		&countingCredentialFailures{}, tokenmetrics.Register(e.registry), &recordingLogoutTokens{}, proofs)).ServeHTTP
 	e.validator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).
@@ -210,4 +215,32 @@ func TestTokenDPoP_AnInFlightRequestAcrossTheExpiryCannotSpendAProofAgain(t *tes
 	recorded, err := db.RecordDPoPProof(context.Background(), nil, usedOnceReplayKey, dpopNow)
 	require.NoError(t, err)
 	assert.False(t, recorded, "the first request's record outlived the sweep")
+}
+
+// A proof carrying a nonce minted under the previous session authentication key stays single-use
+// across instances on both sides of a rotation's swap, and its replay record is kept until that
+// nonce's expiry plus the replay grace (#893).
+func TestTokenDPoP_AProofCarryingAPreviousKeyNonceStaysSingleUseAcrossInstances(t *testing.T) {
+	key := dpoptest.RFC7517Key(t)
+	db := newReplaySQLiteDB(t)
+	beforeSwap := newDPoPTokenInstanceWithKeys(t, db, dpopSessionKey, dpopOtherSessionKey)
+	afterSwap := newDPoPTokenInstanceWithKeys(t, db, dpopOtherSessionKey, dpopSessionKey)
+	nonce := beforeSwap.freshNonce(t) // minted under dpopSessionKey, which is afterSwap's previous key
+	afterSwap.issues(key, 1)
+	beforeSwap.issues(key, 1)
+	proof := key.Proof(t, "POST", dpopTokenHTU, dpopNow, nonce)
+
+	rr := afterSwap.post(t, "/auth/token", clientCredentialsForm, proof)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	assertTokenError(t, beforeSwap.post(t, "/auth/token", clientCredentialsForm, proof), "invalid_dpop_proof", "The DPoP proof is invalid.")
+	assertTokenError(t, afterSwap.post(t, "/auth/token", clientCredentialsForm, proof), "invalid_dpop_proof", "The DPoP proof is invalid.")
+
+	expiresAt := dpopNow.Add(10 * time.Minute)
+	require.NoError(t, db.DeleteExpiredDPoPProofs(context.Background(), nil, expiresAt.UTC()))
+	afterSwap.now = expiresAt
+	assertTokenError(t, afterSwap.post(t, "/auth/token", clientCredentialsForm, proof), "invalid_dpop_proof", "The DPoP proof is invalid.")
+
+	rr = beforeSwap.post(t, "/auth/token", clientCredentialsForm, key.Proof(t, "POST", dpopTokenHTU, beforeSwap.now, nonce))
+	assert.Equal(t, http.StatusOK, rr.Code, "a new proof carrying the same nonce is another proof: %s", rr.Body.String())
 }

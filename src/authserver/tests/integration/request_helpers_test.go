@@ -97,8 +97,9 @@ func consoleAccessToken(t *testing.T, user *record.User, password string) string
 
 // userTokenResponseWithScope is createUserAccessTokenWithScope for a caller that needs the whole
 // token response, the code it redeemed, and the client to refresh with. beforeExchange, when set,
-// runs on the user after the code is issued and before it is redeemed, which is where a fixture
-// changes what the token will carry: issuance reads the user's groups at the exchange.
+// runs on the user after the code is issued and before it is redeemed, so a fixture can seed
+// claim data (such as group memberships or attributes, which issuance reads at the exchange when
+// the scope includes groups or attributes) before redemption.
 func userTokenResponseWithScope(t *testing.T, scope string, beforeExchange func(user *record.User)) (
 	map[string]interface{}, *record.Code, *http.Client, string) {
 	clientSecret := fake.LetterN(32)

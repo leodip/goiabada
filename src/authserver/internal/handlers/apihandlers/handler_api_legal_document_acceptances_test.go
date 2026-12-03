@@ -25,28 +25,23 @@ var (
 )
 
 // expectTwoAcceptances sets up user 42's acceptances: version 1 of "terms" (document 7), then
-// version 1 of "house" (document 8), which is retired. Document 9 comes after both and is never
-// read: every version the user accepted is found by then.
+// version 1 of "house" (document 8), which is retired. Document 9 has no accepted version.
 func expectTwoAcceptances(database *datamocks.Database) {
 	database.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, (*sql.Tx)(nil), int64(42)).
 		Return([]record.LegalDocumentAcceptance{
 			{ID: 1, AcceptedAt: acceptancesFirst, UserID: 42, LegalDocumentVersionID: 71},
 			{ID: 2, AcceptedAt: acceptancesSecond, UserID: 42, LegalDocumentVersionID: 81},
 		}, nil).Once()
+	database.On("GetLegalDocumentVersionsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{71, 81}).
+		Return([]record.LegalDocumentVersion{
+			{ID: 71, PublishedAt: acceptancesPublished, LegalDocumentID: 7, VersionNumber: 1, Title: "Terms"},
+			{ID: 81, PublishedAt: acceptancesPublished, LegalDocumentID: 8, VersionNumber: 1, Title: "House rules"},
+		}, nil).Once()
 	database.On("GetAllLegalDocuments", mock.Anything, (*sql.Tx)(nil)).Return([]record.LegalDocument{
 		{ID: 7, ShortName: "terms", Kind: record.LegalDocumentKindMustAccept},
 		{ID: 8, ShortName: "house", Kind: record.LegalDocumentKindMustAccept, RetiredAt: sql.NullTime{Time: acceptancesSecond, Valid: true}},
 		{ID: 9, ShortName: "later", Kind: record.LegalDocumentKindMustAccept},
 	}, nil).Once()
-	database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, (*sql.Tx)(nil), int64(7)).
-		Return([]record.LegalDocumentVersion{
-			{ID: 71, PublishedAt: acceptancesPublished, LegalDocumentID: 7, VersionNumber: 1, Title: "Terms"},
-			{ID: 72, PublishedAt: acceptancesPublished, LegalDocumentID: 7, VersionNumber: 2, Title: "Terms, revised"},
-		}, nil).Once()
-	database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, (*sql.Tx)(nil), int64(8)).
-		Return([]record.LegalDocumentVersion{
-			{ID: 81, PublishedAt: acceptancesPublished, LegalDocumentID: 8, VersionNumber: 1, Title: "House rules"},
-		}, nil).Once()
 }
 
 const twoAcceptancesJSON = `{"acceptances":[` +
@@ -152,11 +147,24 @@ func TestHandleUserLegalDocumentAcceptancesGet_Refusals(t *testing.T) {
 		HandleUserLegalDocumentAcceptancesGet(database, "https://auth.example").ServeHTTP(rr, userAcceptancesRequest("5"))
 		assertJSONInternalServerError(t, rr)
 	})
+	t.Run("an accepted version is missing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		database.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, (*sql.Tx)(nil), int64(42)).
+			Return([]record.LegalDocumentAcceptance{{ID: 1, AcceptedAt: acceptancesFirst, UserID: 42, LegalDocumentVersionID: 99}}, nil).Once()
+		database.On("GetLegalDocumentVersionsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).
+			Return([]record.LegalDocumentVersion{}, nil).Once()
+		rr := httptest.NewRecorder()
+		HandleUserLegalDocumentAcceptancesGet(database, "https://auth.example").ServeHTTP(rr, userAcceptancesRequest("42"))
+		assertJSONInternalServerError(t, rr)
+	})
 	t.Run("an accepted version no document has", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return(&record.User{ID: 42}, nil).Once()
 		database.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, (*sql.Tx)(nil), int64(42)).
 			Return([]record.LegalDocumentAcceptance{{ID: 1, AcceptedAt: acceptancesFirst, UserID: 42, LegalDocumentVersionID: 99}}, nil).Once()
+		database.On("GetLegalDocumentVersionsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).
+			Return([]record.LegalDocumentVersion{{ID: 99, PublishedAt: acceptancesPublished, LegalDocumentID: 7, VersionNumber: 1, Title: "Orphan"}}, nil).Once()
 		database.On("GetAllLegalDocuments", mock.Anything, (*sql.Tx)(nil)).Return([]record.LegalDocument{}, nil).Once()
 		rr := httptest.NewRecorder()
 		HandleUserLegalDocumentAcceptancesGet(database, "https://auth.example").ServeHTTP(rr, userAcceptancesRequest("42"))

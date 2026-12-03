@@ -38,10 +38,11 @@ var clientErrorFields = map[string]string{
 
 // clientTokensErrorFields maps the token tab's refusals to the duration each is about.
 var clientTokensErrorFields = map[string]string{
-	i18n.ErrCodeClientTokensTokenExpirationOutOfRange:          "tokenExpirationInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange:       "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime: "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange:       "refreshTokenOfflineMaxLifetimeInSeconds",
+	i18n.ErrCodeClientTokensTokenExpirationOutOfRange:                "tokenExpirationInSeconds",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange:             "refreshTokenOfflineIdleTimeoutInSeconds",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime:       "refreshTokenOfflineIdleTimeoutInSeconds",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime: "refreshTokenOfflineIdleTimeoutInSeconds",
+	i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange:             "refreshTokenOfflineMaxLifetimeInSeconds",
 }
 
 // clientAuthenticationErrorFields maps the authentication tab's refusals to the field each is about.

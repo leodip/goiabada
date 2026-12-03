@@ -308,18 +308,36 @@ func legalDocumentMapping() mappingCase {
 }
 
 // legalDocumentVersionMapping has no update: a published version is never rewritten (#622
-// decision 1).
+// decision 1). Only GetLegalDocumentVersion reads the Markdown; the list reads leave it out
+// (#747 decisions 2 and 3).
 func legalDocumentVersionMapping() mappingCase {
 	return mappingCase{
 		name:   "legal document version",
 		table:  "legal_document_versions",
 		record: reflect.TypeOf(record.LegalDocumentVersion{}),
 		reads: map[string]func(ctx context.Context, d *Database) (any, error){
-			"GetLegalDocumentVersionsByLegalDocumentID": func(ctx context.Context, d *Database) (any, error) {
-				return firstOf(d.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, 1))
-			},
 			"GetLegalDocumentVersion": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetLegalDocumentVersion(ctx, nil, 1, 1)
+			},
+		},
+		readsWithout: map[string]partialRead{
+			"GetLegalDocumentVersionsByLegalDocumentID": {
+				read: func(ctx context.Context, d *Database) (any, error) {
+					return firstOf(d.GetLegalDocumentVersionsByLegalDocumentID(ctx, nil, 1))
+				},
+				omits: []string{"markdown"},
+			},
+			"GetCurrentLegalDocumentVersionsByLegalDocumentIDs": {
+				read: func(ctx context.Context, d *Database) (any, error) {
+					return firstOf(d.GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx, nil, []int64{1, 2}))
+				},
+				omits: []string{"markdown"},
+			},
+			"GetLegalDocumentVersionsByIDs": {
+				read: func(ctx context.Context, d *Database) (any, error) {
+					return firstOf(d.GetLegalDocumentVersionsByIDs(ctx, nil, []int64{1, 2}))
+				},
+				omits: []string{"markdown"},
 			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
@@ -338,6 +356,9 @@ func legalDocumentClientMapping() mappingCase {
 		reads: map[string]func(ctx context.Context, d *Database) (any, error){
 			"GetLegalDocumentClientsByLegalDocumentID": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetLegalDocumentClientsByLegalDocumentID(ctx, nil, 1))
+			},
+			"GetLegalDocumentClientsByLegalDocumentIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetLegalDocumentClientsByLegalDocumentIDs(ctx, nil, []int64{1, 2}))
 			},
 			"GetLegalDocumentClientsByClientID": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetLegalDocumentClientsByClientID(ctx, nil, 1))

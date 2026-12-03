@@ -9332,6 +9332,80 @@ func (_c *Database_GetConsentsByUserID_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// GetCurrentLegalDocumentVersionsByLegalDocumentIDs provides a mock function for the type Database
+func (_mock *Database) GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error) {
+	ret := _mock.Called(ctx, tx, legalDocumentIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetCurrentLegalDocumentVersionsByLegalDocumentIDs")
+	}
+
+	var r0 []record.LegalDocumentVersion
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.LegalDocumentVersion, error)); ok {
+		return returnFunc(ctx, tx, legalDocumentIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.LegalDocumentVersion); ok {
+		r0 = returnFunc(ctx, tx, legalDocumentIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.LegalDocumentVersion)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, legalDocumentIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetCurrentLegalDocumentVersionsByLegalDocumentIDs'
+type Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call struct {
+	*mock.Call
+}
+
+// GetCurrentLegalDocumentVersionsByLegalDocumentIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - legalDocumentIDs []int64
+func (_e *Database_Expecter) GetCurrentLegalDocumentVersionsByLegalDocumentIDs(ctx any, tx any, legalDocumentIDs any) *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call {
+	return &Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call{Call: _e.mock.On("GetCurrentLegalDocumentVersionsByLegalDocumentIDs", ctx, tx, legalDocumentIDs)}
+}
+
+func (_c *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64)) *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call) Return(legalDocumentVersions []record.LegalDocumentVersion, err error) *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call {
+	_c.Call.Return(legalDocumentVersions, err)
+	return _c
+}
+
+func (_c *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentVersion, error)) *Database_GetCurrentLegalDocumentVersionsByLegalDocumentIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetCurrentSigningKey provides a mock function for the type Database
 func (_mock *Database) GetCurrentSigningKey(ctx context.Context, tx *sql.Tx) (*record.KeyPair, error) {
 	ret := _mock.Called(ctx, tx)
@@ -10972,6 +11046,80 @@ func (_c *Database_GetLegalDocumentClientsByLegalDocumentID_Call) RunAndReturn(r
 	return _c
 }
 
+// GetLegalDocumentClientsByLegalDocumentIDs provides a mock function for the type Database
+func (_mock *Database) GetLegalDocumentClientsByLegalDocumentIDs(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error) {
+	ret := _mock.Called(ctx, tx, legalDocumentIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetLegalDocumentClientsByLegalDocumentIDs")
+	}
+
+	var r0 []record.LegalDocumentClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.LegalDocumentClient, error)); ok {
+		return returnFunc(ctx, tx, legalDocumentIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.LegalDocumentClient); ok {
+		r0 = returnFunc(ctx, tx, legalDocumentIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.LegalDocumentClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, legalDocumentIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetLegalDocumentClientsByLegalDocumentIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetLegalDocumentClientsByLegalDocumentIDs'
+type Database_GetLegalDocumentClientsByLegalDocumentIDs_Call struct {
+	*mock.Call
+}
+
+// GetLegalDocumentClientsByLegalDocumentIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - legalDocumentIDs []int64
+func (_e *Database_Expecter) GetLegalDocumentClientsByLegalDocumentIDs(ctx any, tx any, legalDocumentIDs any) *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call {
+	return &Database_GetLegalDocumentClientsByLegalDocumentIDs_Call{Call: _e.mock.On("GetLegalDocumentClientsByLegalDocumentIDs", ctx, tx, legalDocumentIDs)}
+}
+
+func (_c *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64)) *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call) Return(legalDocumentClients []record.LegalDocumentClient, err error) *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call {
+	_c.Call.Return(legalDocumentClients, err)
+	return _c
+}
+
+func (_c *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, legalDocumentIDs []int64) ([]record.LegalDocumentClient, error)) *Database_GetLegalDocumentClientsByLegalDocumentIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetLegalDocumentVersion provides a mock function for the type Database
 func (_mock *Database) GetLegalDocumentVersion(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error) {
 	ret := _mock.Called(ctx, tx, legalDocumentID, versionNumber)
@@ -11048,6 +11196,80 @@ func (_c *Database_GetLegalDocumentVersion_Call) Return(legalDocumentVersion *re
 }
 
 func (_c *Database_GetLegalDocumentVersion_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, legalDocumentID int64, versionNumber int) (*record.LegalDocumentVersion, error)) *Database_GetLegalDocumentVersion_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetLegalDocumentVersionsByIDs provides a mock function for the type Database
+func (_mock *Database) GetLegalDocumentVersionsByIDs(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error) {
+	ret := _mock.Called(ctx, tx, versionIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetLegalDocumentVersionsByIDs")
+	}
+
+	var r0 []record.LegalDocumentVersion
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.LegalDocumentVersion, error)); ok {
+		return returnFunc(ctx, tx, versionIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.LegalDocumentVersion); ok {
+		r0 = returnFunc(ctx, tx, versionIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.LegalDocumentVersion)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, versionIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetLegalDocumentVersionsByIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetLegalDocumentVersionsByIDs'
+type Database_GetLegalDocumentVersionsByIDs_Call struct {
+	*mock.Call
+}
+
+// GetLegalDocumentVersionsByIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - versionIDs []int64
+func (_e *Database_Expecter) GetLegalDocumentVersionsByIDs(ctx any, tx any, versionIDs any) *Database_GetLegalDocumentVersionsByIDs_Call {
+	return &Database_GetLegalDocumentVersionsByIDs_Call{Call: _e.mock.On("GetLegalDocumentVersionsByIDs", ctx, tx, versionIDs)}
+}
+
+func (_c *Database_GetLegalDocumentVersionsByIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, versionIDs []int64)) *Database_GetLegalDocumentVersionsByIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetLegalDocumentVersionsByIDs_Call) Return(legalDocumentVersions []record.LegalDocumentVersion, err error) *Database_GetLegalDocumentVersionsByIDs_Call {
+	_c.Call.Return(legalDocumentVersions, err)
+	return _c
+}
+
+func (_c *Database_GetLegalDocumentVersionsByIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, versionIDs []int64) ([]record.LegalDocumentVersion, error)) *Database_GetLegalDocumentVersionsByIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }
