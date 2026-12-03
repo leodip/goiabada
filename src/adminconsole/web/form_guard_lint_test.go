@@ -1353,8 +1353,8 @@ type fgScriptTakeover struct {
 	callsReady bool
 }
 
-func fgMatchGetElementByIDDecl(toks []guard.ScriptToken, k, limit int) (varName, elemID string, nextIdx int, ok bool) {
-	if k+8 >= limit {
+func fgMatchGetElementByIDDecl(toks []guard.ScriptToken, k, scopeStart, limit, blockEnd int) (varName, elemID string, nextIdx int, ok bool) {
+	if k+8 >= limit || !fgAtStatementStart(toks, k, scopeStart) {
 		return "", "", k, false
 	}
 	if toks[k].Kind == guard.ScriptIdent && (toks[k].Text == "const" || toks[k].Text == "let" || toks[k].Text == "var") &&
@@ -1365,7 +1365,8 @@ func fgMatchGetElementByIDDecl(toks []guard.ScriptToken, k, limit int) (varName,
 		toks[k+5].Is(guard.ScriptIdent, "getElementById") &&
 		toks[k+6].Is(guard.ScriptPunct, "(") &&
 		toks[k+7].Kind == guard.ScriptString &&
-		toks[k+8].Is(guard.ScriptPunct, ")") {
+		toks[k+8].Is(guard.ScriptPunct, ")") &&
+		fgAtStatementEnd(toks, k+9, blockEnd) {
 		return toks[k+1].Text, toks[k+7].Text, k + 8, true
 	}
 	return "", "", k, false
@@ -1447,7 +1448,7 @@ func fgResolveScopeBinding(toks []guard.ScriptToken, scopeStart, scopeEnd, befor
 			k = closeIdx
 			continue
 		}
-		if varName, id, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, scopeEnd); ok {
+		if varName, id, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, scopeStart, scopeEnd, scopeEnd); ok {
 			if varName == target {
 				if k >= beforePos || found {
 					ambiguous = true
@@ -1515,7 +1516,7 @@ func fgResolveTargetFormID(toks []guard.ScriptToken, listenerPos int) (formID st
 	return "", false
 }
 
-func fgCollectDOMVars(toks []guard.ScriptToken, scopeStart, limit int) map[string]bool {
+func fgCollectDOMVars(toks []guard.ScriptToken, scopeStart, limit, blockEnd int) map[string]bool {
 	domVars := map[string]bool{}
 	for k := scopeStart; k < limit; k++ {
 		if next, skipped := fgSkipNestedFunctionBody(toks, k, limit); skipped {
@@ -1530,7 +1531,7 @@ func fgCollectDOMVars(toks []guard.ScriptToken, scopeStart, limit int) map[strin
 			k = closeIdx
 			continue
 		}
-		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, limit); ok {
+		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, scopeStart, limit, blockEnd); ok {
 			domVars[varName] = true
 			k = nextIdx
 			continue
@@ -1612,7 +1613,7 @@ func fgIsSimpleReturnBody(toks []guard.ScriptToken, bodyStart, bodyEnd, limit in
 // fgUnsupportedEarlyExitBefore reports whether toks[blockStart:limit] contains an exit (return or
 // throw) before submit-listener registration that is not a pure element-presence guard of the form
 // if (!el || !other) { return; } over document.getElementById bindings in scope.
-func fgUnsupportedEarlyExitBefore(toks []guard.ScriptToken, blockStart, limit int, outerDOMVars map[string]bool) (int, bool) {
+func fgUnsupportedEarlyExitBefore(toks []guard.ScriptToken, blockStart, limit, blockEnd int, outerDOMVars map[string]bool) (int, bool) {
 	domVars := make(map[string]bool, len(outerDOMVars))
 	for k, v := range outerDOMVars {
 		domVars[k] = v
@@ -1622,7 +1623,7 @@ func fgUnsupportedEarlyExitBefore(toks []guard.ScriptToken, blockStart, limit in
 			k = next
 			continue
 		}
-		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, limit); ok {
+		if varName, _, nextIdx, ok := fgMatchGetElementByIDDecl(toks, k, blockStart, limit, blockEnd); ok {
 			domVars[varName] = true
 			k = nextIdx
 			continue
@@ -1774,9 +1775,9 @@ func analyzePageScript(src string) ([]fgScriptTakeover, []string) {
 			if enclosingOK {
 				var outerDOMVars map[string]bool
 				if blockStart > 0 {
-					outerDOMVars = fgCollectDOMVars(toks, 0, max(blockStart-5, 0))
+					outerDOMVars = fgCollectDOMVars(toks, 0, max(blockStart-5, 0), len(toks))
 				}
-				if exitLine, hasUnsupportedExit := fgUnsupportedEarlyExitBefore(toks, blockStart, i-2, outerDOMVars); hasUnsupportedExit {
+				if exitLine, hasUnsupportedExit := fgUnsupportedEarlyExitBefore(toks, blockStart, i-2, blockEnd, outerDOMVars); hasUnsupportedExit {
 					faults = append(faults, fmt.Sprintf(`line %d: unsupported early exit before submit listener on %s; only element presence guards like if (!%s) { return; } are allowed before registering %s.addEventListener("submit", ...)`, exitLine, target, target, target))
 					supported = false
 				}
@@ -2711,6 +2712,24 @@ func TestFormGuard_PassesOnACleanTree(t *testing.T) {
 
 	t.Run("top-level IIFE after function declaration, block boundary, and element null checks passes", func(t *testing.T) {
 		boundaryTemplates, boundaryStatic := formGuardFixture(map[string]string{
+			"template/admin_list.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/list.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<div id="listStatus"></div>
+<form id="listForm" novalidate data-script-submit{{ if .isSystem }} data-confirm-always="warn"{{ end }}></form>
+{{end}}`,
+			"template/admin_conditional_list.html": `{{define "head"}}
+{{ if not .isPublic }}<script src="{{ asset "/static/pages/list.js" }}" defer></script>{{ end }}
+{{end}}
+{{define "page"}}
+{{ if .isPublic }}
+<p>Unavailable</p>
+{{ else }}
+<div id="listStatus"></div>
+<form id="listForm" novalidate data-script-submit></form>
+{{ end }}
+{{end}}`,
 			"static/pages/list.js": `function helper(value) {
   return value;
 }
@@ -3783,6 +3802,33 @@ if (enabled) {
 			},
 			want:     "unsupported early exit before submit listener on earlyExitForm",
 			alsoWant: "form #earlyExitForm carries data-script-submit, but no script loaded by this page takes it over",
+		},
+		{
+			name: "early return on variable derived from continued getElementById initializer is rejected",
+			overrides: map[string]string{
+				"template/admin_derived_early_exit.html": `{{define "head"}}
+<script src="{{ asset "/static/pages/derived-early-exit.js" }}" defer></script>
+{{end}}
+{{define "page"}}
+<form id="derivedExitForm" novalidate data-script-submit></form>
+{{end}}`,
+				"static/pages/derived-early-exit.js": `(function () {
+  const derivedExitForm = document.getElementById("derivedExitForm");
+  const enabled = document.getElementById("derivedExitForm").dataset.enabled === "true";
+  if (!enabled) {
+    return;
+  }
+  derivedExitForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save();
+  });
+  if (typeof markFormReady === "function") {
+    markFormReady(derivedExitForm);
+  }
+})();`,
+			},
+			want:     "unsupported early exit before submit listener on derivedExitForm",
+			alsoWant: "form #derivedExitForm carries data-script-submit, but no script loaded by this page takes it over",
 		},
 		{
 			name: "utils.js wraps save confirmations loop in a conditional",
