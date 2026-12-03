@@ -184,7 +184,8 @@ func (e *introspectEndpoint) accessTokenLive() {
 		Return(tokenOwner(), nil).Once()
 	e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 		Return(&record.User{ID: introspectUserID, Subject: "the-subject", Enabled: true}, nil).Once()
-	e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(true, nil).Once()
+	e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+		Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: true}, nil).Once()
 }
 
 // callerRefreshToken is a live offline refresh token of the password grant, with fixed times.
@@ -450,7 +451,8 @@ func TestHandleIntrospectPost_ATokenThatIsNotLiveIsInactive(t *testing.T) {
 				Return(tokenOwner(), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: introspectUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 		}},
 		{"an access token of a disabled client", func(e *introspectEndpoint) {
 			e.parses(apiAccessToken(introspectResource))
@@ -550,7 +552,8 @@ func TestHandleIntrospectPost_AFaultAnswersInternalServerError(t *testing.T) {
 				Return(tokenOwner(), nil).Once()
 			e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 				Return(&record.User{ID: introspectUserID, Enabled: true}, nil).Once()
-			e.database.On("IsRefreshTokenFamilyLive", mock.Anything, mock.Anything, introspectGrantID).Return(false, boom).Once()
+			e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, introspectGrantID).
+				Return(record.RefreshTokenFamilyLiveness{}, boom).Once()
 		}},
 		{"the caller's list cannot be read", func(e *introspectEndpoint) {
 			e.callerFound(introspectingCaller(t))

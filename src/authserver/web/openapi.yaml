@@ -5996,8 +5996,7 @@ paths:
 
         The client the calling token was issued to is disconnected like any other. The calling
         token is refused from then on when it belongs to one of the grants the call revoked; a token
-        from the implicit flow belongs to no grant and keeps working until it expires or its
-        session ends.
+        from the implicit flow belongs to no grant for the disconnect to revoke.
 
         Answers 404 when the client does not exist, or when the user held nothing with it to end;
         such a call changes nothing and tells nobody.

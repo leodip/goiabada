@@ -473,12 +473,13 @@ const (
 	// side; and logged_in_user.
 	EventUpdatedClientIntrospectionResources = "updated_client_introspection_resources"
 	// EventTokenRevocationRefused records that a client sent the revocation endpoint another
-	// client's live token and was refused with invalid_grant, RFC 7009 section 2.1's check that the
-	// token was issued to the client making the request (#676 decision 8). Nothing was revoked.
+	// client's revocable token and was refused with invalid_grant, RFC 7009 section 2.1's check
+	// that the token was issued to the client making the request (#676 decision 8). Nothing was
+	// revoked.
 	//
 	// An audit event where a refused client authentication is only a log record, because the token's
-	// owner is proven by its signature or its row, and a live token reached the wrong client. The
-	// calling client is proven only when it is confidential: a public caller names itself by
+	// owner is proven by its signature or its row, and a revocable token reached the wrong client.
+	// The calling client is proven only when it is confidential: a public caller names itself by
 	// client_id alone.
 	//
 	// The endpoint records at most one per token-owning client per minute window per instance,

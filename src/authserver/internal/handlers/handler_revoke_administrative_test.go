@@ -21,6 +21,8 @@ func TestHandleRevokePost_RevokesGrantWhenUserLostAdministrativePermission(t *te
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
 	caller.AdministrativeScopesAllowed = true
+	implicitOn := true
+	caller.ImplicitGrantEnabled = &implicitOn
 	e.callerFound(caller)
 
 	token := grantAccessToken(revokeCallerName)
@@ -47,6 +49,7 @@ func TestHandleRevokePost_RevokesGrantWhenUserLostAdministrativePermission(t *te
 func TestHandleRevokePost_RevokesGrantWhenClientAllowanceWithdrawn(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
+	caller.ClientCredentialsEnabled = true
 	caller.AdministrativeScopesAllowed = false
 	e.callerFound(caller)
 
@@ -73,6 +76,8 @@ func TestHandleRevokePost_RevokesGrantlessUserTokenByJTIWhenPermissionLost(t *te
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
 	caller.AdministrativeScopesAllowed = true
+	implicitOn := true
+	caller.ImplicitGrantEnabled = &implicitOn
 	e.callerFound(caller)
 
 	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
@@ -116,6 +121,7 @@ func TestHandleRevokePost_RefusesAnotherClientDuringAdministrativeAuthorityRefus
 		ID:                          revokeOwnerID,
 		ClientIdentifier:            revokeOwnerName,
 		Enabled:                     true,
+		AuthorizationCodeEnabled:    true,
 		AdministrativeScopesAllowed: true,
 	}
 	token := grantAccessToken(revokeOwnerName)
@@ -139,6 +145,7 @@ func TestHandleRevokePost_RefusesAnotherClientDuringAdministrativeAuthorityRefus
 func TestHandleRevokePost_RevokesClientCredentialsTokenByJTIWhenPermissionLost(t *testing.T) {
 	e := newRevokeEndpoint(t)
 	caller := confidentialCaller(t)
+	caller.ClientCredentialsEnabled = true
 	caller.AdministrativeScopesAllowed = false
 	e.callerFound(caller)
 
@@ -179,6 +186,7 @@ func TestHandleRevokePost_RefusesAnotherClientForClientCredentialsTokenDuringPer
 		ID:                          revokeOwnerID,
 		ClientIdentifier:            revokeOwnerName,
 		Enabled:                     true,
+		ClientCredentialsEnabled:    true,
 		AdministrativeScopesAllowed: false,
 	}
 	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
