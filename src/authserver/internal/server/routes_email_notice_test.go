@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/config"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/introspectionmetrics"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -33,17 +35,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly is the boundary of #404 decision 11 at the
-// routes: the notice to the previous address goes out for a self-service change, and an
-// administrator changing another user's address, which needs no password, sends nothing to either
-// address even with mail on.
-//
-// The notice is sent after the response, so its absence means nothing until every job the request
-// could have started has finished. Each case therefore waits on the server's own afterresponse.Jobs,
-// the runner initRoutes hands the handlers, before it reads the capture: a job that sends dials the
-// capture and completes its conversation before it returns, so whatever it sent is recorded by then.
-// The self-service case is the control that the capture and the settings reach the sender at all.
-func TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly(t *testing.T) {
+// TestInitRoutes_EmailChangeMailRouting verifies email routing at the routes for self-service
+// email change requests and administrator email changes (#947 decisions 1, 7 and 8): asking for a
+// self-service change mails a verification code to the pending address and sends nothing to the
+// previous address (which is told only when the change is confirmed), and an administrator
+// changing a user's address sends nothing to either address.
+func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 	const (
 		previousEmail = "previous@example.com"
 		newEmail      = "new@example.com"
@@ -56,7 +53,7 @@ func TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly(t *testing.T) {
 	newServer := noticeTestServer
 	request := noticeTestRequest
 
-	t.Run("a self-service change notifies the previous address", func(t *testing.T) {
+	t.Run("a self-service change request mails the pending address and nothing to the previous one", func(t *testing.T) {
 		capture := newSMTPCapture(t)
 
 		database := datamocks.NewDatabase(t)
@@ -68,22 +65,23 @@ func TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly(t *testing.T) {
 			EmailVerified: true,
 			PasswordHash:  passwordHash,
 		}, nil)
-		database.On("GetUserByEmail", mock.Anything, mock.Anything, newEmail).Return((*record.User)(nil), nil)
-		database.On("TrySetUserEmail", mock.Anything, mock.Anything, int64(1), previousEmail, true, newEmail).Return(true, nil).Once()
-		// The notice is drawn in the brand of the client the token names, as an email sent through the
-		// account API is: that client is on the default, here none (#817 decision 1).
+		database.On("TryStorePendingEmailChange", mock.Anything, mock.Anything, int64(1),
+			previousEmail, true, sql.NullString{}, []byte(nil), newEmail, mock.Anything, mock.Anything).
+			Return(true, nil).Once()
+		// The verification mail is drawn in the brand of the client the token names, as an email
+		// sent through the account API is: that client is on the default, here none (#817 decision 1).
 		database.On("GetClientPageBrand", mock.Anything, mock.Anything, routesTestAPIClientID).Return((*record.Brand)(nil), nil).Once()
 		database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return((*record.Brand)(nil), nil).Once()
-		// It is sent with the notice's edit in its recipient's language, here none (#818).
-		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "email_address_changed", "en").Return((*record.EmailTemplate)(nil), nil).Once()
+		// It is sent with the verification template's edit in its recipient's language, here none (#818).
+		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "verification_code", "en").Return((*record.EmailTemplate)(nil), nil).Once()
 		s := newServer(t, database)
 
 		body := `{"email":"` + newEmail + `","currentPassword":"` + password + `"}`
 		recorder := serve(s, request(capture, "/api/v1/account/email", body, accountAPIToken().Claims))
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
-		require.True(t, s.jobs.Wait(30*time.Second), "the notice job must finish")
-		assert.Equal(t, []string{previousEmail}, capture.recipients(), "the previous address is told, and no other")
+		require.True(t, s.jobs.Wait(30*time.Second), "any after-response jobs must finish")
+		assert.Equal(t, []string{newEmail}, capture.recipients(), "only the pending address receives the verification code")
 	})
 
 	t.Run("an administrator's change notifies neither address", func(t *testing.T) {
@@ -130,6 +128,8 @@ func TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly(t *testing.T) {
 func noticeTestServer(t *testing.T, database *datamocks.Database) *Server {
 	t.Helper()
 	armRoutesTestAPIClient(database)
+	dataCipher, err := encryption.NewDataCipher(bytes.Repeat([]byte{0x42}, 32))
+	require.NoError(t, err)
 	registry := metrics.NewRegistry()
 	s := &Server{
 		router:               routing.New(),
@@ -137,6 +137,7 @@ func noticeTestServer(t *testing.T, database *datamocks.Database) *Server {
 		sessionStore:         newTestSessionStore(),
 		templateFS:           web.TemplateFS(),
 		staticFS:             web.StaticFS(),
+		dataCipher:           dataCipher,
 		cfg:                  &config.Config{},
 		jobs:                 afterresponse.New(registry),
 		metrics:              registry,
@@ -163,19 +164,12 @@ func noticeTestRequest(capture *smtpCapture, target string, body string, claims 
 	return r.WithContext(reqctx.WithSettings(ctx, settings))
 }
 
-// TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce is the notice's bound under
-// concurrency, with a completion barrier the integration tier cannot have (#404). That tier runs
-// the server in another process, so it counts notices once the first has arrived and cannot see a
-// duplicate still in flight. Here the routes, the handler, the after-response runner and the mail
-// sender are the production ones, and the count is read after the server's own Jobs.Wait, so
-// every notice any of the requests started has been delivered to the capture or never existed.
-//
-// The database is a fake holding one row, whose TrySetUserEmail is the compare-and-set the engines
-// perform, under a mutex; the data tier proves the engines perform it. It also holds every caller
-// at the write until all of them have arrived, so every request read the verified address before
-// any change landed: the worst case, made certain rather than likely. A handler that acted on its
-// read rather than on what the write reported would notify the previous address once per request.
-func TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce(t *testing.T) {
+// TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode pins concurrency on
+// PUT /api/v1/account/email through the production routes, handler and mail sender (#947).
+// Every caller reads the same row and waits at TryStorePendingEmailChange until all have arrived,
+// so exactly one matches the conditional write and mails its verification code, while the rest
+// answer 409 CONCURRENT_UPDATE and mail nothing.
+func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *testing.T) {
 	// Five, the account-password limit's budget: that limit holds whatever the rate limiter switch
 	// says, and counts a check still in flight against it, so a sixth concurrent change from the
 	// one user would be refused before reaching the handler (#542).
@@ -190,6 +184,7 @@ func TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce(t *testin
 	var mu sync.Mutex
 	row := record.User{ID: 1, Enabled: true, Subject: routesTestSubject, Email: previousEmail,
 		EmailVerified: true, PasswordHash: passwordHash}
+	var winnerEmail string
 
 	arrived := 0
 	allArrived := make(chan struct{})
@@ -202,15 +197,16 @@ func TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce(t *testin
 			read := row
 			return &read, nil
 		}).Maybe()
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, mock.Anything).Return((*record.User)(nil), nil).Maybe()
-	// The one notice is drawn in the brand of the token's client, which is on the default, here none
-	// (#817 decision 1).
+	// The one verification email is drawn in the brand of the token's client, which is on the
+	// default, here none (#817 decision 1).
 	database.On("GetClientPageBrand", mock.Anything, mock.Anything, routesTestAPIClientID).Return((*record.Brand)(nil), nil).Once()
 	database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return((*record.Brand)(nil), nil).Once()
-	// It is sent with the notice's edit in its recipient's language, here none (#818).
-	database.On("GetEmailTemplate", mock.Anything, mock.Anything, "email_address_changed", "en").Return((*record.EmailTemplate)(nil), nil).Once()
-	database.EXPECT().TrySetUserEmail(mock.Anything, mock.Anything, int64(1), mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, fromEmail string, fromVerified bool, toEmail string) (bool, error) {
+	// It is sent with the verification template's edit in its recipient's language, here none (#818).
+	database.On("GetEmailTemplate", mock.Anything, mock.Anything, "verification_code", "en").Return((*record.EmailTemplate)(nil), nil).Once()
+	database.EXPECT().TryStorePendingEmailChange(mock.Anything, mock.Anything, int64(1),
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, fromEmail string, fromVerified bool,
+			fromPending sql.NullString, fromCode []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error) {
 			mu.Lock()
 			arrived++
 			if arrived == changes {
@@ -225,10 +221,14 @@ func TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce(t *testin
 
 			mu.Lock()
 			defer mu.Unlock()
-			if row.Email != fromEmail || row.EmailVerified != fromVerified {
+			if row.Email != fromEmail || row.EmailVerified != fromVerified ||
+				row.PendingEmail != fromPending || !bytes.Equal(row.EmailVerificationCodeEncrypted, fromCode) {
 				return false, nil
 			}
-			row.Email, row.EmailVerified = toEmail, false
+			row.PendingEmail = sql.NullString{String: pendingEmail, Valid: true}
+			row.EmailVerificationCodeEncrypted = codeEncrypted
+			row.EmailVerificationCodeIssuedAt = sql.NullTime{Time: issuedAt, Valid: true}
+			winnerEmail = pendingEmail
 			return true, nil
 		}).Times(changes)
 
@@ -258,11 +258,11 @@ func TestInitRoutes_ConcurrentEmailChangesNotifyThePreviousAddressOnce(t *testin
 			t.Errorf("change %d answered %d", i, code)
 		}
 	}
-	assert.Equal(t, 1, changed, "every request read the same row, so exactly one change is made")
+	assert.Equal(t, 1, changed, "every request read the same row, so exactly one change is stored")
 	assert.Equal(t, changes-1, conflicted, "every other change answers 409")
 
-	require.True(t, s.jobs.Wait(30*time.Second), "every notice job must finish")
-	assert.Equal(t, []string{previousEmail}, capture.recipients(), "the previous address is told once, and no other")
+	require.True(t, s.jobs.Wait(30*time.Second), "any after-response jobs must finish")
+	assert.Equal(t, []string{winnerEmail}, capture.recipients(), "only the winning pending address is mailed a code")
 }
 
 // smtpCapture is an SMTP relay on a loopback port that accepts every message and records each

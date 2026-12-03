@@ -1375,6 +1375,142 @@ func (d *Database) TrySetUserEmail(ctx context.Context, tx *sql.Tx, userID int64
 	return rowsAffected == 1, nil
 }
 
+// tryStorePendingEmailChange* are TryStorePendingEmailChange's four compare-and-set shapes,
+// matching NULL explicitly on each nullable column so the predicate works identically on all four
+// engines.
+var (
+	tryStorePendingEmailChangeNoPendingNoCode = statement{
+		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
+		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
+		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
+			"email_verification_code_issued_at = $3, updated_at = $4 " +
+			"WHERE id = $5 AND email = $6 AND email_verified = $7 " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
+		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
+			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
+			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
+	}
+	tryStorePendingEmailChangeNoPendingWithCode = statement{
+		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted = ?",
+		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted = ?",
+		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
+			"email_verification_code_issued_at = $3, updated_at = $4 " +
+			"WHERE id = $5 AND email = $6 AND email_verified = $7 " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted = $8",
+		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
+			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
+			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 " +
+			"AND pending_email IS NULL AND email_verification_code_encrypted = @p8",
+	}
+	tryStorePendingEmailChangeWithPendingNoCode = statement{
+		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email = ? AND email_verification_code_encrypted IS NULL",
+		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email = ? AND email_verification_code_encrypted IS NULL",
+		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
+			"email_verification_code_issued_at = $3, updated_at = $4 " +
+			"WHERE id = $5 AND email = $6 AND email_verified = $7 " +
+			"AND pending_email = $8 AND email_verification_code_encrypted IS NULL",
+		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
+			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
+			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 " +
+			"AND pending_email = @p8 AND email_verification_code_encrypted IS NULL",
+	}
+	tryStorePendingEmailChangeWithPendingWithCode = statement{
+		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email = ? AND email_verification_code_encrypted = ?",
+		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
+			"email_verification_code_issued_at = ?, updated_at = ? " +
+			"WHERE id = ? AND email = ? AND email_verified = ? " +
+			"AND pending_email = ? AND email_verification_code_encrypted = ?",
+		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
+			"email_verification_code_issued_at = $3, updated_at = $4 " +
+			"WHERE id = $5 AND email = $6 AND email_verified = $7 " +
+			"AND pending_email = $8 AND email_verification_code_encrypted = $9",
+		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
+			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
+			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 " +
+			"AND pending_email = @p8 AND email_verification_code_encrypted = @p9",
+	}
+)
+
+// TryStorePendingEmailChange stores a pending self-service email change with its sealed
+// verification code and issued-at timestamp, conditional on the row still holding the email,
+// verified flag, pending address and verification code ciphertext the caller read (#947 decisions
+// 3, 7 and 13).
+//
+// There is no cooldown in the predicate: asking for a change mails a code at once and restarts
+// the cooldown. The account's current email, verified flag and any outstanding password reset
+// code stay untouched until the pending change is confirmed.
+func (d *Database) TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+	fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
+	pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error) {
+
+	if userID == 0 {
+		return false, errs.New("can't store a pending email change for user with id 0")
+	}
+	if pendingEmail == "" {
+		return false, errs.New("can't store an empty pending email")
+	}
+	if pendingEmail == fromEmail {
+		return false, errs.New("can't store a pending email change to the address the user already has")
+	}
+	if len(codeEncrypted) == 0 {
+		return false, errs.New("can't store an empty email verification code")
+	}
+
+	args := []any{pendingEmail, codeEncrypted, issuedAt, time.Now().UTC(), userID, fromEmail, fromVerified}
+	var stmt statement
+	hasPending := fromPendingEmail.Valid
+	hasCode := len(fromCodeEncrypted) > 0
+	switch {
+	case !hasPending && !hasCode:
+		stmt = tryStorePendingEmailChangeNoPendingNoCode
+	case !hasPending && hasCode:
+		stmt = tryStorePendingEmailChangeNoPendingWithCode
+		args = append(args, fromCodeEncrypted)
+	case hasPending && !hasCode:
+		stmt = tryStorePendingEmailChangeWithPendingNoCode
+		args = append(args, fromPendingEmail.String)
+	default:
+		stmt = tryStorePendingEmailChangeWithPendingWithCode
+		args = append(args, fromPendingEmail.String, fromCodeEncrypted)
+	}
+
+	result, err := d.ExecSQL(ctx, tx, stmt.text(d.Dialect), args...)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to store pending email change")
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, errs.Wrap(err, "unable to get rows affected when storing pending email change")
+	}
+
+	// A fresh ciphertext always differs from whatever the row carried, so a matched row is a
+	// changed row on all four engines, as in TryStoreEmailVerificationCode.
+	return rowsAffected == 1, nil
+}
+
 // tryStoreEmailVerificationCode is TryStoreEmailVerificationCode's conditional store, the resend
 // cooldown in its predicate.
 var tryStoreEmailVerificationCode = statement{

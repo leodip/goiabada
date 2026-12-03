@@ -5,10 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,27 +16,22 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
-	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
+	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
-	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
-
-// Seam 4 of #425 for the self-service twin of HandleUserEmailPut, which carried the same defect
-// and which #414 named only as the racing party. The fixture and requireEmailTaken are
-// handler_api_users_email_test.go's.
 
 // accountEmailTestPassword is the default fixture password for the caller's account.
 const accountEmailTestPassword = "C0rrect!Pass"
@@ -65,8 +59,7 @@ func accountEmailPut(t *testing.T, body any) *http.Request {
 // puts one on every request.
 const accountEmailRequestID = "req-email-0001"
 
-// accountEmailSettings are the settings middleware.Settings puts on the request, with SMTP on, so
-// every case that expects no notice is asserting it where one could have been sent.
+// accountEmailSettings are the settings middleware.Settings puts on the request, with SMTP on.
 func accountEmailSettings() *record.Settings {
 	return &record.Settings{
 		AppName:       "TestApp",
@@ -77,20 +70,20 @@ func accountEmailSettings() *record.Settings {
 	}
 }
 
-// accountEmailHandler is the handler as routes.go wires it, with a renderer and a sender that
-// expect nothing: a case that expects the notice sets their expectations before running the job.
+// accountEmailHandler is the handler as routes.go wires it, with a strict renderer and sender that
+// expect nothing: a case that expects a verification email uses accountEmailHandlerWith.
 func accountEmailHandler(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-	credentials CredentialFailureRecorder, jobs *heldJobs) http.Handler {
+	credentials CredentialFailureRecorder) http.Handler {
 	t.Helper()
-	return accountEmailHandlerWith(database, auditLogger, credentials, jobs,
+	return accountEmailHandlerWith(database, auditLogger, credentials,
 		handlersmocks.NewPageRenderer(t), accounthandlersmocks.NewEmailSender(t))
 }
 
 func accountEmailHandlerWith(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-	credentials CredentialFailureRecorder, jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer,
+	credentials CredentialFailureRecorder, pageRenderer PageRenderer,
 	emailSender *accounthandlersmocks.EmailSender) http.Handler {
-	return HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-		auditLogger, credentials, accountnotice.New(pageRenderer, emailSender, jobs))
+	return HandleAccountEmailPut(pageRenderer, database, accountvalidation.NewEmailValidator(database),
+		emailSender, auditLogger, credentials, testDataCipher, testAdminConsoleBaseURL)
 }
 
 // heldNotifier is the notifier as routes.go builds it, over jobs and a renderer and a sender that
@@ -133,91 +126,329 @@ func accountEmailPutRequest(t *testing.T) *http.Request {
 		Email: emailTestAddress, CurrentPassword: accountEmailTestPassword})
 }
 
-// stubAccountEmailUpdate answers the handler's own read and the validator's, and the address as
-// held by nobody, then the narrow write with updateErr.
-func stubAccountEmailUpdate(t *testing.T, database *datamocks.Database, updateErr error) {
+func accountEmailTestUser(t *testing.T) *record.User {
 	t.Helper()
-	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
-		Return(&record.User{ID: emailTestUserID, Subject: emailTestSubject, Email: "old@example.com",
-			PasswordHash: accountEmailTestPasswordHash(t)}, nil).Twice()
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, emailTestAddress).Return(nil, nil).Once()
-	database.On("TrySetUserEmail", mock.Anything, mock.Anything, emailTestUserID, "old@example.com", false, emailTestAddress).
-		Return(updateErr == nil, updateErr).Once()
+	return &record.User{
+		ID:            emailTestUserID,
+		Subject:       emailTestSubject,
+		Enabled:       true,
+		GivenName:     "Ana",
+		FamilyName:    "Silva",
+		Locale:        "en",
+		Email:         "old@example.com",
+		EmailVerified: true,
+		PasswordHash:  accountEmailTestPasswordHash(t),
+	}
 }
 
-// TestHandleAccountEmailPut_SavesThroughTheNarrowWrite is #404 decision 4: the change writes
-// the address, the cleared verified flag and the cleared verification code through TrySetUserEmail,
-// keyed on the caller's own id, and never writes back the user row it loaded at the start of the
-// request, which would undo a concurrent disable, password change or OTP change.
-func TestHandleAccountEmailPut_SavesThroughTheNarrowWrite(t *testing.T) {
+var verificationCodeFormat = regexp.MustCompile(`^[A-Z]{4}[0-9]{4}$`)
+
+// TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode pins decisions 1, 5, 6, 7, 9,
+// 13 and 15 on the success path: asking stores the new address as pending with a fresh code sealed
+// together with that address through TryStorePendingEmailChange (never UpdateUser, never
+// GetUserByEmail), mails the code immediately even inside the resend cooldown, answers 200 with
+// email and emailVerified unchanged and pendingEmail set, and writes both requested_own_email_change
+// and sent_email_verification_message with the new address's digest.
+func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
-		Return(&record.User{
-			ID:                             emailTestUserID,
-			Subject:                        emailTestSubject,
-			Enabled:                        true,
-			Email:                          "old@example.com",
-			EmailVerified:                  true,
-			EmailVerificationCodeEncrypted: []byte("pending-code"),
-			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
-			PasswordHash:                   accountEmailTestPasswordHash(t),
-		}, nil).Twice()
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-	// Conditional on the address and the verified flag the request read.
-	database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), emailTestUserID, "old@example.com", true, "new@example.com").
-		Return(true, nil).Once()
-	auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, map[string]interface{}{
-		"user_id":        emailTestUserID,
-		"logged_in_user": emailTestSubject,
-	}).Return().Once()
-	credentials := &countingCredentials{}
+	pageRenderer := handlersmocks.NewPageRenderer(t)
+	emailSender := accounthandlersmocks.NewEmailSender(t)
 
+	priorCode := []byte("prior-code-ciphertext")
+	// Inside the 5-minute resend cooldown: asking must still store and mail immediately (decision 7).
+	priorIssuedAt := time.Now().UTC().Add(-time.Minute)
+	user := accountEmailTestUser(t)
+	user.EmailVerificationCodeEncrypted = priorCode
+	user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: priorIssuedAt, Valid: true}
+
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
+
+	var storedCiphertext []byte
+	var storedIssuedAt time.Time
+	before := time.Now().UTC()
+	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+		"old@example.com", true, sql.NullString{}, priorCode, "new@example.com",
+		mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			storedCiphertext = args.Get(8).([]byte)
+			storedIssuedAt = args.Get(9).(time.Time)
+		}).Return(true, nil).Once()
+
+	var renderedValues emailtemplate.Values
+	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+		Run(func(args mock.Arguments) {
+			renderedValues = args.Get(2).(emailtemplate.Values)
+		}).Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>code</p>"}, nil).Once()
+
+	var sent *emaildelivery.SendEmailInput
+	emailSender.On("SendEmail", mock.Anything,
+		emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 587, FromEmail: "noreply@example.com"},
+		mock.Anything).
+		Run(func(args mock.Arguments) {
+			sent = args.Get(2).(*emaildelivery.SendEmailInput)
+		}).Return(emaildelivery.SendResult{}, nil).Once()
+
+	wantDetails := map[string]interface{}{
+		"user_id":        emailTestUserID,
+		"email_digest":   lowercaseAddressDigest("new@example.com"),
+		"logged_in_user": emailTestSubject,
+	}
+	auditLogger.On("Log", mock.Anything, audit.EventRequestedOwnEmailChange, wantDetails).Return().Once()
+	auditLogger.On("Log", mock.Anything, audit.EventSentEmailVerificationMessage, wantDetails).Return().Once()
+
+	credentials := &countingCredentials{}
 	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, credentials, jobs).
+	accountEmailHandlerWith(database, auditLogger, credentials, pageRenderer, emailSender).
 		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-			Email: "  New@Example.COM ", CurrentPassword: accountEmailTestPassword}))
+			Email: "  New@Example.COM ", CurrentPassword: accountEmailTestPassword,
+		}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var resp api.UpdateUserResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-	require.Equal(t, "new@example.com", resp.User.Email)
-	require.False(t, resp.User.EmailVerified, "the new address has not been verified")
-	require.NotNil(t, resp.User.UpdatedAt, "the response still reports when the row changed")
+	assert.Equal(t, "old@example.com", resp.User.Email, "current address stays unchanged until confirmed")
+	assert.True(t, resp.User.EmailVerified, "current address keeps its verified flag")
+	assert.Equal(t, "new@example.com", resp.User.PendingEmail, "pendingEmail holds the requested address")
+	require.NotNil(t, resp.User.UpdatedAt)
 	assert.Equal(t, 0, credentials.failures, "the right password spends nothing")
+
+	// Restarted cooldown: issuedAt is fresh, past the prior timestamp.
+	assert.False(t, storedIssuedAt.Before(before), "issuedAt must be fresh")
+	assert.True(t, storedIssuedAt.After(priorIssuedAt), "asking restarts the resend cooldown")
+
+	// Decision 13: the encrypted value stored in the column is sealed with the pending address,
+	// not the bare code mailed to the user, and cannot match any uppercased bare submission on an
+	// old server.
+	require.True(t, verificationCodeFormat.MatchString(renderedValues.Code), "mailed code = %q", renderedValues.Code)
+	opened, err := testDataCipher.Decrypt(storedCiphertext)
+	require.NoError(t, err)
+	assert.NotEqual(t, renderedValues.Code, opened, "a pending change's code must not be stored bare")
+	assert.Contains(t, opened, "new@example.com", "the stored value must name the pending address")
+	assert.Contains(t, opened, renderedValues.Code, "the stored value must carry the mailed code")
+	assert.NotEqual(t, strings.ToUpper(opened), opened, "carrying lowercase prevents an old server's uppercased comparison from ever matching")
+
+	// Mail went to the pending address, with the verification link and 5-minute expiry, greeting
+	// the pending address rather than the account's name or current address.
+	require.NotNil(t, sent)
+	assert.Equal(t, "new@example.com", sent.To)
+	assert.Equal(t, "new@example.com", renderedValues.Name)
+	assert.Equal(t, testAdminConsoleBaseURL+"/account/email-verification", renderedValues.Link)
+	assert.Equal(t, emailVerificationCodeLifetime, renderedValues.Expiry)
+
+	database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
-	assert.Len(t, jobs.jobs, 1, "the notice to the previous address waits for after the response")
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything)
 }
 
-func TestHandleAccountEmailPut_ALostRaceForTheAddressAnswers409(t *testing.T) {
+// TestHandleAccountEmailPut_GreetsThePendingAddressInRenderedMail pins decision 15 through the
+// real email renderer: the rendered subject and HTML body greet the pending address itself for
+// both an account with a name and an account without one, in the user's page language, else their
+// stored locale, else English, and carry neither the profile name nor the current address.
+func TestHandleAccountEmailPut_GreetsThePendingAddressInRenderedMail(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		pageLanguage string
+		locale       string
+		givenName    string
+		familyName   string
+		wantSubject  string
+		wantGreeting string
+	}{
+		{"English user with a name", "", "en", "Ana", "Silva", "Email verification - code ", "Hello new@example.com,"},
+		{"English user with no name", "", "en", "", "", "Email verification - code ", "Hello new@example.com,"},
+		{"Brazilian Portuguese user with a name", "", "pt-BR", "Ana", "Silva", "Verificação de e-mail - código ", "Olá new@example.com,"},
+		{"page language beats locale", "pt-BR", "fr", "Ana", "Silva", "Verificação de e-mail - código ", "Olá new@example.com,"},
+		{"kanji-named user", "", "en", "太郎", "山田", "Email verification - code ", "Hello new@example.com,"},
+		{"user with no stored locale falls back to English", "", "", "Ana", "Silva", "Email verification - code ", "Hello new@example.com,"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			emailSender := accounthandlersmocks.NewEmailSender(t)
+
+			user := accountEmailTestUser(t)
+			user.PageLanguage = tc.pageLanguage
+			user.Locale = tc.locale
+			user.GivenName = tc.givenName
+			user.FamilyName = tc.familyName
+
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
+			database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+				"old@example.com", true, sql.NullString{}, []byte(nil), "new@example.com",
+				mock.Anything, mock.Anything).Return(true, nil).Once()
+			var sent *emaildelivery.SendEmailInput
+			emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { sent = args.Get(2).(*emaildelivery.SendEmailInput) }).
+				Return(emaildelivery.SendResult{}, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventRequestedOwnEmailChange, mock.Anything).Return().Once()
+			auditLogger.On("Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything).Return().Once()
+
+			rr := httptest.NewRecorder()
+			accountEmailHandlerWith(database, auditLogger, unlimitedCredentials{}, testEmailRenderer(), emailSender).
+				ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+					Email: "new@example.com", CurrentPassword: accountEmailTestPassword,
+				}))
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.NotNil(t, sent)
+			assert.Equal(t, "new@example.com", sent.To)
+			assert.True(t, strings.HasPrefix(sent.Subject, tc.wantSubject), "subject = %q", sent.Subject)
+			assert.Contains(t, sent.HTMLBody, tc.wantGreeting)
+			assert.Contains(t, sent.HTMLBody, testAdminConsoleBaseURL+"/account/email-verification")
+			combined := strings.ToLower(sent.Subject + "\n" + sent.HTMLBody)
+			assert.NotContains(t, combined, "old@example.com", "the mail must not reveal the account's current address")
+			if tc.givenName != "" {
+				assert.NotContains(t, sent.Subject+"\n"+sent.HTMLBody, tc.givenName, "the mail must not reveal the account holder's given name")
+			}
+			if tc.familyName != "" {
+				assert.NotContains(t, sent.Subject+"\n"+sent.HTMLBody, tc.familyName, "the mail must not reveal the account holder's family name")
+			}
+		})
+	}
+}
+
+// TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten pins decision 2: with
+// email off, asking answers 400 SMTP_NOT_ENABLED before reading the account, checking the
+// password, writing anything, auditing or sending mail.
+func TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	stubAccountEmailUpdate(t, database, uniqueViolationOnUpdate)
+	credentials := &countingCredentials{}
+
+	req := accountEmailPut(t, api.UpdateAccountEmailRequest{
+		Email: "new@example.com", CurrentPassword: "wrong-password",
+	})
+	settings := accountEmailSettings()
+	settings.SMTPEnabled = false
+	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
 
 	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, unlimitedCredentials{}, jobs).
-		ServeHTTP(rr, accountEmailPutRequest(t))
+	accountEmailHandler(t, database, auditLogger, credentials).ServeHTTP(rr, req)
 
-	requireEmailTaken(t, rr)
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	assert.Equal(t, "SMTP_NOT_ENABLED", errorCodeOf(t, rr))
+	assert.Equal(t, "SMTP is not enabled", descriptionOf(t, rr))
+	assert.Equal(t, 0, credentials.failures, "SMTP off refuses before comparing the password")
+	database.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-	assert.Empty(t, jobs.jobs, "a change that lost the race tells nobody it happened")
 }
 
-func TestHandleAccountEmailPut_AnyOtherWriteFailureAnswers500(t *testing.T) {
+// TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting pins decision 6's remaining address
+// checks: present, well-formed, local part <= 64, total length <= 254. None consults GetUserByEmail
+// or writes anything.
+func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T) {
+	tooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	require.Len(t, tooLong, 255)
+
+	for _, tc := range []struct {
+		name     string
+		address  string
+		wantCode string
+	}{
+		{"blank", "   ", i18n.ErrCodeEmailRequired},
+		{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
+		{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
+		{"over 254 characters", tooLong, i18n.ErrCodeEmailTooLong},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
+				Return(accountEmailTestUser(t), nil).Once()
+
+			rr := httptest.NewRecorder()
+			accountEmailHandler(t, database, auditLogger, &countingCredentials{}).
+				ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+					Email: tc.address, CurrentPassword: accountEmailTestPassword,
+				}))
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Equal(t, tc.wantCode, errorCodeOf(t, rr))
+			database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// TestHandleAccountEmailPut_WriteFailureAnswers500AndAuditsNothing verifies that a database error
+// on TryStorePendingEmailChange answers 500, logs no audit entry and sends no mail.
+func TestHandleAccountEmailPut_WriteFailureAnswers500AndAuditsNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	stubAccountEmailUpdate(t, database, errs.New("the connection was reset"))
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
+		Return(accountEmailTestUser(t), nil).Once()
+	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+		"old@example.com", true, sql.NullString{}, []byte(nil), emailTestAddress,
+		mock.Anything, mock.Anything).
+		Return(false, errs.New("the connection was reset")).Once()
 
 	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, unlimitedCredentials{}, jobs).
+	accountEmailHandler(t, database, auditLogger, unlimitedCredentials{}).
 		ServeHTTP(rr, accountEmailPutRequest(t))
 
 	require.Equal(t, http.StatusInternalServerError, rr.Code)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-	assert.Empty(t, jobs.jobs, "a change that was not saved tells nobody it happened")
+}
+
+// TestHandleAccountEmailPut_AMailFailureAnswers500AndKeepsTheRequestAudit pins decisions 7 and 9:
+// once TryStorePendingEmailChange succeeds, requested_own_email_change is written whether or not
+// the verification email can be rendered or sent; a render or send failure answers 500 and writes
+// no sent_email_verification_message.
+func TestHandleAccountEmailPut_AMailFailureAnswers500AndKeepsTheRequestAudit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		renderErr error
+		sendErr   error
+	}{
+		{"the render fails", errs.New("template fault"), nil},
+		{"the send fails", nil, errs.New("smtp unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			emailSender := accounthandlersmocks.NewEmailSender(t)
+
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
+				Return(accountEmailTestUser(t), nil).Once()
+			database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+				"old@example.com", true, sql.NullString{}, []byte(nil), "new@example.com",
+				mock.Anything, mock.Anything).Return(true, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventRequestedOwnEmailChange, map[string]interface{}{
+				"user_id":        emailTestUserID,
+				"email_digest":   lowercaseAddressDigest("new@example.com"),
+				"logged_in_user": emailTestSubject,
+			}).Return().Once()
+
+			if tc.renderErr != nil {
+				pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+					Return(emailtemplate.Message{}, tc.renderErr).Once()
+			} else {
+				pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+					Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>code</p>"}, nil).Once()
+				emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+					Return(emaildelivery.SendResult{}, tc.sendErr).Once()
+			}
+
+			rr := httptest.NewRecorder()
+			accountEmailHandlerWith(database, auditLogger, unlimitedCredentials{}, pageRenderer, emailSender).
+				ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+					Email: "new@example.com", CurrentPassword: accountEmailTestPassword,
+				}))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			assert.Equal(t, "INTERNAL_SERVER_ERROR", errorCodeOf(t, rr))
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything)
+			if tc.renderErr != nil {
+				emailSender.AssertNotCalled(t, "SendEmail", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+	}
 }
 
 // TestHandleAccountEmailPut_AnEmptyCurrentPasswordIsRefusedAndChargesNothing is #404 decision
@@ -235,27 +466,26 @@ func TestHandleAccountEmailPut_AnEmptyCurrentPasswordIsRefusedAndChargesNothing(
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			jobs := &heldJobs{}
 			credentials := &countingCredentials{}
 
 			rr := httptest.NewRecorder()
-			accountEmailHandler(t, database, auditLogger, credentials, jobs).
+			accountEmailHandler(t, database, auditLogger, credentials).
 				ServeHTTP(rr, accountEmailPut(t, tc.body))
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
 			assert.Equal(t, "Current password is required.", descriptionOf(t, rr))
 			assert.Equal(t, 0, credentials.failures, "no password was compared, so nothing is charged")
-			database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-			assert.Empty(t, jobs.jobs, "a refused change sends no notice")
 		})
 	}
 }
 
-// A whitespace-only current password is compared against the stored hash: the right one updates
-// the email and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
-// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
+// A whitespace-only current password is compared against the stored hash: the right one stores the
+// pending email change and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded
+// as one credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
 func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T) {
 	const fifteenSpaces = "               "
 	const fourteenSpaces = "              "
@@ -272,7 +502,8 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				jobs := &heldJobs{}
+				pageRenderer := handlersmocks.NewPageRenderer(t)
+				emailSender := accounthandlersmocks.NewEmailSender(t)
 				credentials := &countingCredentials{}
 
 				hash, err := passwordhash.Hash(tc.password)
@@ -284,19 +515,22 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 					Email:        "old@example.com",
 					PasswordHash: hash,
 				}
-				database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).Return(user, nil).Twice()
-				database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-				database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), emailTestUserID, "old@example.com", false, "new@example.com").
-					Return(true, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, map[string]interface{}{
-					"user_id":        emailTestUserID,
-					"logged_in_user": emailTestSubject,
-				}).Return().Once()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
+				database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+					"old@example.com", false, sql.NullString{}, []byte(nil), "new@example.com",
+					mock.Anything, mock.Anything).Return(true, nil).Once()
+				pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+					Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>code</p>"}, nil).Once()
+				emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+					Return(emaildelivery.SendResult{}, nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventRequestedOwnEmailChange, mock.Anything).Return().Once()
+				auditLogger.On("Log", mock.Anything, audit.EventSentEmailVerificationMessage, mock.Anything).Return().Once()
 
 				rr := httptest.NewRecorder()
-				accountEmailHandler(t, database, auditLogger, credentials, jobs).
+				accountEmailHandlerWith(database, auditLogger, credentials, pageRenderer, emailSender).
 					ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-						Email: "new@example.com", CurrentPassword: tc.password}))
+						Email: "new@example.com", CurrentPassword: tc.password,
+					}))
 
 				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 				assert.Zero(t, credentials.failures)
@@ -318,12 +552,11 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				jobs := &heldJobs{}
 				credentials := &countingCredentials{}
 
 				hash, err := passwordhash.Hash(tc.stored)
 				require.NoError(t, err)
-				database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
 					Return(&record.User{
 						ID:           emailTestUserID,
 						Subject:      emailTestSubject,
@@ -336,16 +569,17 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 				}).Return().Once()
 
 				rr := httptest.NewRecorder()
-				accountEmailHandler(t, database, auditLogger, credentials, jobs).
+				accountEmailHandler(t, database, auditLogger, credentials).
 					ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-						Email: "new@example.com", CurrentPassword: tc.submitted}))
+						Email: "new@example.com", CurrentPassword: tc.submitted,
+					}))
 
 				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 				assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
-				database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-				assert.Empty(t, jobs.jobs)
+				database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
 	})
@@ -355,15 +589,13 @@ func TestHandleAccountEmailPut_WhitespaceCurrentPasswordIsCompared(t *testing.T)
 // decision 3 and #719 decision 6: a wrong password is refused 400 AUTHENTICATION_FAILED, charged
 // exactly once, and audited once as auth_failed_pwd with exactly user_id and logged_in_user. It
 // is checked before the address, so a caller without the password learns nothing about the
-// address: whether another account holds it, whether it is well formed, or whether it is the
-// account's own. Nothing beyond the caller's own row is read (GetUserByEmail has no expectation),
-// and nothing is written.
+// address: whether it is well formed or whether it is the account's own. Nothing is written or sent.
 func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		address string
 	}{
-		{"an address another account holds", emailTestAddress},
+		{"a well-formed address", emailTestAddress},
 		{"a malformed address", "not-an-address"},
 		{"a blank address", ""},
 		{"the account's own address", "old@example.com"},
@@ -371,8 +603,7 @@ func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			jobs := &heldJobs{}
-			database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
 				Return(&record.User{ID: emailTestUserID, Subject: emailTestSubject, Email: "old@example.com",
 					PasswordHash: accountEmailTestPasswordHash(t)}, nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
@@ -382,36 +613,35 @@ func TestHandleAccountEmailPut_AWrongPasswordIsRefusedBeforeTheAddressIsLookedAt
 			credentials := &countingCredentials{}
 
 			rr := httptest.NewRecorder()
-			accountEmailHandler(t, database, auditLogger, credentials, jobs).
+			accountEmailHandler(t, database, auditLogger, credentials).
 				ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-					Email: tc.address, CurrentPassword: "wrong-password"}))
+					Email: tc.address, CurrentPassword: "wrong-password",
+				}))
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
 			assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
 			assert.Equal(t, 1, credentials.failures, "a wrong password is charged exactly once")
-			database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			assert.Empty(t, jobs.jobs, "a refused change sends no notice")
+			database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing is #404 decision 10:
-// the address the account already has, trimmed and lowercased as the handler normalizes it, is
-// answered 200 with the user as stored. Nothing is written, so the verified flag and a pending
-// verification code survive, and no audit event is logged. The validator is not consulted
-// (GetUserByEmail has no expectation), so the account's own address is never refused as taken.
+// TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing pins that submitting the
+// address the account already holds, trimmed and lowercased, answers 200 with the user as stored,
+// writes nothing, mails nothing, logs no audit event, and leaves any live pending change pending.
 func TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
 		Return(&record.User{
 			ID:                             emailTestUserID,
 			Subject:                        emailTestSubject,
 			Enabled:                        true,
 			Email:                          "same@example.com",
 			EmailVerified:                  true,
+			PendingEmail:                   sql.NullString{String: "other@example.com", Valid: true},
 			EmailVerificationCodeEncrypted: []byte("pending-code"),
 			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 			PasswordHash:                   accountEmailTestPasswordHash(t),
@@ -419,9 +649,10 @@ func TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing(t *te
 	credentials := &countingCredentials{}
 
 	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, credentials, jobs).
+	accountEmailHandler(t, database, auditLogger, credentials).
 		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-			Email: "  Same@Example.COM ", CurrentPassword: accountEmailTestPassword}))
+			Email: "  Same@Example.COM ", CurrentPassword: accountEmailTestPassword,
+		}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var resp api.UpdateUserResponse
@@ -429,252 +660,38 @@ func TestHandleAccountEmailPut_ResubmittingTheCurrentAddressChangesNothing(t *te
 	assert.Equal(t, emailTestUserID, resp.User.ID)
 	assert.Equal(t, "same@example.com", resp.User.Email)
 	assert.True(t, resp.User.EmailVerified, "re-saving the address keeps it verified")
+	assert.Equal(t, "other@example.com", resp.User.PendingEmail, "submitting the current address leaves a pending change pending")
 	assert.Equal(t, 0, credentials.failures)
-	database.AssertNotCalled(t, "TrySetUserEmail", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "TryStorePendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-	assert.Empty(t, jobs.jobs, "a change that did not happen sends no notice, with SMTP on")
 }
 
-// changingUser is the caller's row as the handler loads it for a change from old@example.com to
-// new@example.com, in the given locale.
-func changingUser(t *testing.T, locale string) *record.User {
-	t.Helper()
-	return &record.User{
-		ID:            emailTestUserID,
-		Subject:       emailTestSubject,
-		Enabled:       true,
-		GivenName:     "Ana",
-		FamilyName:    "Silva",
-		Locale:        locale,
-		Email:         "old@example.com",
-		EmailVerified: true,
-		PasswordHash:  accountEmailTestPasswordHash(t),
-	}
-}
-
-// stubSuccessfulChange answers a change from old@example.com to new@example.com: the reads, the
-// narrow write, and the one updated_own_email entry. The audit expectation is the only one the
-// logger has, so an entry the notice wrote of its own would fail the case.
-func stubSuccessfulChange(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User) {
-	t.Helper()
-	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).Return(user, nil).Twice()
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-	database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), emailTestUserID, user.Email, user.EmailVerified, "new@example.com").
-		Return(true, nil).Once()
-	auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
-}
-
-func changeToNewAddress(t *testing.T) *http.Request {
-	t.Helper()
-	return accountEmailPut(t, api.UpdateAccountEmailRequest{
-		Email: "new@example.com", CurrentPassword: accountEmailTestPassword})
-}
-
-// TestHandleAccountEmailPut_TellsThePreviousAddressAfterTheResponse is #404 decisions 9 and
-// 11: once the change is saved and answered, a job sends the previous address a notice, rendered
-// in the user's page language, else their stored locale, else English (#631), whose subject is the
-// catalog's and which names neither the new address nor carries a link. Nothing is sent before the
-// response, and the job carries the request's id.
-func TestHandleAccountEmailPut_TellsThePreviousAddressAfterTheResponse(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		pageLanguage  string
-		locale        string
-		renderLocale  string
-		expectSubject string
-		noName        bool
-		kanjiName     bool
-		expectName    string
-	}{
-		{"an English user", "", "en", "en", "Your email address was changed", false, false, "Ana Silva"},
-		{"a Brazilian Portuguese user", "", "pt-BR", "pt-BR", "Seu endereço de e-mail foi alterado", false, false, "Ana Silva"},
-		{"a user with no stored locale", "", "", "en", "Your email address was changed", false, false, "Ana Silva"},
-		{"a user who chose Portuguese, over a French locale", "pt-BR", "fr", "pt-BR", "Seu endereço de e-mail foi alterado", false, false, "Ana Silva"},
-		{"a user on Automatic, with a French locale", "", "fr", "fr", "Votre adresse e-mail a été modifiée", false, false, "Ana Silva"},
-		// {{name}} is never empty (#818 decision 15): a user with no name is greeted by the address
-		// the notice goes to, the previous one, so the new one is never shown.
-		{"a user with no name", "", "en", "en", "Your email address was changed", true, false, "old@example.com"},
-		// {{name}} is the full name core/personname writes: family name first, with no space, for
-		// a name in kanji (#662 decision 1).
-		{"a user named in kanji", "", "en", "en", "Your email address was changed", false, true, "山田太郎"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			database := datamocks.NewDatabase(t)
-			auditLogger := handlersmocks.NewAuditLogger(t)
-			pageRenderer := handlersmocks.NewPageRenderer(t)
-			emailSender := accounthandlersmocks.NewEmailSender(t)
-			jobs := &heldJobs{}
-			user := changingUser(t, tc.locale)
-			user.PageLanguage = tc.pageLanguage
-			if tc.noName {
-				user.GivenName, user.FamilyName = "", ""
-			}
-			if tc.kanjiName {
-				user.GivenName, user.FamilyName = "太郎", "山田"
-			}
-			stubSuccessfulChange(t, database, auditLogger, user)
-
-			rr := httptest.NewRecorder()
-			accountEmailHandlerWith(database, auditLogger, &countingCredentials{}, jobs, pageRenderer, emailSender).
-				ServeHTTP(rr, changeToNewAddress(t))
-
-			// The renderer and the sender have no expectations yet, so a notice sent inside the
-			// request would already have failed the case.
-			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-			var resp api.UpdateUserResponse
-			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-			require.Equal(t, "new@example.com", resp.User.Email)
-
-			var renderLocale string
-			var values emailtemplate.Values
-			pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.EmailAddressChanged, mock.Anything).
-				Run(func(args mock.Arguments) {
-					renderLocale = i18n.LocaleTag(args.Get(0).(*http.Request).Context())
-					values = args.Get(2).(emailtemplate.Values)
-				}).Return(renderedNotice, nil).Once()
-			var sendCtx context.Context
-			var sent *emaildelivery.SendEmailInput
-			emailSender.On("SendEmail", mock.Anything,
-				emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 587, FromEmail: "noreply@example.com"},
-				mock.Anything).
-				Run(func(args mock.Arguments) {
-					sendCtx = args.Get(0).(context.Context)
-					sent = args.Get(2).(*emaildelivery.SendEmailInput)
-				}).Return(emaildelivery.SendResult{}, nil).Once()
-
-			jobs.runAll(t, afterresponse.ClassAccountNotice)
-
-			require.NotNil(t, sent)
-			assert.Equal(t, "old@example.com", sent.To, "the notice goes to the address the account had")
-			assert.Equal(t, tc.expectSubject, sent.Subject)
-			assert.Equal(t, "<p>rendered notice</p>", sent.HTMLBody)
-			assert.Equal(t, tc.renderLocale, renderLocale, "the notice is rendered in the user's locale")
-			assert.Equal(t, tc.expectName, values.Name)
-			assert.Empty(t, values.Link, "the notice carries no link")
-			assert.NotContains(t, strings.ToLower(fmt.Sprintf("%+v", values)), "new@example.com", "the notice must not name the new address")
-			assert.Equal(t, accountEmailRequestID, requestid.FromContext(sendCtx),
-				"the job's records carry the request's id")
-		})
-	}
-}
-
-// TestHandleAccountEmailPut_SendsNoNoticeWithSMTPOff is #404 decision 11: with SMTP disabled
-// the change is saved and answered, and nothing is left to run after it.
-func TestHandleAccountEmailPut_SendsNoNoticeWithSMTPOff(t *testing.T) {
+// TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndSendsNothing pins concurrency on
+// the conditional write: when TryStorePendingEmailChange reports no row matched, the handler
+// answers 409 CONCURRENT_UPDATE, audits nothing, sends no mail, and charges no credential failure.
+func TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndSendsNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	stubSuccessfulChange(t, database, auditLogger, changingUser(t, "en"))
-
-	req := changeToNewAddress(t)
-	settings := accountEmailSettings()
-	settings.SMTPEnabled = false
-	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
-
-	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, &countingCredentials{}, jobs).ServeHTTP(rr, req)
-
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.Empty(t, jobs.jobs, "with SMTP off there is no notice to send")
-}
-
-// TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndTellsNobody is the notice's
-// values under concurrency (#404). The write is conditional on the address and the verified flag
-// the request read, so of concurrent changes from one read only one matches the row. Each of the
-// others writes nothing, answers 409 CONCURRENT_UPDATE, audits nothing and queues no notice: with
-// an unconditional write every one of them notified the previous address, so one verification
-// bought as many mails as requests sent at once.
-func TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndTellsNobody(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	user := changingUser(t, "en")
-	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).Return(user, nil).Twice()
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-	database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), emailTestUserID, "old@example.com", true, "new@example.com").
+	user := accountEmailTestUser(t)
+	user.PendingEmail = sql.NullString{String: "first@example.com", Valid: true}
+	user.EmailVerificationCodeEncrypted = []byte("first-cipher")
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
+	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+		"old@example.com", true, sql.NullString{String: "first@example.com", Valid: true},
+		[]byte("first-cipher"), "new@example.com", mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 	credentials := &countingCredentials{}
 
 	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, credentials, jobs).ServeHTTP(rr, changeToNewAddress(t))
+	accountEmailHandler(t, database, auditLogger, credentials).
+		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+			Email: "new@example.com", CurrentPassword: accountEmailTestPassword,
+		}))
 
 	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
-	var body map[string]string
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
-	assert.Empty(t, jobs.jobs, "a change that was not made notifies nobody")
+	assert.Equal(t, "CONCURRENT_UPDATE", errorCodeOf(t, rr))
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	assert.Equal(t, 0, credentials.failures, "the password was right; losing the row is not a failure")
-}
-
-// TestHandleAccountEmailPut_SendsNoNoticeToAnUnverifiedAddress is the notice's values: an
-// address the account never verified is told nothing, because a caller may set any address they
-// do not hold and change away from it again, which would otherwise mail that address once per
-// request. The change itself is saved and answered as any other.
-func TestHandleAccountEmailPut_SendsNoNoticeToAnUnverifiedAddress(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	jobs := &heldJobs{}
-	user := changingUser(t, "en")
-	user.EmailVerified = false
-	stubSuccessfulChange(t, database, auditLogger, user)
-
-	rr := httptest.NewRecorder()
-	accountEmailHandler(t, database, auditLogger, &countingCredentials{}, jobs).ServeHTTP(rr, changeToNewAddress(t))
-
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	var resp api.UpdateUserResponse
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-	assert.Equal(t, "new@example.com", resp.User.Email)
-	assert.Empty(t, jobs.jobs, "an unverified previous address is sent no notice")
-}
-
-// TestHandleAccountEmailPut_AFailedNoticeIsAnErrorRecordAndNothingElse is #404 decision 11: a
-// notice that cannot be rendered or sent never fails or undoes the change, which was answered 200
-// before the job ran. It is one Error record on the request's id, and no audit entry of its own.
-func TestHandleAccountEmailPut_AFailedNoticeIsAnErrorRecordAndNothingElse(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		renderErr error
-		sendErr   error
-	}{
-		{"the render fails", assert.AnError, nil},
-		{"the send fails", nil, assert.AnError},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			capture := logtest.CaptureSlog(t)
-			database := datamocks.NewDatabase(t)
-			auditLogger := handlersmocks.NewAuditLogger(t)
-			pageRenderer := handlersmocks.NewPageRenderer(t)
-			emailSender := accounthandlersmocks.NewEmailSender(t)
-			jobs := &heldJobs{}
-			stubSuccessfulChange(t, database, auditLogger, changingUser(t, "en"))
-
-			rr := httptest.NewRecorder()
-			accountEmailHandlerWith(database, auditLogger, &countingCredentials{}, jobs, pageRenderer, emailSender).
-				ServeHTTP(rr, changeToNewAddress(t))
-			require.Equal(t, http.StatusOK, rr.Code, "the change is answered before the notice is attempted")
-
-			if tc.renderErr != nil {
-				pageRenderer.On("RenderEmail", mock.Anything, mock.Anything, mock.Anything).
-					Return(emailtemplate.Message{}, tc.renderErr).Once()
-			} else {
-				pageRenderer.On("RenderEmail", mock.Anything, mock.Anything, mock.Anything).
-					Return(emailtemplate.Message{Subject: "s", HTML: "<p>x</p>"}, nil).Once()
-				emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).Return(emaildelivery.SendResult{}, tc.sendErr).Once()
-			}
-			jobs.runAll(t, afterresponse.ClassAccountNotice)
-
-			records := capture.Records()
-			require.Len(t, records, 1, capture.Text())
-			assert.Equal(t, slog.LevelError, records[0].Level)
-			assert.Equal(t, accountEmailRequestID, records[0].Attrs["request_id"])
-			assert.Equal(t, emailTestUserID, records[0].Attrs["user_id"])
-			assert.NotNil(t, records[0].Attrs["error"])
-			if tc.renderErr != nil {
-				emailSender.AssertNotCalled(t, "SendEmail", mock.Anything, mock.Anything, mock.Anything)
-			}
-		})
-	}
 }

@@ -84,13 +84,13 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	smtpOn := &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}
 	smtpOff := &record.Settings{}
 
-	email := func(body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
-		return serveAccount(http.MethodPut, "/api/v1/account/email", body, smtpOn, expect,
+	email := func(settings *record.Settings, body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
+		return serveAccount(http.MethodPut, "/api/v1/account/email", body, settings, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-				return HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-					auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
+				return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
+					accounthandlersmocks.NewEmailSender(t), auditLogger, unlimitedCredentials{}, testDataCipher, testAdminConsoleBaseURL)
 			})
 	}
 	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
@@ -126,8 +126,16 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 
 	assertRefusalLanguages(t, []refusalCase{
 		{
+			name:       "an email change with SMTP off",
+			serve:      email(smtpOff, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password}, nil),
+			status:     http.StatusBadRequest,
+			code:       "SMTP_NOT_ENABLED",
+			english:    "SMTP is not enabled",
+			portuguese: "O SMTP não está habilitado",
+		},
+		{
 			name:       "an email change with no current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
+			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "Current password is required.",
@@ -135,7 +143,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name:       "an email change with a wrong current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "wrong"}, callerIs(accountRefusalUser(t, password))),
+			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "wrong"}, callerIs(accountRefusalUser(t, password))),
 			status:     http.StatusBadRequest,
 			code:       "AUTHENTICATION_FAILED",
 			english:    "That password isn't right. Try again.",
@@ -143,11 +151,12 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name: "an email change losing to a concurrent change",
-			serve: email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
+			serve: email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
 				func(database *datamocks.Database) {
 					callerIs(accountRefusalUser(t, password))(database)
-					database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-					database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), int64(42), "old@example.com", false, "new@example.com").
+					database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(42),
+						"old@example.com", false, sql.NullString{}, []byte(nil), "new@example.com",
+						mock.Anything, mock.Anything).
 						Return(false, nil).Once()
 				}),
 			status:     http.StatusConflict,

@@ -28,3 +28,16 @@ func generateEmailVerificationCode() string {
 	return securerandom.StringFromAlphabet(4, emailVerificationCodeLetters) +
 		securerandom.StringFromAlphabet(4, emailVerificationCodeDigits)
 }
+
+// pendingEmailVerificationCodePrefix marks an encrypted verification code payload as belonging to
+// a pending email change rather than the account's current address (#947 decision 13). Keeping it
+// lowercase guarantees that an older server during a rolling upgrade, which compares against
+// strings.ToUpper(submitted), can never accept a pending change's code for the current address.
+const pendingEmailVerificationCodePrefix = "pending:"
+
+// sealPendingEmailVerificationCode binds code to pendingEmail so the encrypted value stored in
+// users.email_verification_code_encrypted names the mailbox it was mailed to (#947 decision 13).
+// A code for the current address is stored bare, as before.
+func sealPendingEmailVerificationCode(code string, pendingEmail string) string {
+	return pendingEmailVerificationCodePrefix + pendingEmail + "\n" + code
+}

@@ -547,11 +547,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.Get("/profile", apihandlers.HandleAccountProfileGet(s.database))
 		r.Put("/profile", apihandlers.HandleAccountProfilePut(s.database, profileValidator, auditLogger))
 		// The email change verifies the account password too, so it spends the same bucket as
-		// the password and OTP changes below (#404). Past the password it says whether the address
-		// is taken, so every change counts on the account first, and a request that tier refuses
-		// never reaches the password check.
+		// the password and OTP changes below (#404). Past the password it mails a verification code
+		// to whatever address the user asks for at once, whatever the resend cooldown, so every
+		// change counts on the account first, and a request that tier refuses never reaches the
+		// password check (#683, #947 decision 7).
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
-			apihandlers.HandleAccountEmailPut(s.database, emailValidator, auditLogger, rateLimiter, notifier))
+			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
 		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",

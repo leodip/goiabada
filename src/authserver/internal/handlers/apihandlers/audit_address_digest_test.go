@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -131,6 +132,50 @@ func TestHandleAccountEmailVerificationSendPost_AuditsTheAddressDigest(t *testin
 		"email_digest":   lowercaseAddressDigest("someone@example.com"),
 		"logged_in_user": verificationSubject,
 	}, *details)
+}
+
+func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {
+	pageRenderer := handlersmocks.NewPageRenderer(t)
+	database := datamocks.NewDatabase(t)
+	emailSender := accounthandlersmocks.NewEmailSender(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	user := &record.User{
+		ID:            emailTestUserID,
+		Subject:       emailTestSubject,
+		Enabled:       true,
+		Email:         "old@example.com",
+		EmailVerified: true,
+		PasswordHash:  accountEmailTestPasswordHash(t),
+	}
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
+	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+		"old@example.com", true, sql.NullString{}, []byte(nil), "pending@example.com",
+		mock.Anything, mock.Anything).Return(true, nil).Once()
+	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).
+		Return(emailtemplate.Message{Subject: "Email verification", HTML: "<p>x</p>"}, nil).Once()
+	emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).Return(emaildelivery.SendResult{}, nil).Once()
+	requestedDetails := captureAuditDetails(auditLogger, audit.EventRequestedOwnEmailChange)
+	sentDetails := captureAuditDetails(auditLogger, audit.EventSentEmailVerificationMessage)
+
+	rr := httptest.NewRecorder()
+	HandleAccountEmailPut(pageRenderer, database, accountvalidation.NewEmailValidator(database),
+		emailSender, auditLogger, unlimitedCredentials{}, testDataCipher, testAdminConsoleBaseURL).
+		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
+			Email: "  Pending@Example.COM ", CurrentPassword: accountEmailTestPassword,
+		}))
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, map[string]interface{}{
+		"user_id":        emailTestUserID,
+		"email_digest":   lowercaseAddressDigest("pending@example.com"),
+		"logged_in_user": emailTestSubject,
+	}, *requestedDetails)
+	assert.Equal(t, map[string]interface{}{
+		"user_id":        emailTestUserID,
+		"email_digest":   lowercaseAddressDigest("pending@example.com"),
+		"logged_in_user": emailTestSubject,
+	}, *sentDetails)
 }
 
 // The test email's recipient is typed, so it is normalized as stored addresses are before it is

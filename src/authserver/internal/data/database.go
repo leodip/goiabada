@@ -247,6 +247,16 @@ type Database interface {
 	// password change or OTP change. A taken address is ErrUniqueViolation, as on UpdateUser
 	// (#404). The reset code goes because it belongs to the address it was mailed to (#471).
 	TrySetUserEmail(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, toEmail string) (bool, error)
+	// TryStorePendingEmailChange stores a pending self-service email change, its sealed
+	// verification code ciphertext and issued-at timestamp, only while the account still holds
+	// fromEmail, fromVerified, fromPendingEmail and fromCodeEncrypted, and reports whether it
+	// did. Narrow rather than writing back the loaded user row, and conditional so of
+	// concurrent requests from one read exactly one takes effect; there is no cooldown in the
+	// predicate because asking mails a code at once and restarts the cooldown (#947 decisions
+	// 3, 7 and 13). Leaves email, email_verified and any outstanding reset code untouched.
+	TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+		fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
+		pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error)
 	// SetUserEmail writes the administrator's email change: the address and verified flag from
 	// user, a cleared verification code and issued-at, a reset code cleared when the row held
 	// another address, and updated_at, and no other column; it sets user.UpdatedAt to what it stored. Unconditional, so the last

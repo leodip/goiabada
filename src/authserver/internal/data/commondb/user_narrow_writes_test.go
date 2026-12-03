@@ -212,6 +212,64 @@ func narrowWrites() []narrowWrite {
 			},
 		},
 		{
+			name: "TryStorePendingEmailChange without prior pending or code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					sql.NullString{}, nil, "pending@example.com", []byte("cipher"), issuedAt)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
+					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
+			},
+		},
+		{
+			name: "TryStorePendingEmailChange without prior pending, with prior code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", false,
+					sql.NullString{}, []byte("prior-cipher"), "pending@example.com", []byte("cipher"), issuedAt)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
+					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = false " +
+					"AND pending_email IS NULL AND email_verification_code_encrypted = bytes(prior-cipher)",
+			},
+		},
+		{
+			name: "TryStorePendingEmailChange with prior pending, without prior code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					sql.NullString{String: "old-pending@example.com", Valid: true}, nil,
+					"pending@example.com", []byte("cipher"), issuedAt)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
+					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted IS NULL",
+			},
+		},
+		{
+			name: "TryStorePendingEmailChange with prior pending and prior code",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return d.TryStorePendingEmailChange(ctx, nil, narrowUserID, "from@example.com", true,
+					sql.NullString{String: "old-pending@example.com", Valid: true}, []byte("prior-cipher"),
+					"pending@example.com", []byte("cipher"), issuedAt)
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
+					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
+					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted = bytes(prior-cipher)",
+			},
+		},
+		{
 			name: "TryStoreEmailVerificationCode",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				return d.TryStoreEmailVerificationCode(ctx, nil, narrowUserID, "at@example.com",

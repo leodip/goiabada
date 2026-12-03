@@ -144,7 +144,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `dark_logo_asset_id` | The row id of the brand asset in a brand's dark logo slot after the save, left out when the slot is empty. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
-| `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's, or a test email's recipient. |
+| `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's current or pending address, or a test email's recipient. |
 | `email_template` | The identifier of an email template, such as `password_reset_link`. |
 | `favicon_asset_id` | The row id of the brand asset in a brand's favicon slot after the save, left out when the slot is empty. |
 | `first_refresh_token_jti` | The `jti` of the first refresh token in a replayed token's family. |
@@ -340,8 +340,9 @@ These come from the Account API, which users reach through the admin console's a
 | Event | Meaning |
 |---|---|
 | `updated_own_profile` | A user saved their own profile: names, nickname, username, website, gender, birth date, time zone, locale or page language. |
+| `requested_own_email_change` | A user asked to change their own email address, after confirming their password. The new address is stored as pending until verified, and recorded only as `email_digest`. |
 | `updated_own_email` | A user changed their own email address, after confirming their password. The new address starts unverified. |
-| `sent_email_verification_message` | A user asked for an email verification code, and it was sent to their address. |
+| `sent_email_verification_message` | An email verification code was sent to a user's current or pending email address, recorded only as `email_digest`. |
 | `verified_email` | A user verified their email address with the code they were sent, or by setting their password through a link sent to it, such as the one an administrator emails a new user. |
 | `failed_email_verification_code` | A user entered a wrong or expired email verification code. |
 | `updated_own_phone` | A user saved or cleared their own phone number. |

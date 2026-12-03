@@ -20508,6 +20508,120 @@ func (_c *Database_TryStoreForgotPasswordCode_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// TryStorePendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID, fromEmail, fromVerified, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryStorePendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, sql.NullString, []byte, string, []byte, time.Time) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, sql.NullString, []byte, string, []byte, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, bool, sql.NullString, []byte, string, []byte, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_TryStorePendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryStorePendingEmailChange'
+type Database_TryStorePendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryStorePendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - fromEmail string
+//   - fromVerified bool
+//   - fromPendingEmail sql.NullString
+//   - fromCodeEncrypted []byte
+//   - pendingEmail string
+//   - codeEncrypted []byte
+//   - issuedAt time.Time
+func (_e *Database_Expecter) TryStorePendingEmailChange(ctx any, tx any, userID any, fromEmail any, fromVerified any, fromPendingEmail any, fromCodeEncrypted any, pendingEmail any, codeEncrypted any, issuedAt any) *Database_TryStorePendingEmailChange_Call {
+	return &Database_TryStorePendingEmailChange_Call{Call: _e.mock.On("TryStorePendingEmailChange", ctx, tx, userID, fromEmail, fromVerified, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)}
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time)) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 sql.NullString
+		if args[5] != nil {
+			arg5 = args[5].(sql.NullString)
+		}
+		var arg6 []byte
+		if args[6] != nil {
+			arg6 = args[6].([]byte)
+		}
+		var arg7 string
+		if args[7] != nil {
+			arg7 = args[7].(string)
+		}
+		var arg8 []byte
+		if args[8] != nil {
+			arg8 = args[8].([]byte)
+		}
+		var arg9 time.Time
+		if args[9] != nil {
+			arg9 = args[9].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+			arg8,
+			arg9,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) Return(b bool, err error) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, error)) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TryUseUserRecoveryCode provides a mock function for the type Database
 func (_mock *Database) TryUseUserRecoveryCode(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error) {
 	ret := _mock.Called(ctx, tx, userID, codeHash)

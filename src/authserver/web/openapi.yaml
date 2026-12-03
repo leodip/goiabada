@@ -5205,23 +5205,24 @@ paths:
       tags: [Account]
       summary: Update own email
       description: |
-        Update the authenticated user's email (marks as unverified). Requires the current
-        password, checked before the address: an empty one is a 400 with error_code
-        VALIDATION_ERROR, a wrong one a 400 with error_code AUTHENTICATION_FAILED that counts
-        against the `account_password` failure limit, shared with the password, two-factor and
-        recovery-code changes and the account's deletion. Submitting the
-        address the account already has changes nothing, keeps it verified, and answers 200
-        with the user as stored. The operation is also limited to 5 requests per hour per
-        account, answered 429, whatever the address and whether or not the password was right,
-        and whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        Request a change to the authenticated user's email address. Stores the new address as
+        `pendingEmail` on the user and mails a verification code to it at once, regardless of the
+        5-minute resend cooldown, restarting both the cooldown and the 24-hour pending window.
+        The account's `email` and `emailVerified` stay unchanged, and any password reset link
+        already sent keeps working, until the code is submitted with `verifyAccountEmail`.
 
-        A change clears any pending verification code, and any password reset link already
-        sent stops working, since it was mailed to the previous address. Verify the new
-        address with `sendAccountEmailVerification` and `verifyAccountEmail`.
+        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`. Requires the current password, checked before the address: an empty
+        one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
+        `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
+        with the password, two-factor and recovery-code changes and the account's deletion.
 
-        When SMTP is enabled and the previous address was verified, it is sent a notice that
-        the address was changed, in the user's language, after the response. The notice does
-        not name the new address, and one that cannot be sent does not fail the change.
+        Submitting the address the account already has changes nothing, leaves any pending change
+        as it is, mails nothing, and answers 200 with the user as stored. Asking does not report
+        whether another account holds the requested address; uniqueness is checked when the code
+        is submitted. The operation is also limited to 5 requests per hour per account, answered
+        429, whatever the address and whether or not the password was right, and whether or not
+        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
       operationId: updateAccountEmail
       requestBody:
         required: true
@@ -5231,7 +5232,7 @@ paths:
               $ref: '#/components/schemas/UpdateAccountEmailRequest'
       responses:
         '200':
-          description: Email updated
+          description: Pending email change stored and verification code sent
           content:
             application/json:
               schema:
@@ -5246,13 +5247,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            The email address was registered to another user between the
-            duplicate check and the write. error_code is EMAIL_ALREADY_EXISTS.
-            An address already taken when the request arrives is a 400 with
-            error_code validator.email.already_registered. Or another request
-            changed the account's address or its verification after this one
-            read it: error_code is CONCURRENT_UPDATE, nothing was saved and no
-            notice was sent. Read the account again and retry.
+            Another request changed the account's email, verification state or
+            pending change after this one read it: error_code is
+            CONCURRENT_UPDATE, nothing was saved and no email was sent. Read
+            the account again and retry.
           content:
             application/json:
               schema:

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -33,7 +34,8 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountConsentDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
 		},
 		"HandleAccountEmailPut": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountEmailPut(datamocks.NewDatabase(t), nil, handlersmocks.NewAuditLogger(t), nil, nil)
+			return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), datamocks.NewDatabase(t), nil,
+				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, testAdminConsoleBaseURL)
 		},
 		"HandleAccountEmailVerificationSendPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailVerificationSendPost(nil, datamocks.NewDatabase(t), nil,
