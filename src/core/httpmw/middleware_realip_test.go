@@ -184,6 +184,37 @@ var resolveClientIPCases = []resolveClientIPCase{
 		want:              "10.0.0.6",
 	},
 	{
+		// An adopted entry is used by what it parses to, not as sent: the expanded spelling a
+		// proxy chose must not become a second bucket for one client (#717).
+		name:              "expanded IPv6 in XFF is adopted in its canonical spelling",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "0:0:0:0:0:0:0:1",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "::1",
+	},
+	{
+		name:              "uppercase IPv6 in XFF is adopted in its canonical spelling",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:DB8:0:0:0:0:0:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP is adopted in its canonical spelling",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "[0:0:0:0:0:0:0:1]:443",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "::1",
+	},
+	{
+		name:              "an expanded IPv6 socket peer is read in its canonical spelling",
+		remoteAddr:        "[0:0:0:0:0:0:0:1]:5000",
+		trustProxyHeaders: false,
+		want:              "::1",
+	},
+	{
 		// Alone, so the drop is what decides the answer: with a real client to its
 		// right the walk would stop there and the row would pass either way.
 		name:              "IPv6 address with a zone is not a reachable client -> dropped",

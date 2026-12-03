@@ -76,6 +76,9 @@ func singleFieldLine(h http.Header, name string) string {
 // entry, which is the real client. A forged leftmost entry is never reached.
 func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, trusted []*net.IPNet) string {
 	peer := hostOnly(remoteAddr)
+	if canonical := canonicalIP(peer); canonical != "" {
+		peer = canonical
+	}
 
 	if !trustProxyHeaders {
 		return peer
@@ -93,7 +96,7 @@ func resolveClientIP(remoteAddr, xff, xRealIP string, trustProxyHeaders bool, tr
 		// Same check splitXFF applies: a header that does not carry an IP is not
 		// evidence of anything, and adopting it would put a bucket, an audit entry
 		// and a session record under a caller-chosen string (#219).
-		if ip := hostOnly(xRealIP); net.ParseIP(ip) != nil {
+		if ip := canonicalIP(hostOnly(xRealIP)); ip != "" {
 			return ip
 		}
 		return peer
@@ -180,11 +183,24 @@ func splitXFF(xff string) []string {
 	parts := strings.Split(xff, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if ip := hostOnly(p); net.ParseIP(ip) != nil {
+		if ip := canonicalIP(hostOnly(p)); ip != "" {
 			out = append(out, ip)
 		}
 	}
 	return out
+}
+
+// canonicalIP returns the canonical spelling of an IP address, or "" when host is not one.
+//
+// The forwarded headers are caller-controlled, so an entry is adopted for what it parses
+// to rather than as sent: ::1 and 0:0:0:0:0:0:0:1 are the same client, and a rate-limit
+// bucket, an audit field and a session record should not depend on which spelling a proxy
+// chose (#717).
+func canonicalIP(host string) string {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
+	}
+	return ""
 }
 
 // hostOnly strips a :port suffix if present, returning the bare host/IP.
