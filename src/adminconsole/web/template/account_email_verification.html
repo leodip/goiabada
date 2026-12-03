@@ -47,7 +47,7 @@
       </p>
     </div>
     {{ else }}
-    <p>{{ T $.ctx "adminconsole.account.email_verification.no_email" }} <a class="text-link" href="/account/email">{{ T $.ctx "adminconsole.account.email_verification.add_email" }}</a></p>
+    <p>{{ T $.ctx "adminconsole.account.email_verification.no_email" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/account/email">{{ T $.ctx "adminconsole.account.email_verification.add_email" }}</a></p>
     {{ end }}
 
     {{ if $codeForm }}

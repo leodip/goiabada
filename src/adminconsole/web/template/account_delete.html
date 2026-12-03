@@ -35,8 +35,8 @@
     </div>
     {{ end }}{{ end }}
 
-    <p><strong>{{ T $.ctx "adminconsole.account.delete.deleted_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.deleted" }}</p>
-    <p><strong>{{ T $.ctx "adminconsole.account.delete.kept_label" }}</strong> {{ T $.ctx "adminconsole.account.delete.kept" }}</p>
+    <p><strong>{{ T $.ctx "adminconsole.account.delete.deleted_label" }}</strong>{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.account.delete.deleted" }}</p>
+    <p><strong>{{ T $.ctx "adminconsole.account.delete.kept_label" }}</strong>{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.account.delete.kept" }}</p>
 
     {{ with .loggedInUser }}<input type="email" dir="ltr" value="{{ .Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
 

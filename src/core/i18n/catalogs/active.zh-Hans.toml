@@ -66,9 +66,9 @@
 "password_rules.symbol" = "符号"
 "password_rules.list" = "{{.items}}和{{.last}}"
 "common.list_separator" = "、"
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。"
-"password_rules.common_and_account_refused" = "不能使用常见密码、账户的电子邮件地址或应用的名称。"
+"common.sentence_separator" = ""
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。不能使用常见密码、账户的电子邮件地址或应用的名称。"
 
 # --- Names -------------------------------------------------------------------
 #
@@ -833,8 +833,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "会话"
-"adminconsole.account.sessions.intro" = "您登录的每台设备都有一个会话，它让您无需逐一登录即可使用多个应用。"
-"adminconsole.account.sessions.intro2" = "如果您不认识某台设备，请结束它的会话。"
+"adminconsole.account.sessions.intro" = "您登录的每台设备都有一个会话，它让您无需逐一登录即可使用多个应用。如果您不认识某台设备，请结束它的会话。"
 "adminconsole.account.sessions.col_device" = "设备"
 "adminconsole.account.sessions.col_clients" = "应用"
 "adminconsole.account.sessions.col_ip" = "IP 地址"
@@ -1269,8 +1268,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "已停用的用户无法登录，client 也无法续期其 token。"
 "adminconsole.admin_users.details.disable_warning" = "您正在停用此用户，因此该用户将无法登录，client 也将无法续期其 token。"
 "adminconsole.admin_users.details.user_created_message" = "用户已创建。"
-"adminconsole.admin_users.details.setup_email_not_sent" = "无法发送设置电子邮件，因此该用户暂时无法登录。"
-"adminconsole.admin_users.details.setup_email_set_password" = "请在“认证”标签页中为其设置密码。"
+"adminconsole.admin_users.details.setup_email_not_sent" = "无法发送设置电子邮件，因此该用户暂时无法登录。请在“认证”标签页中为其设置密码。"
 "adminconsole.admin_users.details.setup_email_forgot_password" = "或者，待电子邮件可用后，请其在登录页面上选择“忘记密码？”。"
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2147,10 +2145,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "时间"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "事件"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "请求 ID"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "请求 ID："
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "显示此请求的所有事件"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "用户 ID"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "用户"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "操作者"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "用户："
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "操作者："
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "显示与此用户有关或由此用户执行的所有事件"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "详细信息"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "无"

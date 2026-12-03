@@ -40,8 +40,8 @@
 "password_rules.symbol" = "um símbolo"
 "password_rules.list" = "{{.items}} e {{.last}}"
 "common.list_separator" = ", "
-"password_rules.passphrase_guidance" = "Algumas palavras sem relação entre si formam uma senha longa e fácil de lembrar."
-"password_rules.common_and_account_refused" = "Senhas comuns, o endereço de e-mail da conta e o nome do aplicativo são recusados."
+"common.sentence_separator" = " "
+"password_rules.nist_guidance" = "Algumas palavras sem relação entre si formam uma senha longa e fácil de lembrar. Senhas comuns, o endereço de e-mail da conta e o nome do aplicativo são recusados."
 
 # --- Nomes -------------------------------------------------------------------
 #
@@ -788,8 +788,7 @@
 # --- Sessões de usuário da conta --------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sessões"
-"adminconsole.account.sessions.intro" = "Cada dispositivo em que você entra tem uma sessão, que permite usar vários aplicativos sem entrar em cada um."
-"adminconsole.account.sessions.intro2" = "Se não reconhecer um dispositivo, encerre a sessão dele."
+"adminconsole.account.sessions.intro" = "Cada dispositivo em que você entra tem uma sessão, que permite usar vários aplicativos sem entrar em cada um. Se não reconhecer um dispositivo, encerre a sessão dele."
 "adminconsole.account.sessions.col_device" = "Dispositivo"
 "adminconsole.account.sessions.col_clients" = "Aplicativos"
 "adminconsole.account.sessions.col_ip" = "Endereço IP"
@@ -1197,8 +1196,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Um usuário desabilitado não pode entrar, e os clientes não conseguem renovar os tokens dele."
 "adminconsole.admin_users.details.disable_warning" = "Você está desabilitando o usuário, então ele não poderá entrar, e os clientes não conseguirão renovar os tokens dele."
 "adminconsole.admin_users.details.user_created_message" = "Usuário criado."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Não foi possível enviar o email de configuração, então o usuário ainda não consegue entrar."
-"adminconsole.admin_users.details.setup_email_set_password" = "Defina uma senha para ele na aba Autenticação."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Não foi possível enviar o email de configuração, então o usuário ainda não consegue entrar. Defina uma senha para ele na aba Autenticação."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Ou, quando o email voltar a funcionar, peça que ele selecione \"Esqueceu sua senha?\" na página de entrada."
 
 "adminconsole.admin_users.profile.field.username" = "Nome de usuário"
@@ -2068,10 +2066,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "Data e hora"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "Evento"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "Id da requisição"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "Id da requisição:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "mostrar todos os eventos desta requisição"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "Id do usuário"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "Usuário"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Feito por"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "Usuário:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Feito por:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "mostrar todos os eventos sobre este usuário ou feitos por ele"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "Detalhes"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "Nenhum"

@@ -1091,6 +1091,13 @@
       unicode-bidi: isolate;
     }
 
+    /* French writes a no-break space before a colon ("Thème : Auto", with U+00A0 before the
+       colon), as its catalog does. A cell's label is in the page's language, so the cell's own
+       language picks the separator. */
+    .data-table-stack td[data-label]:lang(fr)::before {
+      content: attr(data-label) "\00a0: ";
+    }
+
     /* Chinese and Japanese write a full-width colon with no space after it: "外观：自动". A cell's
        label is in the page's language, so the cell's own language picks the separator. */
     .data-table-stack td[data-label]:lang(ja)::before,

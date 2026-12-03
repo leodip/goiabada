@@ -16,13 +16,14 @@ import (
 // with no layout and no template functions, because every layout reads the settings this page
 // answers the want of.
 type settingsUnavailablePage struct {
-	Lang           string
-	Dir            string
-	Stylesheet     string
-	Title          string
-	Message        string
-	RequestIDLabel string
-	RequestID      string
+	Lang              string
+	Dir               string
+	Stylesheet        string
+	Title             string
+	Message           string
+	RequestIDLabel    string
+	RequestID         string
+	SentenceSeparator string
 }
 
 // SettingsUnavailable answers a request the console cannot serve because it holds no settings from
@@ -34,12 +35,13 @@ type settingsUnavailablePage struct {
 func (h *Renderer) SettingsUnavailable(w http.ResponseWriter, r *http.Request, titleKey, messageKey string) {
 	ctx := r.Context()
 	page := settingsUnavailablePage{
-		Lang:           i18n.CatalogTag(ctx),
-		Dir:            i18n.Direction(i18n.CatalogTag(ctx)),
-		Title:          i18n.T(ctx, titleKey),
-		Message:        i18n.T(ctx, messageKey),
-		RequestIDLabel: i18n.T(ctx, "adminconsole.error.request_id_label"),
-		RequestID:      requestid.FromContext(ctx),
+		Lang:              i18n.CatalogTag(ctx),
+		Dir:               i18n.Direction(i18n.CatalogTag(ctx)),
+		Title:             i18n.T(ctx, titleKey),
+		Message:           i18n.T(ctx, messageKey),
+		RequestIDLabel:    i18n.T(ctx, "adminconsole.error.request_id_label"),
+		RequestID:         requestid.FromContext(ctx),
+		SentenceSeparator: i18n.T(ctx, "common.sentence_separator"),
 	}
 
 	var buf bytes.Buffer
@@ -54,7 +56,7 @@ func (h *Renderer) SettingsUnavailable(w http.ResponseWriter, r *http.Request, t
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to render the settings unavailable page", "error", err)
-		http.Error(w, page.Title+". "+page.Message+" "+page.RequestIDLabel+" "+logging.FieldForLog(page.RequestID),
+		http.Error(w, page.Title+"\n"+i18n.JoinSentences(ctx, page.Message, page.RequestIDLabel, logging.FieldForLog(page.RequestID)),
 			http.StatusInternalServerError)
 		return
 	}

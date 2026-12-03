@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -135,4 +136,71 @@ func TestJapanese_ARecipientReadingJaJPIsGreetedByFullNameWithTheExpiryWritten(t
 			})
 		}
 	}
+}
+
+// Japanese writes no space after 。 before the link in a superseded legal document's notice, and
+// no space after ： before the request ID on the error page (#931 decisions 4 and 5).
+func TestJapanese_SupersededLegalDocumentAndErrorPageLeaveNoGapAfterPunctuation(t *testing.T) {
+	renderInJapanese := func(t *testing.T, layout, page string, bind map[string]interface{}) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		ctx := reqctx.WithSettings(req.Context(), &record.Settings{AppName: "Acme Portal"})
+		ctx = i18n.WithLocale(ctx, true, "ja")
+		buf, err := New(web.TemplateFS(), web.StaticFS(), nil).RenderTemplateToBuffer(req.WithContext(ctx), layout, page, bind)
+		require.NoError(t, err)
+		return buf.String()
+	}
+
+	t.Run("superseded legal document notice", func(t *testing.T) {
+		out := renderInJapanese(t, "/layouts/no_menu_layout.html", "/legal_document.html", map[string]interface{}{
+			"shortName":            "terms",
+			"documentTitle":        "利用規約",
+			"documentHTML":         template.HTML("<p>本文</p>"),
+			"versionNumber":        1,
+			"publishedAt":          "2025-03-14",
+			"isCurrent":            false,
+			"currentVersionNumber": 3,
+		})
+		assert.Contains(t, out,
+			`<p>このバージョンは現在有効ではありません。現在のバージョンはバージョン 3 です。<a class="text-link" href="/legal/terms">現在のバージョンを読む</a></p>`)
+	})
+
+	t.Run("error page request ID", func(t *testing.T) {
+		out := renderInJapanese(t, "/layouts/no_menu_layout.html", "/error.html", map[string]interface{}{
+			"requestId": "req-ja-error",
+		})
+		assert.Contains(t, out,
+			`<p class="text-sm text-ink-muted">リクエスト ID：<code class="break-all font-mono text-ink" dir="ltr">req-ja-error</code></p>`)
+	})
+}
+
+// The sign-in and registration prompts end in a question mark, after which Japanese keeps a space
+// before the link that follows (#931 decision 4).
+func TestJapanese_QuestionMarkPromptsKeepSpaceBeforeLink(t *testing.T) {
+	renderInJapanese := func(t *testing.T, page string, bind map[string]interface{}) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		ctx := reqctx.WithSettings(req.Context(), &record.Settings{AppName: "Acme Portal"})
+		ctx = i18n.WithLocale(ctx, true, "ja")
+		buf, err := New(web.TemplateFS(), web.StaticFS(), nil).RenderTemplateToBuffer(req.WithContext(ctx), "/layouts/auth_layout.html", page, bind)
+		require.NoError(t, err)
+		return buf.String()
+	}
+
+	t.Run("sign-in page prompt", func(t *testing.T) {
+		out := renderInJapanese(t, "/auth_pwd.html", map[string]interface{}{
+			"registrationAvailable": true,
+			"ceremonyId":            "ceremony-1",
+		})
+		assert.Contains(t, out,
+			"アカウントをお持ちでないですか？\n  <a class=\"text-link\" href=\"/account/register?ceremony=ceremony-1\">アカウントを作成</a>")
+	})
+
+	t.Run("registration page prompt", func(t *testing.T) {
+		out := renderInJapanese(t, "/account_register.html", map[string]interface{}{
+			"ceremonyId": "ceremony-1",
+		})
+		assert.Contains(t, out,
+			"すでにアカウントをお持ちですか？\n  <a class=\"text-link\" href=\"/auth/pwd?ceremony=ceremony-1\">ログイン</a>")
+	})
 }

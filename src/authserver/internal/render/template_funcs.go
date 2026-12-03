@@ -8,9 +8,9 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// templateFuncMap is the six functions this application's templates call, counted by grepping
+// templateFuncMap is the seven functions this application's templates call, counted by grepping
 // every declared key against src/authserver/web/template. The admin console's copy of this file
-// declares twenty-eight, these six among them.
+// declares thirty-one, these seven among them.
 //
 // The one map both binaries parsed with lived in core until #385 and held all twenty-two, so
 // eighteen functions no auth server page can reach -- five console page predicates, the JS
@@ -56,6 +56,12 @@ var templateFuncMap = template.FuncMap{
 	// a left-to-right one (#936 decisions 2 and 3):
 	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
 	"Isolate": i18n.Isolate,
+	// SentenceSeparator writes what the page's language puts after a sentence, or after a label
+	// that ends in its colon, before text or a link that follows on the same line: a space in
+	// twelve built-in languages, nothing in Japanese and Simplified Chinese (#931).
+	"SentenceSeparator": func(ctx context.Context) string {
+		return i18n.T(ctx, "common.sentence_separator")
+	},
 
 	// https://dev.to/moniquelive/passing-multiple-arguments-to-golang-templates-16h8
 	"args": func(els ...any) []any {

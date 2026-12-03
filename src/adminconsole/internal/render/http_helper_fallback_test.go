@@ -171,3 +171,25 @@ func TestInternalServerError_RenderFailureSpeaksTheRequestsLocale(t *testing.T) 
 	assert.True(t, strings.HasPrefix(w.Body.String(), "O console de administração"), "got %q", w.Body.String())
 	assert.Contains(t, w.Body.String(), "ID da requisição:")
 }
+
+// Japanese writes no space after 。 or ： in the plain-text error fallback (#931 decision 6).
+func TestInternalServerError_RenderFailureJoinsJapaneseWithoutSpaces(t *testing.T) {
+	_ = logtest.CaptureSlog(t)
+	httpHelper := failingErrorPageHelper()
+
+	router := errorRouter(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(i18n.WithLocale(r.Context(), true, "ja"))
+		httpHelper.InternalServerError(w, r, errs.New("the database went away"))
+	})
+
+	req := newRequest("GET", "/", nil)
+	req.Header.Set("X-Request-Id", "req-ja-fallback")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Equal(t,
+		"管理コンソールはリクエストを完了できませんでした。しばらくしてからもう一度お試しください。"+
+			"原因は、以下のリクエスト ID でサーバーログに記録されています。リクエスト ID：req-ja-fallback\n",
+		w.Body.String())
+}

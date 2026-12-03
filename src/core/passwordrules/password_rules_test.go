@@ -124,3 +124,53 @@ func TestDescribe_ArabicJoinsTheKindsWithTheArabicComma(t *testing.T) {
 	assert.NotContains(t, three, ",", "no Latin comma")
 	assert.Equal(t, "عدد الأحرف 8 على الأقل.", Describe(ctx, api.PasswordRulesResponse{MinLength: 8}))
 }
+
+// Under the nist policy the password hint joins the length sentence and the nist guidance with the
+// page's language's sentence separator, and the two fixed nist sentences sit in one catalog entry
+// joined the same way (#931 decisions 1 and 2): spaces in English and Arabic, nothing after "。" in
+// Japanese and Simplified Chinese. Medium (three kinds) is pinned beside it as the other policy the
+// agreement names.
+func TestDescribe_JoinsTheNistSentencesWithTheLanguagesSeparator(t *testing.T) {
+	medium := api.PasswordRulesResponse{MinLength: 8, RequiresLowercase: true, RequiresUppercase: true, RequiresNumber: true}
+	nist := api.PasswordRulesResponse{MinLength: 15, RefusesCommon: true, RefusesAccountWords: true}
+
+	for _, tc := range []struct {
+		tag    string
+		medium string
+		nist   string
+	}{
+		{
+			tag:    "en",
+			medium: "At least 8 characters, with a lowercase letter, an uppercase letter and a number.",
+			nist: "At least 15 characters. A few unrelated words make a long password that's easy to remember. " +
+				"Common passwords, and the account's email address or the app's name, are refused.",
+		},
+		{
+			tag:    "ja",
+			medium: "8 文字以上で、英小文字、英大文字と数字を含めてください。",
+			nist: "15 文字以上で入力してください。" +
+				"関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。" +
+				"よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。",
+		},
+		{
+			tag:    "zh-Hans",
+			medium: "至少8个字符，且包含小写字母、大写字母和数字。",
+			nist: "至少15个字符。" +
+				"把几个互不相关的词组合起来，就能得到一个又长又好记的密码。" +
+				"不能使用常见密码、账户的电子邮件地址或应用的名称。",
+		},
+		{
+			tag:    "ar",
+			medium: "عدد الأحرف 8 على الأقل، مع \u2068\u2068حرف صغير، حرف كبير\u2069 و\u2068رقم\u2069\u2069.",
+			nist: "عدد الأحرف 15 على الأقل. " +
+				"بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها. " +
+				"يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق.",
+		},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			ctx := i18n.WithLocale(context.Background(), true, tc.tag)
+			assert.Equal(t, tc.medium, Describe(ctx, medium))
+			assert.Equal(t, tc.nist, Describe(ctx, nist))
+		})
+	}
+}

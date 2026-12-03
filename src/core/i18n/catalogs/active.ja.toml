@@ -66,9 +66,9 @@
 "password_rules.symbol" = "記号"
 "password_rules.list" = "{{.items}}と{{.last}}"
 "common.list_separator" = "、"
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。"
-"password_rules.common_and_account_refused" = "よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。"
+"common.sentence_separator" = ""
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。"
 
 # --- Names -------------------------------------------------------------------
 #
@@ -833,8 +833,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "セッション"
-"adminconsole.account.sessions.intro" = "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。"
-"adminconsole.account.sessions.intro2" = "心当たりのないデバイスがある場合は、そのセッションを終了してください。"
+"adminconsole.account.sessions.intro" = "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。"
 "adminconsole.account.sessions.col_device" = "デバイス"
 "adminconsole.account.sessions.col_clients" = "アプリケーション"
 "adminconsole.account.sessions.col_ip" = "IP アドレス"
@@ -1269,8 +1268,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "無効なユーザーはログインできず、client もそのユーザーの token を更新できません。"
 "adminconsole.admin_users.details.disable_warning" = "ユーザーを無効にしようとしています。このユーザーはログインできなくなり、client もそのユーザーの token を更新できなくなります。"
 "adminconsole.admin_users.details.user_created_message" = "ユーザーを作成しました。"
-"adminconsole.admin_users.details.setup_email_not_sent" = "設定用のメールを送信できなかったため、ユーザーはまだログインできません。"
-"adminconsole.admin_users.details.setup_email_set_password" = "「認証」タブでユーザーのパスワードを設定してください。"
+"adminconsole.admin_users.details.setup_email_not_sent" = "設定用のメールを送信できなかったため、ユーザーはまだログインできません。「認証」タブでユーザーのパスワードを設定してください。"
 "adminconsole.admin_users.details.setup_email_forgot_password" = "または、メールが送信できるようになったら、ログインページで「パスワードをお忘れですか？」を選択するようユーザーに依頼してください。"
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2144,10 +2142,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "日時"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "イベント"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "リクエスト ID"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "リクエスト ID："
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "このリクエストのイベントをすべて表示"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "ユーザー ID"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "ユーザー"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "実行者"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "ユーザー："
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "実行者："
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "このユーザーに関するイベントと、このユーザーによるイベントをすべて表示"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "詳細"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "なし"

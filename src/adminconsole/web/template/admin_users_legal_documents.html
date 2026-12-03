@@ -29,7 +29,7 @@
         <td data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_version" }}">{{ .Version }}</td>
         <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_accepted_at" }}">{{ with DateTime $.ctx .AcceptedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</td>
         <td class="cell-actions">
-          <a class="button button-sm" href="/admin/legal-documents/{{ .LegalDocumentID }}/versions/{{ .Version }}">{{ T $.ctx "adminconsole.admin_users.legal_documents.view_text" }}<span class="sr-only"> {{ .Title }}, {{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .Version }}</span></a>
+          <a class="button button-sm" href="/admin/legal-documents/{{ .LegalDocumentID }}/versions/{{ .Version }}">{{ T $.ctx "adminconsole.admin_users.legal_documents.view_text" }}<span class="sr-only"> {{ .Title }}{{ T $.ctx "common.list_separator" }}{{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .Version }}</span></a>
         </td>
       </tr>
       {{ end }}

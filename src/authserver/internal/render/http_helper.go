@@ -82,8 +82,11 @@ func (h *Renderer) InternalServerError(w http.ResponseWriter, r *http.Request, e
 		// variable, and it is client-chosen: requestid.Middleware adopts an inbound X-Request-Id
 		// verbatim, so it is escaped and clipped before it is echoed (#159, #414, #425).
 		slog.ErrorContext(r.Context(), "unable to render the error page", "error", err)
-		http.Error(w, i18n.T(r.Context(), "error.body")+" "+i18n.T(r.Context(), "error.request_id_label")+" "+
-			logging.FieldForLog(requestID), http.StatusInternalServerError)
+		http.Error(w, i18n.JoinSentences(r.Context(),
+			i18n.T(r.Context(), "error.body"),
+			i18n.T(r.Context(), "error.request_id_label"),
+			logging.FieldForLog(requestID)),
+			http.StatusInternalServerError)
 	}
 }
 

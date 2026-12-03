@@ -44,9 +44,9 @@
 "password_rules.symbol" = "un symbole"
 "password_rules.list" = "{{.items}} et {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Quelques mots sans rapport entre eux forment un mot de passe long et facile à retenir."
-"password_rules.common_and_account_refused" = "Les mots de passe courants, l’adresse e-mail du compte et le nom de l’application sont refusés."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Quelques mots sans rapport entre eux forment un mot de passe long et facile à retenir. Les mots de passe courants, l’adresse e-mail du compte et le nom de l’application sont refusés."
 
 # --- Names -------------------------------------------------------------------
 #
@@ -816,8 +816,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sessions"
-"adminconsole.account.sessions.intro" = "Chaque appareil sur lequel vous vous connectez possède une session. Elle vous permet d’utiliser plusieurs applications sans vous connecter à chacune."
-"adminconsole.account.sessions.intro2" = "Si vous ne reconnaissez pas un appareil, fermez sa session."
+"adminconsole.account.sessions.intro" = "Chaque appareil sur lequel vous vous connectez possède une session. Elle vous permet d’utiliser plusieurs applications sans vous connecter à chacune. Si vous ne reconnaissez pas un appareil, fermez sa session."
 "adminconsole.account.sessions.col_device" = "Appareil"
 "adminconsole.account.sessions.col_clients" = "Applications"
 "adminconsole.account.sessions.col_ip" = "Adresse IP"
@@ -1252,8 +1251,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Un utilisateur désactivé ne peut pas se connecter, et les clients ne peuvent pas renouveler ses jetons."
 "adminconsole.admin_users.details.disable_warning" = "Vous désactivez l’utilisateur. Il ne pourra plus se connecter, et les clients ne pourront plus renouveler ses jetons."
 "adminconsole.admin_users.details.user_created_message" = "Utilisateur créé."
-"adminconsole.admin_users.details.setup_email_not_sent" = "L’e-mail de configuration n’a pas pu être envoyé : l’utilisateur ne peut pas encore se connecter."
-"adminconsole.admin_users.details.setup_email_set_password" = "Définissez-lui un mot de passe dans l’onglet Authentification."
+"adminconsole.admin_users.details.setup_email_not_sent" = "L’e-mail de configuration n’a pas pu être envoyé : l’utilisateur ne peut pas encore se connecter. Définissez-lui un mot de passe dans l’onglet Authentification."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Ou, une fois les e-mails rétablis, demandez-lui de sélectionner « Mot de passe oublié ? » sur la page de connexion."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2135,10 +2133,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "Date et heure"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "Événement"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "Identifiant de demande"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "Identifiant de demande :"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "voir tous les événements de cette demande"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "Identifiant d’utilisateur"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "Utilisateur"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Effectué par"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "Utilisateur :"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Effectué par :"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "voir tous les événements concernant cet utilisateur ou effectués par lui"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "Détails"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "Aucun"

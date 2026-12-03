@@ -89,9 +89,9 @@
 "password_rules.symbol" = "एक सिंबल"
 "password_rules.list" = "{{.items}} और {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "कुछ असंबंधित शब्दों को मिलाकर लंबा पासवर्ड बनता है, जिसे याद रखना आसान होता है।"
-"password_rules.common_and_account_refused" = "आम पासवर्ड, और खाते का ईमेल पता या ऐप्लिकेशन का नाम, स्वीकार नहीं किए जाते।"
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "कुछ असंबंधित शब्दों को मिलाकर लंबा पासवर्ड बनता है, जिसे याद रखना आसान होता है। आम पासवर्ड, और खाते का ईमेल पता या ऐप्लिकेशन का नाम, स्वीकार नहीं किए जाते।"
 
 # --- Names -------------------------------------------------------------------
 #
@@ -862,8 +862,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "सेशन"
-"adminconsole.account.sessions.intro" = "जिस भी डिवाइस पर लॉग इन किया जाता है, उसका एक सेशन होता है, जिससे हर ऐप्लिकेशन में अलग से लॉग इन किए बिना कई ऐप्लिकेशन इस्तेमाल किए जा सकते हैं।"
-"adminconsole.account.sessions.intro2" = "कोई डिवाइस पहचान में न आए, तो उसका सेशन समाप्त करें।"
+"adminconsole.account.sessions.intro" = "जिस भी डिवाइस पर लॉग इन किया जाता है, उसका एक सेशन होता है, जिससे हर ऐप्लिकेशन में अलग से लॉग इन किए बिना कई ऐप्लिकेशन इस्तेमाल किए जा सकते हैं। कोई डिवाइस पहचान में न आए, तो उसका सेशन समाप्त करें।"
 "adminconsole.account.sessions.col_device" = "डिवाइस"
 "adminconsole.account.sessions.col_clients" = "ऐप्लिकेशन"
 "adminconsole.account.sessions.col_ip" = "IP पता"
@@ -1298,8 +1297,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "बंद उपयोगकर्ता लॉग इन नहीं कर सकता, और client उसके token रिन्यू नहीं कर सकते।"
 "adminconsole.admin_users.details.disable_warning" = "उपयोगकर्ता को बंद किया जा रहा है, इसलिए वह लॉग इन नहीं कर पाएगा, और client उसके token रिन्यू नहीं कर पाएंगे।"
 "adminconsole.admin_users.details.user_created_message" = "उपयोगकर्ता बनाया गया।"
-"adminconsole.admin_users.details.setup_email_not_sent" = "सेटअप ईमेल नहीं भेजा जा सका, इसलिए उपयोगकर्ता अभी लॉग इन नहीं कर सकता।"
-"adminconsole.admin_users.details.setup_email_set_password" = "ऑथेंटिकेशन टैब पर उनके लिए पासवर्ड सेट करें।"
+"adminconsole.admin_users.details.setup_email_not_sent" = "सेटअप ईमेल नहीं भेजा जा सका, इसलिए उपयोगकर्ता अभी लॉग इन नहीं कर सकता। ऑथेंटिकेशन टैब पर उनके लिए पासवर्ड सेट करें।"
 "adminconsole.admin_users.details.setup_email_forgot_password" = "या, ईमेल काम करने लगे, तो उनसे लॉग इन पेज पर \"पासवर्ड याद नहीं है?\" चुनने को कहें।"
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2181,10 +2179,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "समय"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "इवेंट"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "रिक्वेस्ट id"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "रिक्वेस्ट id:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "इस रिक्वेस्ट के सभी इवेंट दिखाएं"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "उपयोगकर्ता id"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "उपयोगकर्ता"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "कार्रवाई करने वाला"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "उपयोगकर्ता:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "कार्रवाई करने वाला:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "इस उपयोगकर्ता के बारे में या इसके किए सभी इवेंट दिखाएं"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "विवरण"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "कोई नहीं"

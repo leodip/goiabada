@@ -98,9 +98,11 @@
 # What the language writes between two items of a list, before password_rules.list joins the last
 # (#667 decision 14).
 "common.list_separator" = "، "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها."
-"password_rules.common_and_account_refused" = "يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق."
+# What the language writes after a sentence, or after a label that ends in its colon, before text
+# that follows on the same line (#931 decisions 1 and 5).
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها. يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق."
 
 # --- Names -------------------------------------------------------------------
 #
@@ -891,8 +893,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "الجلسات"
-"adminconsole.account.sessions.intro" = "لكل جهاز يتم تسجيل الدخول عليه جلسة، تتيح لك استخدام عدة تطبيقات دون تسجيل الدخول إلى كل منها."
-"adminconsole.account.sessions.intro2" = "يرجى إنهاء جلسة أي جهاز غير معروف لك."
+"adminconsole.account.sessions.intro" = "لكل جهاز يتم تسجيل الدخول عليه جلسة، تتيح لك استخدام عدة تطبيقات دون تسجيل الدخول إلى كل منها. يرجى إنهاء جلسة أي جهاز غير معروف لك."
 "adminconsole.account.sessions.col_device" = "الجهاز"
 "adminconsole.account.sessions.col_clients" = "التطبيقات"
 "adminconsole.account.sessions.col_ip" = "عنوان IP"
@@ -1327,8 +1328,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "لا يمكن للمستخدم المعطل تسجيل الدخول، ولا يمكن لأي client تجديد أي token خاص به."
 "adminconsole.admin_users.details.disable_warning" = "سيتم تعطيل المستخدم، فلن يتمكن من تسجيل الدخول، ولن يتمكن أي client من تجديد أي token خاص به."
 "adminconsole.admin_users.details.user_created_message" = "تم إنشاء المستخدم."
-"adminconsole.admin_users.details.setup_email_not_sent" = "تعذر إرسال رسالة الإعداد، لذا لا يمكن للمستخدم تسجيل الدخول بعد."
-"adminconsole.admin_users.details.setup_email_set_password" = "يرجى تعيين كلمة مرور له في تبويب \"المصادقة\"."
+"adminconsole.admin_users.details.setup_email_not_sent" = "تعذر إرسال رسالة الإعداد، لذا لا يمكن للمستخدم تسجيل الدخول بعد. يرجى تعيين كلمة مرور له في تبويب \"المصادقة\"."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "أو، بعد أن يعمل البريد الإلكتروني، يمكن مطالبته باختيار \"نسيت كلمة المرور؟\" في صفحة تسجيل الدخول."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2230,10 +2230,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "الوقت"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "الحدث"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "معرف الطلب"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "معرف الطلب:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "عرض كل أحداث هذا الطلب"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "معرف المستخدم"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "المستخدم"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "المنفذ"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "المستخدم:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "المنفذ:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "عرض كل الأحداث المتعلقة بهذا المستخدم أو التي نفذها"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "التفاصيل"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "لا يوجد"

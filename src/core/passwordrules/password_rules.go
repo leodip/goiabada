@@ -31,11 +31,10 @@ func Describe(ctx context.Context, rules api.PasswordRulesResponse) string {
 		return ""
 	}
 	if rules.RefusesCommon || rules.RefusesAccountWords {
-		return strings.Join([]string{
+		return i18n.JoinSentences(ctx,
 			describeLengthAndKinds(ctx, rules),
-			i18n.T(ctx, "password_rules.passphrase_guidance"),
-			i18n.T(ctx, "password_rules.common_and_account_refused"),
-		}, " ")
+			i18n.T(ctx, "password_rules.nist_guidance"),
+		)
 	}
 	return describeLengthAndKinds(ctx, rules)
 }

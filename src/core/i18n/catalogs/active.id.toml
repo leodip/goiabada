@@ -53,9 +53,9 @@
 "password_rules.symbol" = "satu simbol"
 "password_rules.list" = "{{.items}} dan {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Beberapa kata yang tidak saling berkaitan menjadi kata sandi panjang yang mudah diingat."
-"password_rules.common_and_account_refused" = "Kata sandi yang umum, alamat email akun, dan nama aplikasi tidak diterima."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Beberapa kata yang tidak saling berkaitan menjadi kata sandi panjang yang mudah diingat. Kata sandi yang umum, alamat email akun, dan nama aplikasi tidak diterima."
 
 # --- Names -------------------------------------------------------------------
 #
@@ -821,8 +821,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sesi"
-"adminconsole.account.sessions.intro" = "Setiap perangkat tempat Anda masuk memiliki sesi, yang memungkinkan Anda menggunakan beberapa aplikasi tanpa masuk ke masing-masing."
-"adminconsole.account.sessions.intro2" = "Jika Anda tidak mengenali suatu perangkat, akhiri sesinya."
+"adminconsole.account.sessions.intro" = "Setiap perangkat tempat Anda masuk memiliki sesi, yang memungkinkan Anda menggunakan beberapa aplikasi tanpa masuk ke masing-masing. Jika Anda tidak mengenali suatu perangkat, akhiri sesinya."
 "adminconsole.account.sessions.col_device" = "Perangkat"
 "adminconsole.account.sessions.col_clients" = "Aplikasi"
 "adminconsole.account.sessions.col_ip" = "Alamat IP"
@@ -1257,8 +1256,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Pengguna yang nonaktif tidak dapat masuk, dan client tidak dapat memperbarui token-nya."
 "adminconsole.admin_users.details.disable_warning" = "Anda menonaktifkan pengguna ini, sehingga pengguna tidak akan dapat masuk, dan client tidak akan dapat memperbarui token-nya."
 "adminconsole.admin_users.details.user_created_message" = "Pengguna dibuat."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Email penyiapan tidak dapat dikirim, sehingga pengguna belum dapat masuk."
-"adminconsole.admin_users.details.setup_email_set_password" = "Atur kata sandi untuknya di tab Autentikasi."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Email penyiapan tidak dapat dikirim, sehingga pengguna belum dapat masuk. Atur kata sandi untuknya di tab Autentikasi."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Atau, setelah email berfungsi, minta pengguna memilih \"Lupa kata sandi?\" di halaman masuk."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2135,10 +2133,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "Waktu"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "Peristiwa"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "ID permintaan"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "ID permintaan:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "tampilkan semua peristiwa permintaan ini"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "ID pengguna"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "Pengguna"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Dilakukan oleh"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "Pengguna:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Dilakukan oleh:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "tampilkan semua peristiwa tentang atau oleh pengguna ini"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "Detail"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "Tidak ada"

@@ -49,10 +49,17 @@ other = "hi"
 
 // TestCatalog_NoEmptyValues guards against the "empty_prefix" class of bug: an
 // empty value renders as nothing, a label, heading or button with no text, in
-// that language. An intentionally-empty slot is never what a screen wants.
+// that language. An intentionally-empty slot is never what a screen wants, with
+// one exception: common.sentence_separator is empty in Japanese and Simplified
+// Chinese, which write nothing after a full-width full stop or colon, and
+// TestCatalog_SentenceSeparatorIsTheLanguagesOwn holds every catalog's exact
+// value for that key (#931 decision 1).
 func TestCatalog_NoEmptyValues(t *testing.T) {
 	for _, name := range catalogNames(t) {
 		for k, v := range loadCatalogFlat(t, name) {
+			if k == "common.sentence_separator" {
+				continue
+			}
 			assert.NotEmptyf(t, v, "%s: key %q has an empty value; the UI would show nothing where its text belongs", name, k)
 		}
 	}
@@ -1419,6 +1426,158 @@ func TestCatalog_ListSeparatorIsTheLanguagesOwn(t *testing.T) {
 		got, ok := loadCatalogFlat(t, name)["common.list_separator"]
 		if assert.Truef(t, ok, "%s carries no common.list_separator", name) {
 			assert.Equalf(t, want[name], got, "%s: common.list_separator", name)
+		}
+	}
+}
+
+// TestCatalog_SentenceSeparatorIsTheLanguagesOwn holds each catalog's sentence separator, what the
+// language writes after a sentence, or after a label that ends in its colon, before text that
+// follows on the same line: nothing in Japanese and Simplified Chinese, whose full-width "。" and
+// "：" carry their own spacing, and a space in every other built-in language (#931 decisions 1 and
+// 5). TestCatalog_NoEmptyValues excepts this one key; this roster holds every catalog's exact
+// value so an empty value in any other language, or a stray space in Japanese or Simplified
+// Chinese, still fails.
+func TestCatalog_SentenceSeparatorIsTheLanguagesOwn(t *testing.T) {
+	want := map[string]string{
+		"active.ar.toml":      " ",
+		"active.de.toml":      " ",
+		"active.en.toml":      " ",
+		"active.es.toml":      " ",
+		"active.fr.toml":      " ",
+		"active.hi.toml":      " ",
+		"active.id.toml":      " ",
+		"active.it.toml":      " ",
+		"active.ja.toml":      "",
+		"active.ko.toml":      " ",
+		"active.pl.toml":      " ",
+		"active.pt-BR.toml":   " ",
+		"active.ru.toml":      " ",
+		"active.zh-Hans.toml": "",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its separator here")
+	for _, name := range catalogNames(t) {
+		got, ok := loadCatalogFlat(t, name)["common.sentence_separator"]
+		if assert.Truef(t, ok, "%s carries no common.sentence_separator", name) {
+			assert.Equalf(t, want[name], got, "%s: common.sentence_separator", name)
+		}
+	}
+}
+
+// TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon holds the audit log viewer's three
+// row labels to each language's own colon (a no-break space before ":" in French, the full-width
+// "：" in Japanese and Simplified Chinese, and ":" in every other built-in language), while
+// keeping col_request_id bare for the filter field (#931 decision 8).
+func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
+	wantColon := map[string]string{
+		"active.ar.toml":      ":",
+		"active.de.toml":      ":",
+		"active.en.toml":      ":",
+		"active.es.toml":      ":",
+		"active.fr.toml":      "\u00a0:",
+		"active.hi.toml":      ":",
+		"active.id.toml":      ":",
+		"active.it.toml":      ":",
+		"active.ja.toml":      "：",
+		"active.ko.toml":      ":",
+		"active.pl.toml":      ":",
+		"active.pt-BR.toml":   ":",
+		"active.ru.toml":      ":",
+		"active.zh-Hans.toml": "：",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(wantColon)), catalogNames(t), "every built-in catalog has its colon here")
+
+	rowKeys := []string{
+		"adminconsole.admin_settings.audit_log_viewer.row_request_id",
+		"adminconsole.admin_settings.audit_log_viewer.row_user",
+		"adminconsole.admin_settings.audit_log_viewer.row_acted_by",
+	}
+	for _, name := range catalogNames(t) {
+		m := loadCatalogFlat(t, name)
+		colReq, ok := m["adminconsole.admin_settings.audit_log_viewer.col_request_id"]
+		if assert.Truef(t, ok, "%s carries no col_request_id", name) {
+			assert.Falsef(t, strings.HasSuffix(colReq, ":") || strings.HasSuffix(colReq, "："),
+				"%s: col_request_id %q must stay bare for the filter field", name, colReq)
+		}
+		colon := wantColon[name]
+		for _, key := range rowKeys {
+			got, ok := m[key]
+			if !assert.Truef(t, ok, "%s carries no %s", name, key) {
+				continue
+			}
+			assert.Truef(t, strings.HasSuffix(got, colon), "%s: %s = %q should end with %q", name, key, got, colon)
+			if colon == ":" {
+				stem := strings.TrimSuffix(got, ":")
+				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
+					"%s: %s = %q should not put a space before the colon", name, key, got)
+			}
+		}
+		assert.Equalf(t, colReq+colon, m["adminconsole.admin_settings.audit_log_viewer.row_request_id"],
+			"%s: row_request_id should be col_request_id with the language's colon", name)
+	}
+
+	// Pin the exact wording in English, French, Japanese, and Simplified Chinese so capitals and
+	// punctuation match the agreement (#931 decision 8).
+	exact := map[string]map[string]string{
+		"active.en.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Request id",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Request id:",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "User:",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "Acted by:",
+		},
+		"active.fr.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Identifiant de demande",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Identifiant de demande\u00a0:",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "Utilisateur\u00a0:",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "Effectué par\u00a0:",
+		},
+		"active.ja.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "リクエスト ID",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "リクエスト ID：",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "ユーザー：",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "実行者：",
+		},
+		"active.zh-Hans.toml": {
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "请求 ID",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "请求 ID：",
+			"adminconsole.admin_settings.audit_log_viewer.row_user":       "用户：",
+			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "操作者：",
+		},
+	}
+	for name, entries := range exact {
+		m := loadCatalogFlat(t, name)
+		for key, wantVal := range entries {
+			assert.Equalf(t, wantVal, m[key], "%s: %s", name, key)
+		}
+	}
+}
+
+// TestCatalog_MergedParagraphsKeepTheirLanguagesSentenceJoin holds the fixed-sentence paragraphs
+// merged into single catalog entries (#931 decision 2) to their full wording with each language's
+// own internal join — no space after 。 in Japanese and Simplified Chinese, and a single space
+// after . in English — so a stray space at the join or a dropped second sentence fails
+// independently of common.sentence_separator.
+func TestCatalog_MergedParagraphsKeepTheirLanguagesSentenceJoin(t *testing.T) {
+	exact := map[string]map[string]string{
+		"active.en.toml": {
+			"password_rules.nist_guidance":                          "A few unrelated words make a long password that's easy to remember. Common passwords, and the account's email address or the app's name, are refused.",
+			"adminconsole.account.sessions.intro":                   "Each device you sign in on has a session, which lets you use several applications without signing in to each. If you don't recognise a device, end its session.",
+			"adminconsole.admin_users.details.setup_email_not_sent": "The setup email couldn't be sent, so the user can't sign in yet. Set a password for them on the Authentication tab.",
+		},
+		"active.ja.toml": {
+			"password_rules.nist_guidance":                          "関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。",
+			"adminconsole.account.sessions.intro":                   "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。",
+			"adminconsole.admin_users.details.setup_email_not_sent": "設定用のメールを送信できなかったため、ユーザーはまだログインできません。「認証」タブでユーザーのパスワードを設定してください。",
+		},
+		"active.zh-Hans.toml": {
+			"password_rules.nist_guidance":                          "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。不能使用常见密码、账户的电子邮件地址或应用的名称。",
+			"adminconsole.account.sessions.intro":                   "您登录的每台设备都有一个会话，它让您无需逐一登录即可使用多个应用。如果您不认识某台设备，请结束它的会话。",
+			"adminconsole.admin_users.details.setup_email_not_sent": "无法发送设置电子邮件，因此该用户暂时无法登录。请在“认证”标签页中为其设置密码。",
+		},
+	}
+	for name, entries := range exact {
+		m := loadCatalogFlat(t, name)
+		for key, wantVal := range entries {
+			assert.Equalf(t, wantVal, m[key], "%s: %s", name, key)
 		}
 	}
 }

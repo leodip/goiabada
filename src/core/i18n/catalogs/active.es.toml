@@ -47,9 +47,9 @@
 "password_rules.symbol" = "un símbolo"
 "password_rules.list" = "{{.items}} y {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Unas cuantas palabras sin relación entre sí forman una contraseña larga y fácil de recordar."
-"password_rules.common_and_account_refused" = "No se admiten contraseñas comunes, la dirección de correo de la cuenta ni el nombre de la aplicación."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Unas cuantas palabras sin relación entre sí forman una contraseña larga y fácil de recordar. No se admiten contraseñas comunes, la dirección de correo de la cuenta ni el nombre de la aplicación."
 
 # --- Names -------------------------------------------------------------------
 #
@@ -820,8 +820,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sesiones"
-"adminconsole.account.sessions.intro" = "Cada dispositivo en el que inicias sesión tiene una sesión que te permite usar varias aplicaciones sin iniciar sesión en cada una."
-"adminconsole.account.sessions.intro2" = "Si no reconoces un dispositivo, cierra su sesión."
+"adminconsole.account.sessions.intro" = "Cada dispositivo en el que inicias sesión tiene una sesión que te permite usar varias aplicaciones sin iniciar sesión en cada una. Si no reconoces un dispositivo, cierra su sesión."
 "adminconsole.account.sessions.col_device" = "Dispositivo"
 "adminconsole.account.sessions.col_clients" = "Aplicaciones"
 "adminconsole.account.sessions.col_ip" = "Dirección IP"
@@ -1256,8 +1255,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Un usuario desactivado no puede iniciar sesión y los clientes no pueden renovar sus tokens."
 "adminconsole.admin_users.details.disable_warning" = "Vas a desactivar al usuario. No podrá iniciar sesión y los clientes no podrán renovar sus tokens."
 "adminconsole.admin_users.details.user_created_message" = "Usuario creado."
-"adminconsole.admin_users.details.setup_email_not_sent" = "No se pudo enviar el correo de configuración, así que el usuario todavía no puede iniciar sesión."
-"adminconsole.admin_users.details.setup_email_set_password" = "Establece una contraseña para el usuario en la pestaña Autenticación."
+"adminconsole.admin_users.details.setup_email_not_sent" = "No se pudo enviar el correo de configuración, así que el usuario todavía no puede iniciar sesión. Establece una contraseña para el usuario en la pestaña Autenticación."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "O, cuando el correo funcione, pide al usuario que seleccione «¿Olvidaste tu contraseña?» en la página de inicio de sesión."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2139,10 +2137,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "Fecha y hora"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "Evento"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "ID de solicitud"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "ID de solicitud:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "mostrar todos los eventos de esta solicitud"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "ID de usuario"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "Usuario"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Hecho por"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "Usuario:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Hecho por:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "mostrar todos los eventos sobre este usuario o hechos por él"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "Detalles"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "Ninguno"

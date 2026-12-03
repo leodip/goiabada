@@ -44,9 +44,9 @@
 "password_rules.symbol" = "ein Sonderzeichen"
 "password_rules.list" = "{{.items}} und {{.last}}"
 "common.list_separator" = ", "
-# The nist policy's guidance and what it refuses, after its length (#550 decision 10).
-"password_rules.passphrase_guidance" = "Einige Wörter ohne Zusammenhang ergeben ein langes Passwort, das Sie sich gut merken können."
-"password_rules.common_and_account_refused" = "Häufig verwendete Passwörter sowie die E-Mail-Adresse des Kontos und der Name der Anwendung sind nicht erlaubt."
+"common.sentence_separator" = " "
+# The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
+"password_rules.nist_guidance" = "Einige Wörter ohne Zusammenhang ergeben ein langes Passwort, das Sie sich gut merken können. Häufig verwendete Passwörter sowie die E-Mail-Adresse des Kontos und der Name der Anwendung sind nicht erlaubt."
 
 # --- Names -------------------------------------------------------------------
 #
@@ -817,8 +817,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sitzungen"
-"adminconsole.account.sessions.intro" = "Jedes Gerät, auf dem Sie sich anmelden, hat eine Sitzung. Damit können Sie mehrere Anwendungen verwenden, ohne sich bei jeder einzeln anzumelden."
-"adminconsole.account.sessions.intro2" = "Wenn Sie ein Gerät nicht erkennen, beenden Sie dessen Sitzung."
+"adminconsole.account.sessions.intro" = "Jedes Gerät, auf dem Sie sich anmelden, hat eine Sitzung. Damit können Sie mehrere Anwendungen verwenden, ohne sich bei jeder einzeln anzumelden. Wenn Sie ein Gerät nicht erkennen, beenden Sie dessen Sitzung."
 "adminconsole.account.sessions.col_device" = "Gerät"
 "adminconsole.account.sessions.col_clients" = "Anwendungen"
 "adminconsole.account.sessions.col_ip" = "IP-Adresse"
@@ -1253,8 +1252,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Ein deaktiviertes Konto kann sich nicht anmelden. Clients können seine Tokens nicht erneuern."
 "adminconsole.admin_users.details.disable_warning" = "Sie deaktivieren das Konto. Es kann sich danach nicht mehr anmelden und Clients können seine Tokens nicht erneuern."
 "adminconsole.admin_users.details.user_created_message" = "Konto erstellt."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Die E-Mail zum Einrichten des Passworts konnte nicht gesendet werden. Das Konto kann sich daher noch nicht anmelden."
-"adminconsole.admin_users.details.setup_email_set_password" = "Legen Sie im Tab „Authentifizierung“ ein Passwort für das Konto fest."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Die E-Mail zum Einrichten des Passworts konnte nicht gesendet werden. Das Konto kann sich daher noch nicht anmelden. Legen Sie im Tab „Authentifizierung“ ein Passwort für das Konto fest."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Oder bitten Sie die Person, sobald E-Mails wieder gesendet werden, auf der Anmeldeseite „Passwort vergessen?“ auszuwählen."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
@@ -2136,10 +2134,11 @@
 "adminconsole.admin_settings.audit_log_viewer.col_timestamp" = "Zeitpunkt"
 "adminconsole.admin_settings.audit_log_viewer.col_event" = "Ereignis"
 "adminconsole.admin_settings.audit_log_viewer.col_request_id" = "Anfrage-ID"
+"adminconsole.admin_settings.audit_log_viewer.row_request_id" = "Anfrage-ID:"
 "adminconsole.admin_settings.audit_log_viewer.request_events_link" = "alle Ereignisse dieser Anfrage anzeigen"
 "adminconsole.admin_settings.audit_log_viewer.col_user_id" = "Benutzer-ID"
-"adminconsole.admin_settings.audit_log_viewer.row_user" = "Benutzer"
-"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Ausgeführt von"
+"adminconsole.admin_settings.audit_log_viewer.row_user" = "Benutzer:"
+"adminconsole.admin_settings.audit_log_viewer.row_acted_by" = "Ausgeführt von:"
 "adminconsole.admin_settings.audit_log_viewer.user_events_link" = "alle Ereignisse über diesen Benutzer oder von ihm anzeigen"
 "adminconsole.admin_settings.audit_log_viewer.col_details" = "Details"
 "adminconsole.admin_settings.audit_log_viewer.no_details" = "Keine"
