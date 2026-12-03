@@ -821,8 +821,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sessioni"
-"adminconsole.account.sessions.intro" = "Ogni dispositivo da cui accedi ha una sessione, che ti permette di usare più applicazioni senza accedere a ciascuna."
-"adminconsole.account.sessions.intro2" = "Se non riconosci un dispositivo, chiudi la sua sessione."
+"adminconsole.account.sessions.intro" = "Ogni dispositivo da cui accedi ha una sessione, che ti permette di usare più applicazioni senza accedere a ciascuna. Se non riconosci un dispositivo, chiudi la sua sessione."
 "adminconsole.account.sessions.col_device" = "Dispositivo"
 "adminconsole.account.sessions.col_clients" = "Applicazioni"
 "adminconsole.account.sessions.col_ip" = "Indirizzo IP"
@@ -1257,8 +1256,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Un utente disabilitato non può accedere e i client non possono rinnovare i suoi token."
 "adminconsole.admin_users.details.disable_warning" = "Stai disabilitando l'utente: non potrà accedere e i client non potranno rinnovare i suoi token."
 "adminconsole.admin_users.details.user_created_message" = "Utente creato."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Non è stato possibile inviare l'email di configurazione, quindi l'utente non può ancora accedere."
-"adminconsole.admin_users.details.setup_email_set_password" = "Imposta una password per l'utente nella scheda Autenticazione."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Non è stato possibile inviare l'email di configurazione, quindi l'utente non può ancora accedere. Imposta una password per l'utente nella scheda Autenticazione."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Oppure, quando l'email funziona di nuovo, chiedi all'utente di selezionare «Hai dimenticato la password?» nella pagina di accesso."
 
 # --- Admin users (profile, email, phone, address) ---------------------------

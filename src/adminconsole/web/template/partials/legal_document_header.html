@@ -17,11 +17,11 @@
     </p>
   </div>
   {{- if $doc.Retired }}
-  <form class="page-actions" id="restoreForm" method="post" action="/admin/legal-documents/{{ $doc.ID }}/restore" data-confirm-dialog="confirmRestore" data-confirm-title="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_title" }}" data-confirm-always="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_body" "version" $doc.CurrentVersion }}{{ if eq $doc.Kind "must_accept" }} {{ T $ctx "adminconsole.admin_legal_documents.header.restore_body_must_accept" }}{{ end }}">
+  <form class="page-actions" id="restoreForm" method="post" action="/admin/legal-documents/{{ $doc.ID }}/restore" data-confirm-dialog="confirmRestore" data-confirm-title="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_title" }}" data-confirm-always="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_body" "version" $doc.CurrentVersion }}{{ if eq $doc.Kind "must_accept" }}{{ SentenceSeparator $ctx }}{{ T $ctx "adminconsole.admin_legal_documents.header.restore_body_must_accept" }}{{ end }}">
     <button class="button" id="btnRestore" type="submit">{{ T $ctx "adminconsole.admin_legal_documents.header.restore_button" }}</button>
   </form>
   {{- else if $doc.CurrentVersion }}
-  <form class="page-actions" id="retireForm" method="post" action="/admin/legal-documents/{{ $doc.ID }}/retire" data-confirm-dialog="confirmRetire" data-confirm-title="{{ T $ctx "adminconsole.admin_legal_documents.header.retire_title" }}" data-confirm-always="{{ T $ctx "adminconsole.admin_legal_documents.header.retire_body" }}{{ if eq $doc.Kind "must_accept" }} {{ T $ctx "adminconsole.admin_legal_documents.header.retire_body_must_accept" }}{{ end }}">
+  <form class="page-actions" id="retireForm" method="post" action="/admin/legal-documents/{{ $doc.ID }}/retire" data-confirm-dialog="confirmRetire" data-confirm-title="{{ T $ctx "adminconsole.admin_legal_documents.header.retire_title" }}" data-confirm-always="{{ T $ctx "adminconsole.admin_legal_documents.header.retire_body" }}{{ if eq $doc.Kind "must_accept" }}{{ SentenceSeparator $ctx }}{{ T $ctx "adminconsole.admin_legal_documents.header.retire_body_must_accept" }}{{ end }}">
     <button class="button" id="btnRetire" type="submit">{{ T $ctx "adminconsole.admin_legal_documents.header.retire_button" }}</button>
   </form>
   {{- else }}

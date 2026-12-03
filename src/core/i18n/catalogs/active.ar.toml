@@ -893,8 +893,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "الجلسات"
-"adminconsole.account.sessions.intro" = "لكل جهاز يتم تسجيل الدخول عليه جلسة، تتيح لك استخدام عدة تطبيقات دون تسجيل الدخول إلى كل منها."
-"adminconsole.account.sessions.intro2" = "يرجى إنهاء جلسة أي جهاز غير معروف لك."
+"adminconsole.account.sessions.intro" = "لكل جهاز يتم تسجيل الدخول عليه جلسة، تتيح لك استخدام عدة تطبيقات دون تسجيل الدخول إلى كل منها. يرجى إنهاء جلسة أي جهاز غير معروف لك."
 "adminconsole.account.sessions.col_device" = "الجهاز"
 "adminconsole.account.sessions.col_clients" = "التطبيقات"
 "adminconsole.account.sessions.col_ip" = "عنوان IP"
@@ -1329,8 +1328,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "لا يمكن للمستخدم المعطل تسجيل الدخول، ولا يمكن لأي client تجديد أي token خاص به."
 "adminconsole.admin_users.details.disable_warning" = "سيتم تعطيل المستخدم، فلن يتمكن من تسجيل الدخول، ولن يتمكن أي client من تجديد أي token خاص به."
 "adminconsole.admin_users.details.user_created_message" = "تم إنشاء المستخدم."
-"adminconsole.admin_users.details.setup_email_not_sent" = "تعذر إرسال رسالة الإعداد، لذا لا يمكن للمستخدم تسجيل الدخول بعد."
-"adminconsole.admin_users.details.setup_email_set_password" = "يرجى تعيين كلمة مرور له في تبويب \"المصادقة\"."
+"adminconsole.admin_users.details.setup_email_not_sent" = "تعذر إرسال رسالة الإعداد، لذا لا يمكن للمستخدم تسجيل الدخول بعد. يرجى تعيين كلمة مرور له في تبويب \"المصادقة\"."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "أو، بعد أن يعمل البريد الإلكتروني، يمكن مطالبته باختيار \"نسيت كلمة المرور؟\" في صفحة تسجيل الدخول."
 
 # --- Admin users (profile, email, phone, address) ---------------------------

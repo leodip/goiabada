@@ -843,8 +843,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sesje"
-"adminconsole.account.sessions.intro" = "Każde urządzenie, na którym się logujesz, ma sesję, dzięki której możesz korzystać z kilku aplikacji bez logowania się do każdej z nich."
-"adminconsole.account.sessions.intro2" = "Jeśli nie rozpoznajesz urządzenia, zakończ jego sesję."
+"adminconsole.account.sessions.intro" = "Każde urządzenie, na którym się logujesz, ma sesję, dzięki której możesz korzystać z kilku aplikacji bez logowania się do każdej z nich. Jeśli nie rozpoznajesz urządzenia, zakończ jego sesję."
 "adminconsole.account.sessions.col_device" = "Urządzenie"
 "adminconsole.account.sessions.col_clients" = "Aplikacje"
 "adminconsole.account.sessions.col_ip" = "Adres IP"
@@ -1279,8 +1278,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Wyłączony użytkownik nie może się zalogować, a clienty nie mogą odnawiać jego tokenów."
 "adminconsole.admin_users.details.disable_warning" = "Wyłączasz użytkownika, więc nie będzie mógł się zalogować, a clienty nie będą mogły odnawiać jego tokenów."
 "adminconsole.admin_users.details.user_created_message" = "Utworzono użytkownika."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Nie udało się wysłać wiadomości e-mail z konfiguracją konta, więc użytkownik nie może się jeszcze zalogować."
-"adminconsole.admin_users.details.setup_email_set_password" = "Ustaw dla niego hasło na karcie Uwierzytelnianie."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Nie udało się wysłać wiadomości e-mail z konfiguracją konta, więc użytkownik nie może się jeszcze zalogować. Ustaw dla niego hasło na karcie Uwierzytelnianie."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Albo, gdy poczta e-mail zacznie działać, poproś go o wybranie „Nie pamiętasz hasła?” na stronie logowania."
 
 # --- Admin users (profile, email, phone, address) ---------------------------

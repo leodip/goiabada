@@ -833,8 +833,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "セッション"
-"adminconsole.account.sessions.intro" = "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。"
-"adminconsole.account.sessions.intro2" = "心当たりのないデバイスがある場合は、そのセッションを終了してください。"
+"adminconsole.account.sessions.intro" = "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。"
 "adminconsole.account.sessions.col_device" = "デバイス"
 "adminconsole.account.sessions.col_clients" = "アプリケーション"
 "adminconsole.account.sessions.col_ip" = "IP アドレス"
@@ -1269,8 +1268,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "無効なユーザーはログインできず、client もそのユーザーの token を更新できません。"
 "adminconsole.admin_users.details.disable_warning" = "ユーザーを無効にしようとしています。このユーザーはログインできなくなり、client もそのユーザーの token を更新できなくなります。"
 "adminconsole.admin_users.details.user_created_message" = "ユーザーを作成しました。"
-"adminconsole.admin_users.details.setup_email_not_sent" = "設定用のメールを送信できなかったため、ユーザーはまだログインできません。"
-"adminconsole.admin_users.details.setup_email_set_password" = "「認証」タブでユーザーのパスワードを設定してください。"
+"adminconsole.admin_users.details.setup_email_not_sent" = "設定用のメールを送信できなかったため、ユーザーはまだログインできません。「認証」タブでユーザーのパスワードを設定してください。"
 "adminconsole.admin_users.details.setup_email_forgot_password" = "または、メールが送信できるようになったら、ログインページで「パスワードをお忘れですか？」を選択するようユーザーに依頼してください。"
 
 # --- Admin users (profile, email, phone, address) ---------------------------

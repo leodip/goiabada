@@ -17,7 +17,7 @@ import (
 )
 
 // This file is one of two. The auth server's copy declares the six entries its templates call --
-// T, Lang, Dir, Isolate, args and versionComment -- and the twenty-nine below include those six. The one map
+// T, Lang, Dir, Isolate, args and versionComment -- and the thirty-one below include those six. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -182,6 +182,12 @@ var templateFuncMap = template.FuncMap{
 	// a left-to-right one (#936 decisions 2 and 3):
 	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
 	"Isolate": i18n.Isolate,
+	// SentenceSeparator writes what the page's language puts after a sentence, or after a label
+	// that ends in its colon, before text or a link that follows on the same line: a space in
+	// twelve built-in languages, nothing in Japanese and Simplified Chinese (#931).
+	"SentenceSeparator": func(ctx context.Context) string {
+		return i18n.T(ctx, "common.sentence_separator")
+	},
 
 	// DateTime renders an instant as an absolute date and time in the active
 	// locale's numeric layout, which lives in the catalog because Go's

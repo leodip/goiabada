@@ -250,7 +250,8 @@ func HandleEmailTemplateSendTestPost(httpHelper HTTPHelper, apiClient emailTempl
 		message := i18n.T(r.Context(), "adminconsole.admin_settings.email_sendtest.sent_successfully",
 			map[string]any{"address": to})
 		if !answer.Encrypted {
-			message += " " + i18n.T(r.Context(), "adminconsole.admin_settings.email_sendtest.sent_unencrypted")
+			message = i18n.JoinSentences(r.Context(), message,
+				i18n.T(r.Context(), "adminconsole.admin_settings.email_sendtest.sent_unencrypted"))
 		}
 		httpHelper.EncodeJSON(w, r, emailTemplateTestAnswer{Message: message})
 	}

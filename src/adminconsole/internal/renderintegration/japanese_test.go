@@ -176,8 +176,8 @@ func TestJapanese_ABrandsDeletionCountsItsClients(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">このブランドは削除されます。`)
-			assert.Contains(t, out, id+` 個の client がこのブランドを使用しています。削除後は、デフォルトのブランド「標準」が使用されます。</p>`)
+			assert.Contains(t, out, `<p class="page-lead">このブランドは削除されます。`+
+				id+` 個の client がこのブランドを使用しています。削除後は、デフォルトのブランド「標準」が使用されます。</p>`)
 			assert.NotContains(t, out, "これら", "no plural pronoun for a count that may be one")
 		})
 	}
@@ -211,13 +211,101 @@ func TestJapanese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">client の「設定」タブでこのブランドを選ぶと、その client のページがこのブランドで表示されます。`)
-			assert.Contains(t, out, id+` 個の client がこのブランドを使用しています。</p>`)
+			assert.Contains(t, out, `<p class="page-lead">client の「設定」タブでこのブランドを選ぶと、その client のページがこのブランドで表示されます。`+
+				id+` 個の client がこのブランドを使用しています。</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+id+` 組が最小値を下回っています。`+wcag+`</p>`)
-			assert.Regexp(t, `<p>ブランドを保存しました。\s*カラーの組み合わせのうち `+id+` 組がコントラストの最小値を下回っています。\s*`+
-				`<a class="text-link" href="#palette-warnings">組み合わせを表示</a></p>`, out)
+			assert.Contains(t, out, `<p>ブランドを保存しました。カラーの組み合わせのうち `+id+` 組がコントラストの最小値を下回っています。`+
+				`<a class="text-link" href="#palette-warnings">組み合わせを表示</a></p>`)
 		})
 	}
+}
+
+// Japanese writes no space after 。 when sentences, notices or confirmation dialog bodies follow
+// one another on the same line (#931).
+func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
+	t.Run("sessions intro", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{}, "ja", true))
+		assert.Contains(t, out,
+			`<p class="page-lead">ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。</p>`)
+	})
+
+	t.Run("default brand editor lead", func(t *testing.T) {
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_branding_brand.html", map[string]interface{}{
+			"isNew":           false,
+			"storedBrand":     api.BrandResponse{ID: 1, Name: "標準", Appearance: "auto", Theme: "blueberry", IsDefault: true},
+			"brand":           adminsettingshandlers.BrandForm{Name: "標準", Appearance: "auto", Theme: "blueberry"},
+			"brandThemes":     renderThemes,
+			"appearanceTheme": renderThemes[0],
+			"clientsNote":     "2 個の client がこのブランドを使用しています。",
+		}, "ja", true))
+		assert.Contains(t, out,
+			`<p class="page-lead">これはデフォルトのブランドです。独自のブランドを持たない client のページと、どの client にも属さないページは、このブランドで表示されます。2 個の client がこのブランドを使用しています。</p>`)
+	})
+
+	t.Run("setup email warning", func(t *testing.T) {
+		const fixed = "設定用のメールを送信できなかったため、ユーザーはまだログインできません。「認証」タブでユーザーのパスワードを設定してください。"
+		const forgot = "または、メールが送信できるようになったら、ログインページで「パスワードをお忘れですか？」を選択するようユーザーに依頼してください。"
+
+		renderWarning := func(emailVerified bool) string {
+			return html.UnescapeString(renderMenuPageIn(t, "/admin_users_details.html", map[string]interface{}{
+				"user":              &api.UserResponse{ID: 7, Email: "jane@example.com", EmailVerified: emailVerified},
+				"setupEmailNotSent": true,
+			}, "ja", true))
+		}
+
+		assert.Contains(t, renderWarning(false), "<p>"+fixed+"</p>")
+		assert.Contains(t, renderWarning(true), "<p>"+fixed+forgot+"</p>")
+	})
+
+	t.Run("send test email notice", func(t *testing.T) {
+		const sent = "ana@example.com にテストメールを送信しました。"
+		const unencrypted = "暗号化されずに送信されました。SMTP サーバーが STARTTLS を提供していないか、TLS へのアップグレードに失敗しました。理由は認証サーバーのログで確認できます。"
+
+		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_email_sendtest.html", map[string]interface{}{
+			"smtpEnabled": true, "sentTo": "ana@example.com", "sentUnencrypted": true,
+		}, "ja", true))
+		assert.Contains(t, out, `<p class="break-words">`+sent+unencrypted+`</p>`)
+
+		encrypted := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_email_sendtest.html", map[string]interface{}{
+			"smtpEnabled": true, "sentTo": "ana@example.com", "sentUnencrypted": false,
+		}, "ja", true))
+		assert.Contains(t, encrypted, `<p class="break-words">`+sent+`</p>`)
+	})
+
+	t.Run("rotate keys confirmation dialog", func(t *testing.T) {
+		const body = "次の鍵が現在の鍵になって新しい token すべてに署名し、現在の鍵は前の鍵になり、新しい次の鍵が作成されます。"
+		const deletesPrevious = "既存の前の鍵は削除されるため、その鍵で署名された token は検証できなくなります。"
+
+		withPrev := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_keys.html", map[string]interface{}{
+			"hasPreviousKey": true,
+		}, "ja", true))
+		assert.Contains(t, withPrev, `data-confirm-always="`+body+deletesPrevious+`"`)
+
+		withoutPrev := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_keys.html", map[string]interface{}{
+			"hasPreviousKey": false,
+		}, "ja", true))
+		assert.Contains(t, withoutPrev, `data-confirm-always="`+body+`"`)
+	})
+
+	t.Run("legal document restore and retire confirmation dialogs", func(t *testing.T) {
+		const restoreBody = "廃止前の状態のまま、バージョン 2 で再び有効になります。"
+		const restoreMustAccept = "そのバージョンに同意したユーザーには、再度同意は求められません。"
+		const retireBody = "この文書は無効になります。リンクしているすべてのページから外れ、公開ページは存在しないと応答します。バージョンは保持され、後で復元できます。"
+		const retireMustAccept = "ユーザーに同意が求められなくなります。ユーザーが同意した記録は保持されます。"
+
+		retired := legalDocumentAt(7, "terms", "must_accept", "利用規約", 2)
+		retired.Retired = true
+		restoreOut := html.UnescapeString(renderMenuPageIn(t, "/admin_legal_documents_versions.html", map[string]interface{}{
+			"doc": retired,
+		}, "ja", true))
+		assert.Contains(t, restoreOut, `data-confirm-always="`+restoreBody+restoreMustAccept+`"`)
+
+		active := legalDocumentAt(7, "terms", "must_accept", "利用規約", 2)
+		retireOut := html.UnescapeString(renderMenuPageIn(t, "/admin_legal_documents_versions.html", map[string]interface{}{
+			"doc": active,
+		}, "ja", true))
+		assert.Contains(t, retireOut, `data-confirm-always="`+retireBody+retireMustAccept+`"`)
+	})
 }
 
 // The home page's cards are titled in Japanese, administration as 管理.

@@ -179,12 +179,16 @@ func TestHandleEmailTemplatePreviewFramePost_ARefusalLeavesTheFrameEmpty(t *test
 // that it went unencrypted when it did.
 func TestHandleEmailTemplateSendTestPost_SendsTheTextAndSaysWhereItWent(t *testing.T) {
 	for name, tc := range map[string]struct {
+		locale    string
 		encrypted bool
 		want      string
 	}{
-		"over TLS": {true, "E-mail de teste enviado para jane@example.com."},
-		"unencrypted": {false, "E-mail de teste enviado para jane@example.com. Ele foi enviado sem criptografia: o servidor SMTP " +
+		"pt-BR over TLS": {"pt-BR", true, "E-mail de teste enviado para jane@example.com."},
+		"pt-BR unencrypted": {"pt-BR", false, "E-mail de teste enviado para jane@example.com. Ele foi enviado sem criptografia: o servidor SMTP " +
 			"não ofereceu STARTTLS, ou a mudança para TLS falhou. O log do servidor de autenticação registra o motivo."},
+		"ja over TLS": {"ja", true, "jane@example.com にテストメールを送信しました。"},
+		"ja unencrypted": {"ja", false, "jane@example.com にテストメールを送信しました。暗号化されずに送信されました。" +
+			"SMTP サーバーが STARTTLS を提供していないか、TLS へのアップグレードに失敗しました。理由は認証サーバーのログで確認できます。"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := &fakeEmailTemplatesAPI{email: passwordResetLink(), sendTestAnswer: &api.SendTestEmailResponse{Success: true, Encrypted: tc.encrypted}}
@@ -193,7 +197,7 @@ func TestHandleEmailTemplateSendTestPost_SendsTheTextAndSaysWhereItWent(t *testi
 			HandleEmailTemplateSendTestPost(render.New(nil, nil), fake).ServeHTTP(rec, previewRequest(
 				"/admin/settings/email/templates/password_reset_link/pt-BR/send-test", "password_reset_link", "pt-BR",
 				`{"to":" jane@example.com ","subject":" Senha ","buttonLabel":" Redefinir ","body":"Olá {{name}},\n\n{{link}}","brandId":4}`,
-				handlertest.WithLocale("pt-BR")))
+				handlertest.WithLocale(tc.locale)))
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.Equal(t, "password_reset_link", fake.sentTestEmail)

@@ -788,8 +788,7 @@
 # --- Sessões de usuário da conta --------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Sessões"
-"adminconsole.account.sessions.intro" = "Cada dispositivo em que você entra tem uma sessão, que permite usar vários aplicativos sem entrar em cada um."
-"adminconsole.account.sessions.intro2" = "Se não reconhecer um dispositivo, encerre a sessão dele."
+"adminconsole.account.sessions.intro" = "Cada dispositivo em que você entra tem uma sessão, que permite usar vários aplicativos sem entrar em cada um. Se não reconhecer um dispositivo, encerre a sessão dele."
 "adminconsole.account.sessions.col_device" = "Dispositivo"
 "adminconsole.account.sessions.col_clients" = "Aplicativos"
 "adminconsole.account.sessions.col_ip" = "Endereço IP"
@@ -1197,8 +1196,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Um usuário desabilitado não pode entrar, e os clientes não conseguem renovar os tokens dele."
 "adminconsole.admin_users.details.disable_warning" = "Você está desabilitando o usuário, então ele não poderá entrar, e os clientes não conseguirão renovar os tokens dele."
 "adminconsole.admin_users.details.user_created_message" = "Usuário criado."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Não foi possível enviar o email de configuração, então o usuário ainda não consegue entrar."
-"adminconsole.admin_users.details.setup_email_set_password" = "Defina uma senha para ele na aba Autenticação."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Não foi possível enviar o email de configuração, então o usuário ainda não consegue entrar. Defina uma senha para ele na aba Autenticação."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Ou, quando o email voltar a funcionar, peça que ele selecione \"Esqueceu sua senha?\" na página de entrada."
 
 "adminconsole.admin_users.profile.field.username" = "Nome de usuário"

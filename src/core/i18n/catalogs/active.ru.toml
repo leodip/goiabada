@@ -850,8 +850,7 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.page_title" = "Сеансы"
-"adminconsole.account.sessions.intro" = "У каждого устройства, на котором вы входите, есть сеанс, позволяющий пользоваться несколькими приложениями без входа в каждое."
-"adminconsole.account.sessions.intro2" = "Если вы не узнаете устройство, завершите его сеанс."
+"adminconsole.account.sessions.intro" = "У каждого устройства, на котором вы входите, есть сеанс, позволяющий пользоваться несколькими приложениями без входа в каждое. Если вы не узнаете устройство, завершите его сеанс."
 "adminconsole.account.sessions.col_device" = "Устройство"
 "adminconsole.account.sessions.col_clients" = "Приложения"
 "adminconsole.account.sessions.col_ip" = "IP-адрес"
@@ -1286,8 +1285,7 @@
 "adminconsole.admin_users.details.field.enabled_hint" = "Отключенный пользователь не может войти, а clients не могут обновлять его token."
 "adminconsole.admin_users.details.disable_warning" = "Вы отключаете пользователя, поэтому он не сможет войти, а clients не смогут обновлять его token."
 "adminconsole.admin_users.details.user_created_message" = "Пользователь создан."
-"adminconsole.admin_users.details.setup_email_not_sent" = "Не удалось отправить письмо для настройки, поэтому пользователь пока не может войти."
-"adminconsole.admin_users.details.setup_email_set_password" = "Задайте для него пароль на вкладке «Аутентификация»."
+"adminconsole.admin_users.details.setup_email_not_sent" = "Не удалось отправить письмо для настройки, поэтому пользователь пока не может войти. Задайте для него пароль на вкладке «Аутентификация»."
 "adminconsole.admin_users.details.setup_email_forgot_password" = "Или, когда отправка писем заработает, попросите его выбрать «Забыли пароль?» на странице входа."
 
 # --- Admin users (profile, email, phone, address) ---------------------------
