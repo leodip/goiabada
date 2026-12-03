@@ -287,17 +287,22 @@ func TestIssueImplicitTx_ARerunBodySignsAgainFromScratch(t *testing.T) {
 	datamocks.ExpectRunInTransactionRerun(f.mockDB, issueTx)
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").Return(true, nil).Twice()
 	f.mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(f.keyPair, nil).Twice()
-	f.mockDB.On("UserLoadGroups", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
-	f.mockDB.On("GroupsLoadAttributes", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
-	f.mockDB.On("UserLoadAttributes", mock.Anything, issueTx, mock.Anything).Return(nil).Twice()
+	armScopedAttributesReads(f.mockDB, issueTx, f.input.User.ID, true, true, "stale-team", "stale-role")
+	armScopedAttributesReads(f.mockDB, issueTx, f.input.User.ID, true, true, "fresh-team", "fresh-role")
 	f.mockDB.On("UserHasProfilePicture", mock.Anything, issueTx, f.input.User.ID).Return(false, nil).Times(4)
 
 	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 
 	require.NoError(t, err)
 	require.NotNil(t, response)
-	assert.NotEmpty(t, response.AccessToken)
-	assert.NotEmpty(t, response.IDToken)
+	wantFresh := map[string]interface{}{
+		"role": "fresh-role",
+		"team": "fresh-team",
+	}
+	publicKey := getTestPublicKey(t)
+	assertAttributesWithoutGroupsTokenClaims(t, response.AccessToken, publicKey, wantFresh)
+	assertAttributesWithoutGroupsTokenClaims(t, response.IDToken, publicKey, wantFresh)
+	f.mockDB.AssertExpectations(t)
 }
 
 // IssueImplicit is the form the data tier holds open across a termination, and like IssueAuthCode it

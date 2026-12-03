@@ -870,19 +870,23 @@ func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testi
 		return got.Value(marker{}) == "the caller's own"
 	})
 
+	sameTx := func(tx *sql.Tx) any {
+		return mock.MatchedBy(func(got *sql.Tx) bool { return got == tx })
+	}
+
 	t.Run("attributes on a transaction", func(t *testing.T) {
 		tx := &sql.Tx{}
 		mockDB := datamocks.NewDatabase(t)
 		user := &record.User{ID: 42}
 		loadedGroups := []record.Group{{ID: 11, GroupIdentifier: "ops"}}
 
-		mockDB.On("UserLoadGroups", callersContext, tx, user).
+		mockDB.On("UserLoadGroups", callersContext, sameTx(tx), user).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.User).Groups = loadedGroups
 			}).
 			Return(nil).Once()
-		mockDB.On("GroupsLoadAttributes", callersContext, tx, loadedGroups).Return(nil).Once()
-		mockDB.On("UserLoadAttributes", callersContext, tx, user).Return(nil).Once()
+		mockDB.On("GroupsLoadAttributes", callersContext, sameTx(tx), loadedGroups).Return(nil).Once()
+		mockDB.On("UserLoadAttributes", callersContext, sameTx(tx), user).Return(nil).Once()
 
 		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "attributes"})
 		require.NoError(t, err)
@@ -894,7 +898,7 @@ func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testi
 		mockDB := datamocks.NewDatabase(t)
 		user := &record.User{ID: 42}
 
-		mockDB.On("UserLoadGroups", callersContext, tx, user).Return(nil).Once()
+		mockDB.On("UserLoadGroups", callersContext, sameTx(tx), user).Return(nil).Once()
 
 		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "groups"})
 		require.NoError(t, err)
