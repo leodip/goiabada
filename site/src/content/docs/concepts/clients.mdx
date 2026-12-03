@@ -103,7 +103,7 @@ Every redirect URI must:
 - **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone, such as `[::1]` or `[0:0:0:0:0:0:0:1]`) or `localhost`, on any port, is fine.
 - **have no fragment.** `https://example.com/callback#done` is refused. An encoded `%23` is fine.
 - **have well-formed percent-escapes.** `https://example.com/a%zz` is refused.
-- **fit the limits:** at most 2048 bytes each, at most 60 per client, and no duplicates.
+- **fit the limits:** at most 2048 bytes each, at most 60 in a registration or a save, and no duplicates.
 
 **A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names. In the default `query` response mode, the auth server removes those names from any already-stored query, even when the response doesn't set them, so a `state` in the callback is always the one your app sent and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
 
@@ -131,7 +131,7 @@ A sign-out redirect URI is an address the auth server may send the browser back 
 
 The [redirect URI rules](#redirect-uris) apply to each one, with these differences:
 
-- **The list is its own.** A client can have up to 60 sign-out redirect URIs, besides its redirect URIs.
+- **The list is its own.** A registration or a save accepts up to 60 sign-out redirect URIs, besides the client's redirect URIs.
 - **Any query parameter name is allowed.** `code`, `state`, `error`, `error_description` and `iss` are accepted here, since sign-out removes none of them on its own (`state` is replaced only when the sign-out request supplies one).
 - **The port of a loopback address counts.** Register the exact port your app listens on: `http://127.0.0.1/signed-out` doesn't match `http://127.0.0.1:54321/signed-out`. An app that picks its port at startup needs a fixed port to be sent back.
 
