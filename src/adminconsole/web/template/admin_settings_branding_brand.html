@@ -498,9 +498,9 @@
         <span>{{ T $.ctx "adminconsole.admin_branding.appearance.dark" }}</span></label>
     </fieldset>
   </div>
-  <p class="field-hint"><span>{{ T $.ctx "adminconsole.admin_branding.preview.description" }}</span>
-    <span data-brand-preview-note="auto"{{ if ne $previewAppearance "auto" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.auto_note" }}</span>
-    <span data-brand-preview-note="light"{{ if ne $previewAppearance "light" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.light_note" }}</span>
+  <p class="field-hint"><span>{{ T $.ctx "adminconsole.admin_branding.preview.description" }}</span>{{ SentenceSeparator $.ctx -}}
+    <span data-brand-preview-note="auto"{{ if ne $previewAppearance "auto" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.auto_note" }}</span>{{- "" -}}
+    <span data-brand-preview-note="light"{{ if ne $previewAppearance "light" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.light_note" }}</span>{{- "" -}}
     <span data-brand-preview-note="dark"{{ if ne $previewAppearance "dark" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.dark_note" }}</span></p>
   {{ template "brand_sample" (args "light" $.ctx $.appName) }}
   {{ template "brand_sample" (args "dark" $.ctx $.appName) }}

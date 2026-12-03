@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -310,6 +312,97 @@ func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
 		}, "ja", true))
 		assert.Contains(t, retireOut, `data-confirm-always="`+retireBody+retireMustAccept+`"`)
 	})
+}
+
+// The brand preview's description and appearance note form one paragraph: Japanese and Simplified
+// Chinese emit no space between the description and whichever note is visible (initially or after
+// brand-preview.js switches appearance by toggling hidden on [data-brand-preview-note]), while
+// English keeps a single space (#931).
+func TestJapanese_BrandPreviewAppearanceNoteJoinsWithSentenceSeparator(t *testing.T) {
+	previewNoteParagraph := regexp.MustCompile(`(?s)<p class="field-hint">.*?</p>`)
+	noteSpan := regexp.MustCompile(`<span data-brand-preview-note="(auto|light|dark)"( hidden)?>([^<]*)</span>`)
+	hiddenSpan := regexp.MustCompile(`<span[^>]* hidden>[^<]*</span>`)
+	htmlTag := regexp.MustCompile(`<[^>]+>`)
+	htmlSpace := regexp.MustCompile(`[\t\n\f\r ]+`)
+
+	// visibleText computes the paragraph's visible text as a browser lays it out: hidden spans are
+	// omitted, remaining tags are stripped, and runs of ASCII whitespace collapse to a single space.
+	visibleText := func(p string) string {
+		withoutHidden := hiddenSpan.ReplaceAllString(p, "")
+		return strings.TrimSpace(htmlSpace.ReplaceAllString(htmlTag.ReplaceAllString(withoutHidden, ""), " "))
+	}
+	// switchAppearance applies brand-preview.js's toggle (note.hidden = note.dataset.brandPreviewNote !== appearance)
+	// directly to the rendered paragraph HTML so any stray whitespace between the note spans surfaces.
+	switchAppearance := func(p, target string) string {
+		return noteSpan.ReplaceAllStringFunc(p, func(span string) string {
+			m := noteSpan.FindStringSubmatch(span)
+			hidden := " hidden"
+			if m[1] == target {
+				hidden = ""
+			}
+			return `<span data-brand-preview-note="` + m[1] + `"` + hidden + `>` + m[3] + `</span>`
+		})
+	}
+
+	appearances := []string{"auto", "light", "dark"}
+	for _, langCase := range []struct {
+		name, lang string
+		want       map[string]string
+	}{
+		{
+			name: "Japanese",
+			lang: "ja",
+			want: map[string]string{
+				"auto":  "現在のフォームの内容で、このブランドのページを表示した例です。ブランドは保存するまで変更されません。訪問者には、デバイスに合わせてライトまたはダークで表示されます。",
+				"light": "現在のフォームの内容で、このブランドのページを表示した例です。ブランドは保存するまで変更されません。このブランドは常にライトです。",
+				"dark":  "現在のフォームの内容で、このブランドのページを表示した例です。ブランドは保存するまで変更されません。このブランドは常にダークです。",
+			},
+		},
+		{
+			name: "Simplified Chinese",
+			lang: "zh-Hans",
+			want: map[string]string{
+				"auto":  "按表单当前内容显示此品牌的页面示例。只有保存后，品牌才会改变。访问者看到的是浅色还是深色，取决于他们的设备。",
+				"light": "按表单当前内容显示此品牌的页面示例。只有保存后，品牌才会改变。此品牌始终为浅色。",
+				"dark":  "按表单当前内容显示此品牌的页面示例。只有保存后，品牌才会改变。此品牌始终为深色。",
+			},
+		},
+		{
+			name: "English control",
+			lang: "en",
+			want: map[string]string{
+				"auto":  "Samples of pages in this brand, as the form stands now. The brand changes only when you save. Visitors see it light or dark, following their device.",
+				"light": "Samples of pages in this brand, as the form stands now. The brand changes only when you save. This brand is always light.",
+				"dark":  "Samples of pages in this brand, as the form stands now. The brand changes only when you save. This brand is always dark.",
+			},
+		},
+	} {
+		t.Run(langCase.name, func(t *testing.T) {
+			for _, initial := range appearances {
+				t.Run("initial="+initial, func(t *testing.T) {
+					out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_branding_brand.html", map[string]interface{}{
+						"isNew":           false,
+						"storedBrand":     api.BrandResponse{ID: 1, Name: "Default", Appearance: initial, Theme: "blueberry", IsDefault: true},
+						"brand":           adminsettingshandlers.BrandForm{Name: "Default", Appearance: initial, Theme: "blueberry"},
+						"brandThemes":     renderThemes,
+						"appearanceTheme": renderThemes[0],
+					}, langCase.lang, true))
+					previewStart := strings.Index(out, `<section class="brand-preview"`)
+					require.Positive(t, previewStart)
+					p := previewNoteParagraph.FindString(out[previewStart:])
+					require.NotEmpty(t, p)
+
+					// Initial render.
+					assert.Equal(t, langCase.want[initial], visibleText(p))
+					// After client-side appearance switches to every choice.
+					for _, target := range appearances {
+						assert.Equal(t, langCase.want[target], visibleText(switchAppearance(p, target)),
+							"after switching from %s to %s", initial, target)
+					}
+				})
+			}
+		})
+	}
 }
 
 // Japanese writes no space after 。 or ： before a link that follows on the same line (#931
