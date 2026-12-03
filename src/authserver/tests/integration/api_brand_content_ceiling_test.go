@@ -23,6 +23,7 @@ import (
 // insufficient_scope challenge naming authserver:manage.
 func assertBrandManageScopeRefusal(t *testing.T, resp *http.Response) {
 	t.Helper()
+	const wantDescription = "This operation requires the authserver:manage scope."
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 	var envelope struct {
 		ErrorCode        string `json:"error_code"`
@@ -30,10 +31,11 @@ func assertBrandManageScopeRefusal(t *testing.T, resp *http.Response) {
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&envelope))
 	assert.Equal(t, "MANAGE_SCOPE_REQUIRED", envelope.ErrorCode)
-	assert.Contains(t, envelope.ErrorDescription, "authserver:manage")
+	assert.Equal(t, wantDescription, envelope.ErrorDescription)
 	challenge := resp.Header.Get("WWW-Authenticate")
 	assert.True(t, strings.HasPrefix(challenge, `Bearer realm="`), "a Bearer challenge with its realm: %q", challenge)
 	assert.Contains(t, challenge, `error="insufficient_scope"`)
+	assert.Contains(t, challenge, `error_description="`+wantDescription+`"`)
 	assert.Contains(t, challenge, `scope="authserver:manage"`)
 }
 

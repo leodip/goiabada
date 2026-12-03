@@ -275,13 +275,13 @@ func TestHandleBackchannelLogoutPost_ARefusalMarksItsField(t *testing.T) {
 
 // Setting or changing the URI takes authserver:manage (#784 decision 15). When a save sends a URI
 // and the auth server refuses it 403 MANAGE_SCOPE_REQUIRED, the tab draws that refusal on the URI
-// in the console's own sentence, in the page's language, rather than the API's English one about
-// administrators, or the 500 page another 403 gets.
+// in the console's own sentence, in the page's language, rather than the API's English one, or the
+// 500 page another 403 gets.
 func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.T) {
 	apiClient := &stubBackchannelLogoutAPI{
 		client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true},
 		updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden,
-			Message: "Only a token with the authserver:manage scope may act on administrators or administrative permissions."},
+			Message: "This operation requires the authserver:manage scope."},
 	}
 	httpHelper := &stubHTTPHelper{}
 
@@ -304,7 +304,7 @@ func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.
 func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) {
 	const (
 		adminClientRefusal = "This is an administrator client. Only an administrator holding authserver:manage can change it."
-		apiRefusal         = "Only a token with the authserver:manage scope may act on administrators or administrative permissions."
+		apiRefusal         = "This operation requires the authserver:manage scope."
 	)
 
 	t.Run("clearing state on a client without sign-in flows", func(t *testing.T) {

@@ -45,7 +45,7 @@ import (
 const manageScope = builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
 
 // manageScopeRequiredDescription is the refusal's sentence, in the body and in the challenge.
-const manageScopeRequiredDescription = "Only a token with the authserver:manage scope may act on administrators or administrative permissions."
+const manageScopeRequiredDescription = "This operation requires the authserver:manage scope."
 
 // The ceiling a refusal names. The grant ceiling is granting or revoking an administrative
 // permission, directly or by moving a user into or out of a group that holds one, deleting such a

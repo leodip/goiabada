@@ -49,7 +49,7 @@ Creating a user, group or client isn't restricted. None of the three requests ca
 A refused request writes nothing. It's answered after the request's own `400` and `404` checks, with `403`, the error code `MANAGE_SCOPE_REQUIRED`, and a challenge naming the one scope that would do:
 
 ```
-WWW-Authenticate: Bearer realm="goiabada", error="insufficient_scope", error_description="Only a token with the authserver:manage scope may act on administrators or administrative permissions.", scope="authserver:manage"
+WWW-Authenticate: Bearer realm="goiabada", error="insufficient_scope", error_description="This operation requires the authserver:manage scope.", scope="authserver:manage"
 ```
 
 Don't confuse it with `INSUFFICIENT_SCOPE`. That one means the token lacks the scope the operation accepts, and asking for that scope fixes the call. `MANAGE_SCOPE_REQUIRED` means no granular scope will ever be enough: use a token with `authserver:manage`, or leave the administrator alone.
