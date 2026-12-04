@@ -102,6 +102,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/builtin` | kernel | — |
 | `core/cmd` | kernel | — |
 | `core/countries` | kernel | — |
+| `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |
 | `core/errs` | kernel | — |
 | `core/gender` | kernel | — |
@@ -242,6 +243,11 @@ Notes on rows that are not self-evident:
   issuer rule and the setup wizard's URL checks, so they cannot disagree on which base URLs are
   accepted or when a refused value may be printed (#713). `core/guard`'s
   `imports_only_lint_test.go` holds it to `core/errs`, `core/rfc3986` and the standard library.
+- `core/dnslabel` is kernel for `core/adminpassword`'s reason: it holds the RFC 1123 section 2.1
+  host name label rule (`Check`), once for the auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME`
+  check, the setup wizard's host-name checks (URL hosts and the database host) and the shared email
+  rule, so they cannot disagree on what a valid label is (#713 decision 7). `core/guard`'s
+  `imports_only_lint_test.go` holds it to `core/errs` and the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

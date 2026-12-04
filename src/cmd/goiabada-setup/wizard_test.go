@@ -834,6 +834,58 @@ func TestWizard_InteractiveAdminURLIsNotHeldToTheIssuersLength(t *testing.T) {
 	}
 }
 
+// At the prompt, URL hosts and the database host are held to the RFC 1123 label rule: empty
+// labels, leading or trailing hyphens, and labels over 63 characters are refused and asked again
+// (#713 decision 7).
+func TestWizard_InteractiveHostLabelsAreAskedAgain(t *testing.T) {
+	d, e := deployments[deploymentNative], testEngine("postgres")
+	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
+	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
+	label64 := strings.Repeat("a", 64)
+
+	steps := replaceURLSteps(t, interactiveScript(d, e),
+		scriptedStep{prompt: authPrompt, answer: "https://auth..example.com"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.-bad.example"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.bad-.example"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
+		scriptedStep{prompt: adminPrompt, answer: "https://" + label64 + ".example"},
+		scriptedStep{prompt: adminPrompt, answer: ""},
+	)
+	var withDB []scriptedStep
+	for _, step := range steps {
+		if strings.HasPrefix(step.prompt, "Database host [") {
+			withDB = append(withDB,
+				scriptedStep{prompt: step.prompt, answer: "auth..example.com"},
+				scriptedStep{prompt: step.prompt, answer: "auth.-bad.example"},
+				scriptedStep{prompt: step.prompt, answer: "auth.bad-.example"},
+				scriptedStep{prompt: step.prompt, answer: label64 + ".example"},
+			)
+		}
+		withDB = append(withDB, step)
+	}
+
+	w, in, out, _ := testWizard(t, &CLIFlags{}, withDB)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	in.assertConsumed()
+	if c := w.config; c.AuthServerURL != "https://auth.example.org" || c.AdminConsoleURL != "https://admin.example.org" || c.DBHost != "db.internal" {
+		t.Errorf("URLs/DBHost = %q, %q, %q", c.AuthServerURL, c.AdminConsoleURL, c.DBHost)
+	}
+	for _, want := range []string{
+		"Invalid URL: label cannot be empty. Please try again.",
+		"Invalid URL: label cannot start or end with '-'. Please try again.",
+		"Invalid URL: label too long (max 63 characters). Please try again.",
+		"Invalid database host: label cannot be empty. Please try again.",
+		"Invalid database host: label cannot start or end with '-'. Please try again.",
+		"Invalid database host: label too long (max 63 characters). Please try again.",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
 // replaceURLSteps swaps the two URL reads of an interactive script for the ones given.
 func replaceURLSteps(t *testing.T, steps []scriptedStep, urlSteps ...scriptedStep) []scriptedStep {
 	t.Helper()
@@ -997,18 +1049,26 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		flags CLIFlags
 		want  string
 	}{
-		"an unknown type":          {CLIFlags{DeploymentType: "cloud"}, "invalid deployment type: cloud (use: local, production, kubernetes, or native)"},
-		"an unknown engine":        {CLIFlags{DeploymentType: "local", DBType: "oracle"}, "invalid database type: oracle"},
-		"Kubernetes on SQLite":     {CLIFlags{DeploymentType: "kubernetes", DBType: "sqlite"}, "is not supported for Kubernetes deployments"},
-		"no auth URL":              {native(func(f *CLIFlags) { f.AuthServerURL = "" }), "--auth-url is required"},
-		"an invalid auth URL":      {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: URL must start with http:// or https://"},
-		"an invalid admin URL":     {native(func(f *CLIFlags) { f.AdminConsoleURL = "ftp://admin" }), "invalid admin URL"},
-		"an invalid admin email":   {native(func(f *CLIFlags) { f.AdminEmail = "admin" }), "invalid admin email"},
-		"no database host":         {native(func(f *CLIFlags) { f.DBHost = "" }), "--db-host is required"},
-		"an invalid database host": {native(func(f *CLIFlags) { f.DBHost = "pg_internal" }), "invalid database host"},
-		"an invalid database port": {native(func(f *CLIFlags) { f.DBPort = "99999" }), "invalid database port"},
-		"an invalid database name": {native(func(f *CLIFlags) { f.DBName = "1db" }), "invalid database name"},
-		"an invalid namespace":     {CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", Namespace: "Upper"}, "invalid namespace"},
+		"an unknown type":                              {CLIFlags{DeploymentType: "cloud"}, "invalid deployment type: cloud (use: local, production, kubernetes, or native)"},
+		"an unknown engine":                            {CLIFlags{DeploymentType: "local", DBType: "oracle"}, "invalid database type: oracle"},
+		"Kubernetes on SQLite":                         {CLIFlags{DeploymentType: "kubernetes", DBType: "sqlite"}, "is not supported for Kubernetes deployments"},
+		"no auth URL":                                  {native(func(f *CLIFlags) { f.AuthServerURL = "" }), "--auth-url is required"},
+		"an invalid auth URL":                          {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: URL must start with http:// or https://"},
+		"an auth URL with an empty host label":         {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth..example.com" }), "invalid auth URL: label cannot be empty"},
+		"an auth URL with a leading-hyphen label":      {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.-bad.example" }), "invalid auth URL: label cannot start or end with '-'"},
+		"an auth URL with a trailing-hyphen label":     {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.bad-.example" }), "invalid auth URL: label cannot start or end with '-'"},
+		"an admin URL with a 64-character host label":  {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://" + strings.Repeat("a", 64) + ".example" }), "invalid admin URL: label too long (max 63 characters)"},
+		"an invalid admin URL":                         {native(func(f *CLIFlags) { f.AdminConsoleURL = "ftp://admin" }), "invalid admin URL"},
+		"an invalid admin email":                       {native(func(f *CLIFlags) { f.AdminEmail = "admin" }), "invalid admin email"},
+		"no database host":                             {native(func(f *CLIFlags) { f.DBHost = "" }), "--db-host is required"},
+		"an invalid database host":                     {native(func(f *CLIFlags) { f.DBHost = "pg_internal" }), "invalid database host"},
+		"a database host with an empty label":          {native(func(f *CLIFlags) { f.DBHost = "auth..example.com" }), "invalid database host: label cannot be empty"},
+		"a database host with a leading-hyphen label":  {native(func(f *CLIFlags) { f.DBHost = "auth.-bad.example" }), "invalid database host: label cannot start or end with '-'"},
+		"a database host with a trailing-hyphen label": {native(func(f *CLIFlags) { f.DBHost = "auth.bad-.example" }), "invalid database host: label cannot start or end with '-'"},
+		"a database host with a 64-character label":    {native(func(f *CLIFlags) { f.DBHost = strings.Repeat("a", 64) + ".example" }), "invalid database host: label too long (max 63 characters)"},
+		"an invalid database port":                     {native(func(f *CLIFlags) { f.DBPort = "99999" }), "invalid database port"},
+		"an invalid database name":                     {native(func(f *CLIFlags) { f.DBName = "1db" }), "invalid database name"},
+		"an invalid namespace":                         {CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", Namespace: "Upper"}, "invalid namespace"},
 		// A host with no parent offers no admin console URL or email to default to (#430).
 		"no admin URL for an IP host":          {native(func(f *CLIFlags) { f.AuthServerURL = "https://10.0.0.5" }), "--admin-url is required when the auth URL's host, 10.0.0.5, is an IP address or a single label"},
 		"no admin URL for a single-label host": {native(func(f *CLIFlags) { f.AuthServerURL = "https://goiabada:9090" }), "--admin-url is required when the auth URL's host, goiabada, is"},

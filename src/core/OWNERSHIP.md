@@ -356,6 +356,7 @@ command itself and fails on a tree it changed.
 | `core/countries` | `All` | kernel | — |
 | `core/countries` | `ByAlpha2` | contract | The lookup half of the country table whose other half the admin console uses. Moving it would put one ISO 3166 dataset in two places. |
 | `core/countries` | `Country` | kernel | — |
+| `core/dnslabel` | `Check` | contract | The one RFC 1123 section 2.1 host name label rule (1 to 63 ASCII letters, digits and hyphens, a letter or digit at each end). The auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check and the setup wizard, which is not one of the two applications, both call it, and the shared email rule builds on it, so the rule is defined once here rather than copied into each (#713 decision 7). |
 | `core/docsreader` | `BlankColumn` | test-support | Test support: compiled into no binary, and the docs tests read a section's names without one table column through it. |
 | `core/docsreader` | `Rows` | kernel | — |
 | `core/docsreader` | `Section` | kernel | — |

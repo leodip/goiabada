@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/leodip/goiabada/core/dnslabel"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hostport"
 )
@@ -201,6 +202,9 @@ func validateDatabaseHost(host string) error {
 	return validateHostname(host)
 }
 
+// validateHostname checks a host name label by label under RFC 1123 section 2.1 (core/dnslabel):
+// at most 253 characters, no empty label, each label 1 to 63 ASCII letters, digits and hyphens
+// starting and ending with a letter or digit (#713 decision 7).
 func validateHostname(hostname string) error {
 	if hostname == "" {
 		return errs.Errorf("hostname cannot be empty")
@@ -208,16 +212,10 @@ func validateHostname(hostname string) error {
 	if len(hostname) > 253 {
 		return errs.Errorf("hostname too long (max 253 characters)")
 	}
-	for i, c := range hostname {
-		if !isASCIIAlphaNum(c) && c != '-' && c != '.' {
-			return errs.Errorf("invalid character '%c' at position %d (only a-z, 0-9, '-', '.' allowed)", c, i)
+	for _, label := range strings.Split(hostname, ".") {
+		if err := dnslabel.Check(label); err != nil {
+			return err
 		}
-	}
-	if hostname[0] == '-' || hostname[0] == '.' {
-		return errs.Errorf("hostname cannot start with '%c'", hostname[0])
-	}
-	if hostname[len(hostname)-1] == '-' || hostname[len(hostname)-1] == '.' {
-		return errs.Errorf("hostname cannot end with '%c'", hostname[len(hostname)-1])
 	}
 	return nil
 }

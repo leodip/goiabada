@@ -25,6 +25,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/core/baseurl"
+	"github.com/leodip/goiabada/core/dnslabel"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
 	"github.com/leodip/goiabada/core/issuerlength"
@@ -864,22 +865,17 @@ func addressLiteral(addr netip.Addr) string {
 }
 
 // isEHLODomain reports whether name is an RFC 5321 section 4.1.2 Domain whose labels follow RFC
-// 1123 section 2.1: at most 255 characters, each label 1 to 63 letters, digits and hyphens with a
-// letter or digit at each end, and the last label not all digits, so no dotted IPv4 address reads
-// as a domain. No trailing dot: the grammar has none.
+// 1123 section 2.1: at most 255 characters, each label valid under core/dnslabel.Check, and the
+// last label not all digits, so no dotted IPv4 address reads as a domain. No trailing dot: the
+// grammar has none.
 func isEHLODomain(name string) bool {
 	if len(name) > 255 {
 		return false
 	}
 	labels := strings.Split(name, ".")
 	for _, label := range labels {
-		if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		if dnslabel.Check(label) != nil {
 			return false
-		}
-		for i := 0; i < len(label); i++ {
-			if !isLetDig(label[i]) && label[i] != '-' {
-				return false
-			}
 		}
 	}
 	return strings.Trim(labels[len(labels)-1], "0123456789") != ""

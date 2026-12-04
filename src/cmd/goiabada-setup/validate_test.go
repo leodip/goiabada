@@ -116,9 +116,11 @@ func TestValidateListenerHostname(t *testing.T) {
 // always the host validated: userinfo moved the host to evil.com, and a port nothing can dial or a
 // broken escape does not parse at all (#430).
 func TestValidateURL(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
 	for _, url := range []string{
 		"https://auth.example.com", "https://auth.example.com/", "https://auth.example.com:8443/base/path",
 		"http://localhost:9090", "https://10.0.0.5", "https://Auth.Example.com", "https://auth.example.com:65535",
+		"https://" + label63 + ".example.com",
 	} {
 		if err := validateURL(url); err != nil {
 			t.Errorf("validateURL(%q) = %v, want accepted", url, err)
@@ -135,6 +137,10 @@ func TestValidateURL(t *testing.T) {
 		"auth.example.com":                       "must start with http:// or https://",
 		"https://auth_example.com":               "invalid character '_'",
 		"https://[::1]:9090":                     "invalid character '['",
+		"https://auth..example.com":              "label cannot be empty",
+		"https://auth.-bad.example":              "label cannot start or end with '-'",
+		"https://auth.bad-.example":              "label cannot start or end with '-'",
+		"https://" + label63 + "a.example":       "label too long (max 63 characters)",
 		"":                                       "cannot be empty",
 	} {
 		err := validateURL(url)
@@ -162,9 +168,12 @@ func TestDefaultAdminURL_KeepsTheHTTPSPortForKubernetes(t *testing.T) {
 // The database host is what GOIABADA_DB_HOST accepts: a hostname, or an IP literal, IPv6 bare or
 // bracketed. Anything else is still refused by the hostname rule (#430).
 func TestValidateDatabaseHost(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
+	name253 := strings.Repeat(label63+".", 3) + strings.Repeat("b", 61)
 	for _, host := range []string{
-		"db.example.com", "localhost", "postgres-service", "10.0.0.5",
+		"db.example.com", "Db-1.Example.COM", "localhost", "postgres-service", "10.0.0.5",
 		"::1", "[::1]", "2001:db8::5", "[2001:db8::5]", "::ffff:10.0.0.5",
+		label63 + ".example.com", name253,
 	} {
 		if err := validateDatabaseHost(host); err != nil {
 			t.Errorf("validateDatabaseHost(%q) = %v, want accepted", host, err)
@@ -173,6 +182,8 @@ func TestValidateDatabaseHost(t *testing.T) {
 	for _, host := range []string{
 		"", "[::1", "::1]", "[[::1]]", "::g", "[db.example.com]", "db_example", "db example.com",
 		"fe80::1%eth0", "-db.example.com", "db.example.com.",
+		"auth..example.com", "auth.-bad.example", "auth.bad-.example",
+		label63 + "a.example", name253 + "b",
 	} {
 		if err := validateDatabaseHost(host); err == nil {
 			t.Errorf("validateDatabaseHost(%q) accepted, want refused", host)

@@ -68,6 +68,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `countries/` - Self-maintained ISO 3166-1 reference data: names, alpha-2 and alpha-3 codes, flag
   emoji and ITU-T E.164 calling codes, generated into `data_generated.go` from the datahub dataset.
   It replaced `github.com/biter777/countries` and deliberately depends on nothing (#272)
+- `dnslabel/` - The one RFC 1123 section 2.1 host name label rule, `Check`: 1 to 63 ASCII letters,
+  digits and hyphens, starting and ending with a letter or digit (#713 decision 7). Shared by the
+  auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check, the setup wizard's host-name checks
+  (URL hosts and the database host) and the shared email rule. A leaf importing only `core/errs`
+  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
+  `core/guard`'s `imports_only_lint_test.go`
 - There is no `enums/` here: the six auth-server-only enumerations it held went to the domains that
   own them — `ACRLevel`, `PasswordPolicy`, `ThreeStateSetting` and `KeyState` to
   `authserver/internal/record`, forced there because `internal/data` names them and imports nothing

@@ -38,6 +38,18 @@ func TestBaseURL_ImportsNothingButErrsRFC3986AndTheStandardLibrary(t *testing.T)
 		"renders it (#713).")
 }
 
+// TestDNSLabel_ImportsNothingButErrsAndTheStandardLibrary holds core/dnslabel to being a leaf,
+// for core/adminpassword's reason: the setup wizard calls the shared RFC 1123 label rule on URL
+// hosts and the database host, and links whatever this package imports (#713 decision 7).
+func TestDNSLabel_ImportsNothingButErrsAndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/dnslabel", map[string]string{
+		"github.com/leodip/goiabada/core/errs": "the error constructor pattern 7 requires",
+	}, "The setup wizard links whatever this package imports, and it calls one function there. "+
+		"A refusal message that needs localizing, or anything else that needs a dependency, belongs "+
+		"with the caller that renders it, not in the label rule shared by the EHLO check, the "+
+		"wizard and the email rule (#713).")
+}
+
 // TestDocsReader_ImportsNothingButErrsAndTheStandardLibrary holds core/docsreader to being a leaf.
 // The setup wizard's docs tests read the site through it, and go mod tidy reads the tests of every
 // package a module imports, so whatever this package reaches lands in the wizard's go.sum. A test
