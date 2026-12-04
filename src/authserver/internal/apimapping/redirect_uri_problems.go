@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/loopback"
+	"github.com/leodip/goiabada/core/rfc3986"
 )
 
 // redirectURIProblems reports the new rules a stored redirect URI or sign-out redirect URI breaks,
@@ -93,7 +94,7 @@ func backchannelLogoutURIProblems(ctx context.Context, client *record.Client) []
 	if urlmatch.CheckBackchannelLogoutURI(client.BackchannelLogoutURI, allowHTTP) != urlmatch.BackchannelLogoutURIAcceptable {
 		return []api.URIProblemResponse{}
 	}
-	if urlmatch.IsRFC3986AbsoluteURI(client.BackchannelLogoutURI) {
+	if rfc3986.IsAbsoluteURI(client.BackchannelLogoutURI) {
 		return []api.URIProblemResponse{}
 	}
 	return []api.URIProblemResponse{

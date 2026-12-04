@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/core/baseurl"
+	"github.com/leodip/goiabada/core/dnslabel"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
 	"github.com/leodip/goiabada/core/issuerlength"
@@ -215,22 +217,49 @@ type Config struct {
 	Args []string
 }
 
+const (
+	defaultAuthServerBaseURL   = "http://localhost:9090"
+	defaultAdminConsoleBaseURL = "http://localhost:9091"
+)
+
+type baseURLFlags struct {
+	authServerBaseURL         string
+	authServerInternalBaseURL string
+	adminConsoleBaseURL       string
+}
+
+func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "authserver-baseurl":
+			c.AuthServer.BaseURL = u.authServerBaseURL
+		case "authserver-internalbaseurl":
+			c.AuthServer.InternalBaseURL = u.authServerInternalBaseURL
+		case "adminconsole-baseurl":
+			c.AdminConsole.BaseURL = u.adminConsoleBaseURL
+		}
+	})
+}
+
 // Load reads the configuration from the environment, registers a flag over each value that has
 // one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
 // ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
 // its own, which is also what lets it load twice in one process (#320).
 //
 // It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, a base URL longer than the issuer allows, or,
-// for a server start, an admin console URL that is plain http off loopback.
-// A flag given for the same setting does not rescue the variable, because the value the operator
-// wrote is wrong whichever of the two wins, and a setting only the server reads is refused before
-// `migrate` as well, as its flag already is (#434). The admin console URL is the exception: a
-// start refuses it, `migrate` does not since it never reads it, and `recover` checks it only when
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_AUTHSERVER_BASEURL, GOIABADA_ADMINCONSOLE_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule, a base URL longer than the
+// issuer allows, or, for a server start, an admin console URL that is plain http off loopback.
+// A flag given for the same setting does not rescue a malformed numeric or boolean variable,
+// because the value the operator wrote is wrong whichever of the two wins, and a setting only the
+// server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
+// is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
+// it, `migrate` does not since it never reads it, and `recover` checks it only when
 // `--register-admin-console-uris` is given (#590, #738).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
-	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090")
+	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL)
 
 	c := &Config{
 		AuthServer: AuthServerConfig{
@@ -263,7 +292,7 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 			SMTPEHLOName:                     getEnv("GOIABADA_AUTHSERVER_SMTP_EHLO_NAME", ""),
 		},
 		AdminConsole: AdminConsoleConfig{
-			BaseURL:           getEnv("GOIABADA_ADMINCONSOLE_BASEURL", "http://localhost:9091"),
+			BaseURL:           getEnv("GOIABADA_ADMINCONSOLE_BASEURL", defaultAdminConsoleBaseURL),
 			OAuthClientSecret: getEnv("GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET", ""),
 		},
 		Database: DatabaseConfig{
@@ -295,13 +324,15 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	}
 
 	var authServerTrustedProxies string
-	registerFlags(fs, c, &authServerTrustedProxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, c, &authServerTrustedProxies, &baseURLs)
 
 	// Under flag.CommandLine, built with ExitOnError, a bad flag has already exited by here; a set
 	// built with ContinueOnError answers it, flag.ErrHelp for -h included.
 	if err := fs.Parse(args); err != nil {
 		return nil, errs.WithStack(err)
 	}
+	baseURLs.applyVisited(fs, c)
 	c.Args = fs.Args()
 
 	// The pool flags parse as the flag package reads an integer or a duration; their ranges, and
@@ -311,6 +342,18 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// own parse, which reads the file of the configuration it runs with: a --db-* flag after the
 	// subcommand can change the engine, the mode or the file they are checked against (#498).
 	checkDatabaseFlags(fs, &c.Database, &malformed)
+
+	// The three base URLs are held to core/baseurl's rule on the value the parse left, whichever
+	// side supplied it, and before `migrate`, `recover` and `reencrypt` as well: a trailing slash
+	// doubles slashes on advertised endpoints, and a query, fragment or user info would otherwise
+	// surface only after opening the database (#713). An empty internal base URL stays the default
+	// meaning the public URL.
+	checkBaseURL("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.AuthServer.BaseURL, &malformed)
+	if c.AuthServer.InternalBaseURL != "" {
+		checkBaseURL("GOIABADA_AUTHSERVER_INTERNALBASEURL", "--authserver-internalbaseurl", c.AuthServer.InternalBaseURL, &malformed)
+	}
+	checkBaseURL("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL, &malformed)
+
 	if len(c.Args) == 0 || (c.Args[0] != "migrate" && c.Args[0] != "recover") {
 		checkDatabaseTLS(&c.Database, &malformed)
 
@@ -322,8 +365,8 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 		// it only when `--register-admin-console-uris` asks for it so other recovery actions never
 		// wait on it (#590, #738).
 		if loopback.IsPlainHTTPOff(c.AdminConsole.BaseURL) {
-			malformed.addLine("GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is " + strconv.Quote(c.AdminConsole.BaseURL) +
-				", plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
+			malformed.addLine(baseURLSettingPrefix("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL) +
+				"plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
 				"nothing was changed. Move the console to https in this order: serve the console over https and set " +
 				"GOIABADA_ADMINCONSOLE_BASEURL to that URL on both servers; start this release; then run " +
 				"goiabada-authserver recover --register-admin-console-uris")
@@ -335,8 +378,8 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// the limit, the stored one included, so a base URL past it would leave an installation whose
 	// General settings can never be saved (#615).
 	if issuerlength.Check(c.AuthServer.BaseURL) != nil {
-		malformed.addLine("GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl) is " + strconv.Quote(c.AuthServer.BaseURL) +
-			", longer than the issuer allows: at most " + strconv.Itoa(issuerlength.Max) + " characters")
+		malformed.addLine(baseURLSettingPrefix("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.AuthServer.BaseURL) +
+			"longer than the issuer allows: at most " + strconv.Itoa(issuerlength.Max) + " characters")
 	}
 
 	// The EHLO name is held to RFC 5321 on the value the parse left, whichever side supplied it, and
@@ -372,13 +415,18 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 }
 
 // registerFlags registers every flag of the server's command line on fs, each writing into c and
-// defaulting to the value c already holds, and the trusted proxy list's into trustedProxies, as
-// one comma-separated value. It is the one list of them, for Load and for CommandArgs, so the
-// command CommandArgs finds is the one Load's parse leaves (#808 decision 3).
-func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
+// defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
+// with their static safe defaults so flag usage printed before validation never leaks an
+// environment URL holding user info, a query or a fragment (#713 decision 12), the credential
+// flags (adminconsole-oauth-client-secret, admin-password, and db-password via
+// RegisterDatabaseFlags), whose display defaults stay empty so flag usage never prints configured
+// secrets, and the trusted proxy list's into trustedProxies, as one comma-separated value. It is
+// the one list of them, for Load and for CommandArgs, so the command CommandArgs finds is the one
+// Load's parse leaves (#808 decision 3).
+func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Auth server
-	fs.StringVar(&c.AuthServer.BaseURL, "authserver-baseurl", c.AuthServer.BaseURL, "Goiabada auth server base URL")
-	fs.StringVar(&c.AuthServer.InternalBaseURL, "authserver-internalbaseurl", c.AuthServer.InternalBaseURL, "Goiabada auth server internal base URL")
+	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
+	fs.StringVar(&baseURLs.authServerInternalBaseURL, "authserver-internalbaseurl", "", "Goiabada auth server internal base URL")
 	fs.StringVar(&c.AuthServer.ListenHostHTTPS, "authserver-listen-host-https", c.AuthServer.ListenHostHTTPS, "Auth server https host")
 	fs.IntVar(&c.AuthServer.ListenPortHTTPS, "authserver-listen-port-https", c.AuthServer.ListenPortHTTPS, "Auth server https port")
 	fs.StringVar(&c.AuthServer.ListenHostHTTP, "authserver-listen-host-http", c.AuthServer.ListenHostHTTP, "Auth server http host")
@@ -405,15 +453,15 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
 	// something -- so -adminconsole-log-level and the twelve others beside it are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
-	fs.StringVar(&c.AdminConsole.BaseURL, "adminconsole-baseurl", c.AdminConsole.BaseURL, "Goiabada admin console base URL")
-	fs.StringVar(&c.AdminConsole.OAuthClientSecret, "adminconsole-oauth-client-secret", c.AdminConsole.OAuthClientSecret, "OAuth client_secret used by admin console (confidential client)")
+	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
+	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")
 
 	// Database
 	RegisterDatabaseFlags(fs, &c.Database)
 
 	// Initial setup
 	fs.StringVar(&c.AdminEmail, "admin-email", c.AdminEmail, "Default admin email")
-	fs.StringVar(&c.AdminPassword, "admin-password", c.AdminPassword, "First administrator's password, required on first startup: at least 15 characters and at most 72 bytes")
+	fs.Var(secretStringFlag{&c.AdminPassword}, "admin-password", "First administrator's password, required on first startup: at least 15 characters and at most 72 bytes")
 	fs.StringVar(&c.AppName, "appname", c.AppName, "Default app name")
 }
 
@@ -426,7 +474,8 @@ func CommandArgs(args []string) ([]string, bool) {
 	fs := flag.NewFlagSet("goiabada-authserver", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var proxies string
-	registerFlags(fs, &Config{}, &proxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, &Config{}, &proxies, &baseURLs)
 	if err := fs.Parse(args); err != nil {
 		return nil, false
 	}
@@ -434,16 +483,19 @@ func CommandArgs(args []string) ([]string, bool) {
 }
 
 // RegisterDatabaseFlags registers every --db-* flag on fs, each writing into c and
-// defaulting to the value c already holds.
+// defaulting to the value c already holds, except --db-password, whose display default stays
+// empty so flag usage never prints a configured password while leaving c.Password intact until
+// the flag is given.
 //
 // It is the one registration of those names. The server's parse registers them over the loaded
-// configuration, and the `migrate` subcommand registers them again on a set of its own over a copy
-// of it, so that the same flags given after `migrate` override the ones given before; a second
-// hand-written list would let the two command lines drift apart (#424).
+// configuration, and the `migrate`, `recover` and `reencrypt` subcommands register them again on a
+// set of their own over a copy of it, so that the same flags given after the subcommand override
+// the ones given before; a second hand-written list would let the two command lines drift apart
+// (#424).
 func RegisterDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) {
 	fs.StringVar(&c.Type, "db-type", c.Type, "Database type. Options: sqlite, mysql, postgres, mssql")
 	fs.StringVar(&c.Username, "db-username", c.Username, "Database username")
-	fs.StringVar(&c.Password, "db-password", c.Password, "Database password")
+	fs.Var(secretStringFlag{&c.Password}, "db-password", "Database password")
 	fs.StringVar(&c.Host, "db-host", c.Host, "Database host")
 	fs.IntVar(&c.Port, "db-port", c.Port, "Database port")
 	fs.StringVar(&c.Name, "db-name", c.Name, "Database name")
@@ -458,6 +510,19 @@ func RegisterDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) {
 	fs.StringVar(&c.TLSClientCertFile, "db-tls-client-cert-file", c.TLSClientCertFile, "PEM file of the client certificate require, verify-ca and verify-full present to the database, with --db-tls-client-key-file beside it (only for mysql, postgres)")
 	fs.StringVar(&c.TLSClientKeyFile, "db-tls-client-key-file", c.TLSClientKeyFile, "PEM file of the client certificate's private key, beside --db-tls-client-cert-file (only for mysql, postgres)")
 	fs.StringVar(&c.TLSServerName, "db-tls-server-name", c.TLSServerName, "Host name verify-full checks the database's certificate against when the address dialed is not the name certified (only for mysql, postgres, mssql)")
+}
+
+// secretStringFlag writes an explicit flag value into p while reporting an empty display default
+// so flag usage printed for help or a parse error never prints a credential loaded from the
+// environment or an earlier flag parse. Unlike StringVar with an empty default, registration does
+// not overwrite *p, so a preloaded value survives when the flag is not given.
+type secretStringFlag struct{ p *string }
+
+func (secretStringFlag) String() string { return "" }
+
+func (f secretStringFlag) Set(s string) error {
+	*f.p = s
+	return nil
 }
 
 // optionalIntFlag is a flag over an *int that stays nil until the flag is given, which is how the
@@ -783,6 +848,32 @@ func cannotBeRead(err error) string {
 
 const smtpEHLONameSetting = "GOIABADA_AUTHSERVER_SMTP_EHLO_NAME (--authserver-smtp-ehlo-name) is "
 
+// checkBaseURL records a malformed base URL on the configuration refusal line, quoting value only
+// when baseurl.SafeToPrint answers true so credentials in user info, a query, a fragment or an
+// unparseable value are never printed (#713 decision 12).
+func checkBaseURL(envVar, flagName, value string, malformed *malformedValues) {
+	err := baseurl.Check(value)
+	if err == nil {
+		return
+	}
+	if baseurl.SafeToPrint(value) {
+		malformed.addLine(envVar + " (" + flagName + ") is " + strconv.Quote(value) + ": " + err.Error())
+		return
+	}
+	malformed.addLine(envVar + " (" + flagName + "): " + err.Error())
+}
+
+// baseURLSettingPrefix begins a configuration refusal about a base URL setting, quoting value
+// only when baseurl.SafeToPrint answers true so a second refusal about the same value (too long
+// or plain http) cannot print what checkBaseURL withheld (#713 decision 12).
+func baseURLSettingPrefix(envVar, flagName, value string) string {
+	prefix := envVar + " (" + flagName + ") is "
+	if baseurl.SafeToPrint(value) {
+		return prefix + strconv.Quote(value) + ", "
+	}
+	return prefix
+}
+
 // checkSMTPEHLOName records a malformed EHLO name. Empty is the default and accepted. The rest is
 // RFC 5321's: a Domain (section 4.1.2) under RFC 1123 section 2.1's label rules, or an address
 // literal (section 4.1.3), `[IPv4]` or `[IPv6:address]` without a zone. A bare IP address and a
@@ -823,22 +914,17 @@ func addressLiteral(addr netip.Addr) string {
 }
 
 // isEHLODomain reports whether name is an RFC 5321 section 4.1.2 Domain whose labels follow RFC
-// 1123 section 2.1: at most 255 characters, each label 1 to 63 letters, digits and hyphens with a
-// letter or digit at each end, and the last label not all digits, so no dotted IPv4 address reads
-// as a domain. No trailing dot: the grammar has none.
+// 1123 section 2.1: at most 255 characters, each label valid under core/dnslabel.Check, and the
+// last label not all digits, so no dotted IPv4 address reads as a domain. No trailing dot: the
+// grammar has none.
 func isEHLODomain(name string) bool {
 	if len(name) > 255 {
 		return false
 	}
 	labels := strings.Split(name, ".")
 	for _, label := range labels {
-		if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		if dnslabel.Check(label) != nil {
 			return false
-		}
-		for i := 0; i < len(label); i++ {
-			if !isLetDig(label[i]) && label[i] != '-' {
-				return false
-			}
 		}
 	}
 	return strings.Trim(labels[len(labels)-1], "0123456789") != ""

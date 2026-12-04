@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
@@ -390,8 +391,7 @@ func HandleRegisterPost(
 			return
 		}
 
-		err := emailValidator.ValidateEmailAddress(email)
-		if err != nil {
+		handleFormatError := func(err error) {
 			// i18n surface: A — browser-flow form rerender.
 			// errors.As in the switch's own order, not a type switch: both read the dynamic type,
 			// so anything that wrapped the validator's result on the way here would fall through
@@ -408,6 +408,11 @@ func HandleRegisterPost(
 				recordRequest(0, registrationOutcomeServerError)
 				pageRenderer.InternalServerError(w, r, err)
 			}
+		}
+
+		formatErr := emailValidator.ValidateEmailAddress(email)
+		if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
+			handleFormatError(formatErr)
 			return
 		}
 
@@ -419,6 +424,11 @@ func HandleRegisterPost(
 			// i18n surface: A — browser-flow form rerender.
 			refuseAddress(i18n.NewLocalizedError(i18n.ErrCodeEmailTooLong,
 				map[string]any{"max": accountvalidation.MaxEmailLength}).Localize(r.Context()))
+			return
+		}
+
+		if formatErr != nil {
+			handleFormatError(formatErr)
 			return
 		}
 

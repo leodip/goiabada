@@ -14,11 +14,11 @@ import (
 )
 
 // kubernetesConfig is a Kubernetes answer set in a namespace of its own, with URLs carrying a
-// port, a path and a trailing slash, none of which a listener hostname may hold.
+// port and a path, neither of which a listener hostname may hold.
 func kubernetesConfig() *Config {
 	config := goldenConfig(deploymentKubernetes, "postgres")
 	config.K8sNamespace = "identity"
-	config.AuthServerURL = "https://auth.example.com:8443/"
+	config.AuthServerURL = "https://auth.example.com:8443"
 	config.AdminConsoleURL = "https://admin.example.com/console"
 	return config
 }

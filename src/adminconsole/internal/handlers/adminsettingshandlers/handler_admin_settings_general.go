@@ -117,10 +117,15 @@ func HandleGeneralPost(
 			return
 		}
 		originalIssuer := currentSettingsResp.Issuer
+		rawIssuer := r.FormValue("issuer")
+		issuer := rawIssuer
+		if rawIssuer != originalIssuer {
+			issuer = strings.TrimSpace(rawIssuer)
+		}
 
 		settingsInfo := SettingsGeneral{
 			AppName:                 strings.TrimSpace(r.FormValue("appName")),
-			Issuer:                  strings.TrimSpace(r.FormValue("issuer")),
+			Issuer:                  issuer,
 			SelfRegistrationEnabled: r.FormValue("selfRegistrationEnabled") == "on",
 			SelfRegistrationRequiresEmailVerification: r.FormValue("selfRegistrationRequiresEmailVerification") == "on",
 			DynamicClientRegistrationEnabled:          r.FormValue("dynamicClientRegistrationEnabled") == "on",
@@ -148,7 +153,7 @@ func HandleGeneralPost(
 		// Build API request
 		updateReq := &api.UpdateSettingsGeneralRequest{
 			AppName:                 strings.TrimSpace(settingsInfo.AppName),
-			Issuer:                  strings.TrimSpace(settingsInfo.Issuer),
+			Issuer:                  settingsInfo.Issuer,
 			SelfRegistrationEnabled: settingsInfo.SelfRegistrationEnabled,
 			SelfRegistrationRequiresEmailVerification: settingsInfo.SelfRegistrationRequiresEmailVerification,
 			DynamicClientRegistrationEnabled:          settingsInfo.DynamicClientRegistrationEnabled,

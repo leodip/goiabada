@@ -543,6 +543,113 @@ func TestWizard_AChosenAdminPasswordIsNotJudgedByItsCharacterClasses(t *testing.
 	}
 }
 
+// The admin email prompt applies the shared email rule and its 254-character bound: bad domain
+// labels, invalid local parts, single-label domains and a 255-character address are refused and
+// asked again, while a 254-character address passes (#713 decision 11).
+func TestWizard_AdminEmailPromptAppliesSharedRuleAndLengthBound(t *testing.T) {
+	email254 := emailOfLength(254)
+	email255 := emailOfLength(255)
+	badAnswers := []string{
+		"admin@localhost",
+		"user@.example.com",
+		"user@-example.com",
+		"user@example-.com",
+		"user@" + strings.Repeat("a", 64) + ".com",
+		"a b@example.com",
+		"a..b@example.com",
+		email255,
+	}
+	var steps []scriptedStep
+	for _, step := range interactiveScript(deployments[deploymentLocal], testEngine("sqlite")) {
+		if strings.HasPrefix(step.prompt, "Admin email [") {
+			for _, bad := range badAnswers {
+				steps = append(steps, scriptedStep{prompt: step.prompt, answer: bad})
+			}
+			step.answer = email254
+		}
+		steps = append(steps, step)
+	}
+	w, in, out, _ := testWizard(t, &CLIFlags{}, steps)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	in.assertConsumed()
+	for _, want := range []string{
+		"Invalid email: its domain must contain '.'",
+		"Invalid email: its domain has an invalid label: label cannot be empty",
+		"Invalid email: its domain has an invalid label: label cannot start or end with '-'",
+		"Invalid email: its domain has an invalid label: label too long (max 63 characters)",
+		"Invalid email: its local part contains an invalid character",
+		"Invalid email: its local part cannot contain consecutive dots",
+		"Invalid email: it is 255 characters long, and an email address allows at most 254 characters",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("prompt output does not contain %q:\n%s", want, out)
+		}
+	}
+	if w.config.AdminEmail != email254 {
+		t.Errorf("admin email = %q, want 254-character address", w.config.AdminEmail)
+	}
+}
+
+// --admin-email accepts an otherwise valid address of 254 characters (#713 decision 11).
+func TestWizard_AdminEmailFlagAccepts254Characters(t *testing.T) {
+	email254 := emailOfLength(254)
+	flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
+	flags.AdminEmail = email254
+	w, _, out, _ := testWizard(t, flags, nil)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if w.config.AdminEmail != email254 {
+		t.Errorf("admin email = %q, want 254-character address", w.config.AdminEmail)
+	}
+}
+
+// When the auth URL's parent domain cannot form a valid email address under the shared rule
+// (such as a punycode or single-letter final label), the wizard offers no default email and
+// accepts an explicit address in both prompt and flag modes (#713).
+func TestWizard_ExplicitAdminEmailForHostWhoseDerivedEmailIsInvalid(t *testing.T) {
+	t.Run("flag mode accepts explicit --admin-email", func(t *testing.T) {
+		flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
+		flags.AuthServerURL = "https://auth.example.xn--p1ai"
+		flags.AdminConsoleURL = ""
+		flags.AdminEmail = "ops@example.org"
+		w, _, out, _ := testWizard(t, flags, nil)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		if w.config.AdminConsoleURL != "https://admin.example.xn--p1ai" {
+			t.Errorf("admin URL = %q, want https://admin.example.xn--p1ai", w.config.AdminConsoleURL)
+		}
+		if w.config.AdminEmail != "ops@example.org" {
+			t.Errorf("admin email = %q, want ops@example.org", w.config.AdminEmail)
+		}
+	})
+
+	t.Run("interactive mode asks for an explicit email with no invalid default", func(t *testing.T) {
+		d, e := deployments[deploymentProduction], testEngine("sqlite")
+		steps := replaceURLSteps(t, interactiveScript(d, e),
+			scriptedStep{prompt: "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: ", answer: "https://auth.example.xn--p1ai"},
+			scriptedStep{prompt: "Admin console URL (e.g., https://admin.example.com) [https://admin.example.xn--p1ai]: ", answer: ""},
+		)
+		for i := range steps {
+			if strings.HasPrefix(steps[i].prompt, "Admin email") {
+				steps[i] = scriptedStep{prompt: "Admin email: ", answer: "ops@example.org"}
+				break
+			}
+		}
+		w, in, out, _ := testWizard(t, &CLIFlags{}, steps)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		in.assertConsumed()
+		if w.config.AdminEmail != "ops@example.org" {
+			t.Errorf("admin email = %q, want ops@example.org", w.config.AdminEmail)
+		}
+	})
+}
+
 // The admin password is compared with the admin email typed before it, which the first start seeds
 // beside it: one too close to that address is refused and asked again (#550 decision 7).
 func TestWizard_TheAdminPasswordIsComparedWithTheAdminEmailTyped(t *testing.T) {
@@ -665,7 +772,7 @@ func TestWizard_NonInteractiveDefaultsFollowTheSiblingRule(t *testing.T) {
 		{auth: "https://auth.example.co.uk", wantAdmin: "https://admin.example.co.uk", wantEmail: "admin@example.co.uk"},
 		{auth: "https://auth.eu.acme.com", wantAdmin: "https://admin.eu.acme.com", wantEmail: "admin@eu.acme.com"},
 		{auth: "https://example.com", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
-		{auth: "https://auth.example.com:8443/base/", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
+		{auth: "https://auth.example.com:8443/base", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
 		{auth: "https://auth.acme.io", admin: "https://console.acme.io", wantAdmin: "https://console.acme.io", wantEmail: "admin@acme.io"},
 		{auth: "https://auth.example.co.uk", admin: "https://admin.other.co.uk", wantAdmin: "https://admin.other.co.uk", wantEmail: "admin@example.co.uk",
 			warning: "Domain mismatch: auth=example.co.uk, admin=other.co.uk"},
@@ -692,17 +799,22 @@ func TestWizard_NonInteractiveDefaultsFollowTheSiblingRule(t *testing.T) {
 }
 
 // A host Kubernetes can route and certify is only checked for Kubernetes: the other types take an
-// uppercase host, an IP address and one host for both URLs as they did.
+// uppercase host, an IP address (bracketed IPv6 included) and one host for both URLs (#713
+// decision 10).
 func TestWizard_OnlyKubernetesHoldsTheHostsToTheListenerRule(t *testing.T) {
-	for _, urls := range [][2]string{
-		{"https://Auth.example.org", "https://Admin.example.org"},
-		{"https://auth.example.org", "https://auth.example.org/admin"},
-		{"https://10.0.0.5", "https://10.0.0.5:8443"},
-	} {
-		flags := CLIFlags{DeploymentType: "native", DBType: "sqlite", AuthServerURL: urls[0], AdminConsoleURL: urls[1], AdminEmail: "ops@example.org"}
-		w, _, out, _ := testWizard(t, &flags, nil)
-		if err := w.setup(); err != nil {
-			t.Errorf("native with %v: setup: %v\n%s", urls, err, out)
+	for _, deployment := range []string{"native", "production"} {
+		for _, urls := range [][2]string{
+			{"https://Auth.example.org", "https://Admin.example.org"},
+			{"https://auth.example.org", "https://auth.example.org/admin"},
+			{"https://10.0.0.5", "https://10.0.0.5:8443"},
+			{"http://[::1]:9090", "http://[::1]:9091"},
+			{"https://[2001:db8::1]:8443", "https://[2001:db8::1]:8444"},
+		} {
+			flags := CLIFlags{DeploymentType: deployment, DBType: "sqlite", AuthServerURL: urls[0], AdminConsoleURL: urls[1], AdminEmail: "ops@example.org"}
+			w, _, out, _ := testWizard(t, &flags, nil)
+			if err := w.setup(); err != nil {
+				t.Errorf("%s with %v: setup: %v\n%s", deployment, urls, err, out)
+			}
 		}
 	}
 }
@@ -713,8 +825,7 @@ func TestWizard_OnlyKubernetesHoldsTheHostsToTheListenerRule(t *testing.T) {
 // TestWizard_InteractiveAuthURLPastTheIssuersLengthIsAskedAgain.
 func TestWizard_AnAuthURLAtTheIssuersLengthIsWritten(t *testing.T) {
 	for name, url := range map[string]string{
-		"60 ASCII characters":       "https://auth.example.org/" + strings.Repeat("a", 35),
-		"60 code units in 64 bytes": "https://auth.example.org/" + strings.Repeat("a", 31) + "\U0001F600\U0001F600",
+		"60 ASCII characters": "https://auth.example.org/" + strings.Repeat("a", 35),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if n := len(utf16.Encode([]rune(url))); n != 60 {
@@ -756,7 +867,7 @@ func TestWizard_InteractiveAuthURLPastTheIssuersLengthIsAskedAgain(t *testing.T)
 	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
 	steps := replaceURLSteps(t, interactiveScript(d, e),
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org/" + strings.Repeat("a", 36)},
-		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org/" + strings.Repeat("a", 34) + "\U0001F600"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org:8443/" + strings.Repeat("a", 31)},
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
 		scriptedStep{prompt: "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: ", answer: ""},
 	)
@@ -834,6 +945,58 @@ func TestWizard_InteractiveAdminURLIsNotHeldToTheIssuersLength(t *testing.T) {
 	}
 }
 
+// At the prompt, URL hosts and the database host are held to the RFC 1123 label rule: empty
+// labels, leading or trailing hyphens, and labels over 63 characters are refused and asked again
+// (#713 decision 7).
+func TestWizard_InteractiveHostLabelsAreAskedAgain(t *testing.T) {
+	d, e := deployments[deploymentNative], testEngine("postgres")
+	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
+	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
+	label64 := strings.Repeat("a", 64)
+
+	steps := replaceURLSteps(t, interactiveScript(d, e),
+		scriptedStep{prompt: authPrompt, answer: "https://auth..example.com"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.-bad.example"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.bad-.example"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
+		scriptedStep{prompt: adminPrompt, answer: "https://" + label64 + ".example"},
+		scriptedStep{prompt: adminPrompt, answer: ""},
+	)
+	var withDB []scriptedStep
+	for _, step := range steps {
+		if strings.HasPrefix(step.prompt, "Database host [") {
+			withDB = append(withDB,
+				scriptedStep{prompt: step.prompt, answer: "auth..example.com"},
+				scriptedStep{prompt: step.prompt, answer: "auth.-bad.example"},
+				scriptedStep{prompt: step.prompt, answer: "auth.bad-.example"},
+				scriptedStep{prompt: step.prompt, answer: label64 + ".example"},
+			)
+		}
+		withDB = append(withDB, step)
+	}
+
+	w, in, out, _ := testWizard(t, &CLIFlags{}, withDB)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	in.assertConsumed()
+	if c := w.config; c.AuthServerURL != "https://auth.example.org" || c.AdminConsoleURL != "https://admin.example.org" || c.DBHost != "db.internal" {
+		t.Errorf("URLs/DBHost = %q, %q, %q", c.AuthServerURL, c.AdminConsoleURL, c.DBHost)
+	}
+	for _, want := range []string{
+		"Invalid URL: label cannot be empty. Please try again.",
+		"Invalid URL: label cannot start or end with '-'. Please try again.",
+		"Invalid URL: label too long (max 63 characters). Please try again.",
+		"Invalid database host: label cannot be empty. Please try again.",
+		"Invalid database host: label cannot start or end with '-'. Please try again.",
+		"Invalid database host: label too long (max 63 characters). Please try again.",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
 // replaceURLSteps swaps the two URL reads of an interactive script for the ones given.
 func replaceURLSteps(t *testing.T, steps []scriptedStep, urlSteps ...scriptedStep) []scriptedStep {
 	t.Helper()
@@ -868,7 +1031,7 @@ func TestWizard_InteractiveOffersNoDefaultWithoutAParent(t *testing.T) {
 	if c.AuthServerURL != "https://10.0.0.5" || c.AdminConsoleURL != "https://10.0.0.5:8443" || c.AdminEmail != "ops@example.org" {
 		t.Errorf("URLs and email %q, %q, %q", c.AuthServerURL, c.AdminConsoleURL, c.AdminEmail)
 	}
-	for _, line := range []string{"Invalid URL: URL cannot be empty. Please try again.", "Invalid email: email cannot be empty. Please try again."} {
+	for _, line := range []string{"Invalid URL: it is empty, set an http or https URL. Please try again.", "Invalid email: it is empty. Please try again."} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
 		}
@@ -920,9 +1083,11 @@ func TestWizard_InteractiveKubernetesHostsAreAskedAgain(t *testing.T) {
 	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
 	steps := replaceURLSteps(t, interactiveScript(d, e),
 		scriptedStep{prompt: authPrompt, answer: "https://10.0.0.5"},
+		scriptedStep{prompt: authPrompt, answer: "https://[2001:db8::1]:8443"},
 		scriptedStep{prompt: authPrompt, answer: "https://Auth.example.org"},
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
 		scriptedStep{prompt: adminPrompt, answer: "https://auth.example.org/admin"},
+		scriptedStep{prompt: adminPrompt, answer: "https://[::1]:9091"},
 		scriptedStep{prompt: adminPrompt, answer: "https://ADMIN.example.org"},
 		scriptedStep{prompt: adminPrompt, answer: ""},
 	)
@@ -936,13 +1101,70 @@ func TestWizard_InteractiveKubernetesHostsAreAskedAgain(t *testing.T) {
 	}
 	for _, line := range []string{
 		"Invalid URL: 10.0.0.5 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
+		"Invalid URL: 2001:db8::1 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
 		"Invalid URL: host Auth.example.org has 'A', and a Kubernetes host is lowercase a-z, 0-9 and '-'. Please try again.",
 		"Invalid URL: the admin console URL has the auth server's host, auth.example.org, and each needs a host of its own. Please try again.",
+		"Invalid URL: ::1 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
 		"Invalid URL: host ADMIN.example.org has 'A'",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
 		}
+	}
+}
+
+// At the prompt, queries, fragments, user info and trailing slashes are refused by the shared
+// base-URL rule and asked again for both URLs (#713 decision 10).
+func TestWizard_InteractiveBaseURLRefusalsAreAskedAgain(t *testing.T) {
+	d, e := deployments[deploymentProduction], testEngine("sqlite")
+	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
+	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
+	steps := replaceURLSteps(t, interactiveScript(d, e),
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example/?tenant=x"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example/#frag"},
+		scriptedStep{prompt: authPrompt, answer: "https://user:pass@auth.example.org"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.com/"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/?tenant=x"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/#frag"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/"},
+		scriptedStep{prompt: adminPrompt, answer: ""},
+	)
+	w, in, out, _ := testWizard(t, &CLIFlags{}, steps)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	in.assertConsumed()
+	if c := w.config; c.AuthServerURL != "https://auth.example.org" || c.AdminConsoleURL != "https://admin.example.org" {
+		t.Errorf("URLs %q, %q", c.AuthServerURL, c.AdminConsoleURL)
+	}
+	for _, want := range []string{
+		`Invalid URL: it has a query, remove the "?" and everything after it. Please try again.`,
+		`Invalid URL: it has a fragment, remove the "#" and everything after it. Please try again.`,
+		`Invalid URL: it has user info, remove the user info before "@". Please try again.`,
+		`Invalid URL: it ends in a trailing slash, remove the trailing "/". Please try again.`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// Local testing sets its own two localhost URLs and reads neither --auth-url nor --admin-url, so
+// a malformed URL flag does not fail a local run (#713 decision 10).
+func TestWizard_LocalDeploymentIsNotFailedByMalformedURLFlags(t *testing.T) {
+	flags := &CLIFlags{
+		DeploymentType:  "local",
+		DBType:          "sqlite",
+		AuthServerURL:   "https://auth.example/?tenant=x",
+		AdminConsoleURL: "https://admin.example.com/#frag",
+	}
+	w, _, out, _ := testWizard(t, flags, nil)
+	if err := w.setup(); err != nil {
+		t.Fatalf("local setup with malformed URL flags failed: %v\n%s", err, out)
+	}
+	if w.config.AuthServerURL != "http://localhost:9090" || w.config.AdminConsoleURL != "http://localhost:9091" {
+		t.Errorf("local URLs %q, %q; want localhost defaults", w.config.AuthServerURL, w.config.AdminConsoleURL)
 	}
 }
 
@@ -981,6 +1203,11 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		change(&f)
 		return f
 	}
+	production := func(change func(f *CLIFlags)) CLIFlags {
+		f := CLIFlags{DeploymentType: "production", DBType: "postgres", AuthServerURL: "https://auth.example.org"}
+		change(&f)
+		return f
+	}
 	kubernetes := func(change func(f *CLIFlags)) CLIFlags {
 		f := native(change)
 		f.DeploymentType = "kubernetes"
@@ -997,38 +1224,76 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		flags CLIFlags
 		want  string
 	}{
-		"an unknown type":          {CLIFlags{DeploymentType: "cloud"}, "invalid deployment type: cloud (use: local, production, kubernetes, or native)"},
-		"an unknown engine":        {CLIFlags{DeploymentType: "local", DBType: "oracle"}, "invalid database type: oracle"},
-		"Kubernetes on SQLite":     {CLIFlags{DeploymentType: "kubernetes", DBType: "sqlite"}, "is not supported for Kubernetes deployments"},
-		"no auth URL":              {native(func(f *CLIFlags) { f.AuthServerURL = "" }), "--auth-url is required"},
-		"an invalid auth URL":      {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: URL must start with http:// or https://"},
-		"an invalid admin URL":     {native(func(f *CLIFlags) { f.AdminConsoleURL = "ftp://admin" }), "invalid admin URL"},
-		"an invalid admin email":   {native(func(f *CLIFlags) { f.AdminEmail = "admin" }), "invalid admin email"},
-		"no database host":         {native(func(f *CLIFlags) { f.DBHost = "" }), "--db-host is required"},
-		"an invalid database host": {native(func(f *CLIFlags) { f.DBHost = "pg_internal" }), "invalid database host"},
-		"an invalid database port": {native(func(f *CLIFlags) { f.DBPort = "99999" }), "invalid database port"},
-		"an invalid database name": {native(func(f *CLIFlags) { f.DBName = "1db" }), "invalid database name"},
-		"an invalid namespace":     {CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", Namespace: "Upper"}, "invalid namespace"},
+		"an unknown type":                                 {CLIFlags{DeploymentType: "cloud"}, "invalid deployment type: cloud (use: local, production, kubernetes, or native)"},
+		"an unknown engine":                               {CLIFlags{DeploymentType: "local", DBType: "oracle"}, "invalid database type: oracle"},
+		"Kubernetes on SQLite":                            {CLIFlags{DeploymentType: "kubernetes", DBType: "sqlite"}, "is not supported for Kubernetes deployments"},
+		"no auth URL":                                     {native(func(f *CLIFlags) { f.AuthServerURL = "" }), "--auth-url is required"},
+		"an invalid auth URL":                             {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: it is not a valid http or https URL"},
+		"an auth URL with a query":                        {production(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example/?tenant=x" }), `invalid auth URL: it has a query, remove the "?" and everything after it`},
+		"an auth URL with a fragment":                     {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example/#frag" }), `invalid auth URL: it has a fragment, remove the "#" and everything after it`},
+		"an auth URL with a trailing slash":               {production(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.com/" }), `invalid auth URL: it ends in a trailing slash, remove the trailing "/"`},
+		"an auth URL with a path trailing slash":          {kubernetes(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.com/tenant/" }), `invalid auth URL: it ends in a trailing slash, remove the trailing "/"`},
+		"an admin URL with a query":                       {production(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/?tenant=x" }), `invalid admin URL: it has a query, remove the "?" and everything after it`},
+		"an admin URL with a fragment":                    {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/#frag" }), `invalid admin URL: it has a fragment, remove the "#" and everything after it`},
+		"an admin URL with userinfo":                      {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://user:pass@admin.example.org" }), `invalid admin URL: it has user info, remove the user info before "@"`},
+		"an admin URL with a trailing slash":              {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/" }), `invalid admin URL: it ends in a trailing slash, remove the trailing "/"`},
+		"an auth URL with an empty host label":            {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth..example.com" }), "invalid auth URL: label cannot be empty"},
+		"an auth URL with a leading-hyphen label":         {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.-bad.example" }), "invalid auth URL: label cannot start or end with '-'"},
+		"an auth URL with a trailing-hyphen label":        {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.bad-.example" }), "invalid auth URL: label cannot start or end with '-'"},
+		"an admin URL with a 64-character host label":     {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://" + strings.Repeat("a", 64) + ".example" }), "invalid admin URL: label too long (max 63 characters)"},
+		"an invalid admin URL":                            {native(func(f *CLIFlags) { f.AdminConsoleURL = "ftp://admin" }), "invalid admin URL"},
+		"an invalid admin email":                          {native(func(f *CLIFlags) { f.AdminEmail = "admin" }), "invalid admin email"},
+		"an admin email with a single-label domain":       {native(func(f *CLIFlags) { f.AdminEmail = "admin@localhost" }), "invalid admin email: its domain must contain '.'"},
+		"an admin email with a leading dot in domain":     {native(func(f *CLIFlags) { f.AdminEmail = "user@.example.com" }), "invalid admin email: its domain has an invalid label: label cannot be empty"},
+		"an admin email with a leading-hyphen label":      {native(func(f *CLIFlags) { f.AdminEmail = "user@-example.com" }), "invalid admin email: its domain has an invalid label: label cannot start or end with '-'"},
+		"an admin email with a trailing-hyphen label":     {native(func(f *CLIFlags) { f.AdminEmail = "user@example-.com" }), "invalid admin email: its domain has an invalid label: label cannot start or end with '-'"},
+		"an admin email with a 64-character domain label": {native(func(f *CLIFlags) { f.AdminEmail = "user@" + strings.Repeat("a", 64) + ".com" }), "invalid admin email: its domain has an invalid label: label too long (max 63 characters)"},
+		"an admin email with a space in local part":       {native(func(f *CLIFlags) { f.AdminEmail = "a b@example.com" }), "invalid admin email: its local part contains an invalid character"},
+		"an admin email with consecutive dots":            {native(func(f *CLIFlags) { f.AdminEmail = "a..b@example.com" }), "invalid admin email: its local part cannot contain consecutive dots"},
+		"an admin email longer than 254 characters":       {native(func(f *CLIFlags) { f.AdminEmail = emailOfLength(255) }), "invalid admin email: it is 255 characters long, and an email address allows at most 254 characters"},
+		"no database host":                                {native(func(f *CLIFlags) { f.DBHost = "" }), "--db-host is required"},
+		"an invalid database host":                        {native(func(f *CLIFlags) { f.DBHost = "pg_internal" }), "invalid database host"},
+		"a database host with an empty label":             {native(func(f *CLIFlags) { f.DBHost = "auth..example.com" }), "invalid database host: label cannot be empty"},
+		"a database host with a leading-hyphen label":     {native(func(f *CLIFlags) { f.DBHost = "auth.-bad.example" }), "invalid database host: label cannot start or end with '-'"},
+		"a database host with a trailing-hyphen label":    {native(func(f *CLIFlags) { f.DBHost = "auth.bad-.example" }), "invalid database host: label cannot start or end with '-'"},
+		"a database host with a 64-character label":       {native(func(f *CLIFlags) { f.DBHost = strings.Repeat("a", 64) + ".example" }), "invalid database host: label too long (max 63 characters)"},
+		"an invalid database port":                        {native(func(f *CLIFlags) { f.DBPort = "99999" }), "invalid database port"},
+		"an invalid database name":                        {native(func(f *CLIFlags) { f.DBName = "1db" }), "invalid database name"},
+		"an invalid namespace":                            {CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", Namespace: "Upper"}, "invalid namespace"},
 		// A host with no parent offers no admin console URL or email to default to (#430).
 		"no admin URL for an IP host":          {native(func(f *CLIFlags) { f.AuthServerURL = "https://10.0.0.5" }), "--admin-url is required when the auth URL's host, 10.0.0.5, is an IP address or a single label"},
+		"no admin URL for an IPv6 host":        {native(func(f *CLIFlags) { f.AuthServerURL = "https://[2001:db8::1]:8443" }), "--admin-url is required when the auth URL's host, 2001:db8::1, is an IP address or a single label"},
 		"no admin URL for a single-label host": {native(func(f *CLIFlags) { f.AuthServerURL = "https://goiabada:9090" }), "--admin-url is required when the auth URL's host, goiabada, is"},
 		"no admin email for an IP host":        {native(func(f *CLIFlags) { f.AuthServerURL, f.AdminConsoleURL = "https://10.0.0.5", "https://10.0.0.5:8443" }), "--admin-email is required when the auth URL's host, 10.0.0.5, is an IP address or a single label"},
+		"no admin email for an IPv6 host": {native(func(f *CLIFlags) {
+			f.AuthServerURL, f.AdminConsoleURL = "https://[2001:db8::1]:8443", "https://[2001:db8::1]:8444"
+		}), "--admin-email is required when the auth URL's host, 2001:db8::1, is an IP address or a single label"},
 		"no admin email for a single-label host": {native(func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://goiabada:9090", "https://goiabada:9091"
 		}), "--admin-email is required"},
+		"no admin email for a punycode final label": {native(func(f *CLIFlags) {
+			f.AuthServerURL = "https://auth.example.xn--p1ai"
+		}), "--admin-email is required when no valid admin email can be derived from the auth URL's host, auth.example.xn--p1ai"},
+		"no admin email for a one-letter final label": {native(func(f *CLIFlags) {
+			f.AuthServerURL = "https://auth.example.a"
+		}), "--admin-email is required when no valid admin email can be derived from the auth URL's host, auth.example.a"},
 		// The first start seeds the auth server URL as the issuer and refuses to start on one longer
 		// than the issuer allows, 60 UTF-16 code units, so the wizard writes none (#615).
 		"an auth URL longer than the issuer allows": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org/" + strings.Repeat("a", 36) }), "invalid auth URL: it is 61 characters long, and the issuer allows at most 60 characters"},
-		"an auth URL past the issuer's length in code units": {native(func(f *CLIFlags) {
+		"an auth URL with non-ASCII in path": {native(func(f *CLIFlags) {
 			f.AuthServerURL = "https://auth.example.org/" + strings.Repeat("a", 34) + "\U0001F600"
-		}), "invalid auth URL: it is 61 characters long"},
-		"an auth URL carrying userinfo": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org:x@evil.com/" }), "invalid auth URL: URL cannot carry a user name or password"},
+		}), "invalid auth URL: it is not a valid http or https URL"},
+		"an auth URL carrying userinfo": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org:x@evil.com/" }), `invalid auth URL: it has user info, remove the user info before "@"`},
 		// Kubernetes routes and certifies each URL by its host, which a Gateway listener must be able
 		// to carry, one host per listener (#430).
 		"a Kubernetes auth host that is an IP": {kubernetes(func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://10.0.0.5", "https://admin.example.org"
 		}), "invalid auth URL: 10.0.0.5 is an IP address, and a Kubernetes host must be a domain name"},
+		"a Kubernetes auth host that is IPv6": {kubernetes(func(f *CLIFlags) {
+			f.AuthServerURL, f.AdminConsoleURL = "https://[2001:db8::1]:8443", "https://admin.example.org"
+		}), "invalid auth URL: 2001:db8::1 is an IP address, and a Kubernetes host must be a domain name"},
 		"a Kubernetes admin host that is an IP": {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://10.0.0.6" }), "invalid admin URL: 10.0.0.6 is an IP address"},
+		"a Kubernetes admin host that is IPv6":  {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://[::1]:9091" }), "invalid admin URL: ::1 is an IP address, and a Kubernetes host must be a domain name"},
 		"an uppercase Kubernetes auth host":     {kubernetes(func(f *CLIFlags) { f.AuthServerURL = "https://Auth.example.org" }), "invalid auth URL: host Auth.example.org has 'A', and a Kubernetes host is lowercase"},
 		"an uppercase Kubernetes admin host":    {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.Example.org" }), "invalid admin URL: host admin.Example.org has 'E'"},
 		"one Kubernetes host for both":          {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://auth.example.org/admin" }), "invalid admin URL: the admin console URL has the auth server's host, auth.example.org, and each needs a host of its own"},

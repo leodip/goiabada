@@ -342,8 +342,12 @@ func TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten(t
 // checks: present, well-formed, local part <= 64, total length <= 254. None consults GetUserByEmail
 // or writes anything.
 func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T) {
-	tooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	tooLong := emailOf(255)
 	require.Len(t, tooLong, 255)
+	originalTooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	require.Len(t, originalTooLong, 255)
+	overlongMalformed := "user@" + strings.Repeat("b", 250) + ".1"
+	require.Greater(t, len(overlongMalformed), 254)
 
 	for _, tc := range []struct {
 		name     string
@@ -353,7 +357,9 @@ func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T)
 		{"blank", "   ", i18n.ErrCodeEmailRequired},
 		{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
 		{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
-		{"over 254 characters", tooLong, i18n.ErrCodeEmailTooLong},
+		{"previously malformed overlong address", overlongMalformed, i18n.ErrCodeEmailInvalidFormat},
+		{"over 254 characters with valid labels", tooLong, i18n.ErrCodeEmailTooLong},
+		{"over 254 characters rejected only by new label rule", originalTooLong, i18n.ErrCodeEmailTooLong},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)

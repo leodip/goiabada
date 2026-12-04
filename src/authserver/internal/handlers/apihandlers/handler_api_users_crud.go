@@ -29,6 +29,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
@@ -408,16 +409,23 @@ func HandleUserCreatePost(
 		// Normalize and validate email
 		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 
-		// Email format validation
-		err := emailValidator.ValidateEmailAddress(req.Email)
-		if err != nil {
-			writeValidationError(w, r, err)
+		// Email format validation; defer a newly introduced domain-label failure until after the
+		// length bound so an overlong address that previously reached EMAIL_TOO_LONG keeps that
+		// code (#713).
+		formatErr := emailValidator.ValidateEmailAddress(req.Email)
+		if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
+			writeValidationError(w, r, formatErr)
 			return
 		}
 
 		// Email length validation, at the limit every path that sets an address applies (#632)
 		if inputvalidation.TextLength(req.Email) > accountvalidation.MaxEmailLength {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.UserEmailTooLong, map[string]any{"max": accountvalidation.MaxEmailLength}), "EMAIL_TOO_LONG", http.StatusBadRequest)
+			return
+		}
+
+		if formatErr != nil {
+			writeValidationError(w, r, formatErr)
 			return
 		}
 

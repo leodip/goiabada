@@ -25,6 +25,31 @@ func TestAdminPassword_ImportsNothingButErrsTheBlocklistAndTheStandardLibrary(t 
 		"with the caller that renders it, not in the rule both callers share (#500).")
 }
 
+// TestBaseURL_ImportsNothingButErrsRFC3986AndTheStandardLibrary holds core/baseurl to being a
+// leaf, for core/adminpassword's reason: the setup wizard calls the shared base-URL rule on the
+// URLs it writes, and links whatever this package imports (#713).
+func TestBaseURL_ImportsNothingButErrsRFC3986AndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/baseurl", map[string]string{
+		"github.com/leodip/goiabada/core/errs":    "the error constructor pattern 7 requires",
+		"github.com/leodip/goiabada/core/rfc3986": "the shared RFC 3986 absolute-URI grammar check, a standard-library leaf (#713)",
+	}, "The setup wizard links whatever this package imports. The base-URL rule needs only the "+
+		"RFC 3986 grammar check, core/errs and the standard library; a refusal message that needs "+
+		"localizing, or anything else that needs a dependency, belongs with the caller that "+
+		"renders it (#713).")
+}
+
+// TestDNSLabel_ImportsNothingButErrsAndTheStandardLibrary holds core/dnslabel to being a leaf,
+// for core/adminpassword's reason: the setup wizard calls the shared RFC 1123 label rule on URL
+// hosts and the database host, and links whatever this package imports (#713 decision 7).
+func TestDNSLabel_ImportsNothingButErrsAndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/dnslabel", map[string]string{
+		"github.com/leodip/goiabada/core/errs": "the error constructor pattern 7 requires",
+	}, "The setup wizard links whatever this package imports, and it calls one function there. "+
+		"A refusal message that needs localizing, or anything else that needs a dependency, belongs "+
+		"with the caller that renders it, not in the label rule shared by the EHLO check, the "+
+		"wizard and the email rule (#713).")
+}
+
 // TestDocsReader_ImportsNothingButErrsAndTheStandardLibrary holds core/docsreader to being a leaf.
 // The setup wizard's docs tests read the site through it, and go mod tidy reads the tests of every
 // package a module imports, so whatever this package reaches lands in the wizard's go.sum. A test
@@ -37,6 +62,20 @@ func TestDocsReader_ImportsNothingButErrsAndTheStandardLibrary(t *testing.T) {
 	}, "The setup wizard's docs tests read the site through this package, and go mod tidy reads "+
 		"the tests of every package a module imports, so a dependency reached from here lands in "+
 		"the wizard's go.sum (#500, #536).")
+}
+
+// TestEmailAddress_ImportsNothingButErrsDNSLabelAndTheStandardLibrary holds core/emailaddress to
+// being a leaf, for core/adminpassword's reason: the setup wizard calls the shared email format
+// and length checks on the admin email it writes, and links whatever this package imports (#713
+// decisions 5, 6 and 11).
+func TestEmailAddress_ImportsNothingButErrsDNSLabelAndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/emailaddress", map[string]string{
+		"github.com/leodip/goiabada/core/errs":     "the error constructor pattern 7 requires",
+		"github.com/leodip/goiabada/core/dnslabel": "the shared RFC 1123 host name label rule, a leaf of core/errs and the standard library (#713 decision 7)",
+	}, "The setup wizard links whatever this package imports. The shared email rule needs only "+
+		"core/dnslabel, core/errs and the standard library; a refusal message that needs "+
+		"localizing, or anything else that needs a dependency, belongs with the caller that "+
+		"renders it (#713).")
 }
 
 // TestIssuerLength_ImportsNothingButErrsAndTheStandardLibrary holds core/issuerlength to being a
@@ -69,4 +108,15 @@ func TestPasswordBlocklist_ImportsNothingButTheStandardLibrary(t *testing.T) {
 			"rule. The two checks are comparisons over strings and need nothing more; a refusal "+
 			"message, or anything else that needs a dependency, belongs with the caller that "+
 			"renders it (#550).")
+}
+
+// TestRFC3986_ImportsNothingButTheStandardLibrary holds core/rfc3986 to being a leaf, for
+// core/adminpassword's reason: the setup wizard reaches the RFC 3986 grammar check through the
+// base-URL rule, and links whatever this package imports (#713).
+func TestRFC3986_ImportsNothingButTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/rfc3986", map[string]string{},
+		"The setup wizard links whatever this package imports, through the base-URL rule. "+
+			"The RFC 3986 absolute-URI grammar check is a pure scan over strings and needs "+
+			"nothing more; a refusal message, or anything else that needs a dependency, belongs "+
+			"with the caller that renders it (#713).")
 }

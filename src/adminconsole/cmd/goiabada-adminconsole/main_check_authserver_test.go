@@ -248,6 +248,154 @@ func TestMain_CheckAuthServerRefusesAnInternalCAFileItCannotUse(t *testing.T) {
 	}
 }
 
+// TestMain_CheckAuthServerRefusesMalformedAuthServerURLs: check-authserver holds the two auth
+// server URLs it reads from the environment to Load's base-URL rule and decision 12's quoting rule,
+// exiting 2 in one line before calling the auth server (#713).
+func TestMain_CheckAuthServerRefusesMalformedAuthServerURLs(t *testing.T) {
+	authServer := newWatchedListener(t)
+
+	cases := []struct {
+		name  string
+		env   []string
+		want  string
+		avoid string
+	}{
+		{
+			name: "base URL trailing slash quotes value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/",
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=" + authServer.url,
+			},
+			want: `malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl) is "https://auth.example.com/": ` +
+				`it ends in a trailing slash, remove the trailing "/"` + "\n",
+		},
+		{
+			name: "base URL user info withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=https://user:s3cr3t@auth.example.com",
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=" + authServer.url,
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl): it has user info, remove the user info before "@"` + "\n",
+			avoid: "s3cr3t",
+		},
+		{
+			name: "base URL query withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com?token=qsecret",
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl): it has a query, remove the "?" and everything after it` + "\n",
+			avoid: "qsecret",
+		},
+		{
+			name: "base URL fragment withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com#fsecret",
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl): it has a fragment, remove the "#" and everything after it` + "\n",
+			avoid: "fsecret",
+		},
+		{
+			name: "empty base URL is refused",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=",
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=" + authServer.url,
+			},
+			want: "malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl): it is empty, set an http or https URL\n",
+		},
+		{
+			name: "internal URL trailing slash quotes value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=" + authServer.url,
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=https://auth.internal:9090/",
+			},
+			want: `malformed configuration: GOIABADA_AUTHSERVER_INTERNALBASEURL (--authserver-internalbaseurl) is "https://auth.internal:9090/": ` +
+				`it ends in a trailing slash, remove the trailing "/"` + "\n",
+		},
+		{
+			name: "internal URL user info withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=" + authServer.url,
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=https://user:intsecret@auth.internal:9090",
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_INTERNALBASEURL (--authserver-internalbaseurl): it has user info, remove the user info before "@"` + "\n",
+			avoid: "intsecret",
+		},
+		{
+			name: "internal URL query withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=" + authServer.url,
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=https://auth.internal:9090?token=intqsecret",
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_INTERNALBASEURL (--authserver-internalbaseurl): it has a query, remove the "?" and everything after it` + "\n",
+			avoid: "intqsecret",
+		},
+		{
+			name: "internal URL fragment withholds value",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=" + authServer.url,
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=https://auth.internal:9090#intfsecret",
+			},
+			want:  `malformed configuration: GOIABADA_AUTHSERVER_INTERNALBASEURL (--authserver-internalbaseurl): it has a fragment, remove the "#" and everything after it` + "\n",
+			avoid: "intfsecret",
+		},
+		{
+			name: "both auth server URLs malformed reported on one line",
+			env: []string{
+				"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/",
+				"GOIABADA_AUTHSERVER_INTERNALBASEURL=https://user:bothsecret@auth.internal:9090",
+			},
+			want: `malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl) is "https://auth.example.com/": ` +
+				`it ends in a trailing slash, remove the trailing "/"; ` +
+				`GOIABADA_AUTHSERVER_INTERNALBASEURL (--authserver-internalbaseurl): it has user info, remove the user info before "@"` + "\n",
+			avoid: "bothsecret",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := runCheckAuthServer(t, tc.env, "check-authserver")
+
+			assert.Equal(t, 2, run.code)
+			assert.Empty(t, run.stdout)
+			assert.Equal(t, tc.want, run.stderr)
+			if tc.avoid != "" {
+				assert.NotContains(t, run.stderr, tc.avoid)
+			}
+			assert.Zero(t, authServer.connections.Load(), "no connection is made to the auth server")
+		})
+	}
+}
+
+// TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL: check-authserver never reads
+// GOIABADA_ADMINCONSOLE_BASEURL, so a malformed admin console URL does not fail it (#713).
+func TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{"trailing slash", "https://admin.example.com/"},
+		{"user info", "https://user:s3cr3t@admin.example.com"},
+		{"query", "https://admin.example.com?token=secret"},
+		{"not a URL", "not-a-url"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := newSettingsStub(t, answering(http.StatusOK, publicSettingsBody))
+
+			run := runCheckAuthServer(t, []string{
+				"GOIABADA_ADMINCONSOLE_BASEURL=" + tc.value,
+				"GOIABADA_AUTHSERVER_BASEURL=" + stub.server.URL,
+			}, "check-authserver")
+
+			assert.Equal(t, 0, run.code, "stderr: %s", run.stderr)
+			assert.Equal(t, "GET "+stub.server.URL+"/api/public/settings answered with the auth server's public settings\n", run.stdout)
+			assert.Empty(t, run.stderr)
+			assert.Equal(t, []string{"GET /api/public/settings"}, stub.requests())
+		})
+	}
+}
+
 // TestMain_CheckAuthServerTakesNoArguments: an argument after the command, or a flag before it, is
 // refused with exit 2 in one line, and the auth server is not called (#808 decisions 3, 5 and 6).
 func TestMain_CheckAuthServerTakesNoArguments(t *testing.T) {

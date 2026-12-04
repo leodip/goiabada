@@ -319,6 +319,9 @@ command itself and fails on a tree it changed.
 | `core/api` | `UserWithPermissionResponse` | both-apps | — |
 | `core/api` | `VerifyAccountEmailRequest` | both-apps | — |
 | `core/api` | `WebOriginResponse` | reachable | — |
+| `core/baseurl` | `Check` | both-apps | — |
+| `core/baseurl` | `ErrTrailingSlash` | own-package | Sentinel error returned (wrapped) by `Check` when a base URL is refused solely for a trailing slash on its written path, so the issuer rule can keep accepting a trailing slash while still refusing every other component (#713 decisions 2 and 9). |
+| `core/baseurl` | `SafeToPrint` | both-apps | — |
 | `core/boundedread` | `ErrResponseTooLarge` | own-package | — |
 | `core/boundedread` | `Read` | kernel | — |
 | `core/brandkit` | `Background` | own-package | — |
@@ -353,12 +356,17 @@ command itself and fails on a tree it changed.
 | `core/countries` | `All` | kernel | — |
 | `core/countries` | `ByAlpha2` | contract | The lookup half of the country table whose other half the admin console uses. Moving it would put one ISO 3166 dataset in two places. |
 | `core/countries` | `Country` | kernel | — |
+| `core/dnslabel` | `Check` | kernel | The one RFC 1123 section 2.1 host name label rule (1 to 63 ASCII letters, digits and hyphens, a letter or digit at each end). The auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check and the setup wizard, which is not one of the two applications, both call it, and the shared email rule builds on it, so the rule is defined once here rather than copied into each (#713 decision 7). |
 | `core/docsreader` | `BlankColumn` | test-support | Test support: compiled into no binary, and the docs tests read a section's names without one table column through it. |
 | `core/docsreader` | `Rows` | kernel | — |
 | `core/docsreader` | `Section` | kernel | — |
 | `core/docsreader` | `SectionText` | kernel | — |
 | `core/docsreader` | `Table` | own-package | — |
 | `core/docsreader` | `Tables` | kernel | — |
+| `core/emailaddress` | `CheckFormat` | contract | The one email address format rule (local-part checks, RFC 1123 domain labels via `core/dnslabel`, and a final label of two or more ASCII letters). The auth server's account email validator, its first-start `GOIABADA_ADMIN_EMAIL` check and the setup wizard, which is not one of the two applications, all call it, so the rule is defined once here rather than copied into each (#713 decisions 5, 6 and 11). |
+| `core/emailaddress` | `CheckLength` | contract | The one 254-character bound on an email address (RFC 5321 section 4.5.3.1.3), kept separate from `CheckFormat` so callers keep overlong and badly formed addresses as distinct outcomes. The setup wizard, which is not one of the two applications, calls it beside `CheckFormat` so it writes no address the first start refuses (#713 decision 11). |
+| `core/emailaddress` | `ErrDomainLabel` | contract | Sentinel error returned (wrapped) by `CheckFormat` when an address passes every pre-#713 format check and fails only the RFC 1123 domain-label rule, so callers that check format before `MaxLength` can preserve their length refusal codes (#713 decision 11). |
+| `core/emailaddress` | `MaxLength` | contract | The 254-character bound `CheckLength` holds an email address to (RFC 5321 section 4.5.3.1.3), which `authserver/internal/accountvalidation.MaxEmailLength` aliases so every length check and localized message names the same number (#713 decision 11). |
 | `core/errs` | `Errorf` | kernel | — |
 | `core/errs` | `Join` | both-apps | — |
 | `core/errs` | `New` | kernel | — |
@@ -875,6 +883,7 @@ command itself and fails on a tree it changed.
 | `core/requestid` | `Header` | own-package | — |
 | `core/requestid` | `Middleware` | both-apps | — |
 | `core/requestid` | `NewContext` | own-package | — |
+| `core/rfc3986` | `IsAbsoluteURI` | kernel | — |
 | `core/routing` | `New` | both-apps | — |
 | `core/routing` | `RouteName` | kernel | — |
 | `core/routing` | `Router` | kernel | — |

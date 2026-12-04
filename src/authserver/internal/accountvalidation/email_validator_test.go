@@ -53,6 +53,18 @@ func TestValidateEmailAddress(t *testing.T) {
 		// alone, so 64 characters is the most a deliverable address holds before the @ (#632).
 		{"a local part of 64 characters", strings.Repeat("a", 64) + "@example.com", ""},
 		{"a local part of 65 characters", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
+		// Domain label rule and local-part checks shared through core/emailaddress (#713 decisions 6 and 11).
+		{"Invalid email - leading dot in domain", "user@.example.com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - leading hyphen in domain label", "user@-example.com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - trailing hyphen in domain label", "user@example-.com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - 64-character domain label", "user@" + strings.Repeat("a", 64) + ".com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - 64-character final label", "user@example." + strings.Repeat("a", 64), i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - space in local part", "a b@example.com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - consecutive dots in local part", "a..b@example.com", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - numeric final label", "user@host.1", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - IPv4 literal as domain", "user@10.0.0.5", i18n.ErrCodeEmailInvalidFormat},
+		{"Invalid email - punycode final label", "user@example.xn--p1ai", i18n.ErrCodeEmailInvalidFormat},
+		{"Valid email - 63-character domain label", "user@" + strings.Repeat("a", 63) + ".com", ""},
 	}
 
 	for _, tt := range tests {
@@ -101,7 +113,7 @@ func TestValidateEmailAddress_AcceptsEveryGeneratedAddress(t *testing.T) {
 func TestValidateEmail(t *testing.T) {
 	t.Run("accepts well-formed addresses up to 254 characters without any database lookup", func(t *testing.T) {
 		validator := NewEmailValidator(datamocks.NewDatabase(t))
-		atLimit := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 185) + ".com"
+		atLimit := addressOfLength(MaxEmailLength)
 		require.Len(t, atLimit, MaxEmailLength)
 
 		for _, address := range []string{"user@example.com", atLimit} {
@@ -110,8 +122,14 @@ func TestValidateEmail(t *testing.T) {
 	})
 
 	t.Run("refuses empty, malformed and over-long addresses without any database lookup", func(t *testing.T) {
-		tooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+		tooLong := addressOfLength(MaxEmailLength + 1)
 		require.Len(t, tooLong, MaxEmailLength+1)
+		originalTooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+		require.Len(t, originalTooLong, MaxEmailLength+1)
+		overlongLeadingHyphen := "user@-" + strings.Repeat("b", 250) + ".com"
+		require.Greater(t, len(overlongLeadingHyphen), MaxEmailLength)
+		overlongMalformed := "user@" + strings.Repeat("b", 250) + ".1"
+		require.Greater(t, len(overlongMalformed), MaxEmailLength)
 
 		for _, tc := range []struct {
 			name string
@@ -121,7 +139,10 @@ func TestValidateEmail(t *testing.T) {
 			{"empty", "", i18n.ErrCodeEmailRequired},
 			{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
 			{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
-			{"over 254 characters", tooLong, i18n.ErrCodeEmailTooLong},
+			{"previously malformed overlong address", overlongMalformed, i18n.ErrCodeEmailInvalidFormat},
+			{"over 254 characters with valid labels", tooLong, i18n.ErrCodeEmailTooLong},
+			{"over 254 characters rejected only by new label length rule", originalTooLong, i18n.ErrCodeEmailTooLong},
+			{"over 254 characters rejected only by new leading hyphen label rule", overlongLeadingHyphen, i18n.ErrCodeEmailTooLong},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				validator := NewEmailValidator(datamocks.NewDatabase(t))

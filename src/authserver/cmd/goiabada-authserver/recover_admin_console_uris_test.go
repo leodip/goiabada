@@ -337,8 +337,9 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 
 // TestMain_RecoverAdminConsoleURIsThroughProcess exercises the real main() entry point:
 // reading the console URL from --adminconsole-baseurl before recover (overriding the env var),
-// reading it from GOIABADA_ADMINCONSOLE_BASEURL when no flag is given, and returning exit 2
-// before opening anything on malformed command lines and exit 1 on refused console URLs.
+// reading it from GOIABADA_ADMINCONSOLE_BASEURL when no flag is given, returning exit 2 before
+// opening anything on malformed command lines or malformed base URLs (#713), and returning exit 1
+// when recover itself refuses a syntactically valid console URL (such as plain http off loopback).
 func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	t.Run("flag before recover overrides GOIABADA_ADMINCONSOLE_BASEURL", func(t *testing.T) {
 		dir := t.TempDir()
@@ -410,7 +411,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 		}
 	})
 
-	t.Run("refused console URL with password and parse error exits 1 without leaking password", func(t *testing.T) {
+	t.Run("refused console URL with password and parse error exits 2 at config load without leaking password", func(t *testing.T) {
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -422,7 +423,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 			"recover", "--db-dsn=file:"+target, "--register-admin-console-uris",
 		)
 
-		assert.Equal(t, migrateExitError, code)
+		assert.Equal(t, migrateExitUsage, code)
 		assert.Empty(t, stdout)
 		assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_BASEURL")
 		assert.NotContains(t, stderr, badSecret)
@@ -446,7 +447,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 		assert.Contains(t, stderr, "http://admin.example.com")
 	})
 
-	t.Run("whitespace-only flag value exits 1 and repeats the quoted spaces", func(t *testing.T) {
+	t.Run("whitespace-only flag value exits 2 at config load and writes nothing", func(t *testing.T) {
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -457,11 +458,9 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 			"recover", "--db-dsn=file:"+target, "--register-admin-console-uris",
 		)
 
-		assert.Equal(t, migrateExitError, code)
+		assert.Equal(t, migrateExitUsage, code)
 		assert.Empty(t, stdout)
-		assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_BASEURL")
-		assert.Contains(t, stderr, `"   "`)
-		assert.Contains(t, stderr, "is empty")
+		assert.Equal(t, "malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl): it is not a valid http or https URL\n", stderr)
 
 		require.NoError(t, db.ClientLoadRedirectURIs(context.Background(), nil, console))
 		require.NoError(t, db.ClientLoadPostLogoutRedirectURIs(context.Background(), nil, console))
