@@ -49,9 +49,10 @@ func AuthorizeDeliveryParameters() []string {
 	return slices.Clone(authorizeDeliveryParameters)
 }
 
-// AuthorizeUILocales is the ui_locales hint an authorization request states, sanitized: BCP 47
-// shaped, and capped at 10 tags and 256 bytes, so attacker-chosen junk neither reaches the localizer
-// nor bloats the server-side session store the auth context lives in (#266). The handler refines the
+// AuthorizeUILocales is the ui_locales hint an authorization request states, sanitized: filtered
+// through i18n.SanitizeUILocales (ASCII BCP 47 syntax filter via golang.org/x/text/language,
+// capped at 10 tags and 256 bytes), so attacker-chosen junk neither reaches the localizer nor
+// bloats the server-side session store the auth context lives in (#266). The handler refines the
 // request's localizer to it, and Authorization.Run stores it on the ceremony, so the relying party's
 // stated preference (OIDC Core 1.0 section 3.1.2.1) holds on every step after this one.
 func AuthorizeUILocales(params url.Values) []string {

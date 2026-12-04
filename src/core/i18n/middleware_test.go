@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 )
 
 type stubUILocalesReader struct {
@@ -67,14 +68,16 @@ func TestSanitizeUILocales(t *testing.T) {
 		{"a Unicode extension is kept", "de-u-co-phonebk", []string{"de-u-co-phonebk"}},
 		{"extensions survive beside a plain tag", "de-u-co-phonebk fr", []string{"de-u-co-phonebk", "fr"}},
 
-		// Other syntactically well-formed BCP 47 tags are kept, including standalone private-use,
-		// grandfathered tags, unknown-but-well-formed subtags (language.ValueError), one-character
-		// private-use subtags, and numeric-singleton extensions (#717).
+		// Other ASCII tags that language.Parse accepts without a syntax error are kept,
+		// including standalone private-use, grandfathered tags, unknown subtags reported as
+		// language.ValueError, one-character private-use subtags, numeric-singleton extensions,
+		// and UN M.49 numeric region subtags (#717).
 		{"standalone private-use tag", "x-acme", []string{"x-acme"}},
 		{"grandfathered tag", "i-klingon", []string{"i-klingon"}},
-		{"unknown but syntactically well-formed language subtag", "zz", []string{"zz"}},
+		{"unknown language subtag reported as ValueError", "zz", []string{"zz"}},
 		{"one-character private-use subtag", "de-x-a", []string{"de-x-a"}},
 		{"numeric singleton extension", "de-0-foo", []string{"de-0-foo"}},
+		{"UN M.49 numeric region subtag", "es-419", []string{"es-419"}},
 
 		// Ill-formed singleton sequences and underscore separators must be dropped (#717).
 		{"dangling private-use singleton", "de-x", nil},
@@ -96,6 +99,12 @@ func TestSanitizeUILocales(t *testing.T) {
 		{"trailing dash after singleton", "de-x-", nil},
 		{"bare single letter", "a", nil},
 		{"trailing dash dropped, valid sibling kept", "de- fr", []string{"fr"}},
+
+		// Entries longer than maxUILocaleBytes are skipped before parsing so they cannot
+		// trigger quadratic work in language.Parse or block shorter following tags.
+		{"overlong hyphen run dropped", "de" + strings.Repeat("-", 60000), nil},
+		{"overlong hyphen run skipped, following tag kept", "de" + strings.Repeat("-", 60000) + " fr", []string{"fr"}},
+		{"overlong valid tag skipped, following tag kept", "de-x-" + strings.Repeat("a-", 125) + "ab fr", []string{"fr"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -103,6 +112,31 @@ func TestSanitizeUILocales(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+func TestIsWellFormedBCP47Tag_LengthBounds(t *testing.T) {
+	assert.False(t, isWellFormedBCP47Tag(""))
+
+	atLimit := "de-x-" + strings.Repeat("a-", 125) + "a"
+	require.Len(t, atLimit, maxUILocaleBytes)
+	_, err := language.Parse(atLimit)
+	require.NoError(t, err)
+	assert.True(t, isWellFormedBCP47Tag(atLimit))
+	assert.Equal(t, []string{atLimit}, SanitizeUILocales(atLimit))
+
+	overLimit := "de-x-" + strings.Repeat("a-", 125) + "ab"
+	require.Len(t, overLimit, maxUILocaleBytes+1)
+	_, err = language.Parse(overLimit)
+	require.NoError(t, err, "language.Parse accepts this tag; the length guard must reject it")
+	assert.False(t, isWellFormedBCP47Tag(overLimit))
+	assert.Nil(t, SanitizeUILocales(overLimit))
+	assert.Equal(t, []string{"fr"}, SanitizeUILocales(overLimit+" fr"))
+
+	longValid := "de-x-" + strings.Repeat("a-", 130) + "a"
+	require.Greater(t, len(longValid), maxUILocaleBytes)
+	_, err = language.Parse(longValid)
+	require.NoError(t, err, "language.Parse accepts this tag; the length guard must reject it")
+	assert.False(t, isWellFormedBCP47Tag(longValid))
 }
 
 // TestSanitizeUILocales_ExtensionsReachTheMatcher is the point of the filter: a tag it keeps

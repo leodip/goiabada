@@ -23,13 +23,25 @@ const (
 	maxUILocaleBytes = 256
 )
 
-// isWellFormedBCP47Tag reports whether tag contains only ASCII letters, digits,
-// and hyphens and parses as a syntactically well-formed BCP 47 language tag.
-// The ASCII check runs first because golang.org/x/text/language treats
-// underscores as hyphen separators (accepting e.g. "en_US"). Syntactically
-// well-formed tags with unknown subtags (language.ValueError, such as "zz") are
-// kept; syntax errors (such as a dangling singleton like "de-x") are rejected.
+// isWellFormedBCP47Tag reports whether tag is a non-empty ASCII [A-Za-z0-9-]+
+// entry up to maxUILocaleBytes that golang.org/x/text/language.Parse accepts
+// without a syntax error.
+//
+// The length guard runs before scanning or parsing because no single entry
+// longer than maxUILocaleBytes can fit in SanitizeUILocales's 256-byte budget,
+// and language.Parse has O(N^2) cost on long hyphen-filled inputs.
+//
+// The ASCII check runs before language.Parse because golang.org/x/text/language
+// treats underscores as hyphen separators (accepting e.g. "en_US"). Entries
+// that produce a language.ValueError (unknown subtags such as "zz", as well as
+// some misplaced subtags such as "zh-TW-Hant" that x/text classifies as
+// ValueError rather than a syntax error, matching what the previous regex
+// passed through) are kept; syntax errors (such as a dangling singleton like
+// "de-x") are rejected.
 func isWellFormedBCP47Tag(tag string) bool {
+	if len(tag) == 0 || len(tag) > maxUILocaleBytes {
+		return false
+	}
 	for i := 0; i < len(tag); i++ {
 		c := tag[i]
 		isAlpha := ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
@@ -49,11 +61,14 @@ func isWellFormedBCP47Tag(tag string) bool {
 // SanitizeUILocales filters and bounds an OIDC ui_locales value: reads it
 // as every other space-delimited parameter is read (oauth.IsWellFormedSpaceDelimited
 // and oauth.SplitSpaceDelimited, so only a single space separates two tags, #244),
-// keeps only entries that contain ASCII letters, digits, and hyphens and parse as
-// syntactically well-formed BCP 47 tags via golang.org/x/text/language, and caps
+// keeps only ASCII [A-Za-z0-9-]+ entries up to maxUILocaleBytes that
+// golang.org/x/text/language.Parse accepts without a syntax error, and caps
 // the result at 10 tags and 256 total bytes (preserving order and original tag
-// spelling, dropping the tail when caps trip). Bounds prevent attacker-controlled
-// input from bloating the session cookie.
+// spelling, dropping the tail when caps trip). Any single entry longer than
+// maxUILocaleBytes is skipped rather than ending the loop, because it can never
+// fit in the 256-byte budget and skipping it leaves shorter following tags
+// eligible under both caps. Bounds prevent attacker-controlled input from
+// bloating the session cookie.
 //
 // A value that is not well formed, a run of spaces or one at either end, is
 // read as no ui_locales rather than refused: OIDC Core 1.0 section 3.1.2.1 says
@@ -62,11 +77,13 @@ func isWellFormedBCP47Tag(tag string) bool {
 // a no-break space between two tags joins them into one entry the BCP 47 filter
 // drops.
 //
-// Parsing with golang.org/x/text/language keeps syntactically well-formed tags
-// even when a subtag is unknown (language.ValueError, such as zz) and admits
-// valid RFC 5646 extension and private-use sequences such as de-u-co-phonebk
-// and de-x-acme, while dropping syntax errors such as a dangling singleton
-// (de-x) or underscore separators (en_US) (#717).
+// Parsing with golang.org/x/text/language keeps tags that parse cleanly or
+// return language.ValueError (unknown subtags such as zz, and some misplaced
+// subtags such as zh-TW-Hant that x/text reports as ValueError rather than a
+// syntax error, passing through as they did under the previous regex) and
+// admits valid RFC 5646 extension and private-use sequences such as
+// de-u-co-phonebk and de-x-acme, while dropping syntax errors such as a
+// dangling singleton (de-x) or underscore separators (en_US) (#717).
 //
 // Returning nil means "no usable ui_locales was supplied" — callers should
 // treat that as if the parameter was absent.
