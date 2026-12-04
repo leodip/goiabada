@@ -83,7 +83,9 @@ func isWellFormedBCP47Tag(tag string) bool {
 // syntax error, passing through as they did under the previous regex) and
 // admits valid RFC 5646 extension and private-use sequences such as
 // de-u-co-phonebk and de-x-acme, while dropping syntax errors such as a
-// dangling singleton (de-x) or underscore separators (en_US) (#717).
+// dangling singleton (de-x). Underscore separators (en_US) are dropped earlier
+// by the ASCII [A-Za-z0-9-]+ pre-check because x/text treats underscores as
+// hyphen separators (#717).
 //
 // Returning nil means "no usable ui_locales was supplied" — callers should
 // treat that as if the parameter was absent.
