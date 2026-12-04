@@ -2,11 +2,16 @@ package authflow
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/encryption"
+	"github.com/leodip/goiabada/authserver/internal/otp"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -256,4 +261,228 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 			db.AssertExpectations(t)
 		})
 	}
+}
+
+// Against a stored authenticator, a code from the next step gets the same answer, the same rate
+// charge and the same consecutive-failure count as another wrong code, and differs only in the
+// audit record's reason (#950 decision 1). When that refusal reaches the consecutive-failure limit,
+// it disables the authenticator, writes otp_authenticator_disabled after auth_failed_otp, and
+// reports the lockout notice for the row the disabling write held. During setup (enrolment), the
+// clock-ahead answer stays, with nothing charged and nothing counted.
+func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t *testing.T) {
+	// Pinned seed and instant (same as otp's verifier table and otpcredential's tests): 20 seconds
+	// into a step, where no step within eight either side produces the same code for this seed, so
+	// step+1 is guaranteed ClockAhead and step+2 is guaranteed NoMatch.
+	const seed = "JBSWY3DPEHPK3PXP"
+	now := time.Unix(1700000000, 0).UTC()
+	recentPwd := now.Add(-5 * time.Minute)
+	settings := &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+	}
+	cipher, err := encryption.NewDataCipher([]byte("0123456789abcdef0123456789abcdef"))
+	require.NoError(t, err)
+	encryptedSeed, err := cipher.Encrypt(seed)
+	require.NoError(t, err)
+
+	nextStepCode := otptest.Code(t, seed, now.Add(otp.StepSeconds*time.Second))
+	plainWrongCode := otptest.Code(t, seed, now.Add(2*otp.StepSeconds*time.Second))
+
+	for _, tc := range []struct {
+		name      string
+		code      string
+		wantAudit auditEntry
+	}{
+		{
+			name: "a code from the next step",
+			code: nextStepCode,
+			wantAudit: auditEntry{
+				event: audit.EventAuthFailedOTP,
+				details: map[string]interface{}{
+					"user_id": int64(7),
+					"reason":  audit.AuthFailedOTPClockAhead,
+				},
+			},
+		},
+		{
+			name: "another wrong code",
+			code: plainWrongCode,
+			wantAudit: auditEntry{
+				event: audit.EventAuthFailedOTP,
+				details: map[string]interface{}{
+					"user_id": int64(7),
+				},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			countTx := &sql.Tx{}
+			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+				Return(&record.User{
+					ID:                  7,
+					Enabled:             true,
+					OTPEnabled:          true,
+					OTPSecretEncrypted:  encryptedSeed,
+					OTPConfigGeneration: 4,
+					AuthStateGeneration: 3,
+				}, nil).Once()
+			datamocks.ExpectRunInTransaction(db, countTx)
+			db.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, int64(7), int64(4)).
+				Return(false, nil).Once()
+			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
+				Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
+
+			browser := &fakeOTPSubmissionBrowser{}
+			auditLogger := &fakeAuditLogger{}
+			ac := &ceremony.AuthContext{
+				AuthState:           ceremony.AuthStateLevel2OTP,
+				CeremonyID:          "ceremony-1",
+				UserID:              7,
+				ClientID:            "app-client",
+				Level1AuthCompleted: true,
+				PasswordVerifiedAt:  &recentPwd,
+				AuthStateGeneration: 3,
+			}
+
+			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+				WithNow(func() time.Time { return now })
+			res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
+				return OTPFormSubmission{Kind: OTPFormCode, Code: tc.code}
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, OTPRefused, res.Answer)
+			assert.Equal(t, OTPNoNotice, res.Notice)
+			assert.Nil(t, res.NoticeTo)
+			assert.Equal(t, 1, browser.failureRecords, "must spend one failure from the otp budget")
+			assert.False(t, browser.rotated)
+			assert.Equal(t, []auditEntry{tc.wantAudit}, auditLogger.entries)
+			db.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep",
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			db.AssertExpectations(t)
+		})
+	}
+
+	t.Run("a next-step code that reaches the failure limit disables the authenticator and reports the notice", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		countTx := &sql.Tx{}
+		lockedUser := &record.User{
+			ID:                     7,
+			Email:                  "locked@example.com",
+			EmailVerified:          true,
+			Enabled:                true,
+			OTPEnabled:             true,
+			OTPConfigGeneration:    4,
+			OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
+		}
+		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+			Return(&record.User{
+				ID:                  7,
+				Enabled:             true,
+				OTPEnabled:          true,
+				OTPSecretEncrypted:  encryptedSeed,
+				OTPConfigGeneration: 4,
+				AuthStateGeneration: 3,
+			}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, countTx)
+		db.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, int64(7), int64(4)).
+			Return(true, nil).Once()
+		db.On("GetUserByIDForUpdate", mock.Anything, countTx, int64(7)).
+			Return(lockedUser, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
+			Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
+
+		browser := &fakeOTPSubmissionBrowser{}
+		auditLogger := &fakeAuditLogger{}
+		ac := &ceremony.AuthContext{
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			CeremonyID:          "ceremony-1",
+			UserID:              7,
+			ClientID:            "app-client",
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  &recentPwd,
+			AuthStateGeneration: 3,
+		}
+
+		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+			WithNow(func() time.Time { return now })
+		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
+			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, OTPRefused, res.Answer)
+		assert.Equal(t, OTPNoticeAuthenticatorLockedOut, res.Notice)
+		assert.Equal(t, lockedUser, res.NoticeTo)
+		assert.Equal(t, 1, browser.failureRecords)
+		assert.Equal(t, []auditEntry{
+			{
+				event: audit.EventAuthFailedOTP,
+				details: map[string]interface{}{
+					"user_id": int64(7),
+					"reason":  audit.AuthFailedOTPClockAhead,
+				},
+			},
+			{
+				event: audit.EventOTPAuthenticatorDisabled,
+				details: map[string]interface{}{
+					"user_id": int64(7),
+				},
+			},
+		}, auditLogger.entries)
+		db.AssertExpectations(t)
+	})
+
+	t.Run("on the setup form during sign-in, a next-step code keeps the clock answer and spends nothing", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+			Return(&record.User{
+				ID:                  7,
+				Enabled:             true,
+				OTPEnabled:          false,
+				OTPConfigGeneration: 4,
+				AuthStateGeneration: 3,
+			}, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
+			Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
+
+		browser := &fakeOTPSubmissionBrowser{}
+		auditLogger := &fakeAuditLogger{}
+		ac := &ceremony.AuthContext{
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			CeremonyID:          "ceremony-1",
+			UserID:              7,
+			ClientID:            "app-client",
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  &recentPwd,
+			AuthStateGeneration: 3,
+			OTPKeyURL:           "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada",
+		}
+
+		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+			WithNow(func() time.Time { return now })
+		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
+			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, OTPClockAhead, res.Answer)
+		assert.Equal(t, OTPNoNotice, res.Notice)
+		assert.Zero(t, browser.failureRecords, "setup must spend no failure budget")
+		assert.Equal(t, []auditEntry{
+			{
+				event: audit.EventAuthFailedOTP,
+				details: map[string]interface{}{
+					"user_id": int64(7),
+					"reason":  audit.AuthFailedOTPClockAhead,
+				},
+			},
+		}, auditLogger.entries)
+		db.AssertNotCalled(t, "TryConsumeUserOTPStep", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		db.AssertExpectations(t)
+	})
 }

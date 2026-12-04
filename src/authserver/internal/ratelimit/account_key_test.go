@@ -7,11 +7,11 @@ import (
 )
 
 // TestAccountKey_BoundsTheIdentifier pins the length bound on the account key.
-// The key is retained by the limiter's store for two windows and comes straight off an
-// unauthenticated form with no body cap, so what matters is that an arbitrarily long
-// submission cannot become an arbitrarily long map entry, and that bounding it does not
-// put two identifiers in one bucket: nothing caps an account identifier's length on the
-// way in, so a threshold that folded would fold real accounts (#276).
+// The key comes straight off an unauthenticated form with no body cap, so what matters
+// is that an arbitrarily long submission is bounded before it reaches callers, in-flight
+// maps, or composed keys, and that bounding it does not put two identifiers in one
+// bucket: nothing caps an account identifier's length on the way in, so a threshold that
+// folded would fold real accounts (#276).
 func TestAccountKey_BoundsTheIdentifier(t *testing.T) {
 	// The longest address there is: a 64-octet local-part and a 255-octet domain, the
 	// maxima RFC 5321 sections 4.5.3.1.1 and 4.5.3.1.2 state.
@@ -47,8 +47,8 @@ func TestAccountKey_BoundsTheIdentifier(t *testing.T) {
 		})
 	}
 
-	// The identifier the store must never retain whole: net/http's form limit is the only
-	// ceiling on it, and the limiter holds a key for two windows.
+	// An identifier at net/http's form limit, which AccountKey bounds rather than
+	// returning whole.
 	huge := strings.Repeat("x", 10<<20) + "@example.com"
 
 	t.Run("a form value at net/http's limit is digested rather than retained", func(t *testing.T) {

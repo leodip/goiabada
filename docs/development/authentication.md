@@ -1149,6 +1149,13 @@ authenticated, the signing-in user or a token's subject (OTP, account password, 
 email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by an email anyone can
 type (wrong passwords per account, 100 an hour shared by the sign-in form and the password grant,
 and reset mails and registration notices per address), since only Goiabada can count them (#503).
+Each auth server instance caps `forgot_pwd_email` and `register_email` at 100,000 distinct email
+addresses per 5-minute window (#950 decisions 3 to 5); past the cap, an address not yet counted in
+the current window gets the usual 429 and `Retry-After` and counts nothing, while an already-counted
+address keeps its own budget. A refusal at the cap counts in `goiabada_rate_limit_refusals_total`,
+logs `rate limit reached` with `reason: limiter_full`, writes `rate_limit_exceeded` with `limiter`
+and `reason: limiter_full` (and no `email_digest` or `ip`) at most once per limiter per window per
+instance, and remembers nothing per refused address. No other tier is capped.
 The switch governs only the tiers that read the client's address, those counted by an IP address and
 `pwd_account_net`, the 10 wrong passwords per 15 minutes for one email from one client block; with
 it off the password check reserves the account-wide tier alone. The price is #89's lockout: 100

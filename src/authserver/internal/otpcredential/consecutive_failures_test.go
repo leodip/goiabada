@@ -8,6 +8,7 @@ import (
 	"time"
 
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -45,12 +46,17 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 	for _, arm := range []struct {
 		name    string
 		code    func() string
+		at      time.Time
 		replay  bool
 		outcome VerifyOutcome
 	}{
-		{name: "a wrong code", code: func() string { return "000000" }, outcome: OutcomeWrong},
-		{name: "a replayed code", code: func() string { return codeFor(t, otpSeed, now) }, replay: true,
+		{name: "a wrong code", code: func() string { return "000000" }, at: now, outcome: OutcomeWrong},
+		{name: "a replayed code", code: func() string { return codeFor(t, otpSeed, now) }, at: now, replay: true,
 			outcome: OutcomeReplayed},
+		{name: "a code from the next step",
+			code:    func() string { return codeFor(t, otpSeed, clockAheadNow.Add(otp.StepSeconds*time.Second)) },
+			at:      clockAheadNow,
+			outcome: OutcomeClockAhead},
 	} {
 		t.Run(arm.name+" that reaches the limit reports the disable", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -69,7 +75,7 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 				}).Once()
 			expectHeldRead(database, &calls)
 
-			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), now)
+			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), arm.at)
 
 			require.NoError(t, err)
 			assert.Equal(t, arm.outcome, result.Outcome, "the submitter is answered as for any refused code")
@@ -93,7 +99,7 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 				IncrementUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID, otpReadGeneration).
 				Return(false, writeErr).Once()
 
-			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), now)
+			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), arm.at)
 
 			require.ErrorIs(t, err, writeErr,
 				"a refusal the count missed must not be answered as counted: the caller fails the request")

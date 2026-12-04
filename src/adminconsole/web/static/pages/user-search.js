@@ -144,6 +144,9 @@ searchForm.addEventListener("submit", function (event) {
   event.preventDefault();
   searchNow();
 });
+if (typeof markFormReady === "function") {
+  markFormReady(searchForm);
+}
 // pageshow comes after the browser restores the field, on the first visit and on Back alike, so
 // the results follow a search it restored.
 window.addEventListener("pageshow", function () {

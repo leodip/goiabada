@@ -2256,7 +2256,7 @@
 
 "handler.otp.clock_ahead" = "Zegar twojego urządzenia chyba się spieszy. Sprawdź, czy data i godzina ustawiają się automatycznie, a potem wpisz kod, który pokazuje aplikacja."
 "handler.otp.code_required" = "Wpisz 6-cyfrowy kod z aplikacji uwierzytelniającej."
-"handler.otp.incorrect_code" = "Ten kod jest nieprawidłowy. Kody zmieniają się co 30 sekund, więc wpisz ten, który aplikacja pokazuje teraz."
+"handler.otp.incorrect_code" = "Ten kod jest nieprawidłowy. Kody zmieniają się co 30 sekund, więc wpisz ten, który aplikacja pokazuje teraz. Jeśli twoje kody nadal są odrzucane, sprawdź, czy twoje urządzenie ustawia datę i godzinę automatycznie."
 "handler.otp.incorrect_recovery_code" = "Ten kod odzyskiwania jest nieprawidłowy albo został już użyty."
 "handler.otp.recovery_code_required" = "Wpisz jeden ze swoich kodów odzyskiwania."
 

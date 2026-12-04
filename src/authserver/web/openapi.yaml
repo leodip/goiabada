@@ -5600,9 +5600,9 @@ paths:
         answered 429 instead. Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
-        The code of the step after, which only a device whose clock runs ahead shows, is refused
-        with 400 (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's
-        time. Nothing is spent by it, so the next code the authenticator shows still enables.
+        During enrollment, a code that matches only the step after is refused with 400
+        (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's time.
+        It spends none of the `account_password` limit and uses up no code.
 
         This request must not carry a `secretKey`. One that does is refused with 400
         (`SECRET_KEY_NOT_ACCEPTED`) rather than having the field ignored, because a caller sending
@@ -5755,11 +5755,10 @@ paths:
         refused with 409 (`LAST_ADMINISTRATOR`).
 
         A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). With two-factor
-        authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong or already
-        used authenticator code with 400 (`INVALID_OTP_CODE`), the authenticator's next code, which
-        only a device whose clock runs ahead shows, with 400 (`OTP_CLOCK_AHEAD`), and a wrong or
-        already used recovery code with 400 (`INVALID_RECOVERY_CODE`). Both codes at once are
-        refused with 400 (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
+        authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong, already used
+        or next-step authenticator code with 400 (`INVALID_OTP_CODE`), and a wrong or already used
+        recovery code with 400 (`INVALID_RECOVERY_CODE`). Both codes at once are refused with 400
+        (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
 
         A wrong password, authenticator code or recovery code counts against the `account_password`
         rate limit, shared with the account's password, two-factor and email changes and new sets

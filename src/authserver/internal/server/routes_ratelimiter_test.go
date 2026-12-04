@@ -451,7 +451,7 @@ func reachesHandler(s *Server, r *http.Request) bool {
 // path and fail for a reason that has nothing to do with what it asserts. A sweep of this
 // secret finds 000000 at 2028-04-13T15:03:30Z. Confirmed against MatchStep, which is the
 // window the handler itself verifies in, and refused by it outright rather than as a code from
-// the next step, which the handler answers without charging the limiter (#219, #142).
+// the next step (#219, #142).
 func routesTestWrongOTPCode(t *testing.T) string {
 	t.Helper()
 

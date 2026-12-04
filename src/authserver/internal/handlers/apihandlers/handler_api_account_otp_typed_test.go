@@ -21,7 +21,8 @@ import (
 
 const (
 	codeShapeRefusal = "The code is 6 digits. Enter the one your authenticator app shows."
-	wrongCodeRefusal = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+	wrongCodeRefusal = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+		"If your codes keep being refused, check that your device sets its date and time automatically."
 )
 
 // codeInScript writes an ASCII code in the digits of the script whose zero is zero.

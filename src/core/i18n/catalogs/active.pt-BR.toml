@@ -2136,7 +2136,7 @@
 
 "handler.otp.clock_ahead" = "O relógio do seu dispositivo parece estar adiantado. Verifique se a data e a hora estão definidas automaticamente e digite o código que o aplicativo mostra."
 "handler.otp.code_required" = "Digite o código de 6 dígitos do seu aplicativo autenticador."
-"handler.otp.incorrect_code" = "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora."
+"handler.otp.incorrect_code" = "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora. Se os seus códigos continuarem sendo recusados, verifique se o seu dispositivo define a data e a hora automaticamente."
 "handler.otp.incorrect_recovery_code" = "Esse código de recuperação não está correto ou já foi usado."
 "handler.otp.recovery_code_required" = "Digite um dos seus códigos de recuperação."
 

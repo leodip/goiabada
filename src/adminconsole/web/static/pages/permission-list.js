@@ -237,5 +237,8 @@ permissionForm.addEventListener("submit", function (event) {
   event.preventDefault();
   confirmChanges(permissionForm, save);
 });
+if (typeof markFormReady === "function") {
+  markFormReady(permissionForm);
+}
 // pageshow comes after the browser restores the form, on the first visit and on Back alike.
 window.addEventListener("pageshow", showRestoredChoices);

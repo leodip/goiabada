@@ -238,7 +238,7 @@
 "account.register.have_account_prompt" = "Vous avez déjà un compte ?"
 "account.register.login_link" = "Se connecter"
 "account.register.verification_hint" = "Nous vous enverrons un lien par e-mail pour choisir votre mot de passe."
-"account.register.legal_documents" = "Avant de créer votre compte, lisez :"
+"account.register.legal_documents" = "Avant de créer votre compte, lisez :"
 
 "account.register_success.page_title" = "Compte créé"
 "account.register_success.title" = "Compte créé"
@@ -287,7 +287,7 @@
 "reset_password.code_invalid_link" = "Demander un nouveau lien"
 "reset_password.modal_title" = "Mot de passe défini"
 "reset_password.modal_body" = "Votre mot de passe est défini. Vous pouvez maintenant vous connecter avec :"
-"reset_password.return_to_app_body" = "Votre mot de passe est défini. Revenez à l’application à laquelle vous vous connectiez, et connectez-vous avec votre nouveau mot de passe et cette adresse e-mail :"
+"reset_password.return_to_app_body" = "Votre mot de passe est défini. Revenez à l’application à laquelle vous vous connectiez, et connectez-vous avec votre nouveau mot de passe et cette adresse e-mail :"
 
 # --- Generic error and not-found pages --------------------------------------
 
@@ -847,9 +847,9 @@
 
 "adminconsole.account.delete.page_title" = "Supprimer votre compte"
 "adminconsole.account.delete.lead" = "Votre compte {{.appName}} est supprimé immédiatement. Cette action est irréversible."
-"adminconsole.account.delete.deleted_label" = "Ce qui est supprimé :"
+"adminconsole.account.delete.deleted_label" = "Ce qui est supprimé :"
 "adminconsole.account.delete.deleted" = "votre profil, votre adresse e-mail, votre téléphone et votre adresse ; votre mot de passe, votre authentificateur et vos codes de récupération ; votre photo ; vos groupes, autorisations et attributs ; les consentements que vous avez donnés aux applications ; et vos sessions, si bien que vous êtes déconnecté partout et que les applications ne peuvent plus accéder à votre compte."
-"adminconsole.account.delete.kept_label" = "Ce qui ne l’est pas :"
+"adminconsole.account.delete.kept_label" = "Ce qui ne l’est pas :"
 "adminconsole.account.delete.kept" = "les entrées du journal d’audit concernant votre compte, qui le désignent par un identifiant et non par votre adresse e-mail, jusqu’à ce que la durée de conservation de votre organisation les supprime ; les journaux du serveur, qui peuvent contenir votre adresse IP ; les sauvegardes faites avant aujourd’hui, jusqu’à leur remplacement ; et ce que les applications ont déjà reçu à votre sujet, comme votre nom et votre adresse e-mail. Demandez à chaque application de supprimer ce qu’elle détient."
 "adminconsole.account.delete.field.password" = "Mot de passe"
 "adminconsole.account.delete.field.otp" = "Code d’authentification"
@@ -866,7 +866,7 @@
 
 "adminconsole.account.data.page_title" = "Télécharger vos données"
 "adminconsole.account.data.lead" = "Une copie de vos données dans {{.appName}}, en un seul fichier JSON."
-"adminconsole.account.data.included_label" = "Ce qu’il contient :"
+"adminconsole.account.data.included_label" = "Ce qu’il contient :"
 "adminconsole.account.data.included" = "votre profil et vos coordonnées ; vos groupes et autorisations, et les attributs qui peuvent être transmis aux applications ; les consentements que vous avez donnés aux applications ; vos sessions ; les applications qui peuvent encore accéder à votre compte, avec l’adresse IP et le navigateur depuis lesquels vous vous êtes connecté ; les documents juridiques que vous avez acceptés ; votre photo ; et les entrées du journal d’audit concernant votre compte. Les modifications faites par un administrateur sont signalées comme telles, sans le nommer."
 "adminconsole.account.data.sign_in_again" = "Si vous ne vous êtes pas connecté au cours des dernières minutes, vous devez d’abord vous reconnecter."
 "adminconsole.account.data.signed_in_again" = "Vous vous êtes reconnecté. Sélectionnez Télécharger mes données pour obtenir votre fichier."
@@ -2219,7 +2219,7 @@
 
 "handler.otp.clock_ahead" = "L’horloge de votre appareil semble avancer. Vérifiez que la date et l’heure sont réglées automatiquement, puis saisissez le code qu’affiche votre application."
 "handler.otp.code_required" = "Saisissez le code à 6 chiffres de votre application d’authentification."
-"handler.otp.incorrect_code" = "Ce code est incorrect. Les codes changent toutes les 30 secondes. Saisissez celui qu’affiche votre application maintenant."
+"handler.otp.incorrect_code" = "Ce code est incorrect. Les codes changent toutes les 30 secondes. Saisissez celui qu’affiche votre application maintenant. Si vos codes continuent d’être refusés, vérifiez que votre appareil règle automatiquement la date et l’heure."
 "handler.otp.incorrect_recovery_code" = "Ce code de récupération est incorrect ou a déjà été utilisé."
 "handler.otp.recovery_code_required" = "Saisissez l’un de vos codes de récupération."
 
