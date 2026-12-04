@@ -7,6 +7,8 @@ package config
 // It reads the environment and the flags and nothing else.
 
 import (
+	"bytes"
+	"flag"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -245,4 +247,35 @@ func TestLoad_NamesMalformedBaseURLBesideOtherMalformedValues(t *testing.T) {
 	assert.Equal(t, want, err.Error())
 	assert.Nil(t, c)
 	assert.NotContains(t, err.Error(), "s3cr3t")
+}
+
+// Decision 12: on a flag parse error, FlagSet prints usage with every flag's display default
+// before Load reaches checkBaseURL. The three base-URL flags must therefore carry safe static
+// display defaults rather than the environment values, so a marker in a query, fragment or user
+// info never reaches the usage output (#713).
+func TestLoad_FlagUsageDoesNotPrintBaseURLsFromTheEnvironment(t *testing.T) {
+	const (
+		consoleMarker  = "marker-console-query-713"
+		authMarker     = "marker-auth-query-713"
+		internalMarker = "marker-internal-query-713"
+	)
+	t.Setenv("GOIABADA_ADMINCONSOLE_BASEURL", "https://admin.example.com?token="+consoleMarker)
+	t.Setenv("GOIABADA_AUTHSERVER_BASEURL", "https://auth.example.com?token="+authMarker)
+	t.Setenv("GOIABADA_AUTHSERVER_INTERNALBASEURL", "https://internal.example.com?token="+internalMarker)
+
+	var buf bytes.Buffer
+	fs := flag.NewFlagSet("goiabada-adminconsole", flag.ContinueOnError)
+	fs.SetOutput(&buf)
+
+	c, err := Load(fs, []string{"-not-a-real-flag"})
+	require.Error(t, err)
+	assert.Nil(t, c)
+	output := buf.String()
+	assert.Contains(t, output, "Usage of goiabada-adminconsole:")
+	assert.Contains(t, output, "-adminconsole-baseurl")
+	assert.Contains(t, output, "-authserver-baseurl")
+	assert.Contains(t, output, "-authserver-internalbaseurl")
+	assert.NotContains(t, output, consoleMarker)
+	assert.NotContains(t, output, authMarker)
+	assert.NotContains(t, output, internalMarker)
 }

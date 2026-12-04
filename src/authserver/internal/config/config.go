@@ -232,9 +232,33 @@ type Config struct {
 // server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
 // is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
 // it, `migrate` and `recover` do not, since neither reads it (#590).
+const (
+	defaultAuthServerBaseURL   = "http://localhost:9090"
+	defaultAdminConsoleBaseURL = "http://localhost:9091"
+)
+
+type baseURLFlags struct {
+	authServerBaseURL         string
+	authServerInternalBaseURL string
+	adminConsoleBaseURL       string
+}
+
+func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "authserver-baseurl":
+			c.AuthServer.BaseURL = u.authServerBaseURL
+		case "authserver-internalbaseurl":
+			c.AuthServer.InternalBaseURL = u.authServerInternalBaseURL
+		case "adminconsole-baseurl":
+			c.AdminConsole.BaseURL = u.adminConsoleBaseURL
+		}
+	})
+}
+
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
-	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090")
+	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL)
 
 	c := &Config{
 		AuthServer: AuthServerConfig{
@@ -267,7 +291,7 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 			SMTPEHLOName:                     getEnv("GOIABADA_AUTHSERVER_SMTP_EHLO_NAME", ""),
 		},
 		AdminConsole: AdminConsoleConfig{
-			BaseURL:           getEnv("GOIABADA_ADMINCONSOLE_BASEURL", "http://localhost:9091"),
+			BaseURL:           getEnv("GOIABADA_ADMINCONSOLE_BASEURL", defaultAdminConsoleBaseURL),
 			OAuthClientSecret: getEnv("GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET", ""),
 		},
 		Database: DatabaseConfig{
@@ -299,13 +323,15 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	}
 
 	var authServerTrustedProxies string
-	registerFlags(fs, c, &authServerTrustedProxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, c, &authServerTrustedProxies, &baseURLs)
 
 	// Under flag.CommandLine, built with ExitOnError, a bad flag has already exited by here; a set
 	// built with ContinueOnError answers it, flag.ErrHelp for -h included.
 	if err := fs.Parse(args); err != nil {
 		return nil, errs.WithStack(err)
 	}
+	baseURLs.applyVisited(fs, c)
 	c.Args = fs.Args()
 
 	// The pool flags parse as the flag package reads an integer or a duration; their ranges, and
@@ -388,13 +414,16 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 }
 
 // registerFlags registers every flag of the server's command line on fs, each writing into c and
-// defaulting to the value c already holds, and the trusted proxy list's into trustedProxies, as
-// one comma-separated value. It is the one list of them, for Load and for CommandArgs, so the
-// command CommandArgs finds is the one Load's parse leaves (#808 decision 3).
-func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
+// defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
+// with their static safe defaults so flag usage printed before validation never leaks an
+// environment URL holding user info, a query or a fragment (#713 decision 12), and the trusted
+// proxy list's into trustedProxies, as one comma-separated value. It is the one list of them, for
+// Load and for CommandArgs, so the command CommandArgs finds is the one Load's parse leaves (#808
+// decision 3).
+func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Auth server
-	fs.StringVar(&c.AuthServer.BaseURL, "authserver-baseurl", c.AuthServer.BaseURL, "Goiabada auth server base URL")
-	fs.StringVar(&c.AuthServer.InternalBaseURL, "authserver-internalbaseurl", c.AuthServer.InternalBaseURL, "Goiabada auth server internal base URL")
+	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
+	fs.StringVar(&baseURLs.authServerInternalBaseURL, "authserver-internalbaseurl", "", "Goiabada auth server internal base URL")
 	fs.StringVar(&c.AuthServer.ListenHostHTTPS, "authserver-listen-host-https", c.AuthServer.ListenHostHTTPS, "Auth server https host")
 	fs.IntVar(&c.AuthServer.ListenPortHTTPS, "authserver-listen-port-https", c.AuthServer.ListenPortHTTPS, "Auth server https port")
 	fs.StringVar(&c.AuthServer.ListenHostHTTP, "authserver-listen-host-http", c.AuthServer.ListenHostHTTP, "Auth server http host")
@@ -421,7 +450,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
 	// something -- so -adminconsole-log-level and the twelve others beside it are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
-	fs.StringVar(&c.AdminConsole.BaseURL, "adminconsole-baseurl", c.AdminConsole.BaseURL, "Goiabada admin console base URL")
+	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
 	fs.StringVar(&c.AdminConsole.OAuthClientSecret, "adminconsole-oauth-client-secret", c.AdminConsole.OAuthClientSecret, "OAuth client_secret used by admin console (confidential client)")
 
 	// Database
@@ -442,7 +471,8 @@ func CommandArgs(args []string) ([]string, bool) {
 	fs := flag.NewFlagSet("goiabada-authserver", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var proxies string
-	registerFlags(fs, &Config{}, &proxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, &Config{}, &proxies, &baseURLs)
 	if err := fs.Parse(args); err != nil {
 		return nil, false
 	}

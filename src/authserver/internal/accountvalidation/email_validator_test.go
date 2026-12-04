@@ -124,6 +124,12 @@ func TestValidateEmail(t *testing.T) {
 	t.Run("refuses empty, malformed and over-long addresses without any database lookup", func(t *testing.T) {
 		tooLong := addressOfLength(MaxEmailLength + 1)
 		require.Len(t, tooLong, MaxEmailLength+1)
+		originalTooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+		require.Len(t, originalTooLong, MaxEmailLength+1)
+		overlongLeadingHyphen := "user@-" + strings.Repeat("b", 250) + ".com"
+		require.Greater(t, len(overlongLeadingHyphen), MaxEmailLength)
+		overlongMalformed := "user@" + strings.Repeat("b", 250) + ".1"
+		require.Greater(t, len(overlongMalformed), MaxEmailLength)
 
 		for _, tc := range []struct {
 			name string
@@ -133,7 +139,10 @@ func TestValidateEmail(t *testing.T) {
 			{"empty", "", i18n.ErrCodeEmailRequired},
 			{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
 			{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
-			{"over 254 characters", tooLong, i18n.ErrCodeEmailTooLong},
+			{"previously malformed overlong address", overlongMalformed, i18n.ErrCodeEmailInvalidFormat},
+			{"over 254 characters with valid labels", tooLong, i18n.ErrCodeEmailTooLong},
+			{"over 254 characters rejected only by new label length rule", originalTooLong, i18n.ErrCodeEmailTooLong},
+			{"over 254 characters rejected only by new leading hyphen label rule", overlongLeadingHyphen, i18n.ErrCodeEmailTooLong},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				validator := NewEmailValidator(datamocks.NewDatabase(t))

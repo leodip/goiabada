@@ -51,7 +51,7 @@ The usual causes:
    GET http://goiabada-authserver:9090/api/public/settings answered with the auth server's public settings
    ```
 
-   Otherwise it prints the error the admin console logs and exits `1`. Match it against the causes above.
+   If the request fails, it prints the error the admin console logs and exits `1`; match it against the causes above. If `GOIABADA_AUTHSERVER_BASEURL`, `GOIABADA_AUTHSERVER_INTERNALBASEURL` or `GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE` is malformed, or you passed an argument, it prints why and exits `2` without making a request.
 
 3. Set the admin console's `GOIABADA_AUTHSERVER_INTERNALBASEURL` to an address the check reaches, and restart the admin console.
 

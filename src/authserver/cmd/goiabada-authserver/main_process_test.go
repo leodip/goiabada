@@ -383,12 +383,13 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 		}
 		var record map[string]any
 		require.NoError(t, json.Unmarshal([]byte(line), &record))
-		if record["issuer"] == "goiabada" {
+		if msg, _ := record["msg"].(string); strings.Contains(msg, "stored issuer") {
 			warnings = append(warnings, record)
 		}
 	}
 	require.Len(t, warnings, 1, "stderr: %s", stderr)
 	assert.Equal(t, "WARN", warnings[0]["level"])
+	assert.NotContains(t, warnings[0], "issuer")
 	assert.Equal(t, baseURL, warnings[0]["auth_server_base_url"])
 	assert.Contains(t, warnings[0]["msg"], "stored issuer")
 	assert.Contains(t, warnings[0]["remedy"], "https URL")
@@ -396,13 +397,14 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 }
 
 // A valid configured base URL with a stored issuer holding a query starts, serves that stored
-// issuer in its discovery document, and logs the stored-issuer Warn once with a message that is
-// true of an issuer with a query (#713).
+// issuer in its discovery document, and logs the stored-issuer Warn once without printing the
+// query-bearing issuer in the logs (#713).
 func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issuer-query.db")
 	const (
 		baseURL      = "https://auth.example.com"
-		storedIssuer = "https://auth.example.com?tenant=a"
+		marker       = "inert-query-marker-713"
+		storedIssuer = "https://auth.example.com?token=" + marker
 		wantMsg      = "the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed"
 	)
 
@@ -515,12 +517,15 @@ func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
 
 	var warnings []map[string]any
 	for _, record := range records {
-		if record["issuer"] == storedIssuer {
+		assert.NotContains(t, fmt.Sprintf("%+v", record), marker,
+			"the query-bearing stored issuer must not appear in startup logs")
+		if record["msg"] == wantMsg {
 			warnings = append(warnings, record)
 		}
 	}
 	require.Len(t, warnings, 1, "expected exactly one stored-issuer warning\n%s", dump(records))
 	assert.Equal(t, "WARN", warnings[0]["level"])
+	assert.NotContains(t, warnings[0], "issuer")
 	assert.Equal(t, baseURL, warnings[0]["auth_server_base_url"])
 	assert.Equal(t, wantMsg, warnings[0]["msg"])
 }

@@ -2,7 +2,9 @@ package oidc
 
 import (
 	"errors"
+	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/leodip/goiabada/core/baseurl"
 )
@@ -14,10 +16,12 @@ import (
 // trailing-slash refusal, and then requires the scheme to be https or the issuer to equal baseURL
 // exactly.
 //
-// Equality with baseURL relaxes only the scheme: discovery is fetched under the base URL, which
-// RFC 8414 section 3.3 requires the issuer to equal, and a new install seeds it as the issuer,
-// http on a deployment with no TLS. A query, fragment, user info or non-URI is refused even when
-// issuer equals baseURL, whereas a trailing slash stays accepted on an https issuer (RFC 8414
+// RFC 8414 section 3.3 and OpenID Connect Discovery 1.0 section 4.3 require the discovery
+// document's issuer to be identical to the issuer identifier the client used to derive the
+// well-known address (which may carry a path while baseURL stays at the host's root). Exact
+// equality with baseURL is Goiabada's development and no-TLS exception: a new installation seeds
+// baseURL as the issuer, so matching it relaxes only the scheme while still refusing a query,
+// fragment, user info or non-URI. A trailing slash stays accepted on an https issuer (RFC 8414
 // section 3.1, OpenID Connect Discovery 1.0 section 4.1).
 func IssuerIsAcceptable(issuer, baseURL string) bool {
 	if err := baseurl.Check(issuer); err != nil && !errors.Is(err, baseurl.ErrTrailingSlash) {
@@ -28,4 +32,33 @@ func IssuerIsAcceptable(issuer, baseURL string) bool {
 	}
 	scheme, _, _ := strings.Cut(issuer, ":")
 	return strings.EqualFold(scheme, "https")
+}
+
+// IssuerHasValidURLShape checks the URL-shape conditions that ran before the issuer's length and
+// angle-bracket bounds prior to #713: a non-empty Go-parseable http or https URL (https, or http
+// matching baseURL exactly) with a non-empty host and no user info, query, fragment, whitespace or
+// control characters. Running this before the bounds and IssuerIsAcceptable after them preserves
+// every pre-#713 API error code on changed issuers (a query with angle brackets or past 60
+// characters keeps issuer_uri_invalid, while https://example.org/<b> keeps issuer_angle_brackets
+// and an overlong non-ASCII path keeps issuer_too_long).
+func IssuerHasValidURLShape(issuer, baseURL string) bool {
+	if issuer == "" {
+		return false
+	}
+	if strings.ContainsAny(issuer, "?#") || strings.ContainsFunc(issuer, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}) {
+		return false
+	}
+	parsed, err := url.Parse(issuer)
+	if err != nil {
+		return false
+	}
+	if parsed.Opaque != "" || parsed.Hostname() == "" || parsed.User != nil {
+		return false
+	}
+	if parsed.Scheme == "https" {
+		return true
+	}
+	return parsed.Scheme == "http" && issuer == baseURL
 }

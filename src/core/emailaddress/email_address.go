@@ -10,12 +10,22 @@
 package emailaddress
 
 import (
+	"errors"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/leodip/goiabada/core/dnslabel"
 	"github.com/leodip/goiabada/core/errs"
 )
+
+// ErrDomainLabel is returned (wrapped) by CheckFormat when an address satisfies every other
+// format condition (valid local part, allowed domain characters, no consecutive dots, non-empty
+// text before the final dot, and a final label of two or more ASCII letters) and fails only the
+// RFC 1123 domain-label rule (an empty leading label before a multi-label domain, a label
+// starting or ending with '-', or a label longer than 63 characters). Callers that enforce
+// MaxLength after CheckFormat can check errors.Is(err, ErrDomainLabel) so an overlong address
+// that previously reached their length refusal keeps that caller's length error code (#713).
+var ErrDomainLabel = errors.New("its domain has an invalid label")
 
 // MaxLength is the longest email address SMTP can carry, in characters: RFC 5321 section
 // 4.5.3.1.3 bounds a path at 256 octets, its angle brackets included (#632, #713 decision 11).
@@ -93,20 +103,41 @@ func checkLocalPart(localPart string) error {
 }
 
 func checkDomain(domain string) error {
+	for _, r := range domain {
+		if !isDomainRune(r) {
+			return errs.Errorf("its domain has an invalid label: invalid character %q (only a-z, A-Z, 0-9, '.', '-' allowed)", r)
+		}
+	}
 	labels := strings.Split(domain, ".")
 	if len(labels) < 2 {
 		return errs.New("its domain must contain '.'")
 	}
-	for _, label := range labels {
-		if err := dnslabel.Check(label); err != nil {
-			return errs.Wrap(err, "its domain has an invalid label")
-		}
+	if strings.Contains(domain, "..") {
+		return errs.New("its domain has an invalid label: label cannot be empty")
+	}
+	if len(labels) == 2 && labels[0] == "" {
+		return errs.New("its domain has an invalid label: label cannot be empty")
 	}
 	last := labels[len(labels)-1]
+	if last == "" {
+		return errs.New("its domain has an invalid label: label cannot be empty")
+	}
 	if len(last) < 2 || !isASCIILetters(last) {
 		return errs.New("its domain must end in a label of two or more ASCII letters")
 	}
+	for _, label := range labels {
+		if err := dnslabel.Check(label); err != nil {
+			return errs.Errorf("%w: %w", ErrDomainLabel, err)
+		}
+	}
 	return nil
+}
+
+func isDomainRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') ||
+		(r >= 'A' && r <= 'Z') ||
+		(r >= '0' && r <= '9') ||
+		r == '.' || r == '-'
 }
 
 func isLocalPartByte(b byte) bool {

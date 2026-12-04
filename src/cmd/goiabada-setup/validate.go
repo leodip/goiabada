@@ -125,13 +125,18 @@ func defaultAdminURL(authServerURL string, keepPort bool) (string, bool) {
 }
 
 // defaultAdminEmailFor is the admin email offered for an auth server URL, admin@ plus the auth
-// host's parent, and "" when it has none.
+// host's parent, and "" when it has no parent or when that derived address does not pass the
+// shared email rule (for example, a host whose final label is punycode or one letter) (#713).
 func defaultAdminEmailFor(authServerURL string) string {
 	parent, ok := parentDomain(hostOf(authServerURL))
 	if !ok {
 		return ""
 	}
-	return "admin@" + parent
+	candidate := "admin@" + parent
+	if validateEmail(candidate) != nil {
+		return ""
+	}
+	return candidate
 }
 
 // siteOf is what the domain-mismatch warning compares for a URL: its host's parent, or the host
@@ -147,26 +152,20 @@ func siteOf(urlStr string) string {
 // validateListenerHostname holds a Kubernetes host to what a Gateway listener's hostname may be,
 // a precise Hostname of Gateway API v1.6.1 (apis/v1/shared_types.go): "the RFC 1123 definition of
 // a hostname" except that "IPs are not allowed", every label "lower case alphanumeric characters
-// or '-'", starting and ending with an alphanumeric, at most 253 characters. The API server
-// refuses any other, so the manifest would not apply (#430).
+// or '-'", starting and ending with an alphanumeric, at most 253 characters. The shared RFC 1123
+// hostname and label checks come from validateHostname (core/dnslabel); this adds only the
+// Kubernetes-specific IP refusal and lowercase restriction. The API server refuses any other, so
+// the manifest would not apply (#430, #713).
 func validateListenerHostname(host string) error {
 	if net.ParseIP(host) != nil {
 		return errs.Errorf("%s is an IP address, and a Kubernetes host must be a domain name", host)
 	}
-	if len(host) > 253 {
-		return errs.Errorf("host %s is too long for Kubernetes (max 253 characters)", host)
+	if err := validateHostname(host); err != nil {
+		return errs.Wrapf(err, "host %s is not a valid Kubernetes host", host)
 	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 {
-			return errs.Errorf("host %s has a label of %d characters, and Kubernetes needs 1 to 63", host, len(label))
-		}
-		for _, c := range label {
-			if !isASCIILowerAlphaNum(c) && c != '-' {
-				return errs.Errorf("host %s has '%c', and a Kubernetes host is lowercase a-z, 0-9 and '-'", host, c)
-			}
-		}
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return errs.Errorf("host %s has a label starting or ending with '-'", host)
+	for _, c := range host {
+		if c >= 'A' && c <= 'Z' {
+			return errs.Errorf("host %s has '%c', and a Kubernetes host is lowercase a-z, 0-9 and '-'", host, c)
 		}
 	}
 	return nil

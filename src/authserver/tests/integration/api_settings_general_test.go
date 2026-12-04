@@ -231,8 +231,8 @@ func TestAPISettingsGeneralPut_AnHTTPSIssuerWithTrailingSlashIsAccepted(t *testi
 	assert.Equal(t, "https://login.example.com/", stored.Issuer)
 }
 
-// PUT: the base URL is the one http issuer the rule accepts, since discovery is fetched under it
-// and a new install seeds it, http on a deployment with no TLS (#576 decision 3, #713 decision 3).
+// PUT: the base URL is the one http issuer the rule accepts — Goiabada's development and no-TLS
+// exception matching what a new install seeds (#576 decision 3, #713 decision 3).
 func TestAPISettingsGeneralPut_TheBaseURLIsAnAcceptedIssuer(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.Issuer = "https://before.example.org" })
 	accessToken, _ := createAdminClientWithToken(t)

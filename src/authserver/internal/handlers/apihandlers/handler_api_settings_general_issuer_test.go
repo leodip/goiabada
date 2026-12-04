@@ -66,10 +66,10 @@ func putGeneralIssuerWithBaseURL(t *testing.T, baseURL, storedIssuer, issuer str
 
 // The issuer is an RFC 3986 and Go-parseable https URL with no query, fragment or user info, as
 // RFC 8414 section 2, RFC 9207 section 2 and OpenID Connect Discovery 1.0 section 3 require, or
-// exactly the configured base URL in http or https, which is the URL discovery is fetched under
-// and what a new install seeds (#576 decision 3, #713 decisions 2, 3 and 13). A trailing slash
-// stays accepted on an https issuer. An empty query or fragment, a trailing "?" or "#", counts as
-// one. Equality with the base URL relaxes the scheme and nothing else.
+// exactly the configured base URL in http or https — Goiabada's development and no-TLS exception,
+// matching what a new install seeds (#576 decision 3, #713 decisions 2, 3 and 13). A trailing
+// slash stays accepted on an https issuer. An empty query or fragment, a trailing "?" or "#",
+// counts as one. Equality with the base URL relaxes the scheme and nothing else.
 func TestHandleSettingsGeneralPut_TheIssuerRule(t *testing.T) {
 	const stored = "https://stored.example.com"
 
@@ -155,6 +155,8 @@ func TestHandleSettingsGeneralPut_AStoredIssuerTheRuleRefusesStandsUntilChanged(
 		"http://auth.example.com",
 		"https://auth.example.com?tenant=a",
 		"https://auth.example.com/café",
+		"https://auth.example.com/café ",
+		"https://auth.example.com/tenant ",
 	} {
 		t.Run(stored, func(t *testing.T) {
 			rr, saved := putGeneralIssuer(t, stored, stored)
@@ -190,6 +192,11 @@ func TestHandleSettingsGeneralPut_ChangedBoundsRefusalsKeepTheirErrorCodes(t *te
 			"handler.settings_general.issuer_too_long", "Issuer is too long. The maximum length is 60 characters."},
 		{"too long and holding angle brackets answers too long first", "https://example.org/<b>" + strings.Repeat("a", 38),
 			"handler.settings_general.issuer_too_long", "Issuer is too long. The maximum length is 60 characters."},
+		// Overlapping pre-#713 URI refusals keep issuer_uri_invalid ahead of length and angle checks (#713).
+		{"query holding angle brackets answers uri invalid first", "https://example.org?a=<b>",
+			"handler.settings_general.issuer_uri_invalid", issuerRuleRefusal},
+		{"query longer than 60 characters answers uri invalid first", "https://example.org?" + strings.Repeat("a", 50),
+			"handler.settings_general.issuer_uri_invalid", issuerRuleRefusal},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -250,6 +257,48 @@ func TestHandleSettingsGeneralPut_AnIssuerAtTheLimitSaves(t *testing.T) {
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.NotNil(t, saved)
 			assert.Equal(t, issuer, saved.Issuer, "the issuer is kept")
+		})
+	}
+}
+
+// When a save relies on the unchanged-issuer exception, the locked settings row must still hold
+// that exact legacy issuer: if another save corrected the issuer meanwhile, this save is refused
+// with a validation error and writes or audits nothing (#713).
+func TestHandleSettingsGeneralPut_RefusesLegacyIssuerWhenLockedRowWasCorrected(t *testing.T) {
+	const correctedIssuer = "https://auth.example.com"
+
+	for _, legacyIssuer := range []string{
+		"https://auth.example.com?tenant=a",
+		"https://auth.example.com/café ",
+	} {
+		t.Run(legacyIssuer, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			datamocks.ExpectRunInTransaction(database, settingsSaveTx)
+			database.EXPECT().AcquireSettingsRow(mock.Anything, settingsSaveTx, int64(1)).Return(nil).Once()
+			database.EXPECT().GetSettingsByID(mock.Anything, settingsSaveTx, int64(1)).
+				Return(&record.Settings{ID: 1, Issuer: correctedIssuer}, nil).Once()
+
+			body, err := json.Marshal(api.UpdateSettingsGeneralRequest{
+				AppName:                 "Goiabada",
+				Issuer:                  legacyIssuer,
+				SelfRegistrationEnabled: true,
+				PasswordPolicy:          "low",
+				AccountDeletionEnabled:  accountDeletionOf(true),
+			})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1, Issuer: legacyIssuer}))
+			rr := httptest.NewRecorder()
+
+			HandleSettingsGeneralPut(database, auditLogger, issuerRuleBaseURL).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, description := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.settings_general.issuer_uri_invalid", code)
+			assert.Equal(t, issuerRuleRefusal, description)
+			database.AssertNotCalled(t, "UpdateSettings", mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

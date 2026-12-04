@@ -606,6 +606,50 @@ func TestWizard_AdminEmailFlagAccepts254Characters(t *testing.T) {
 	}
 }
 
+// When the auth URL's parent domain cannot form a valid email address under the shared rule
+// (such as a punycode or single-letter final label), the wizard offers no default email and
+// accepts an explicit address in both prompt and flag modes (#713).
+func TestWizard_ExplicitAdminEmailForHostWhoseDerivedEmailIsInvalid(t *testing.T) {
+	t.Run("flag mode accepts explicit --admin-email", func(t *testing.T) {
+		flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
+		flags.AuthServerURL = "https://auth.example.xn--p1ai"
+		flags.AdminConsoleURL = ""
+		flags.AdminEmail = "ops@example.org"
+		w, _, out, _ := testWizard(t, flags, nil)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		if w.config.AdminConsoleURL != "https://admin.example.xn--p1ai" {
+			t.Errorf("admin URL = %q, want https://admin.example.xn--p1ai", w.config.AdminConsoleURL)
+		}
+		if w.config.AdminEmail != "ops@example.org" {
+			t.Errorf("admin email = %q, want ops@example.org", w.config.AdminEmail)
+		}
+	})
+
+	t.Run("interactive mode asks for an explicit email with no invalid default", func(t *testing.T) {
+		d, e := deployments[deploymentProduction], testEngine("sqlite")
+		steps := replaceURLSteps(t, interactiveScript(d, e),
+			scriptedStep{prompt: "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: ", answer: "https://auth.example.xn--p1ai"},
+			scriptedStep{prompt: "Admin console URL (e.g., https://admin.example.com) [https://admin.example.xn--p1ai]: ", answer: ""},
+		)
+		for i := range steps {
+			if strings.HasPrefix(steps[i].prompt, "Admin email") {
+				steps[i] = scriptedStep{prompt: "Admin email: ", answer: "ops@example.org"}
+				break
+			}
+		}
+		w, in, out, _ := testWizard(t, &CLIFlags{}, steps)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		in.assertConsumed()
+		if w.config.AdminEmail != "ops@example.org" {
+			t.Errorf("admin email = %q, want ops@example.org", w.config.AdminEmail)
+		}
+	})
+}
+
 // The admin password is compared with the admin email typed before it, which the first start seeds
 // beside it: one too close to that address is refused and asked again (#550 decision 7).
 func TestWizard_TheAdminPasswordIsComparedWithTheAdminEmailTyped(t *testing.T) {
@@ -1227,6 +1271,12 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		"no admin email for a single-label host": {native(func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://goiabada:9090", "https://goiabada:9091"
 		}), "--admin-email is required"},
+		"no admin email for a punycode final label": {native(func(f *CLIFlags) {
+			f.AuthServerURL = "https://auth.example.xn--p1ai"
+		}), "--admin-email is required when no valid admin email can be derived from the auth URL's host, auth.example.xn--p1ai"},
+		"no admin email for a one-letter final label": {native(func(f *CLIFlags) {
+			f.AuthServerURL = "https://auth.example.a"
+		}), "--admin-email is required when no valid admin email can be derived from the auth URL's host, auth.example.a"},
 		// The first start seeds the auth server URL as the issuer and refuses to start on one longer
 		// than the issuer allows, 60 UTF-16 code units, so the wizard writes none (#615).
 		"an auth URL longer than the issuer allows": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org/" + strings.Repeat("a", 36) }), "invalid auth URL: it is 61 characters long, and the issuer allows at most 60 characters"},

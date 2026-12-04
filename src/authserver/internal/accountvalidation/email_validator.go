@@ -3,6 +3,7 @@ package accountvalidation
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/emailaddress"
@@ -36,29 +37,54 @@ func NewEmailValidator(database emailValidatorDatabase) *EmailValidator {
 // section 4.5.3.1.3) (#632, #713 decision 11).
 const MaxEmailLength = emailaddress.MaxLength
 
+// domainLabelFormatError wraps the invalid-format localized error alongside
+// emailaddress.ErrDomainLabel so callers that check format before MaxEmailLength can keep their
+// length error code for overlong addresses rejected only by the new domain-label rule, while
+// every caller matching *i18n.LocalizedError via errors.As still sees the localized error (#713).
+type domainLabelFormatError struct {
+	localized *i18n.LocalizedError
+}
+
+func (e domainLabelFormatError) Error() string { return e.localized.Error() }
+
+func (e domainLabelFormatError) Unwrap() []error {
+	return []error{e.localized, emailaddress.ErrDomainLabel}
+}
+
 func (val *EmailValidator) ValidateEmailAddress(emailAddress string) error {
 	// i18n surface: A | C — emitted to browser-flow handlers and admin/account API.
 	if err := emailaddress.CheckFormat(emailAddress); err != nil {
-		return i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
+		localized := i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
+		if errors.Is(err, emailaddress.ErrDomainLabel) {
+			return domainLabelFormatError{localized: localized}
+		}
+		return localized
 	}
 
 	return nil
 }
 
 // ValidateEmail checks that an email address is present, well-formed and within MaxEmailLength,
-// without looking up whether another account holds it (#947 decision 6).
+// without looking up whether another account holds it (#947 decision 6). A newly introduced
+// domain-label failure is deferred until after MaxEmailLength so an overlong address that
+// previously reached validator.email.too_long keeps that code (#713).
 func (val *EmailValidator) ValidateEmail(email string) error {
 	// i18n surface: C — admin/account API.
 	if len(email) == 0 {
 		return i18n.NewLocalizedError(i18n.ErrCodeEmailRequired, nil)
 	}
 
-	if err := val.ValidateEmailAddress(email); err != nil {
-		return err
+	formatErr := val.ValidateEmailAddress(email)
+	if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
+		return formatErr
 	}
 
 	if inputvalidation.TextLength(email) > MaxEmailLength {
 		return i18n.NewLocalizedError(i18n.ErrCodeEmailTooLong, map[string]any{"max": MaxEmailLength})
+	}
+
+	if formatErr != nil {
+		return formatErr
 	}
 
 	return nil

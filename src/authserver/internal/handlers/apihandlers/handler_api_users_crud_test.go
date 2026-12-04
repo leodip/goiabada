@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -1294,6 +1295,60 @@ func TestHandleUserGet_PendingEmail(t *testing.T) {
 			var body api.GetUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, tc.want, body.User.PendingEmail)
+		})
+	}
+}
+
+// HandleUserCreatePost checks email format before length, so an overlong address that previously
+// passed the old format check and only fails the new RFC 1123 domain-label rule must keep
+// EMAIL_TOO_LONG, while a previously malformed overlong address keeps invalid_format (#713).
+func TestHandleUserCreatePost_OverlongEmailPreservesCallerCodes(t *testing.T) {
+	originalTooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	require.Len(t, originalTooLong, 255)
+	validLabelsTooLong := emailOf(255)
+	require.Len(t, validLabelsTooLong, 255)
+	overlongLeadingHyphen := "user@-" + strings.Repeat("b", 250) + ".com"
+	overlongMalformed := "user@" + strings.Repeat("b", 250) + ".1"
+
+	for _, tc := range []struct {
+		name     string
+		email    string
+		wantCode string
+	}{
+		{"over 254 characters with valid labels", validLabelsTooLong, "EMAIL_TOO_LONG"},
+		{"over 254 characters rejected only by new label length rule", originalTooLong, "EMAIL_TOO_LONG"},
+		{"over 254 characters rejected only by new leading hyphen label rule", overlongLeadingHyphen, "EMAIL_TOO_LONG"},
+		{"previously malformed overlong address", overlongMalformed, "validator.email.invalid_format"},
+		{"short address rejected by new domain label rule", "user@-example.com", "validator.email.invalid_format"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			handler := HandleUserCreatePost(
+				handlersmocks.NewPageRenderer(t),
+				database,
+				accounthandlersmocks.NewUserCreator(t),
+				accountvalidation.NewEmailValidator(database),
+				accountvalidation.NewProfileValidator(database),
+				accountvalidation.NewPasswordValidator(),
+				handlersmocks.NewAuditLogger(t),
+				accounthandlersmocks.NewEmailSender(t),
+				testDataCipher,
+				testBaseURL,
+			)
+
+			body, err := json.Marshal(map[string]any{"email": tc.email})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/create", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": adminSubject})
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, _ := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, tc.wantCode, code)
 		})
 	}
 }

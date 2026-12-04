@@ -137,11 +137,35 @@ type Config struct {
 // file when it cannot be read or holds no certificate (#525). A flag given for the same setting
 // does not rescue a malformed numeric or boolean variable: the value the operator wrote is wrong
 // whichever of the two wins (#434).
+const (
+	defaultAuthServerBaseURL   = "http://localhost:9090"
+	defaultAdminConsoleBaseURL = "http://localhost:9091"
+)
+
+type baseURLFlags struct {
+	adminConsoleBaseURL       string
+	authServerBaseURL         string
+	authServerInternalBaseURL string
+}
+
+func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "adminconsole-baseurl":
+			c.AdminConsole.BaseURL = u.adminConsoleBaseURL
+		case "authserver-baseurl":
+			c.AuthServer.BaseURL = u.authServerBaseURL
+		case "authserver-internalbaseurl":
+			c.AuthServer.InternalBaseURL = u.authServerInternalBaseURL
+		}
+	})
+}
+
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	c := &Config{
 		AdminConsole: AdminConsoleConfig{
-			BaseURL:                          getEnv("GOIABADA_ADMINCONSOLE_BASEURL", "http://localhost:9091"),
+			BaseURL:                          getEnv("GOIABADA_ADMINCONSOLE_BASEURL", defaultAdminConsoleBaseURL),
 			ListenHostHTTPS:                  getEnv("GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS", DefaultListenHost),
 			ListenPortHTTPS:                  getEnvAsInt("GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTPS", DefaultListenPortHTTPS, &malformed),
 			ListenHostHTTP:                   getEnv("GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP", DefaultListenHost),
@@ -167,13 +191,15 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	}
 
 	var adminConsoleTrustedProxies string
-	registerFlags(fs, c, &adminConsoleTrustedProxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, c, &adminConsoleTrustedProxies, &baseURLs)
 
 	// Under flag.CommandLine, built with ExitOnError, a bad flag has already exited by here; a set
 	// built with ContinueOnError answers it, flag.ErrHelp for -h included.
 	if err := fs.Parse(args); err != nil {
 		return nil, errs.WithStack(err)
 	}
+	baseURLs.applyVisited(fs, c)
 
 	// Re-derive slice-valued config after flag parsing so a command-line flag
 	// (comma-separated) overrides the environment value.
@@ -213,12 +239,15 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 }
 
 // registerFlags registers every flag of the console's command line on fs, each writing into c and
-// defaulting to the value c already holds, and the trusted proxy list's into trustedProxies, as
-// one comma-separated value. It is the one list of them, for Load and for CommandArgs, so the
-// words CommandArgs finds are the ones Load's parse leaves (#808 decisions 3 and 5).
-func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
+// defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
+// with their static safe defaults so flag usage printed before validation never leaks an
+// environment URL holding user info, a query or a fragment (#713 decision 12), and the trusted
+// proxy list's into trustedProxies, as one comma-separated value. It is the one list of them, for
+// Load and for CommandArgs, so the words CommandArgs finds are the ones Load's parse leaves (#808
+// decisions 3 and 5).
+func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Admin console
-	fs.StringVar(&c.AdminConsole.BaseURL, "adminconsole-baseurl", c.AdminConsole.BaseURL, "Goiabada admin console base URL")
+	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
 	fs.StringVar(&c.AdminConsole.ListenHostHTTPS, "adminconsole-listen-host-https", c.AdminConsole.ListenHostHTTPS, "Admin console https host")
 	fs.IntVar(&c.AdminConsole.ListenPortHTTPS, "adminconsole-listen-port-https", c.AdminConsole.ListenPortHTTPS, "Admin console https port")
 	fs.StringVar(&c.AdminConsole.ListenHostHTTP, "adminconsole-listen-host-http", c.AdminConsole.ListenHostHTTP, "Admin console http host")
@@ -241,8 +270,8 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
 	// something -- so -db-type, -admin-email and the twenty-six others beside them are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
-	fs.StringVar(&c.AuthServer.BaseURL, "authserver-baseurl", c.AuthServer.BaseURL, "Goiabada auth server base URL")
-	fs.StringVar(&c.AuthServer.InternalBaseURL, "authserver-internalbaseurl", c.AuthServer.InternalBaseURL, "Goiabada auth server internal base URL")
+	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
+	fs.StringVar(&baseURLs.authServerInternalBaseURL, "authserver-internalbaseurl", "", "Goiabada auth server internal base URL")
 }
 
 // CommandArgs answers what the console's flag parse leaves of args, without reading the
@@ -254,7 +283,8 @@ func CommandArgs(args []string) ([]string, bool) {
 	fs := flag.NewFlagSet("goiabada-adminconsole", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var proxies string
-	registerFlags(fs, &Config{}, &proxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, &Config{}, &proxies, &baseURLs)
 	if err := fs.Parse(args); err != nil {
 		return nil, false
 	}
@@ -265,7 +295,7 @@ func CommandArgs(args []string) ([]string, bool) {
 // LoadAuthServerCheck alike.
 func authServerFromEnv() AuthServerConfig {
 	return AuthServerConfig{
-		BaseURL:         getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090"),
+		BaseURL:         getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL),
 		InternalBaseURL: getEnv("GOIABADA_AUTHSERVER_INTERNALBASEURL", ""),
 	}
 }

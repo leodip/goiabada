@@ -123,29 +123,36 @@ func TestLogConfiguration_NamesTheRateLimiterSwitch(t *testing.T) {
 }
 
 // A stored issuer the issuer rule refuses goes on being served, in tokens, in discovery and in
-// iss, until the operator changes it, so the start says so once, as a Warn naming the stored value
-// and what to change it to (#576 decision 4, #713). It is not an Error: nothing is broken that was
-// not before, and the auth server runs as it did.
+// iss, until the operator changes it, so the start says so once, as a Warn naming the remedy
+// (#576 decision 4, #713). The issuer attribute is included only when baseurl.SafeToPrint
+// confirms the stored value can hold no secret (RFC 3986 section 3.2.1, decision 12): values with
+// user info, a query, a fragment or that do not parse safely are omitted from the log record. It
+// is not an Error: nothing is broken that was not before, and the auth server runs as it did.
 func TestLogStoredIssuer_AnIssuerTheRuleRefusesIsReportedOnce(t *testing.T) {
 	const wantMsg = "the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed"
+	const marker = "inert-secret-marker-713"
 
 	cases := []struct {
-		name, stored, baseURL string
+		name        string
+		stored      string
+		baseURL     string
+		wantIssuer  bool
+		wantBaseURL bool
 	}{
-		{"plain name", "goiabada", "https://auth.example.com"},
-		{"http URL other than base URL", "http://auth.example.com", "https://auth.example.com"},
+		{"plain name", "goiabada-" + marker, "https://auth.example.com", false, true},
+		{"http URL other than base URL", "http://auth.example.com", "https://auth.example.com", true, true},
 		// Upgrade case: base URL lost its trailing slash, so a stored http issuer ending in "/"
 		// no longer equals the base URL and is now reported (#713).
-		{"http issuer ending in a trailing slash after base URL dropped its slash", "http://localhost:9090/", "http://localhost:9090"},
-		{"https URL with a query", "https://auth.example.com?tenant=a", "https://auth.example.com"},
-		{"https URL with a fragment", "https://auth.example.com#frag", "https://auth.example.com"},
-		{"https URL with user info", "https://user@auth.example.com", "https://auth.example.com"},
-		{"missing host", "https://:443", "https://auth.example.com"},
-		{"non-URI brackets in path", "https://issuer.example/[x]", "https://auth.example.com"},
-		{"raw non-ASCII path", "https://auth.example.com/café", "https://auth.example.com"},
-		{"percent-encoded reg-name host", "https://%61uth.example", "https://auth.example.com"},
-		{"IPvFuture literal", "https://[v1.x]", "https://auth.example.com"},
-		{"issuer equal to base URL with a query", "http://localhost:9090?tenant=a", "http://localhost:9090?tenant=a"},
+		{"http issuer ending in a trailing slash after base URL dropped its slash", "http://localhost:9090/", "http://localhost:9090", true, true},
+		{"https URL with a query", "https://auth.example.com?token=" + marker, "https://auth.example.com", false, true},
+		{"https URL with a fragment", "https://auth.example.com#" + marker, "https://auth.example.com", false, true},
+		{"https URL with user info", "https://user:" + marker + "@auth.example.com", "https://auth.example.com", false, true},
+		{"missing host", "https://:443", "https://auth.example.com", true, true},
+		{"non-URI brackets in path", "https://issuer.example/[" + marker + "]", "https://auth.example.com", false, true},
+		{"raw non-ASCII path", "https://auth.example.com/café-" + marker, "https://auth.example.com", false, true},
+		{"percent-encoded reg-name host", "https://%61uth.example/" + marker, "https://auth.example.com", false, true},
+		{"IPvFuture literal", "https://[v1.x]/" + marker, "https://auth.example.com", false, true},
+		{"issuer equal to base URL with a query", "http://localhost:9090?token=" + marker, "http://localhost:9090?token=" + marker, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -157,8 +164,18 @@ func TestLogStoredIssuer_AnIssuerTheRuleRefusesIsReportedOnce(t *testing.T) {
 			require.Len(t, records, 1)
 			assert.Equal(t, slog.LevelWarn, records[0].Level)
 			assert.Equal(t, wantMsg, records[0].Message)
-			assert.Equal(t, c.stored, records[0].Attrs["issuer"])
-			assert.Equal(t, c.baseURL, records[0].Attrs["auth_server_base_url"])
+			if c.wantIssuer {
+				assert.Equal(t, c.stored, records[0].Attrs["issuer"])
+			} else {
+				assert.NotContains(t, records[0].Attrs, "issuer")
+				assert.NotContains(t, fmt.Sprintf("%+v", records[0]), marker,
+					"the complete log record must not contain an unsafe stored issuer")
+			}
+			if c.wantBaseURL {
+				assert.Equal(t, c.baseURL, records[0].Attrs["auth_server_base_url"])
+			} else {
+				assert.NotContains(t, records[0].Attrs, "auth_server_base_url")
+			}
 			assert.Contains(t, records[0].Attrs["remedy"], "https URL",
 				"the record says what the issuer may be changed to")
 			assert.Contains(t, records[0].Attrs["remedy"], "base URL")

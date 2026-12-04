@@ -1,6 +1,7 @@
 package emailaddress
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -150,5 +151,47 @@ func TestCheckLength(t *testing.T) {
 				t.Errorf("CheckLength(%q) = %q, want %q", tc.address, err.Error(), tc.wantRefusal)
 			}
 		})
+	}
+}
+
+// TestCheckFormat_DistinguishesDomainLabelFailures pins ErrDomainLabel so callers that check
+// format before MaxLength can distinguish newly introduced RFC 1123 domain-label failures from
+// pre-existing format failures (#713).
+func TestCheckFormat_DistinguishesDomainLabelFailures(t *testing.T) {
+	domainLabelOnly := []string{
+		"user@.example.com",
+		"user@-example.com",
+		"user@example-.com",
+		"user@" + strings.Repeat("a", 64) + ".com",
+		"user@example." + strings.Repeat("a", 64),
+		strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com",
+	}
+	for _, addr := range domainLabelOnly {
+		err := CheckFormat(addr)
+		if !errors.Is(err, ErrDomainLabel) {
+			t.Errorf("CheckFormat(%q) = %v, want errors.Is(err, ErrDomainLabel)", addr, err)
+		}
+	}
+
+	otherFormatErrors := []string{
+		"",
+		"not-an-address",
+		"user@.com",
+		"user@example..com",
+		"user@example.com.",
+		"user@bad_domain.com",
+		"user@host.1",
+		"user@" + strings.Repeat("b", 250) + ".1",
+		strings.Repeat("a", 65) + "@" + strings.Repeat("b", 190) + ".com",
+	}
+	for _, addr := range otherFormatErrors {
+		err := CheckFormat(addr)
+		if err == nil {
+			t.Errorf("CheckFormat(%q) = nil, want non-nil error", addr)
+			continue
+		}
+		if errors.Is(err, ErrDomainLabel) {
+			t.Errorf("CheckFormat(%q) = %v, must not wrap ErrDomainLabel", addr, err)
+		}
 	}
 }
