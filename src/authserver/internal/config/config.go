@@ -217,21 +217,6 @@ type Config struct {
 	Args []string
 }
 
-// Load reads the configuration from the environment, registers a flag over each value that has
-// one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
-// ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
-// its own, which is also what lets it load twice in one process (#320).
-//
-// It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, any of the three base URLs
-// (GOIABADA_AUTHSERVER_BASEURL, GOIABADA_ADMINCONSOLE_BASEURL and a non-empty
-// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule, a base URL longer than the
-// issuer allows, or, for a server start, an admin console URL that is plain http off loopback.
-// A flag given for the same setting does not rescue a malformed numeric or boolean variable,
-// because the value the operator wrote is wrong whichever of the two wins, and a setting only the
-// server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
-// is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
-// it, `migrate` and `recover` do not, since neither reads it (#590).
 const (
 	defaultAuthServerBaseURL   = "http://localhost:9090"
 	defaultAdminConsoleBaseURL = "http://localhost:9091"
@@ -256,6 +241,21 @@ func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
 	})
 }
 
+// Load reads the configuration from the environment, registers a flag over each value that has
+// one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
+// ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
+// its own, which is also what lets it load twice in one process (#320).
+//
+// It answers a whole configuration or an error: the parse's, or one naming every numeric or
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_AUTHSERVER_BASEURL, GOIABADA_ADMINCONSOLE_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule, a base URL longer than the
+// issuer allows, or, for a server start, an admin console URL that is plain http off loopback.
+// A flag given for the same setting does not rescue a malformed numeric or boolean variable,
+// because the value the operator wrote is wrong whichever of the two wins, and a setting only the
+// server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
+// is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
+// it, `migrate` and `recover` do not, since neither reads it (#590).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL)

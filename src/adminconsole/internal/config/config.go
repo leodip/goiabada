@@ -123,20 +123,6 @@ type Config struct {
 	AuthServer   AuthServerConfig
 }
 
-// Load reads the configuration from the environment, registers a flag over each value that has
-// one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
-// ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
-// its own, which is also what lets it load twice in one process (#320). main loads once and hands
-// the result to the server, which hands each handler the values it uses, so nothing reads the
-// configuration at request time (#441).
-//
-// It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, any of the three base URLs
-// (GOIABADA_ADMINCONSOLE_BASEURL, GOIABADA_AUTHSERVER_BASEURL and a non-empty
-// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule (#713), and the internal CA
-// file when it cannot be read or holds no certificate (#525). A flag given for the same setting
-// does not rescue a malformed numeric or boolean variable: the value the operator wrote is wrong
-// whichever of the two wins (#434).
 const (
 	defaultAuthServerBaseURL   = "http://localhost:9090"
 	defaultAdminConsoleBaseURL = "http://localhost:9091"
@@ -161,6 +147,20 @@ func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
 	})
 }
 
+// Load reads the configuration from the environment, registers a flag over each value that has
+// one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
+// ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
+// its own, which is also what lets it load twice in one process (#320). main loads once and hands
+// the result to the server, which hands each handler the values it uses, so nothing reads the
+// configuration at request time (#441).
+//
+// It answers a whole configuration or an error: the parse's, or one naming every numeric or
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_ADMINCONSOLE_BASEURL, GOIABADA_AUTHSERVER_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule (#713), and the internal CA
+// file when it cannot be read or holds no certificate (#525). A flag given for the same setting
+// does not rescue a malformed numeric or boolean variable: the value the operator wrote is wrong
+// whichever of the two wins (#434).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	c := &Config{

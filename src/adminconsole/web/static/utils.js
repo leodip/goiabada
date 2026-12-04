@@ -996,9 +996,11 @@ function setUpDurations() {
 // changesToConfirm lists what a save of form changes that its page asks about first: the sentence,
 // data-confirm, of each control whose change it names, then the form's data-confirm-always, which
 // every save of it asks. A field names a change when its value differs from the value stored when
-// the page was drawn, data-stored-value, unless none was stored, since nothing then changes; a
-// checkbox or a radio when it is now checked, or now unchecked, as data-confirm-when says, and was
-// not when the page was drawn, as data-stored-checked says. A control in a hidden part of the form
+// the page was drawn, data-stored-value, unless none was stored, since nothing then changes; an
+// exact match is unchanged even if the stored value holds surrounding whitespace, while an edited
+// value is trimmed before comparison, matching HandleGeneralPost (#713). A checkbox or a radio
+// names a change when it is now checked, or now unchecked, as data-confirm-when says, and was not
+// when the page was drawn, as data-stored-checked says. A control in a hidden part of the form
 // names none, since the save does not take what it holds.
 function changesToConfirm(form) {
   const changes = [];
@@ -1012,7 +1014,7 @@ function changesToConfirm(form) {
       changed = control.dataset.confirmWhen === "unchecked" ? stored && !control.checked : !stored && control.checked;
     } else {
       const stored = control.dataset.storedValue || "";
-      changed = stored !== "" && control.value.trim() !== stored;
+      changed = stored !== "" && control.value !== stored && control.value.trim() !== stored;
     }
     if (changed) {
       changes.push(control.dataset.confirm);
