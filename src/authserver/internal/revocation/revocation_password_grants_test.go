@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -77,6 +78,92 @@ func TestRevokePasswordGrants_RecordsFamiliesBeforeMarkingLiveTokensAndSkipsAlre
 		"record:fam-1", "record:fam-2", "record:fam-3", "record:fam-4",
 		"mark:11", "mark:13", "mark:14",
 	}, calls, "every family is recorded once before any token is marked revoked")
+}
+
+// An unmarked child row in a family already recorded revoked, and an expired unswept row, are
+// still marked revoked in storage (with the family-first write preserved) but excluded from the
+// audit result because neither was live immediately before this enrolment (#949 decision 5).
+func TestRevokePasswordGrants_ExcludesAlreadyRecordedFamiliesAndExpiredTokensFromAuditResult(t *testing.T) {
+	now := time.Now().UTC()
+	future := sql.NullTime{Time: now.Add(time.Hour), Valid: true}
+	past := sql.NullTime{Time: now.Add(-time.Minute), Valid: true}
+
+	t.Run("unmarked child in an already-recorded family alone produces empty audit list", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+
+		db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, int64(42)).
+			Return([]*record.RefreshToken{
+				{ID: 20, RefreshTokenJTI: "jti-orphan-child", FirstRefreshTokenJTI: "fam-earlier",
+					ExpiresAt: future, MaxLifetime: future, Revoked: false},
+			}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-earlier", ReasonTwoFactorEnabled).
+			Return(false, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(20)).
+			Return(true, nil).Once()
+
+		result, err := RevokePasswordGrants(context.Background(), db, tx, 42, ReasonTwoFactorEnabled)
+		require.NoError(t, err)
+		require.NotNil(t, result.RevokedRefreshTokenJTIs)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+	})
+
+	t.Run("expired unswept rows alone produce empty audit list", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+
+		db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, int64(42)).
+			Return([]*record.RefreshToken{
+				{ID: 21, RefreshTokenJTI: "jti-idle-expired", FirstRefreshTokenJTI: "fam-idle",
+					ExpiresAt: past, MaxLifetime: future, Revoked: false},
+				{ID: 22, RefreshTokenJTI: "jti-max-expired", FirstRefreshTokenJTI: "fam-max",
+					ExpiresAt: future, MaxLifetime: past, Revoked: false},
+			}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-idle", ReasonTwoFactorEnabled).
+			Return(true, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-max", ReasonTwoFactorEnabled).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(21)).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(22)).
+			Return(true, nil).Once()
+
+		result, err := RevokePasswordGrants(context.Background(), db, tx, 42, ReasonTwoFactorEnabled)
+		require.NoError(t, err)
+		require.NotNil(t, result.RevokedRefreshTokenJTIs)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+	})
+
+	t.Run("alongside a live grant, only the live token is audited while all unmarked rows are marked", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+
+		db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, int64(42)).
+			Return([]*record.RefreshToken{
+				{ID: 30, RefreshTokenJTI: "jti-orphan-child", FirstRefreshTokenJTI: "fam-earlier",
+					ExpiresAt: future, MaxLifetime: future, Revoked: false},
+				{ID: 31, RefreshTokenJTI: "jti-expired", FirstRefreshTokenJTI: "fam-expired",
+					ExpiresAt: past, MaxLifetime: future, Revoked: false},
+				{ID: 32, RefreshTokenJTI: "jti-live", FirstRefreshTokenJTI: "fam-live",
+					ExpiresAt: future, MaxLifetime: future, Revoked: false},
+			}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-earlier", ReasonTwoFactorEnabled).
+			Return(false, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-expired", ReasonTwoFactorEnabled).
+			Return(true, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-live", ReasonTwoFactorEnabled).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(30)).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(31)).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(32)).
+			Return(true, nil).Once()
+
+		result, err := RevokePasswordGrants(context.Background(), db, tx, 42, ReasonTwoFactorEnabled)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"jti-live"}, result.RevokedRefreshTokenJTIs)
+	})
 }
 
 func TestRevokePasswordGrants_PropagatesUniqueViolationForCallerRetry(t *testing.T) {

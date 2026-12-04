@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you end a user's session or cut one client off from a user, and know what each cuts off.
 
-A [session](/concepts/sessions/) ends in one of four ways: someone ends it from the admin console or the API, the user signs out, the user's credentials change, or a different user signs in on the same browser. Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
+A [session](/concepts/sessions/) can end before it expires — for example, when someone ends it from the admin console or the API, the user signs out, the user's credentials change, or a sign-in replaces or caps it (see [Telling your apps](#telling-your-apps) for the full list). Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
 
 ## End a session
 

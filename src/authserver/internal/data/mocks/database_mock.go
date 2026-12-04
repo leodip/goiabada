@@ -12695,6 +12695,84 @@ func (_c *Database_GetRefreshTokenFamilyLiveness_Call) RunAndReturn(run func(ctx
 	return _c
 }
 
+// GetRefreshTokenOwnerClientIDByJTI provides a mock function for the type Database
+func (_mock *Database) GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error) {
+	ret := _mock.Called(ctx, tx, jti)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRefreshTokenOwnerClientIDByJTI")
+	}
+
+	var r0 int64
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (int64, bool, error)); ok {
+		return returnFunc(ctx, tx, jti)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) int64); ok {
+		r0 = returnFunc(ctx, tx, jti)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) bool); ok {
+		r1 = returnFunc(ctx, tx, jti)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, string) error); ok {
+		r2 = returnFunc(ctx, tx, jti)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRefreshTokenOwnerClientIDByJTI_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRefreshTokenOwnerClientIDByJTI'
+type Database_GetRefreshTokenOwnerClientIDByJTI_Call struct {
+	*mock.Call
+}
+
+// GetRefreshTokenOwnerClientIDByJTI is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - jti string
+func (_e *Database_Expecter) GetRefreshTokenOwnerClientIDByJTI(ctx any, tx any, jti any) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	return &Database_GetRefreshTokenOwnerClientIDByJTI_Call{Call: _e.mock.On("GetRefreshTokenOwnerClientIDByJTI", ctx, tx, jti)}
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) Run(run func(ctx context.Context, tx *sql.Tx, jti string)) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) Return(n int64, b bool, err error) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	_c.Call.Return(n, b, err)
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRefreshTokensByClientID provides a mock function for the type Database
 func (_mock *Database) GetRefreshTokensByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]*record.RefreshToken, error) {
 	ret := _mock.Called(ctx, tx, clientID)

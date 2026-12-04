@@ -144,6 +144,29 @@ var selectRefreshTokenByJTI = statement{
 	mssql:    "SELECT " + refreshTokenColumns.mssql + " FROM refresh_tokens WHERE refresh_token_jti = @p1",
 }
 
+// selectRefreshTokenOwnerClientIDByJTI projects only the jti (for exact-match verification against
+// engine padding) and the owning client's id — refresh_tokens.client_id for a password-grant token
+// (code_id IS NULL) and codes.client_id for one descended from an authorization code. No grant
+// state column (revoked, expiry, session, family) is selected or scanned (#949 decision 4).
+var selectRefreshTokenOwnerClientIDByJTI = statement{
+	sqlite: "SELECT refresh_tokens.refresh_token_jti, " +
+		"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+		"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+		"WHERE refresh_tokens.refresh_token_jti = ?",
+	mysql: "SELECT refresh_tokens.refresh_token_jti, " +
+		"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+		"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+		"WHERE refresh_tokens.refresh_token_jti = ?",
+	postgres: "SELECT refresh_tokens.refresh_token_jti, " +
+		"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+		"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+		"WHERE refresh_tokens.refresh_token_jti = $1",
+	mssql: "SELECT refresh_tokens.refresh_token_jti, " +
+		"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+		"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+		"WHERE refresh_tokens.refresh_token_jti = @p1",
+}
+
 var selectRefreshTokensByCodeID = statement{
 	sqlite:   "SELECT " + refreshTokenColumns.sqlite + " FROM refresh_tokens WHERE code_id = ?",
 	mysql:    "SELECT " + refreshTokenColumns.mysql + " FROM refresh_tokens WHERE code_id = ?",
@@ -579,6 +602,43 @@ func (d *Database) RefreshTokenLoadClient(ctx context.Context, tx *sql.Tx, refre
 
 func (d *Database) GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error) {
 	return queryOne(ctx, d, tx, selectRefreshTokenByJTI.text(d.Dialect), []any{jti}, scanRefreshToken, "refreshToken")
+}
+
+// GetRefreshTokenOwnerClientIDByJTI returns the owning client's internal id for the refresh token
+// named by jti without reading any grant state columns (#949 decision 4): refresh_tokens.client_id
+// for a password-grant token, codes.client_id for a code-descended token.
+//
+// Each returned jti is compared in Go with engineFoldedTheMatch so SQL Server trailing-space
+// padding cannot match a different token (#283). An empty jti is a caller bug and returns an error.
+func (d *Database) GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error) {
+	if jti == "" {
+		return 0, false, errs.New("can't look up a refresh token owner with an empty jti")
+	}
+
+	rows, err := d.QuerySQL(ctx, tx, selectRefreshTokenOwnerClientIDByJTI.text(d.Dialect), jti)
+	if err != nil {
+		return 0, false, errs.Wrap(err, "unable to query refresh token owner")
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var foundJTI string
+		var clientID sql.NullInt64
+		if err := rows.Scan(&foundJTI, &clientID); err != nil {
+			return 0, false, errs.Wrap(err, "unable to scan refresh token owner")
+		}
+		if engineFoldedTheMatch(foundJTI, jti) {
+			continue
+		}
+		if !clientID.Valid || clientID.Int64 <= 0 {
+			return 0, false, nil
+		}
+		return clientID.Int64, true, nil
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, errs.Wrap(err, "unable to read refresh token owner results")
+	}
+	return 0, false, nil
 }
 
 // GetRefreshTokensByFirstRefreshTokenJTI returns every member of one rotation family, live and

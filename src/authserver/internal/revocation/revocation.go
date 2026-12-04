@@ -1619,10 +1619,11 @@ type PasswordGrantDatabase interface {
 // PasswordGrantResult reports what revoking a user's password-grant grants actually did (#949
 // decision 5).
 type PasswordGrantResult struct {
-	// RevokedRefreshTokenJTIs lists only the tokens this call moved from live to revoked, per
-	// markRefreshTokensRevoked. A token already revoked before the call, or revoked by an
-	// overlapping revocation that committed first, is absent. Non-nil on the success path, so a
-	// JSON audit payload carries [] rather than null.
+	// RevokedRefreshTokenJTIs lists only the tokens that were live immediately before this call
+	// and that this call moved to revoked. A token already marked revoked, a token revoked by an
+	// overlapping revocation that committed first, an unmarked child row in a family already
+	// recorded revoked earlier, and an already-expired unswept token are all absent. Non-nil on
+	// the success path, so a JSON audit payload carries [] rather than null.
 	RevokedRefreshTokenJTIs []string
 }
 
@@ -1636,14 +1637,18 @@ type PasswordGrantResult struct {
 // The caller opens its transaction through data.RunInTransactionRetryingConflict, so a family
 // record lost to an overlapping revocation runs the whole transaction again.
 //
-// A family already recorded revoked, by /auth/revoke for one, keeps its first reason and time,
-// and its tokens are already revoked so they are not reported in RevokedRefreshTokenJTIs.
+// A family already recorded revoked, by /auth/revoke for one, keeps its first reason and time.
+// Any unmarked row in such a family, or any expired unswept row, is still marked revoked in
+// storage while being excluded from RevokedRefreshTokenJTIs so the audit entry names only tokens
+// that were actually live before this call.
 func RevokePasswordGrants(ctx context.Context, db PasswordGrantDatabase, tx *sql.Tx, userID int64,
 	reason string) (PasswordGrantResult, error) {
 
 	if tx == nil {
 		return PasswordGrantResult{}, errs.New("revoking a user's password grants requires a transaction: recording the families and revoking their tokens must not be separable")
 	}
+
+	now := time.Now().UTC()
 
 	tokens, err := db.GetPasswordGrantRefreshTokensByUserID(ctx, tx, userID)
 	if err != nil {
@@ -1652,17 +1657,61 @@ func RevokePasswordGrants(ctx context.Context, db PasswordGrantDatabase, tx *sql
 
 	// Record each family before flipping its tokens, as every other grant revocation does (#259,
 	// #676 decision 1): liveness.AccessToken refuses the grant's access tokens at once at the auth
-	// server's own endpoints and at introspection.
-	if err = recordFamilies(ctx, db, tx, tokens, reason); err != nil {
-		return PasswordGrantResult{}, err
+	// server's own endpoints and at introspection. Track which families this call newly recorded
+	// so an unmarked child row in a family already recorded revoked earlier is still marked
+	// revoked without being attributed to two-factor enrolment (#949 decision 5).
+	newlyRecordedFamilies := make(map[string]bool, len(tokens))
+	for _, rt := range tokens {
+		jti := rt.FirstRefreshTokenJTI
+		if jti == "" {
+			continue
+		}
+		if _, seen := newlyRecordedFamilies[jti]; seen {
+			continue
+		}
+		wrote, err := db.RecordRefreshTokenFamilyRevoked(ctx, tx, jti, reason)
+		if err != nil {
+			return PasswordGrantResult{}, err
+		}
+		newlyRecordedFamilies[jti] = wrote
 	}
 
-	revokedJTIs, err := markRefreshTokensRevoked(ctx, db, tx, tokens)
-	if err != nil {
-		return PasswordGrantResult{}, err
+	revokedJTIs := make([]string, 0, len(tokens))
+	for _, rt := range tokens {
+		if rt.Revoked {
+			continue
+		}
+		marked, err := db.MarkRefreshTokenAsRevoked(ctx, tx, rt.ID)
+		if err != nil {
+			return PasswordGrantResult{}, err
+		}
+		if !marked {
+			continue
+		}
+		rt.Revoked = true
+		if rt.FirstRefreshTokenJTI != "" && !newlyRecordedFamilies[rt.FirstRefreshTokenJTI] {
+			continue
+		}
+		if passwordGrantRefreshTokenExpired(rt, now) {
+			continue
+		}
+		revokedJTIs = append(revokedJTIs, rt.RefreshTokenJTI)
 	}
 
 	return PasswordGrantResult{RevokedRefreshTokenJTIs: revokedJTIs}, nil
+}
+
+// passwordGrantRefreshTokenExpired reports whether a stored password-grant refresh token is past
+// its idle timeout (expires_at) or absolute cap (max_lifetime) at now. A NULL timestamp is not
+// treated as expired, matching DeleteExpiredRefreshTokens for legacy rows without expiry columns.
+func passwordGrantRefreshTokenExpired(rt *record.RefreshToken, now time.Time) bool {
+	if rt.ExpiresAt.Valid && !rt.ExpiresAt.Time.After(now) {
+		return true
+	}
+	if rt.MaxLifetime.Valid && !rt.MaxLifetime.Time.After(now) {
+		return true
+	}
+	return false
 }
 
 // LogRevokedPasswordGrants emits EventRevokedPasswordGrants, the security record of password-grant

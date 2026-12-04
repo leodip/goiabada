@@ -346,7 +346,8 @@ func TestHandleTokenPost(t *testing.T) {
 			"client_identifier": "test_client",
 		}).Return()
 
-		// Past the account-wide wrong-password budget (10) and IP budget (30): none is spent.
+		// Past the per-network-and-account wrong-password budget (10) and IP budget (30; the
+		// account-wide tier allows 100): none is spent.
 		for i := 0; i < 40; i++ {
 			form := url.Values{
 				"grant_type": {"password"},

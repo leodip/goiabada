@@ -1073,6 +1073,11 @@ type Database interface {
 	DeleteExpiredDPoPProofs(ctx context.Context, tx *sql.Tx, now time.Time) error
 	GetRefreshTokenByID(ctx context.Context, tx *sql.Tx, refreshTokenID int64) (*record.RefreshToken, error)
 	GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)
+	// GetRefreshTokenOwnerClientIDByJTI returns the owning client's internal id for the refresh
+	// token named by jti (refresh_tokens.client_id for a password-grant token, codes.client_id for
+	// one descended from an authorization code), reading no grant state columns (#949 decision 4).
+	// Reports found = false when no row matches that exact jti or when no owner client id is set.
+	GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)
 	// GetRefreshTokensByFirstRefreshTokenJTI returns every member of one rotation family, live and
 	// revoked, which is what a client revoking the grant ends (#676 decision 1). An empty identifier
 	// is an error, for the reason RevokeRefreshTokenFamily states.

@@ -207,6 +207,7 @@ func (e *revokeEndpoint) refreshTokenLive(ownerID int64) {
 		ClientID:        sql.NullInt64{Int64: ownerID, Valid: true},
 		AuthenticatedAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
 	}
+	e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(ownerID, true, nil).Once()
 	e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
 	e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.RefreshToken).User = record.User{ID: revokeUserID, Enabled: true}
@@ -345,30 +346,9 @@ func TestHandleRevokePost_APublicClientRevokesWithItsIdentifierAlone(t *testing.
 // 4): nothing is revoked, nothing about the token's state is read, token_revocation_refused records
 // the caller, the token's client and the type of token, and the outcome is refused.
 func TestHandleRevokePost_RefusesAnotherClientsToken(t *testing.T) {
-	passwordRow := func(revoked bool) *record.RefreshToken {
-		return &record.RefreshToken{
-			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
-			UserID:          sql.NullInt64{Int64: revokeUserID, Valid: true},
-			ClientID:        sql.NullInt64{Int64: revokeOwnerID, Valid: true},
-			AuthenticatedAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
-			Revoked:         revoked,
-		}
-	}
-	codeRow := func(revoked bool, sid string) *record.RefreshToken {
-		return &record.RefreshToken{
-			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Refresh",
-			CodeID:            sql.NullInt64{Int64: 5, Valid: true},
-			SessionIdentifier: sid,
-			Revoked:           revoked,
-		}
-	}
-	armCodeOwner := func(e *revokeEndpoint, row *record.RefreshToken) {
-		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
-		e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
-			args.Get(2).(*record.RefreshToken).Code = record.Code{
-				ID: 5, ClientID: revokeOwnerID, UserID: revokeUserID, SessionIdentifier: row.SessionIdentifier,
-			}
-		}).Return(nil).Once()
+	armForeignRefreshOwner := func(e *revokeEndpoint) {
+		e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+			Return(revokeOwnerID, true, nil).Once()
 	}
 
 	cases := []struct {
@@ -378,35 +358,31 @@ func TestHandleRevokePost_RefusesAnotherClientsToken(t *testing.T) {
 	}{
 		{"a live password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
-				Return(passwordRow(false), nil).Once()
+			armForeignRefreshOwner(e)
 		}},
 		{"a revoked password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
-				Return(passwordRow(true), nil).Once()
+			armForeignRefreshOwner(e)
 		}},
 		{"a disabled-user refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
-				Return(passwordRow(false), nil).Once()
+			armForeignRefreshOwner(e)
 		}},
 		{"a live code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(sessionRefreshToken())
-			armCodeOwner(e, codeRow(false, "live-sid"))
+			armForeignRefreshOwner(e)
 		}},
 		{"a revoked code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(sessionRefreshToken())
-			armCodeOwner(e, codeRow(true, "live-sid"))
+			armForeignRefreshOwner(e)
 		}},
 		{"an ended-session refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(sessionRefreshToken())
-			armCodeOwner(e, codeRow(false, "ended-sid"))
+			armForeignRefreshOwner(e)
 		}},
 		{"a disabled-owner refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
-				Return(passwordRow(false), nil).Once()
+			armForeignRefreshOwner(e)
 		}},
 		{"a live access token with a grant", "access_token", func(e *revokeEndpoint) {
 			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
@@ -449,72 +425,54 @@ func TestHandleRevokePost_RefusesAnotherClientsToken(t *testing.T) {
 	}
 }
 
-// Ownership of another client's refresh token reads only the owner (the row itself for a password
-// grant token, and the row plus its code for a code-descended token), never the user, client row,
-// session or family (#949 decision 4). A failing user read cannot turn the 400 into a 503.
+// Ownership of another client's refresh token runs only the narrow ownership query
+// (GetRefreshTokenOwnerClientIDByJTI), never loading the full refresh token row, code row, user,
+// client row, session or family (#949 decision 4). A failing full-grant or user read cannot turn
+// the 400 into a 503.
 func TestHandleRevokePost_AnotherClientsRefreshTokenReadsOwnerAlone(t *testing.T) {
-	userBoom := errors.New("user table unavailable")
+	stateBoom := errors.New("grant state read unavailable")
 
-	t.Run("password grant shape does not read user, client, session or family", func(t *testing.T) {
-		e := newRevokeEndpoint(t)
-		e.callerFound(confidentialCaller(t))
-		e.parses(offlineRefreshToken())
-		row := &record.RefreshToken{
-			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
-			UserID:          sql.NullInt64{Int64: revokeUserID, Valid: true},
-			ClientID:        sql.NullInt64{Int64: revokeOwnerID, Valid: true},
-			AuthenticatedAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
-		}
-		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
-		e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Return(userBoom).Maybe()
-		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
-			"client_id":       revokeCallerID,
-			"token_client_id": revokeOwnerID,
-			"token_type":      "refresh_token",
-		}).Return().Once()
+	for _, tc := range []struct {
+		name  string
+		token func() *oauth.JWTToken
+	}{
+		{"password grant shape reads owner alone", offlineRefreshToken},
+		{"code-descended shape reads owner alone", sessionRefreshToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newRevokeEndpoint(t)
+			e.callerFound(confidentialCaller(t))
+			e.parses(tc.token())
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(revokeOwnerID, true, nil).Once()
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(nil, stateBoom).Maybe()
+			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, mock.Anything).
+				Return(stateBoom).Maybe()
+			e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, mock.Anything).
+				Return(stateBoom).Maybe()
+			e.database.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).
+				Return(stateBoom).Maybe()
+			e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+				"client_id":       revokeCallerID,
+				"token_client_id": revokeOwnerID,
+				"token_type":      "refresh_token",
+			}).Return().Once()
 
-		rr := e.post(t, callerForm())
+			rr := e.post(t, callerForm())
 
-		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-		e.database.AssertNotCalled(t, "RefreshTokenLoadUser", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "RefreshTokenLoadClient", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
-	})
-
-	t.Run("code-descended shape does not read user, session or family", func(t *testing.T) {
-		e := newRevokeEndpoint(t)
-		e.callerFound(confidentialCaller(t))
-		e.parses(sessionRefreshToken())
-		row := &record.RefreshToken{
-			ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Refresh",
-			CodeID:            sql.NullInt64{Int64: 5, Valid: true},
-			SessionIdentifier: "ended-sid",
-		}
-		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
-		e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
-			args.Get(2).(*record.RefreshToken).Code = record.Code{
-				ID: 5, ClientID: revokeOwnerID, UserID: revokeUserID, SessionIdentifier: "ended-sid",
-			}
-		}).Return(nil).Once()
-		e.database.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(userBoom).Maybe()
-		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
-			"client_id":       revokeCallerID,
-			"token_client_id": revokeOwnerID,
-			"token_type":      "refresh_token",
-		}).Return().Once()
-
-		rr := e.post(t, callerForm())
-
-		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-		e.database.AssertNotCalled(t, "CodeLoadUser", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
-		e.database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
-	})
+			assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+			assert.Equal(t, revokeOutcome("refused"), e.samples(t))
+			e.database.AssertNotCalled(t, "GetRefreshTokenByJTI", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "RefreshTokenLoadCode", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "RefreshTokenLoadUser", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "RefreshTokenLoadClient", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "CodeLoadUser", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
+			e.database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // An older access token without client_internal_id is matched by the identity-only checks (#949
@@ -667,12 +625,8 @@ func TestHandleRevokePost_ForeignTokenAuditIsBoundedPerOwner(t *testing.T) {
 	}{
 		{grantAccessToken(revokeOwnerName, revokeOwnerID), func(target *revokeEndpoint) {}},
 		{offlineRefreshToken(), func(target *revokeEndpoint) {
-			row := &record.RefreshToken{
-				ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID, RefreshTokenType: "Offline",
-				UserID:   sql.NullInt64{Int64: revokeUserID, Valid: true},
-				ClientID: sql.NullInt64{Int64: revokeOwnerID, Valid: true},
-			}
-			target.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+			target.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).
+				Return(revokeOwnerID, true, nil).Once()
 		}},
 		{implicitToken, func(target *revokeEndpoint) {}},
 	}
@@ -813,20 +767,19 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 		}},
 		{"a refresh token with no row", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, nil).Once()
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(int64(0), false, nil).Once()
 		}},
-		{"a code-descended refresh token whose code row is gone", func(e *revokeEndpoint) {
-			e.parses(sessionRefreshToken())
-			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
-				CodeID: sql.NullInt64{Int64: 5, Valid: true}}
-			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
-			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Return(nil).Once()
+		{"a refresh token deleted between owner check and full load", func(e *revokeEndpoint) {
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, nil).Once()
 		}},
 		{"a refresh token already revoked", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
 			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
 				UserID: sql.NullInt64{Int64: revokeUserID, Valid: true}, ClientID: sql.NullInt64{Int64: revokeCallerID, Valid: true},
 				AuthenticatedAt: sql.NullTime{Time: time.Now(), Valid: true}, Revoked: true}
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
 			e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
 				args.Get(2).(*record.RefreshToken).User = record.User{ID: revokeUserID, Enabled: true}
@@ -841,6 +794,7 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
 				UserID: sql.NullInt64{Int64: revokeUserID, Valid: true}, ClientID: sql.NullInt64{Int64: revokeCallerID, Valid: true},
 				AuthenticatedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
 			e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
 				args.Get(2).(*record.RefreshToken).User = record.User{ID: revokeUserID, Enabled: true}
@@ -929,16 +883,23 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			e.database.On("RecordAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI, mock.Anything).
 				Return(false, boom).Once()
 		}},
-		{"the refresh token's row cannot be read", func(e *revokeEndpoint) {
+		{"the refresh token's owner cannot be read", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
 			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(int64(0), false, boom).Once()
+		}},
+		{"the owner's refresh token row cannot be read after ownership matched", func(e *revokeEndpoint) {
+			e.callerFound(confidentialCaller(t))
+			e.parses(offlineRefreshToken())
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, boom).Once()
 		}},
-		{"a code-descended refresh token's code cannot be read", func(e *revokeEndpoint) {
+		{"the owner's code-descended refresh token code cannot be read after ownership matched", func(e *revokeEndpoint) {
 			e.callerFound(confidentialCaller(t))
 			e.parses(sessionRefreshToken())
 			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
 				CodeID: sql.NullInt64{Int64: 5, Valid: true}}
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
 			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Return(boom).Once()
 		}},
@@ -948,6 +909,7 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
 				UserID: sql.NullInt64{Int64: revokeUserID, Valid: true}, ClientID: sql.NullInt64{Int64: revokeCallerID, Valid: true},
 				AuthenticatedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
 			e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
 				args.Get(2).(*record.RefreshToken).User = record.User{ID: revokeUserID, Enabled: true}

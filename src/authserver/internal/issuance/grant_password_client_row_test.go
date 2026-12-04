@@ -106,6 +106,47 @@ func TestIssuePasswordGrant_TwoFactorEnabledMeanwhileIsRefused(t *testing.T) {
 	db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
 }
 
+// Two-factor authentication was turned on AND removed again between password validation and the
+// grant's locking read: otp_enabled is false again, while otp_config_generation advanced twice.
+// The stale grant must still be refused before touching the client row or writing any token; a
+// fresh grant validated after the removal matches the new generation and succeeds (#949 decision 8).
+func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshRequestSucceeds(t *testing.T) {
+	t.Run("stale request validated before enrolment and removal is refused", func(t *testing.T) {
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		input.User.OTPConfigGeneration = 4
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+		require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+		assert.Nil(t, response, "nothing is issued")
+		require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled, "the transaction is rolled back")
+		db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("fresh request validated after removal succeeds", func(t *testing.T) {
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		input.User.OTPConfigGeneration = 6
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+		db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).
+			Return(&record.Client{ID: 5, ClientIdentifier: "ropc-client"}, nil).Once()
+		db.On("CreateRefreshToken", mock.Anything, passwordGrantTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+		require.NoError(t, err)
+		require.NotNil(t, response)
+		assert.NotEmpty(t, response.RefreshToken)
+		require.NoError(t, stub.BodyErr)
+	})
+}
+
 // A failed read of the user's row is a fault, never read as two-factor enabled or off.
 func TestIssuePasswordGrant_AFailedReadOfTheUsersRowIsAFault(t *testing.T) {
 	issuer, db, input, settings := passwordGrantIssuer(t)

@@ -120,14 +120,17 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	}
 
 	// The first refresh token, with direct UserID/ClientID (no Code entity needed), written in a
-	// transaction that first takes the user's row (reading otp_enabled again) and then the client's
-	// row (reading the identifier again), both with locking reads that write nothing:
+	// transaction that first takes the user's row (reading otp_enabled and otp_config_generation
+	// again) and then the client's row (reading the identifier again), both with locking reads that
+	// write nothing:
 	//
 	//  - User's row first (#949 decision 8, matching IssueAuthCode's users-before-clients order):
 	//    two-factor enrolment takes the user's row first and sweeps the user's password-grant
 	//    refresh tokens in the same transaction. Either this grant commits first and the enrolment
 	//    finds and revokes its family, or the enrolment commits first and this read sees
-	//    otp_enabled = true and refuses with ErrPasswordGrantTwoFactorEnabled, issuing nothing.
+	//    otp_enabled = true — or an advanced otp_config_generation if the authenticator was enabled
+	//    and then removed before this transaction ran — and refuses with
+	//    ErrPasswordGrantTwoFactorEnabled, issuing nothing.
 	//  - Client's row second (#710 decision 5): a rename of the client revokes its grants in the
 	//    rename's transaction, and a password grant has no code for that sweep to mark and, until
 	//    this row is written, no family to record. Either this commits first and the rename's sweep
@@ -148,7 +151,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 		if readErr != nil {
 			return readErr
 		}
-		if currentUser != nil && currentUser.OTPEnabled {
+		if currentUser != nil && (currentUser.OTPEnabled || currentUser.OTPConfigGeneration != input.User.OTPConfigGeneration) {
 			return errs.WithStack(ErrPasswordGrantTwoFactorEnabled)
 		}
 		current, readErr := t.database.GetClientByIDForUpdate(ctx, tx, input.Client.ID)

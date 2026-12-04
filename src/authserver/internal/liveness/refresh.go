@@ -50,18 +50,19 @@ const (
 	RefreshTokenRevoked
 )
 
-// RefreshOwnerDatabase is what FindRefreshTokenOwner reads to settle whose refresh token it is:
-// the token row itself (which carries the client for a password-grant token) and its code (which
-// carries the client for a code-descended token).
+// RefreshOwnerDatabase is what RefreshTokenOwner reads to settle whose refresh token it is: a
+// narrow lookup returning only the owning client's id (refresh_tokens.client_id for a password-grant
+// token, codes.client_id for one descended from an authorization code), without reading any grant
+// state columns (#949 decision 4).
 type RefreshOwnerDatabase interface {
-	GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)
-	RefreshTokenLoadCode(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
+	GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)
 }
 
 // RefreshDatabase is what the refresh token check reads: the token's row with its code, user and
 // client, the family's revocation record, and the session the grant is bound to.
 type RefreshDatabase interface {
-	RefreshOwnerDatabase
+	GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)
+	RefreshTokenLoadCode(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 	CodeLoadUser(ctx context.Context, tx *sql.Tx, code *record.Code) error
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
@@ -83,16 +84,32 @@ type StoredRefreshToken struct {
 	Scope string
 }
 
-// FindRefreshTokenOwner reads only enough of a stored refresh token to settle whose token it is
-// (#949 decision 4): the row's own client for a password-grant token, and its code's client for a
-// code-descended one. A jti with no row is answered nil and no error. A token without jti, which
-// the auth server never signs, is a fault.
+// RefreshTokenOwner returns the owning client's internal id for a refresh token from a narrow
+// ownership-only query (#949 decision 4), reading no grant state (revoked, expiry, session, family,
+// user, or code state). A jti with no stored row or no owner client id is answered (0, false, nil).
+// A token without jti, which the auth server never signs, is a fault.
 //
-// Nothing about the user, the client row, the session or the family is read, so a caller that
-// compares the owner before reading the token's state never touches them for another client's
-// token. Once the caller is the owner, call LoadRefreshToken before passing the result to
-// RefreshToken.
-func FindRefreshTokenOwner(ctx context.Context, database RefreshOwnerDatabase, token oauth.JWTToken) (*StoredRefreshToken, error) {
+// Callers that compare the owner before reading grant state (such as /auth/revoke) call this first
+// and load the full grant via FindRefreshToken only when the caller is the owner.
+func RefreshTokenOwner(ctx context.Context, database RefreshOwnerDatabase, token oauth.JWTToken) (int64, bool, error) {
+	jti := token.StringClaim("jti")
+	if len(jti) == 0 {
+		return 0, false, errs.New("the refresh token is invalid because it does not contain a jti claim")
+	}
+	return database.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, jti)
+}
+
+// FindRefreshToken reads the row of a refresh token whose signature and expiry the caller has
+// already verified, with the code, user and client it names. A jti with no row is answered nil and
+// no error: the token is not live, and RFC 6749 section 5.2 and RFC 7662 answer it as any other
+// dead token. A token without jti, which the auth server never signs, is a fault.
+//
+// The check is in two calls so a caller can do what is its own between them, and what it does
+// first is match the token's client, ClientID, to the client presenting it. Nothing that tells a
+// live token from a dead one is decided before that match: a public client_id is no secret, so a
+// check above it would let anyone holding a stolen token learn what became of the grant by
+// presenting it under any public client (#137).
+func FindRefreshToken(ctx context.Context, database RefreshDatabase, token oauth.JWTToken) (*StoredRefreshToken, error) {
 	jti := token.StringClaim("jti")
 	if len(jti) == 0 {
 		return nil, errs.New("the refresh token is invalid because it does not contain a jti claim")
@@ -110,11 +127,18 @@ func FindRefreshTokenOwner(ctx context.Context, database RefreshOwnerDatabase, t
 	}
 
 	if !row.CodeID.Valid {
+		if err := database.RefreshTokenLoadUser(ctx, nil, row); err != nil {
+			return nil, err
+		}
+		if err := database.RefreshTokenLoadClient(ctx, nil, row); err != nil {
+			return nil, err
+		}
 		return &StoredRefreshToken{
 			Row:      row,
 			IsROPC:   true,
 			ClientID: row.ClientID.Int64,
 			UserID:   row.UserID.Int64,
+			User:     &row.User,
 			Scope:    row.Scope,
 		}, nil
 	}
@@ -122,56 +146,16 @@ func FindRefreshTokenOwner(ctx context.Context, database RefreshOwnerDatabase, t
 	if err := database.RefreshTokenLoadCode(ctx, nil, row); err != nil {
 		return nil, err
 	}
+	if err := database.CodeLoadUser(ctx, nil, &row.Code); err != nil {
+		return nil, err
+	}
 	return &StoredRefreshToken{
 		Row:      row,
 		ClientID: row.Code.ClientID,
 		UserID:   row.Code.UserID,
+		User:     &row.Code.User,
 		Scope:    row.Code.Scope,
 	}, nil
-}
-
-// LoadRefreshToken loads the user (and, for a password-grant token, its client) onto a
-// StoredRefreshToken returned by FindRefreshTokenOwner, so RefreshToken can judge the grant's
-// state.
-func LoadRefreshToken(ctx context.Context, database RefreshDatabase, stored *StoredRefreshToken) error {
-	row := stored.Row
-	if stored.IsROPC {
-		if err := database.RefreshTokenLoadUser(ctx, nil, row); err != nil {
-			return err
-		}
-		if err := database.RefreshTokenLoadClient(ctx, nil, row); err != nil {
-			return err
-		}
-		stored.User = &row.User
-		return nil
-	}
-
-	if err := database.CodeLoadUser(ctx, nil, &row.Code); err != nil {
-		return err
-	}
-	stored.User = &row.Code.User
-	return nil
-}
-
-// FindRefreshToken reads the row of a refresh token whose signature and expiry the caller has
-// already verified, with the code, user and client it names. A jti with no row is answered nil and
-// no error: the token is not live, and RFC 6749 section 5.2 and RFC 7662 answer it as any other
-// dead token. A token without jti, which the auth server never signs, is a fault.
-//
-// The check is in two calls so a caller can do what is its own between them, and what it does
-// first is match the token's client, ClientID, to the client presenting it. Nothing that tells a
-// live token from a dead one is decided before that match: a public client_id is no secret, so a
-// check above it would let anyone holding a stolen token learn what became of the grant by
-// presenting it under any public client (#137).
-func FindRefreshToken(ctx context.Context, database RefreshDatabase, token oauth.JWTToken) (*StoredRefreshToken, error) {
-	stored, err := FindRefreshTokenOwner(ctx, database, token)
-	if err != nil || stored == nil {
-		return nil, err
-	}
-	if err = LoadRefreshToken(ctx, database, stored); err != nil {
-		return nil, err
-	}
-	return stored, nil
 }
 
 // RefreshToken checks a refresh token FindRefreshToken read, against the state its grant stands for

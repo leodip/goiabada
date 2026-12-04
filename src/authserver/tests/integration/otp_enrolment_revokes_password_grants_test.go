@@ -6,17 +6,32 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/handlers"
+	"github.com/leodip/goiabada/authserver/internal/issuance"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
+	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/render"
+	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/metrics"
+	"github.com/leodip/goiabada/core/requestid"
 	"github.com/leodip/goiabada/core/securerandom"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -445,6 +460,50 @@ func TestOTPEnrolment_AlreadyRevokedFamilyKeepsReasonAndTimeAndIsOmittedFromAudi
 	})
 }
 
+// pausingPasswordIssuanceDB wraps the real database handle and pauses once on
+// GetCurrentSigningKey — the first database call inside IssuePasswordGrant, after
+// ValidateTokenRequest has already verified the user's password and observed otp_enabled = false,
+// and before IssuePasswordGrant opens its transaction. That deterministically places a real HTTP
+// enrolment between validation and issuance without holding any database lock across SQLite's
+// single connection.
+type pausingPasswordIssuanceDB struct {
+	data.Database
+	paused      chan struct{}
+	release     chan struct{}
+	once        sync.Once
+	releaseOnce sync.Once
+}
+
+func newPausingPasswordIssuanceDB(t *testing.T, db data.Database) *pausingPasswordIssuanceDB {
+	t.Helper()
+	p := &pausingPasswordIssuanceDB{
+		Database: db,
+		paused:   make(chan struct{}, 1),
+		release:  make(chan struct{}),
+	}
+	t.Cleanup(p.proceed)
+	return p
+}
+
+func (p *pausingPasswordIssuanceDB) proceed() {
+	p.releaseOnce.Do(func() { close(p.release) })
+}
+
+func (p *pausingPasswordIssuanceDB) GetCurrentSigningKey(ctx context.Context, tx *sql.Tx) (*record.KeyPair, error) {
+	p.once.Do(func() {
+		p.paused <- struct{}{}
+		<-p.release
+	})
+	return p.Database.GetCurrentSigningKey(ctx, tx)
+}
+
+// TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpendsNoBudget covers the
+// HTTP integration half of #949 decision 8: a password grant whose password validation succeeded
+// before enrolment, paused ahead of issuance while PUT /api/v1/account/otp commits, and resumed
+// into IssuePasswordGrant's locked user check receives the existing 400 invalid_grant two-factor
+// refusal, writes one request-correlated ropc_auth_failed audit entry, issues no refresh token,
+// and leaves the wrong-password failure budget untouched (proved by leaving exactly one attempt on
+// the 10-attempt per-network-and-account tier and probing it afterwards).
 func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpendsNoBudget(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, adminClient := createAdminClientWithToken(t)
@@ -457,6 +516,90 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	client := createROPCClient(t, "", true)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
 
+	// Mount the real token endpoint stack (RequestID -> Settings -> LimitROPC -> HandleTokenPost)
+	// against the real database, with only IssuePasswordGrant's DB handle wrapped to pause after
+	// validation and before issuance opens its transaction.
+	pausingDB := newPausingPasswordIssuanceDB(t, database)
+	httpHelper := render.New(nil, nil, database)
+	registry := metrics.NewRegistry()
+	tMetrics := tokenmetrics.Register(registry)
+	auditLogger := audit.NewLogger(database, middleware.NewAuditSwitches(database), middleware.ActingUser{})
+	tokenParser := signingkeys.NewTokenParser(database)
+	permissionChecker := permissions.NewChecker(database)
+	tokenValidator := protocolvalidation.NewTokenValidator(database, tokenParser, permissionChecker, dataCipher)
+	tokenIssuer := issuance.NewTokenIssuer(pausingDB, appConfig.AuthServer.BaseURL, appConfig.AdminConsole.BaseURL,
+		dataCipher, usersession.NewManager(database))
+	rateLimiter := middleware.NewRateLimiter(nil, httpHelper, tMetrics.Refusals(httpHelper), auditLogger, true, nil, registry)
+	dpopChecker, err := dpop.NewChecker(appConfig.AuthServer.BaseURL + "/auth/token")
+	require.NoError(t, err)
+	tokenProofs := handlers.TokenProofs{
+		Checker: dpopChecker,
+		Nonces:  dpop.NewNonces([]byte("integration-test-dpop-nonce-key-32b"), nil),
+		Replays: database,
+	}
+
+	tokenHandler := requestid.Middleware(
+		middleware.Settings(database, middleware.ProtocolFaults(tMetrics.Refusals(httpHelper)))(
+			rateLimiter.LimitROPC(
+				handlers.HandleTokenPost(httpHelper, database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, tMetrics, tokenProofs),
+			),
+		),
+	)
+	tokenServer := httptest.NewServer(tokenHandler)
+	t.Cleanup(tokenServer.Close)
+
+	postPasswordGrant := func(pw, reqID string) (int, map[string]interface{}) {
+		req, reqErr := http.NewRequest(http.MethodPost, tokenServer.URL+"/auth/token", strings.NewReader(url.Values{
+			"grant_type": {"password"},
+			"client_id":  {client.ClientIdentifier},
+			"username":   {user.Email},
+			"password":   {pw},
+			"scope":      {"openid"},
+		}.Encode()))
+		require.NoError(t, reqErr)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if reqID != "" {
+			req.Header.Set("X-Request-Id", reqID)
+		}
+		resp, doErr := tokenServer.Client().Do(req)
+		require.NoError(t, doErr)
+		defer func() { _ = resp.Body.Close() }()
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		return resp.StatusCode, body
+	}
+
+	// Spend 9 of the 10 per-network-and-account wrong-password attempts so exactly 1 attempt
+	// remains in the failure budget.
+	const perNetworkAccountLimit = 10
+	for attempt := 1; attempt <= perNetworkAccountLimit-1; attempt++ {
+		status, body := postPasswordGrant("wrong-"+password, "")
+		require.Equal(t, http.StatusBadRequest, status, "wrong-password attempt %d should be inside the budget: %v", attempt, body)
+		require.Equal(t, "invalid_grant", body["error"])
+		require.Equal(t, "Invalid resource owner credentials.", body["error_description"])
+	}
+
+	// Start a valid password grant; wait until validation has passed and IssuePasswordGrant pauses.
+	reqID := "ropc-2fa-late-refusal-" + fake.LetterN(12)
+	type grantResult struct {
+		status int
+		body   map[string]interface{}
+	}
+	grantDone := make(chan grantResult, 1)
+	go func() {
+		status, body := postPasswordGrant(password, reqID)
+		grantDone <- grantResult{status: status, body: body}
+	}()
+
+	select {
+	case <-pausingDB.paused:
+	case res := <-grantDone:
+		t.Fatalf("password grant finished before reaching IssuePasswordGrant (status=%d body=%v)", res.status, res.body)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for password grant to pass validation and reach IssuePasswordGrant")
+	}
+
+	// Commit two-factor enrolment on the real auth server while the validated grant is paused.
 	enrollment := getOTPEnrollment(t, accountToken)
 	putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
 		Enabled:  true,
@@ -465,34 +608,39 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	})
 	require.Equal(t, http.StatusOK, putStatus, "%s", putBody)
 
-	reqID := "ropc-2fa-refusal-" + fake.LetterN(12)
-	req, err := http.NewRequest(http.MethodPost, appConfig.AuthServer.BaseURL+"/auth/token/", strings.NewReader(url.Values{
-		"grant_type": {"password"},
-		"client_id":  {client.ClientIdentifier},
-		"username":   {user.Email},
-		"password":   {password},
-		"scope":      {"openid"},
-	}.Encode()))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-Request-Id", reqID)
-	resp, err := createHTTPClient(t).Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
+	// Resume issuance: IssuePasswordGrant's locked user read observes otp_enabled = true and
+	// returns ErrPasswordGrantTwoFactorEnabled, which respondPassword refuses and audits.
+	pausingDB.proceed()
+	res := <-grantDone
 
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	var body map[string]interface{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-	assert.Equal(t, "invalid_grant", body["error"])
+	require.Equal(t, http.StatusBadRequest, res.status, "%v", res.body)
+	assert.Equal(t, "invalid_grant", res.body["error"])
 	assert.Equal(t, "Resource owner password credentials grant is not available for accounts with "+
-		"two-factor authentication enabled. Please use the authorization code flow instead.", body["error_description"])
+		"two-factor authentication enabled. Please use the authorization code flow instead.", res.body["error_description"])
+
+	tokens, err := database.GetPasswordGrantRefreshTokensByUserID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, tokens, "the late refusal must write no refresh token")
 
 	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventROPCAuthFailed+"&requestId="+url.QueryEscape(reqID))
-	require.Equal(t, 1, logs.Total, "the two-factor refusal must write one ropc_auth_failed entry")
+	require.Equal(t, 1, logs.Total, "the late two-factor refusal must write one request-correlated ropc_auth_failed entry")
 	var refusalDetails map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(logs.AuditLogs[0].Details), &refusalDetails))
 	assert.Equal(t, map[string]interface{}{
 		"email_digest":      hashutil.HashString(strings.ToLower(strings.TrimSpace(user.Email))),
 		"client_identifier": client.ClientIdentifier,
 	}, refusalDetails)
+
+	// Probe the failure budget: one attempt must still be left (400 wrong credentials, not 429),
+	// and consuming it must exhaust the budget on the very next probe (429).
+	probeStatus, probeBody := postPasswordGrant("wrong-"+password, "")
+	require.Equal(t, http.StatusBadRequest, probeStatus,
+		"the late two-factor refusal must spend no failure budget, leaving the 10th attempt available: %v", probeBody)
+	assert.Equal(t, "invalid_grant", probeBody["error"])
+	assert.Equal(t, "Invalid resource owner credentials.", probeBody["error_description"])
+
+	exhaustedStatus, exhaustedBody := postPasswordGrant("wrong-"+password, "")
+	require.Equal(t, http.StatusTooManyRequests, exhaustedStatus,
+		"the 11th wrong-password attempt must hit 429, confirming exactly one attempt remained before the probe: %v", exhaustedBody)
+	assert.Equal(t, "invalid_request", exhaustedBody["error"])
 }

@@ -31,6 +31,7 @@ type revokeDatabase interface {
 	revocation.Database
 	revocation.AccessTokenDatabase
 	liveness.Database
+	liveness.RefreshOwnerDatabase
 	liveness.RefreshDatabase
 }
 
@@ -259,28 +260,37 @@ func (e revocationEndpoint) revokeByJTI(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusOK)
 }
 
-// revokeRefreshToken settles whose refresh token it is from an ownership-only read before loading
-// its user or judging its state (#949 decision 4), refuses another client's token, and judges the
-// owner's token by the refresh grant's own check.
+// revokeRefreshToken settles whose refresh token it is from a narrow ownership-only query before
+// loading the full grant or judging its state (#949 decision 4), refuses another client's token,
+// and loads and judges the owner's token by the refresh grant's own check.
 func (e revocationEndpoint) revokeRefreshToken(w http.ResponseWriter, r *http.Request, client *record.Client,
 	token oauth.JWTToken, settings *record.Settings, now time.Time) {
 
 	ctx := r.Context()
-	stored, err := liveness.FindRefreshTokenOwner(ctx, e.database, token)
+	ownerID, found, err := liveness.RefreshTokenOwner(ctx, e.database, token)
 	if err != nil {
 		e.fault(w, r, err)
 		return
 	}
-	if stored == nil || stored.ClientID <= 0 {
+	if !found || ownerID <= 0 {
+		e.invalid(w)
+		return
+	}
+	if ownerID != client.ID {
+		e.refuseAnotherClientsToken(w, r, client, ownerID, revocation.TokenTypeRefreshToken)
+		return
+	}
+	stored, err := liveness.FindRefreshToken(ctx, e.database, token)
+	if err != nil {
+		e.fault(w, r, err)
+		return
+	}
+	if stored == nil {
 		e.invalid(w)
 		return
 	}
 	if stored.ClientID != client.ID {
 		e.refuseAnotherClientsToken(w, r, client, stored.ClientID, revocation.TokenTypeRefreshToken)
-		return
-	}
-	if err = liveness.LoadRefreshToken(ctx, e.database, stored); err != nil {
-		e.fault(w, r, err)
 		return
 	}
 	refusal, err := liveness.RefreshToken(ctx, e.database, stored, token, settings, now)

@@ -220,6 +220,125 @@ func TestOTPEnrolment_RevokesPasswordGrantsAndPreservesEarlierFamilyReason(t *te
 		"browser sign-in families are not recorded revoked")
 }
 
+// TestOTPEnrolment_ExcludesAlreadyRecordedFamiliesAndExpiredRowsFromAudit covers R1-3 on every
+// engine: an unmarked child row in a family already recorded revoked (the rotation-ordering state)
+// and an expired unswept row are still marked revoked in storage while preserving earlier family
+// metadata, and neither is reported in RevokedPasswordGrants.RevokedRefreshTokenJTIs — tested both
+// alone and alongside a live password-grant token (#949 decision 5).
+func TestOTPEnrolment_ExcludesAlreadyRecordedFamiliesAndExpiredRowsFromAudit(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	createROPC := func(userID, clientID int64, firstJTI string, expiresAt, maxLifetime time.Time) *record.RefreshToken {
+		jti := fake.UUID()
+		if firstJTI == "" {
+			firstJTI = jti
+		}
+		rt := &record.RefreshToken{
+			UserID:               sql.NullInt64{Int64: userID, Valid: true},
+			ClientID:             sql.NullInt64{Int64: clientID, Valid: true},
+			RefreshTokenJTI:      jti,
+			FirstRefreshTokenJTI: firstJTI,
+			RefreshTokenType:     "Offline",
+			Scope:                "openid offline_access",
+			IssuedAt:             sql.NullTime{Time: now.Add(-2 * time.Hour), Valid: true},
+			ExpiresAt:            sql.NullTime{Time: expiresAt, Valid: true},
+			MaxLifetime:          sql.NullTime{Time: maxLifetime, Valid: true},
+			Revoked:              false,
+		}
+		require.NoError(t, database.CreateRefreshToken(ctx, nil, rt))
+		return rt
+	}
+
+	t.Run("unmarked child in an already-recorded family alone returns empty audit list", func(t *testing.T) {
+		user := createEnrollableUser(t)
+		client := createTestClient(t)
+		familyJTI := fake.UUID()
+		created, err := database.RecordRefreshTokenFamilyRevoked(ctx, nil, familyJTI, revocation.ReasonClientRevoked)
+		require.NoError(t, err)
+		require.True(t, created)
+		reasonBefore, atBefore, foundBefore := familyRevocationRow(t, familyJTI)
+		require.True(t, foundBefore)
+		require.Equal(t, revocation.ReasonClientRevoked, reasonBefore)
+
+		orphanChild := createROPC(user.ID, client.ID, familyJTI, now.Add(time.Hour), now.Add(2*time.Hour))
+		time.Sleep(timestampTick)
+
+		established, err := otpcredential.Establish(ctx, database, dataCipher, user, otptest.NewSecret(t))
+		require.NoError(t, err)
+		require.True(t, established.Established)
+		assert.Empty(t, established.RevokedPasswordGrants.RevokedRefreshTokenJTIs)
+
+		reloaded, err := database.GetRefreshTokenByJTI(ctx, nil, orphanChild.RefreshTokenJTI)
+		require.NoError(t, err)
+		require.NotNil(t, reloaded)
+		assert.True(t, reloaded.Revoked, "unmarked child row is still marked revoked in storage")
+
+		reasonAfter, atAfter, foundAfter := familyRevocationRow(t, familyJTI)
+		require.True(t, foundAfter)
+		assert.Equal(t, revocation.ReasonClientRevoked, reasonAfter)
+		assert.True(t, atBefore.Equal(atAfter))
+	})
+
+	t.Run("expired unswept rows alone return empty audit list", func(t *testing.T) {
+		user := createEnrollableUser(t)
+		client := createTestClient(t)
+		idleExpired := createROPC(user.ID, client.ID, "", now.Add(-time.Minute), now.Add(time.Hour))
+		maxExpired := createROPC(user.ID, client.ID, "", now.Add(time.Hour), now.Add(-time.Minute))
+
+		established, err := otpcredential.Establish(ctx, database, dataCipher, user, otptest.NewSecret(t))
+		require.NoError(t, err)
+		require.True(t, established.Established)
+		assert.Empty(t, established.RevokedPasswordGrants.RevokedRefreshTokenJTIs)
+
+		for _, rt := range []*record.RefreshToken{idleExpired, maxExpired} {
+			reloaded, err := database.GetRefreshTokenByJTI(ctx, nil, rt.RefreshTokenJTI)
+			require.NoError(t, err)
+			require.NotNil(t, reloaded)
+			assert.True(t, reloaded.Revoked, "expired unswept row is still marked revoked in storage")
+			assert.True(t, familyIsRevoked(t, rt.FirstRefreshTokenJTI))
+		}
+	})
+
+	t.Run("alongside a live grant, only the live grant is audited", func(t *testing.T) {
+		user := createEnrollableUser(t)
+		client := createTestClient(t)
+
+		earlierFamily := fake.UUID()
+		created, err := database.RecordRefreshTokenFamilyRevoked(ctx, nil, earlierFamily, revocation.ReasonClientRevoked)
+		require.NoError(t, err)
+		require.True(t, created)
+		_, atBefore, foundBefore := familyRevocationRow(t, earlierFamily)
+		require.True(t, foundBefore)
+
+		orphanChild := createROPC(user.ID, client.ID, earlierFamily, now.Add(time.Hour), now.Add(2*time.Hour))
+		expiredRow := createROPC(user.ID, client.ID, "", now.Add(-time.Minute), now.Add(time.Hour))
+		liveRow := createROPC(user.ID, client.ID, "", now.Add(time.Hour), now.Add(2*time.Hour))
+		time.Sleep(timestampTick)
+
+		established, err := otpcredential.Establish(ctx, database, dataCipher, user, otptest.NewSecret(t))
+		require.NoError(t, err)
+		require.True(t, established.Established)
+		assert.Equal(t, []string{liveRow.RefreshTokenJTI}, established.RevokedPasswordGrants.RevokedRefreshTokenJTIs)
+
+		for _, rt := range []*record.RefreshToken{orphanChild, expiredRow, liveRow} {
+			reloaded, err := database.GetRefreshTokenByJTI(ctx, nil, rt.RefreshTokenJTI)
+			require.NoError(t, err)
+			require.NotNil(t, reloaded)
+			assert.True(t, reloaded.Revoked)
+		}
+
+		reasonAfter, atAfter, foundAfter := familyRevocationRow(t, earlierFamily)
+		require.True(t, foundAfter)
+		assert.Equal(t, revocation.ReasonClientRevoked, reasonAfter)
+		assert.True(t, atBefore.Equal(atAfter))
+
+		liveReason, _, liveFound := familyRevocationRow(t, liveRow.FirstRefreshTokenJTI)
+		require.True(t, liveFound)
+		assert.Equal(t, revocation.ReasonTwoFactorEnabled, liveReason)
+	})
+}
+
 // The sequential half of #949 decision 8, on every engine: a password grant whose validation read
 // otp_enabled = false before an enrolment committed is refused inside its transaction and writes
 // no refresh token.
@@ -239,6 +358,45 @@ func TestPasswordGrant_RefusedAfterOTPEnrollmentCommittedSinceValidation(t *test
 	require.ErrorIs(t, err, issuance.ErrPasswordGrantTwoFactorEnabled)
 	assert.Nil(t, response)
 	assert.Empty(t, refreshTokensOfClientOn(t, database, client.ID), "no refresh token is written")
+}
+
+// An enrolment followed by removal returns otp_enabled to false while advancing
+// otp_config_generation twice. A password grant validated before the enrolment is still refused
+// because its snapshot generation is stale; a fresh grant validated after the removal matches the
+// current generation and succeeds (#949 decision 8).
+func TestPasswordGrant_RefusedAfterInterveningOTPEnrolmentAndRemoval(t *testing.T) {
+	ctx := context.Background()
+	withRealSigningKeyOn(t, database)
+	client := createTestClient(t)
+	user := createEnrollableUser(t)
+	staleSnapshot := *user
+	staleInput := passwordGrantInput(client, &staleSnapshot)
+
+	established, err := otpcredential.Establish(ctx, database, dataCipher, user, otptest.NewSecret(t))
+	require.NoError(t, err)
+	require.True(t, established.Established)
+
+	_, removed, err := otpcredential.Remove(ctx, database, user)
+	require.NoError(t, err)
+	require.True(t, removed)
+
+	response, err := passwordGrantIssuerOn(database).IssuePasswordGrant(ctx, rotationSettings(), staleInput)
+	require.ErrorIs(t, err, issuance.ErrPasswordGrantTwoFactorEnabled)
+	assert.Nil(t, response)
+	assert.Empty(t, refreshTokensOfClientOn(t, database, client.ID), "stale request writes no refresh token")
+
+	freshUser, err := database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	require.NotNil(t, freshUser)
+	require.False(t, freshUser.OTPEnabled)
+	require.Equal(t, staleSnapshot.OTPConfigGeneration+2, freshUser.OTPConfigGeneration)
+
+	freshResponse, err := passwordGrantIssuerOn(database).IssuePasswordGrant(ctx, rotationSettings(),
+		passwordGrantInput(client, freshUser))
+	require.NoError(t, err)
+	require.NotNil(t, freshResponse)
+	assert.NotEmpty(t, freshResponse.RefreshToken)
+	assert.Len(t, refreshTokensOfClientOn(t, database, client.ID), 1)
 }
 
 // TestPasswordGrantOrdering_AgainstOTPEnrollment is the race on a real engine, both ways round.

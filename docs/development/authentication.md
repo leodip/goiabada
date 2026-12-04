@@ -367,13 +367,15 @@ A client ends one of its grants by sending a token of it.
   `client_internal_id` claim with no database read, or, for an older token without that claim, the
   existing identity-only checks (`client_id` lookup, creation time and, for the same second, the
   record of deleted identifiers; 200 with no audit entry when no owner can be established). A
-  refresh token's owner comes from `liveness.FindRefreshTokenOwner`, reading only the row (for a
-  password-grant token) or the row and its code (for a code-descended one), without loading the
-  user, session or family. Another client's token is always 400 `invalid_grant`, "The token was
-  issued to another client.", whether it works or not and whether or not its owner is disabled,
-  with nothing revoked and `token_revocation_refused` recorded. Once the caller is the owner, an
-  access token is judged by `liveness.AccessToken` and a refresh token by `liveness.LoadRefreshToken`
-  and `liveness.RefreshToken`; an access token that is live or refused only because its issuing
+  refresh token's owner comes from `liveness.RefreshTokenOwner`, which calls
+  `GetRefreshTokenOwnerClientIDByJTI` to project only the token's JTI (for exact-match verification)
+  and its owning client id (`refresh_tokens.client_id` for a password-grant token, `codes.client_id`
+  for a code-descended one) without selecting or scanning any grant state column. Another client's
+  token is always 400 `invalid_grant`, "The token was issued to another client.", whether it works
+  or not and whether or not its owner is disabled, with nothing revoked and
+  `token_revocation_refused` recorded. Once the caller is the owner, an access token is judged by
+  `liveness.AccessToken` and a refresh token by `liveness.FindRefreshToken` and
+  `liveness.RefreshToken`; an access token that is live or refused only because its issuing
   flow is off (`FlowDisabled`, alone or together with lost permission authority), its holder lacks
   a permission it carries (`PermissionNotHeld`), or, for a user's token, its client's
   administrative scope allowance was withdrawn (`AdministrativeScopeNotAllowed`)
@@ -629,8 +631,10 @@ exposure.
   grant has no code to mark, so the initial grant writes its first refresh token in a transaction
   that takes the user's row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
   users-before-clients lock order; #949 decision 8) and then reads the client with
-  `GetClientByIDForUpdate`, both locking reads that write nothing. If an enrolment committed first,
-  the grant reads `otp_enabled = true` and returns `ErrPasswordGrantTwoFactorEnabled`, answered
+  `GetClientByIDForUpdate`, both locking reads that write nothing. If an enrolment committed first
+  (including an enrolment followed by removal, which leaves `otp_enabled = false` while advancing
+  `otp_config_generation`), the grant sees `otp_enabled = true` or a changed `otp_config_generation`
+  and returns `ErrPasswordGrantTwoFactorEnabled`, answered
   with `protocolvalidation.PasswordGrantTwoFactorRefusal()` (`400 invalid_grant`), auditing
   `ropc_auth_failed` and charging no wrong-password budget; if a rename or deletion committed
   first, it returns `ErrPasswordGrantClientRenamed`, answered `invalid_client` ("Client does not
