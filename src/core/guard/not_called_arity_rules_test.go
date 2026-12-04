@@ -439,6 +439,21 @@ func TestNotCalledArity_ADirectoryTheWildcardSkipsIsRefused(t *testing.T) {
 	assert.Contains(t, err.Error(), "mod/.scratch holds Go files, but ./... skips a directory named .scratch")
 }
 
+// TestNotCalledArity_ADirectoryBelowTestdataIsRefused is the same refusal as the wildcard test
+// beside it, for the name skippedDir leaves out rather than a prefix: a directory requested below
+// testdata enters declaringDirs on its own path, so the walk never meets the parent (#898).
+func TestNotCalledArity_ADirectoryBelowTestdataIsRefused(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/held/held_test.go", "package held\n")
+	writeFixture(t, root, "mod/testdata/scratch/scratch_test.go", "package scratch\n")
+
+	_, _, _, err := findNotCalledArity(root, []string{"mod", "mod/testdata/scratch"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mod/testdata/scratch holds Go files, but ./... skips a directory named testdata, as it skips any whose name begins with _ or . or is testdata")
+}
+
 // A //line directive before the package clause moves where a diagnostic points, not where the file
 // is: a test file in a walked directory is walked whatever it maps itself to, and its site is
 // reported at its own line.

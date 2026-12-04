@@ -345,6 +345,100 @@ type Dead interface{ B() }
 	assert.Contains(t, err.Error(), "mod/_tools holds Go files, but ./... skips a directory named _tools")
 }
 
+// TestNoDeadInterfaces_ADirectoryBelowTestdataIsRefused requests a readable package beside a
+// Go-holding directory under testdata. skippedDir leaves testdata out as the walk descends, but a
+// directory named in the request starts the walk below it, so the parent is never seen and ./...
+// then loads none of it: the guard used to pass with that descendant unread (#898).
+func TestNoDeadInterfaces_ADirectoryBelowTestdataIsRefused(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+
+type Live interface{ A() }
+
+func use(x Live) { _ = x }
+`)
+	writeFixture(t, root, "mod/testdata/probe/probe.go", `package probe
+
+type Dead interface{ B() }
+`)
+	makeLoadable(t, root)
+
+	_, _, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/testdata/probe"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mod/testdata/probe holds Go files, but ./... skips a directory named testdata, as it skips any whose name begins with _ or . or is testdata")
+}
+
+// TestNoDeadInterfaces_RequestingTestdataItselfStaysASkip is the other half of the rule above:
+// naming testdata, rather than a directory inside it, is the form the walk already skips, and it
+// keeps skipping it silently instead of failing (#898).
+func TestNoDeadInterfaces_RequestingTestdataItselfStaysASkip(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+
+type Live interface{ A() }
+
+func use(x Live) { _ = x }
+`)
+	writeFixture(t, root, "mod/testdata/probe/probe.go", `package probe
+
+type Dead interface{ B() }
+`)
+	makeLoadable(t, root)
+
+	dead, files, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/testdata"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Empty(t, deadNames(dead))
+}
+
+// TestNoDeadInterfaces_RequestingAParentOfTestdataStaysASkip pins the parent-directory form of the
+// skip rule: requesting mod walks mod/handlers and skips mod/testdata on descent, so Go files under
+// mod/testdata are neither refused nor read (#898).
+func TestNoDeadInterfaces_RequestingAParentOfTestdataStaysASkip(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+
+type Live interface{ A() }
+
+func use(x Live) { _ = x }
+`)
+	writeFixture(t, root, "mod/testdata/probe/probe.go", `package probe
+
+type Dead interface{ B() }
+`)
+	makeLoadable(t, root)
+
+	dead, files, err := findDeadInterfaces(root, []string{"mod"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Empty(t, deadNames(dead))
+}
+
+// TestNoDeadInterfaces_ADirectoryPrefixedWithTestdataIsNotRefused pins exact matching on the name
+// testdata: ./... skips only directories named literally testdata, so a package in a directory
+// whose name merely starts with testdata is read without error.
+func TestNoDeadInterfaces_ADirectoryPrefixedWithTestdataIsNotRefused(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/testdatahelper/helper.go", `package testdatahelper
+
+type Dead interface{ A() }
+`)
+	makeLoadable(t, root)
+
+	dead, files, err := findDeadInterfaces(root, []string{"mod/testdatahelper"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Equal(t, []string{"example.com/mod/testdatahelper.Dead"}, deadNames(dead))
+}
+
 // ./... runs from the root of the module that owns a directory, so a name above that root, here a
 // module that itself sits in a directory beginning with _, skips nothing, and the walk reads it.
 func TestNoDeadInterfaces_ANameAboveTheModulesRootIsNotRefused(t *testing.T) {
