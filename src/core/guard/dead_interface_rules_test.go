@@ -324,6 +324,27 @@ type AlsoDeadButNotGuarded interface{ B() }
 // A directory named for the guard that ./... skips, one whose name begins with _, would be walked and
 // read none of, since the guards load ./...: the walk refuses it, naming it, rather than pass an
 // unused interface there.
+func TestNoDeadInterfaces_ADirectoryTheWildcardSkipsIsRefused(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+
+type Live interface{ A() }
+
+func use(x Live) { _ = x }
+`)
+	writeFixture(t, root, "mod/_tools/tools.go", `package tools
+
+type Dead interface{ B() }
+`)
+	makeLoadable(t, root)
+
+	_, _, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/_tools"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mod/_tools holds Go files, but ./... skips a directory named _tools")
+}
+
 // TestNoDeadInterfaces_ADirectoryBelowTestdataIsRefused requests a readable package beside a
 // Go-holding directory under testdata. skippedDir leaves testdata out as the walk descends, but a
 // directory named in the request starts the walk below it, so the parent is never seen and ./...
@@ -346,7 +367,7 @@ type Dead interface{ B() }
 
 	_, _, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/testdata/probe"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "holds Go files, but ./... skips a directory named testdata")
+	assert.Contains(t, err.Error(), "mod/testdata/probe holds Go files, but ./... skips a directory named testdata, as it skips any whose name begins with _ or . or is testdata")
 }
 
 // TestNoDeadInterfaces_RequestingTestdataItselfStaysASkip is the other half of the rule above:
@@ -372,25 +393,23 @@ type Dead interface{ B() }
 	require.NoError(t, err)
 }
 
-func TestNoDeadInterfaces_ADirectoryTheWildcardSkipsIsRefused(t *testing.T) {
+// TestNoDeadInterfaces_ADirectoryPrefixedWithTestdataIsNotRefused pins exact matching on the name
+// testdata: ./... skips only directories named literally testdata, so a package in a directory
+// whose name merely starts with testdata is read without error.
+func TestNoDeadInterfaces_ADirectoryPrefixedWithTestdataIsNotRefused(t *testing.T) {
 	root := t.TempDir()
 
 	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
-	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+	writeFixture(t, root, "mod/testdatahelper/helper.go", `package testdatahelper
 
-type Live interface{ A() }
-
-func use(x Live) { _ = x }
-`)
-	writeFixture(t, root, "mod/_tools/tools.go", `package tools
-
-type Dead interface{ B() }
+type Dead interface{ A() }
 `)
 	makeLoadable(t, root)
 
-	_, _, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/_tools"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "mod/_tools holds Go files, but ./... skips a directory named _tools")
+	dead, files, err := findDeadInterfaces(root, []string{"mod/testdatahelper"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Equal(t, []string{"example.com/mod/testdatahelper.Dead"}, deadNames(dead))
 }
 
 // ./... runs from the root of the module that owns a directory, so a name above that root, here a

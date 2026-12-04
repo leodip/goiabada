@@ -155,9 +155,10 @@ func findDeadInterfaces(root string, dirs []string) ([]deadInterface, int, error
 
 // declaringDirs expands dirs into every directory beneath them that holds at least one Go file.
 // No dirs means the whole source root, which is what lets a caller hold a module rather than a
-// package if it ever needs to. A directory holding Go files that ./... skips, one whose name or a
-// parent's below the root of the module that owns it begins with _ or ., is an error naming it: the
-// guards load ./... from that root, so they would walk it and read none of it.
+// package if it ever needs to. A directory holding Go files that ./... skips -- one whose name or a
+// parent's below the root of the module that owns it begins with _ or ., or a requested directory
+// below testdata -- is an error naming it: the guards load ./... from that root, so they would walk
+// it and read none of it.
 func declaringDirs(root string, dirs []string) ([]string, error) {
 	starts := []string{root}
 	if len(dirs) > 0 {
