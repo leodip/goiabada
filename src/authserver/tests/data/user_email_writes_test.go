@@ -152,9 +152,18 @@ var emailChanges = []emailChange{
 		name: "the account's own",
 		change: func(t *testing.T, read *record.User, toEmail string) {
 			t.Helper()
-			changed, err := database.TrySetUserEmail(context.Background(), nil, read.ID, read.Email, read.EmailVerified, toEmail)
-			if err != nil || !changed {
-				t.Fatalf("TrySetUserEmail: changed=%v err=%v, want true and no error", changed, err)
+			ctx := context.Background()
+			code := []byte("confirm-reset-clear-cipher")
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, read.ID, read.Email, read.EmailVerified,
+				read.PasswordHash, read.PendingEmail, read.EmailVerificationCodeEncrypted,
+				toEmail, code, time.Now().UTC().Truncate(time.Microsecond))
+			if err != nil || !stored {
+				t.Fatalf("TryStorePendingEmailChange: stored=%v err=%v, want true and no error", stored, err)
+			}
+			confirmed, _, err := database.TryConfirmPendingEmailChange(ctx, nil, read.ID, read.Email, read.EmailVerified,
+				toEmail, code)
+			if err != nil || !confirmed {
+				t.Fatalf("TryConfirmPendingEmailChange: confirmed=%v err=%v, want true and no error", confirmed, err)
 			}
 		},
 	},
@@ -317,9 +326,11 @@ func TestTryIssueEmailVerificationCode(t *testing.T) {
 		readEmail := user.Email
 
 		// Another request moves the address while this one is issuing.
-		changed, err := database.TrySetUserEmail(ctx, nil, user.ID, user.Email, user.EmailVerified, "moved_"+fake.Email())
-		if err != nil || !changed {
-			t.Fatalf("the concurrent email change must take effect: changed=%v err=%v", changed, err)
+		readdressed := *user
+		readdressed.Email = "moved_" + fake.Email()
+		readdressed.EmailVerified = false
+		if err := database.SetUserEmail(ctx, nil, &readdressed); err != nil {
+			t.Fatalf("the concurrent email change must take effect: %v", err)
 		}
 		moved, err := database.GetUserByID(ctx, nil, user.ID)
 		if err != nil {
@@ -374,4 +385,110 @@ func TestTryIssueEmailVerificationCode(t *testing.T) {
 			t.Error("expected an error issuing an empty code")
 		}
 	})
+
+	t.Run("clears a pending email change when issuing a code for the current address", func(t *testing.T) {
+		user := seedEmailState(t, true, nil, sql.NullTime{})
+		storedPending, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+			user.PasswordHash, sql.NullString{}, nil, "pending_"+fake.Email(), []byte("pending-sealed-code"),
+			time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || !storedPending {
+			t.Fatalf("seed pending: stored=%v err=%v", storedPending, err)
+		}
+		before, err := database.GetUserByID(ctx, nil, user.ID)
+		if err != nil {
+			t.Fatalf("reload before: %v", err)
+		}
+
+		now := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+		code := []byte("admin-current-code-" + fake.LetterN(12))
+		issued, err := database.TryIssueEmailVerificationCode(ctx, nil, before.ID, before.Email, code, now)
+		if err != nil || !issued {
+			t.Fatalf("TryIssueEmailVerificationCode: issued=%v err=%v, want true", issued, err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, before.ID)
+		if err != nil {
+			t.Fatalf("reload after: %v", err)
+		}
+		expected := *before
+		expected.EmailVerified = false
+		expected.PendingEmail = sql.NullString{}
+		expected.EmailVerificationCodeEncrypted = code
+		expected.EmailVerificationCodeIssuedAt = sql.NullTime{Time: now, Valid: true}
+		compareUsers(t, &expected, after)
+	})
+}
+
+// TestSetUserEmail_ClearsPendingEmailChange pins #947 decision 3: an administrator's save of a
+// user's address or verified flag clears both the verification code and any pending email change
+// in the same write.
+func TestSetUserEmail_ClearsPendingEmailChange(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name        string
+		changeEmail bool
+		verified    bool
+	}{
+		{"changing address", true, true},
+		{"toggling verified flag on the same address", false, false},
+		{"saving the same address and verified flag", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user, resetHash := createUserWithResetCode(t)
+			defer func() { _ = database.DeleteUser(ctx, nil, user.ID) }()
+			user.EmailVerified = true
+			if err := database.UpdateUser(ctx, nil, user); err != nil {
+				t.Fatalf("seed verified: %v", err)
+			}
+			stored, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+				user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted, "pending_"+fake.Email(), []byte("pending-code"),
+				time.Now().UTC().Truncate(time.Microsecond))
+			if err != nil || !stored {
+				t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+			}
+			before, err := database.GetUserByID(ctx, nil, user.ID)
+			if err != nil {
+				t.Fatalf("reload before: %v", err)
+			}
+			if !before.PendingEmail.Valid {
+				t.Fatal("fixture must have a pending email change")
+			}
+
+			save := *before
+			if tc.changeEmail {
+				save.Email = "admin_new_" + fake.Email()
+			}
+			save.EmailVerified = tc.verified
+			if err = database.SetUserEmail(ctx, nil, &save); err != nil {
+				t.Fatalf("SetUserEmail failed: %v", err)
+			}
+
+			after, err := database.GetUserByID(ctx, nil, user.ID)
+			if err != nil {
+				t.Fatalf("reload after: %v", err)
+			}
+			if after.PendingEmail.Valid {
+				t.Errorf("PendingEmail = %v, want NULL", after.PendingEmail)
+			}
+			if len(after.EmailVerificationCodeEncrypted) != 0 {
+				t.Error("EmailVerificationCodeEncrypted must be cleared")
+			}
+			if after.EmailVerificationCodeIssuedAt.Valid {
+				t.Error("EmailVerificationCodeIssuedAt must be cleared")
+			}
+			if after.Email != save.Email || after.EmailVerified != tc.verified {
+				t.Errorf("email=%q verified=%v, want %q %v", after.Email, after.EmailVerified, save.Email, tc.verified)
+			}
+			if tc.changeEmail {
+				if after.ForgotPasswordCodeHash != "" {
+					t.Errorf("ForgotPasswordCodeHash = %q, want empty when address changed", after.ForgotPasswordCodeHash)
+				}
+			} else {
+				if after.ForgotPasswordCodeHash != resetHash {
+					t.Errorf("ForgotPasswordCodeHash = %q, want %q when address unchanged", after.ForgotPasswordCodeHash, resetHash)
+				}
+			}
+		})
+	}
 }

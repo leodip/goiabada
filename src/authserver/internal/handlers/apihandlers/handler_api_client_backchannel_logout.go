@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/rfc3986"
 )
 
 // The three ways the row read under the client's lock refuses a save the earlier read let through.
@@ -113,7 +114,7 @@ func HandleClientBackchannelLogoutPut(
 		// URI verbatim (one that breaks RFC 3986 syntax, including a trailing Unicode space such
 		// as U+00A0). On each transaction attempt, that exact value must still be on the locked
 		// row before it can be carried back (#712 decisions 9 and 20).
-		reliedOnSyntaxException := uri != "" && unchanged && !urlmatch.IsRFC3986AbsoluteURI(uri)
+		reliedOnSyntaxException := uri != "" && unchanged && !rfc3986.IsAbsoluteURI(uri)
 
 		if uri != "" {
 			settings, ok := reqctx.SettingsFrom(r.Context())
@@ -181,7 +182,7 @@ func HandleClientBackchannelLogoutPut(
 				refusedURI = uriUnderLock
 				return errBackchannelLogoutURICeiling
 			}
-			if uriUnderLock != "" && !unchangedUnderLock && !urlmatch.IsRFC3986AbsoluteURI(uriUnderLock) {
+			if uriUnderLock != "" && !unchangedUnderLock && !rfc3986.IsAbsoluteURI(uriUnderLock) {
 				return errBackchannelLogoutURIInvalidSyntax
 			}
 			if setErr := database.SetClientBackchannelLogout(r.Context(), tx, client.ID, uriUnderLock, sessionRequired); setErr != nil {
@@ -242,7 +243,7 @@ func HandleClientBackchannelLogoutPut(
 func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bool) error {
 	switch urlmatch.CheckBackchannelLogoutURI(uri, urlmatch.BackchannelLogoutHTTPAllowed(client.IsPublic, client.CreatedViaDCR)) {
 	case urlmatch.BackchannelLogoutURIAcceptable:
-		if !unchanged && !urlmatch.IsRFC3986AbsoluteURI(uri) {
+		if !unchanged && !rfc3986.IsAbsoluteURI(uri) {
 			return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIInvalidSyntax, nil)
 		}
 		return nil

@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,8 @@ import (
 
 const (
 	codeShapeRefusal = "The code is 6 digits. Enter the one your authenticator app shows."
-	wrongCodeRefusal = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now."
+	wrongCodeRefusal = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+		"If your codes keep being refused, check that your device sets its date and time automatically."
 )
 
 // codeInScript writes an ASCII code in the digits of the script whose zero is zero.
@@ -64,6 +66,7 @@ func TestHandleAccountOTPPut_Enable_ReadsTheDigitsOfAnyScript(t *testing.T) {
 			database.On("IncrementUserOTPConfigGeneration", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
 			database.On("ClearPendingOTPEnrollment", mock.Anything, tx, user.ID).Return(nil).Once()
 			database.On("ClearUserOTPConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
+			database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
 			database.On("GetUserByIDForUpdate", mock.Anything, tx, user.ID).Return(user, nil).Once()
 			database.On("ReplaceUserRecoveryCodes", mock.Anything, tx, user.ID, mock.Anything).Return(nil).Once()
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()

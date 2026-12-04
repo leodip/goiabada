@@ -308,3 +308,6 @@ permissionsForm.addEventListener("submit", function (event) {
   event.preventDefault();
   confirmChanges(permissionsForm, saveEntries);
 });
+if (typeof markFormReady === "function") {
+  markFormReady(permissionsForm);
+}

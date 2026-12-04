@@ -36,7 +36,8 @@ var deleteExpiredRevokedAccessTokens = statement{
 // An access token without a grant, of the client credentials grant or the implicit flow, is revoked
 // by storing its jti with its expiry (#676 decision 1): no refresh token family stands behind it to
 // end. The access-token liveness check reads the row for every such token, and the background
-// worker deletes it once the token has expired, when it has nothing left to refuse.
+// worker deletes it once the token expired more than record.InstanceClockSkewAllowance ago
+// (#949 decision 6).
 //
 // An empty jti is an error in every method below: the auth server signs none, so it can only be a
 // caller bug, and answering it would store or read a row that no token names.
@@ -112,9 +113,10 @@ func (d *Database) IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti str
 	return false, nil
 }
 
-// DeleteExpiredRevokedAccessTokens reaps on expires_at alone. Every row it removes names a token
-// already refused for its expiry; this is what stops the table growing rather than what ends a
-// token. A row whose token expires at now itself is kept for the next sweep.
+// DeleteExpiredRevokedAccessTokens reaps on expires_at alone, deleting rows whose expires_at is
+// before now (the caller's cutoff, which the cleanup worker sets InstanceClockSkewAllowance behind
+// its clock). This is what stops the table growing rather than what ends a token. A row whose
+// expires_at equals now itself is kept for the next sweep.
 func (d *Database) DeleteExpiredRevokedAccessTokens(ctx context.Context, tx *sql.Tx, now time.Time) error {
 
 	_, err := d.ExecSQL(ctx, tx, deleteExpiredRevokedAccessTokens.text(d.Dialect), now)

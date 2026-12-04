@@ -151,5 +151,8 @@ introspectionForm.addEventListener("submit", function (event) {
   event.preventDefault();
   confirmChanges(introspectionForm, saveResources);
 });
+if (typeof markFormReady === "function") {
+  markFormReady(introspectionForm);
+}
 // pageshow comes after the browser restores the form, on the first visit and on Back alike.
 window.addEventListener("pageshow", showResourceDescription);

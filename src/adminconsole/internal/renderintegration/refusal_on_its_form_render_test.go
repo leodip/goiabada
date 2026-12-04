@@ -69,15 +69,21 @@ func TestRender_AdminSettingsEmailSendTest_AMalformedAddressIsDrawnOnTheForm(t *
 // emailVerificationAPI is the auth server as the verification page reaches it: the profile as
 // stored, and a code it refuses.
 type emailVerificationAPI struct {
-	profile *api.UserResponse
-	refusal error
+	profile      *api.UserResponse
+	profileAfter *api.UserResponse
+	verified     bool
+	refusal      error
 }
 
 func (a *emailVerificationAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	if a.verified && a.profileAfter != nil {
+		return a.profileAfter, nil
+	}
 	return a.profile, nil
 }
 
 func (a *emailVerificationAPI) VerifyAccountEmail(context.Context, string, *api.VerifyAccountEmailRequest) (*api.UserResponse, error) {
+	a.verified = true
 	return nil, a.refusal
 }
 

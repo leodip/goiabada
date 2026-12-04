@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -259,9 +260,10 @@ const (
 	// OTPRefused is a wrong code, or a replayed one. The form is shown again with one message for
 	// both: a code already spent proves nothing about who is submitting it.
 	OTPRefused
-	// OTPClockAhead is a code from the time step after the server's current one, which only an
-	// authenticator whose clock runs ahead shows. The form is shown again with a message to check
-	// the device's time, and nothing was charged or counted for it (#142).
+	// OTPClockAhead is a code from the time step after the server's current one during enrolment
+	// (the setup form), where the user holds the key. The form is shown again with a message to
+	// check the device's time, and nothing was charged or counted for it (#142, #950). Against a
+	// stored authenticator, a next-step code is answered OTPRefused instead.
 	OTPClockAhead
 	// OTPAccepted is a code or recovery code accepted, and for an enrolling user the authenticator
 	// stored: the ceremony recorded it, the browser session's identifier was rotated, and the
@@ -396,8 +398,10 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 //     Every wrong code is a guess the OTP budget bounds (#219). The refusal that disabled the
 //     authenticator also audits EventOTPAuthenticatorDisabled, after the others (#489), and reports
 //     OTPNoticeAuthenticatorLockedOut for the handler to send (#724 decision 7). A code from the
-//     next step: audits EventAuthFailedOTP with the reason clock_ahead and answers OTPClockAhead,
-//     charging nothing, since only the authenticator can produce it (#142).
+//     next step audits EventAuthFailedOTP with the reason clock_ahead: against a stored
+//     authenticator it is charged, counted (disabling at the limit as any wrong code does) and
+//     answered OTPRefused (#950); on the setup form during sign-in it charges and counts nothing
+//     and answers OTPClockAhead (#142).
 //  6. An enrolling user: stores the key as the user's authenticator (otpcredential.Establish), which
 //     lands only while the user's OTP configuration generation is still the one read with the proof.
 //     A failed write is returned as an error; a write that did not land ends the lost enrolment
@@ -484,12 +488,21 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		result = o.reportDisabled(ctx, verified, user, result)
 		return o.refuse(ctx, authContext, result, OTPRefused)
 	case otpcredential.OutcomeClockAhead:
-		// Not charged to the rate limiter, and not counted against the authenticator by
-		// VerifyStored: a device whose clock runs ahead is no guess (#142).
+		if user.OTPEnabled {
+			browser.RecordCredentialFailure()
+		}
 		o.auditLogger.Log(ctx, audit.EventAuthFailedOTP, map[string]interface{}{
 			"user_id": user.ID,
 			"reason":  audit.AuthFailedOTPClockAhead,
 		})
+		if user.OTPEnabled {
+			// Against a stored authenticator, a next-step code is indistinguishable from any wrong
+			// code in response, charge and consecutive-failure count (#950 decision 1).
+			result = o.reportDisabled(ctx, verified, user, result)
+			return o.refuse(ctx, authContext, result, OTPRefused)
+		}
+		// On the setup form, where the person typing holds the key, the clock message stays and
+		// nothing is charged or counted (#142).
 		return o.refuse(ctx, authContext, result, OTPClockAhead)
 	}
 
@@ -497,20 +510,20 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	enrolled := false
 	var recoveryCodes []string
 	if !user.OTPEnabled {
-		generation, codes, current, established, establishErr := otpcredential.Establish(ctx, o.database, o.dataCipher, user, secret)
+		established, establishErr := otpcredential.Establish(ctx, o.database, o.dataCipher, user, secret)
 		if establishErr != nil {
 			return OTPSubmissionResult{}, establishErr
 		}
-		if !established {
+		if !established.Established {
 			return o.endLostEnrolment(ctx, browser, result, user.ID, authContext.CeremonyID), nil
 		}
-		verifiedGeneration = generation
+		verifiedGeneration = established.Generation
 		enrolled = true
-		recoveryCodes = codes
+		recoveryCodes = established.RecoveryCodes
 		// Committed: the user is told once the handler has answered, whatever the rotation and
 		// the save then do (#724).
 		result.Notice = OTPNoticeAuthenticatorSetUp
-		result.NoticeTo = current
+		result.NoticeTo = established.Current
 
 		o.auditLogger.Log(ctx, audit.EventEnabledOTP, map[string]interface{}{
 			"user_id": user.ID,
@@ -520,6 +533,12 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		o.auditLogger.Log(ctx, audit.EventRecoveryCodesCreated, map[string]interface{}{
 			"user_id": user.ID,
 		})
+		// Beside the enable, after the commit, only when this call moved a password-grant
+		// refresh token from live to revoked (#949 decision 5).
+		if len(established.RevokedPasswordGrants.RevokedRefreshTokenJTIs) > 0 {
+			revocation.LogRevokedPasswordGrants(ctx, o.auditLogger, user.ID,
+				revocation.ReasonTwoFactorEnabled, "", established.RevokedPasswordGrants)
+		}
 	}
 
 	o.auditLogger.Log(ctx, audit.EventAuthSuccessOTP, map[string]interface{}{

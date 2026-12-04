@@ -221,6 +221,62 @@ func TestSetupWizardDocs_TheQuestionsTableIsTheWizardsQuestions(t *testing.T) {
 	}
 }
 
+// The setup wizard page's Domain names, --auth-url and --admin-url rows state the base-URL rule
+// (no user info, query, fragment or trailing slash) and name [::1] beside 127.0.0.1 and localhost
+// for plain HTTP admin console URLs (#713 decisions 8 and 10, #726).
+func TestSetupWizardDocs_URLRowsStateBaseURLAndLoopbackRules(t *testing.T) {
+	page, err := os.ReadFile(setupWizardPage)
+	if err != nil {
+		t.Fatalf("unable to read the setup wizard page: %v", err)
+	}
+
+	questionsText, found := docsreader.SectionText(string(page), questionsHeading)
+	if !found {
+		t.Fatalf("%s: no %q section", setupWizardPage, questionsHeading)
+	}
+	var domainNamesRow string
+	for _, row := range docsreader.Rows(questionsText) {
+		if len(row) > 0 && row[0] == "Domain names" {
+			domainNamesRow = strings.Join(row, " | ")
+			break
+		}
+	}
+	if domainNamesRow == "" {
+		t.Fatalf("%s: no Domain names row in %s", setupWizardPage, questionsHeading)
+	}
+	for _, want := range []string{"user info", "query", "fragment", "trailing `/`", "`127.0.0.1`", "`[::1]`", "`localhost`"} {
+		if !strings.Contains(domainNamesRow, want) {
+			t.Errorf("%s, Domain names row does not mention %s:\n%s", setupWizardPage, want, domainNamesRow)
+		}
+	}
+
+	rows, err := readFlagRows(page, flagsHeading)
+	if err != nil {
+		t.Fatalf("%s: %v", setupWizardPage, err)
+	}
+	byFlag := map[string]string{}
+	for _, row := range rows {
+		for _, name := range row.flags {
+			byFlag[name] = row.text
+		}
+	}
+	for _, want := range []string{"user info", "query", "fragment", "trailing `/`"} {
+		if !strings.Contains(byFlag["auth-url"], want) {
+			t.Errorf("%s, --auth-url row does not mention %s:\n%s", setupWizardPage, want, byFlag["auth-url"])
+		}
+	}
+	for _, want := range []string{"user info", "query", "fragment", "trailing `/`", "`127.0.0.1`", "`[::1]`", "`localhost`"} {
+		if !strings.Contains(byFlag["admin-url"], want) {
+			t.Errorf("%s, --admin-url row does not mention %s:\n%s", setupWizardPage, want, byFlag["admin-url"])
+		}
+	}
+	for _, want := range []string{"254 characters", "64 characters", "DNS labels", "two ASCII letters"} {
+		if !strings.Contains(byFlag["admin-email"], want) {
+			t.Errorf("%s, --admin-email row does not mention %s:\n%s", setupWizardPage, want, byFlag["admin-email"])
+		}
+	}
+}
+
 // wizardQuestions is the title of every step that asks something, in the order the wizard runs
 // them: a step with no title prints no heading, and an announced one reports work it does.
 func wizardQuestions() []string {

@@ -113,8 +113,9 @@ func stepUpUnhandled(err error) error {
 // The auth server allows five wrong passwords per user per 15 minutes on the account API's
 // password, email and two-factor authentication changes, whatever its rate limiter switch says,
 // and limits the email verification code the same way. It also refuses the email change after
-// five changes per user an hour, whatever the password, since past the password the change says
-// whether an address is taken (#683). Past any of these limits it answers 429
+// five changes per user an hour, whatever the password, since past the password the change mails
+// a verification code to whatever address the user asks for (#683, #947 decision 7). Past any of
+// these limits it answers 429
 // TOO_MANY_REQUESTS. Five mistyped passwords is ordinary use, so a page whose call the limiter can
 // refuse answers it the way it answers a 400, with RateLimitedMessage, rather than with the 500
 // page, which blamed the server for the limit doing its job (#559 decision 10). Exported for the

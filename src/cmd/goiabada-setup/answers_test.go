@@ -184,6 +184,80 @@ func TestAnswers_RefusesAFileItCouldMisread(t *testing.T) {
 	}
 }
 
+// An answers file for a deployment that takes URLs is held to the base-URL rule when run: a
+// query, fragment, user info or trailing slash on auth-url or admin-url stops before writing
+// anything. A local run reads neither URL and is not failed by one (#713 decision 10).
+func TestAnswers_RefusesMalformedURLsInDeploymentsThatTakeURLs(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "production auth-url with query",
+			content: "version: 1\ntype: production\ndb: sqlite\nauth-url: https://auth.example/?tenant=x\nadmin-url: https://admin.example.com\n",
+			want:    `invalid auth URL: it has a query, remove the "?" and everything after it`,
+		},
+		{
+			name:    "production auth-url with fragment",
+			content: "version: 1\ntype: production\ndb: sqlite\nauth-url: \"https://auth.example/#frag\"\nadmin-url: https://admin.example.com\n",
+			want:    `invalid auth URL: it has a fragment, remove the "#" and everything after it`,
+		},
+		{
+			name:    "production auth-url with trailing slash",
+			content: "version: 1\ntype: production\ndb: sqlite\nauth-url: https://auth.example.com/\nadmin-url: https://admin.example.com\n",
+			want:    `invalid auth URL: it ends in a trailing slash, remove the trailing "/"`,
+		},
+		{
+			name:    "kubernetes admin-url with query",
+			content: "version: 1\ntype: kubernetes\ndb: postgres\nauth-url: https://auth.example.com\nadmin-url: https://admin.example.com/?a=1\ndb-host: db.internal\n",
+			want:    `invalid admin URL: it has a query, remove the "?" and everything after it`,
+		},
+		{
+			name:    "kubernetes admin-url with trailing slash",
+			content: "version: 1\ntype: kubernetes\ndb: postgres\nauth-url: https://auth.example.com\nadmin-url: https://admin.example.com/\ndb-host: db.internal\n",
+			want:    `invalid admin URL: it ends in a trailing slash, remove the trailing "/"`,
+		},
+		{
+			name:    "kubernetes auth-url with IPv6",
+			content: "version: 1\ntype: kubernetes\ndb: postgres\nauth-url: https://[2001:db8::1]:8443\nadmin-url: https://admin.example.com\ndb-host: db.internal\n",
+			want:    "invalid auth URL: 2001:db8::1 is an IP address",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, answersFile)
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			outDir := t.TempDir()
+			_, out, err := runWithAnswers(t, "--answers", path, "--skip-db-test", "--output", outDir)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("runWithAnswers: %v, want an error containing %q\n%s", err, tc.want, out)
+			}
+			assertNothingWritten(t, outDir)
+		})
+	}
+
+	t.Run("local answers file is not failed by a URL it does not read", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, answersFile)
+		content := "version: 1\ntype: local\ndb: sqlite\nauth-url: https://auth.example/?tenant=x\nadmin-url: https://admin.example.com/\n"
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		outDir := t.TempDir()
+		w, out, err := runWithAnswers(t, "--answers", path, "--output", outDir)
+		if err != nil {
+			t.Fatalf("local runWithAnswers failed: %v\n%s", err, out)
+		}
+		if w.config.AuthServerURL != "http://localhost:9090" || w.config.AdminConsoleURL != "http://localhost:9091" {
+			t.Errorf("local URLs %q, %q; want localhost defaults", w.config.AuthServerURL, w.config.AdminConsoleURL)
+		}
+	})
+}
+
 // --keep-secrets generates no secret, so a password given beside it, which would be dropped, is
 // refused; native binaries, whose one file holds every secret, take neither it nor an answers file;
 // and a client certificate the answers say is presented needs its files on a run that writes the

@@ -362,13 +362,15 @@ func TestAdminTokenLiveness_TwoAdministrativeScopesOneLost(t *testing.T) {
 	assertInactive(t, introspector.introspect(t, userToken))
 }
 
-func TestAdminTokenLiveness_NonAdministrativeTokenUnaffected(t *testing.T) {
+func TestAdminTokenLiveness_NonAdministrativeTokenEndsWhenPermissionsRemoved(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	introspector := authserverAPI(t)
+	authIntrospector := authserverAPI(t)
 
 	customResource := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
 	customPerm := createPermission(t, customResource.ID)
+	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
 	manageAccountID := authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier)
 	scope := "openid authserver:manage-account " + customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
 
@@ -376,17 +378,24 @@ func TestAdminTokenLiveness_NonAdministrativeTokenUnaffected(t *testing.T) {
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
 	userToken := data["access_token"].(string)
 	user := &code.User
+	profileURL := appConfig.AuthServer.BaseURL + "/api/v1/account/profile"
 
+	resp := makeAPIRequest(t, http.MethodGet, profileURL, userToken, nil)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assertUserinfoAdmits(t, userToken, user.Subject)
-	assertActive(t, introspector.introspect(t, userToken))
+	assertActive(t, authIntrospector.introspect(t, userToken))
+	assertActive(t, customIntrospector.introspect(t, userToken))
 
-	// Removing manage-account and the custom permission leaves a non-administrative token live.
+	// Removing manage-account and the custom permission ends the token everywhere (#969).
 	heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
 	withoutBoth := withoutID(withoutID(heldBefore, manageAccountID), customPerm.ID)
 	saveUserPermissions(t, adminToken, user.ID, withoutBoth, heldBefore)
 
-	assertUserinfoAdmits(t, userToken, user.Subject)
-	assertActive(t, introspector.introspect(t, userToken))
+	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, profileURL, userToken, nil)
+	assertUserinfoRefusesTheToken(t, userToken)
+	assertInactive(t, authIntrospector.introspect(t, userToken))
+	assertInactive(t, customIntrospector.introspect(t, userToken))
 }
 
 func TestAdminTokenLiveness_ClientAllowanceSwitch(t *testing.T) {
@@ -583,7 +592,7 @@ func TestAdminTokenLiveness_ClientTwoAdministrativeScopesOneLost(t *testing.T) {
 	assertInactive(t, introspector.introspect(t, clientToken))
 }
 
-func TestAdminTokenLiveness_ClientUnrelatedAndNonAdministrativeUnaffected(t *testing.T) {
+func TestAdminTokenLiveness_ClientPermissionsEndTokenWhenRemoved(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 	authIntrospector := authserverAPI(t)
@@ -594,15 +603,15 @@ func TestAdminTokenLiveness_ClientUnrelatedAndNonAdministrativeUnaffected(t *tes
 	customScope := customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
 	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
 
-	t.Run("non-administrative client token stays live when its permission is removed", func(t *testing.T) {
+	t.Run("non-administrative client token ends when its permission is removed", func(t *testing.T) {
 		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, customScope, []int64{customPerm.ID})
 		assertActive(t, customIntrospector.introspect(t, clientToken))
 
 		saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
-		assertActive(t, customIntrospector.introspect(t, clientToken))
+		assertInactive(t, customIntrospector.introspect(t, clientToken))
 	})
 
-	t.Run("administrative client token stays live when an unrelated permission is removed", func(t *testing.T) {
+	t.Run("administrative client token ends when a custom permission it carries is removed", func(t *testing.T) {
 		manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
 		scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " + customScope
 		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, customPerm.ID})
@@ -612,13 +621,13 @@ func TestAdminTokenLiveness_ClientUnrelatedAndNonAdministrativeUnaffected(t *tes
 		_ = resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assertActive(t, authIntrospector.introspect(t, clientToken))
+		assertActive(t, customIntrospector.introspect(t, clientToken))
 
-		// Remove the custom permission while keeping authserver:manage-users.
+		// Remove the custom permission while keeping authserver:manage-users: the whole token ends.
 		saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, customPerm.ID})
-		resp = makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
-		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assertActive(t, authIntrospector.introspect(t, clientToken))
+		assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, clientToken, nil)
+		assertInactive(t, authIntrospector.introspect(t, clientToken))
+		assertInactive(t, customIntrospector.introspect(t, clientToken))
 	})
 }
 

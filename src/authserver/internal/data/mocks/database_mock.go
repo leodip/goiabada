@@ -578,6 +578,69 @@ func (_c *Database_ClaimParkedRequest_Call) RunAndReturn(run func(ctx context.Co
 	return _c
 }
 
+// ClearLapsedPendingEmailChanges provides a mock function for the type Database
+func (_mock *Database) ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error {
+	ret := _mock.Called(ctx, tx, lapsedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClearLapsedPendingEmailChanges")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) error); ok {
+		r0 = returnFunc(ctx, tx, lapsedBefore)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_ClearLapsedPendingEmailChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClearLapsedPendingEmailChanges'
+type Database_ClearLapsedPendingEmailChanges_Call struct {
+	*mock.Call
+}
+
+// ClearLapsedPendingEmailChanges is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - lapsedBefore time.Time
+func (_e *Database_Expecter) ClearLapsedPendingEmailChanges(ctx any, tx any, lapsedBefore any) *Database_ClearLapsedPendingEmailChanges_Call {
+	return &Database_ClearLapsedPendingEmailChanges_Call{Call: _e.mock.On("ClearLapsedPendingEmailChanges", ctx, tx, lapsedBefore)}
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) Run(run func(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time)) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) Return(err error) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_ClearLapsedPendingEmailChanges_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error) *Database_ClearLapsedPendingEmailChanges_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClearPendingOTPEnrollment provides a mock function for the type Database
 func (_mock *Database) ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, userID int64) error {
 	ret := _mock.Called(ctx, tx, userID)
@@ -8642,49 +8705,48 @@ func (_c *Database_GetClientPermissionByID_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
-// GetClientPermissionIdentifiersForResource provides a mock function for the type Database
-func (_mock *Database) GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error) {
-	ret := _mock.Called(ctx, tx, clientID, resourceIdentifier)
+// GetClientPermissionScopes provides a mock function for the type Database
+func (_mock *Database) GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error) {
+	ret := _mock.Called(ctx, tx, clientID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetClientPermissionIdentifiersForResource")
+		panic("no return value specified for GetClientPermissionScopes")
 	}
 
 	var r0 []string
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) ([]string, error)); ok {
-		return returnFunc(ctx, tx, clientID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]string, error)); ok {
+		return returnFunc(ctx, tx, clientID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) []string); ok {
-		r0 = returnFunc(ctx, tx, clientID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []string); ok {
+		r0 = returnFunc(ctx, tx, clientID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]string)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string) error); ok {
-		r1 = returnFunc(ctx, tx, clientID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// Database_GetClientPermissionIdentifiersForResource_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientPermissionIdentifiersForResource'
-type Database_GetClientPermissionIdentifiersForResource_Call struct {
+// Database_GetClientPermissionScopes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientPermissionScopes'
+type Database_GetClientPermissionScopes_Call struct {
 	*mock.Call
 }
 
-// GetClientPermissionIdentifiersForResource is a helper method to define mock.On call
+// GetClientPermissionScopes is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - clientID int64
-//   - resourceIdentifier string
-func (_e *Database_Expecter) GetClientPermissionIdentifiersForResource(ctx any, tx any, clientID any, resourceIdentifier any) *Database_GetClientPermissionIdentifiersForResource_Call {
-	return &Database_GetClientPermissionIdentifiersForResource_Call{Call: _e.mock.On("GetClientPermissionIdentifiersForResource", ctx, tx, clientID, resourceIdentifier)}
+func (_e *Database_Expecter) GetClientPermissionScopes(ctx any, tx any, clientID any) *Database_GetClientPermissionScopes_Call {
+	return &Database_GetClientPermissionScopes_Call{Call: _e.mock.On("GetClientPermissionScopes", ctx, tx, clientID)}
 }
 
-func (_c *Database_GetClientPermissionIdentifiersForResource_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string)) *Database_GetClientPermissionIdentifiersForResource_Call {
+func (_c *Database_GetClientPermissionScopes_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetClientPermissionScopes_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -8698,26 +8760,21 @@ func (_c *Database_GetClientPermissionIdentifiersForResource_Call) Run(run func(
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *Database_GetClientPermissionIdentifiersForResource_Call) Return(strings []string, err error) *Database_GetClientPermissionIdentifiersForResource_Call {
+func (_c *Database_GetClientPermissionScopes_Call) Return(strings []string, err error) *Database_GetClientPermissionScopes_Call {
 	_c.Call.Return(strings, err)
 	return _c
 }
 
-func (_c *Database_GetClientPermissionIdentifiersForResource_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)) *Database_GetClientPermissionIdentifiersForResource_Call {
+func (_c *Database_GetClientPermissionScopes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)) *Database_GetClientPermissionScopes_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -11588,6 +11645,80 @@ func (_c *Database_GetParkedRequestByEndpointAndHandleHash_Call) RunAndReturn(ru
 	return _c
 }
 
+// GetPasswordGrantRefreshTokensByUserID provides a mock function for the type Database
+func (_mock *Database) GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPasswordGrantRefreshTokensByUserID")
+	}
+
+	var r0 []*record.RefreshToken
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]*record.RefreshToken, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []*record.RefreshToken); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*record.RefreshToken)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetPasswordGrantRefreshTokensByUserID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPasswordGrantRefreshTokensByUserID'
+type Database_GetPasswordGrantRefreshTokensByUserID_Call struct {
+	*mock.Call
+}
+
+// GetPasswordGrantRefreshTokensByUserID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) GetPasswordGrantRefreshTokensByUserID(ctx any, tx any, userID any) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	return &Database_GetPasswordGrantRefreshTokensByUserID_Call{Call: _e.mock.On("GetPasswordGrantRefreshTokensByUserID", ctx, tx, userID)}
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) Return(refreshTokens []*record.RefreshToken, err error) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Return(refreshTokens, err)
+	return _c
+}
+
+func (_c *Database_GetPasswordGrantRefreshTokensByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)) *Database_GetPasswordGrantRefreshTokensByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetPermissionByID provides a mock function for the type Database
 func (_mock *Database) GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error) {
 	ret := _mock.Called(ctx, tx, permissionID)
@@ -12488,6 +12619,156 @@ func (_c *Database_GetRefreshTokenByJTI_Call) Return(refreshToken *record.Refres
 }
 
 func (_c *Database_GetRefreshTokenByJTI_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)) *Database_GetRefreshTokenByJTI_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRefreshTokenFamilyLiveness provides a mock function for the type Database
+func (_mock *Database) GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error) {
+	ret := _mock.Called(ctx, tx, firstRefreshTokenJTI)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRefreshTokenFamilyLiveness")
+	}
+
+	var r0 record.RefreshTokenFamilyLiveness
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (record.RefreshTokenFamilyLiveness, error)); ok {
+		return returnFunc(ctx, tx, firstRefreshTokenJTI)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) record.RefreshTokenFamilyLiveness); ok {
+		r0 = returnFunc(ctx, tx, firstRefreshTokenJTI)
+	} else {
+		r0 = ret.Get(0).(record.RefreshTokenFamilyLiveness)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) error); ok {
+		r1 = returnFunc(ctx, tx, firstRefreshTokenJTI)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRefreshTokenFamilyLiveness_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRefreshTokenFamilyLiveness'
+type Database_GetRefreshTokenFamilyLiveness_Call struct {
+	*mock.Call
+}
+
+// GetRefreshTokenFamilyLiveness is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - firstRefreshTokenJTI string
+func (_e *Database_Expecter) GetRefreshTokenFamilyLiveness(ctx any, tx any, firstRefreshTokenJTI any) *Database_GetRefreshTokenFamilyLiveness_Call {
+	return &Database_GetRefreshTokenFamilyLiveness_Call{Call: _e.mock.On("GetRefreshTokenFamilyLiveness", ctx, tx, firstRefreshTokenJTI)}
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) Run(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string)) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) Return(refreshTokenFamilyLiveness record.RefreshTokenFamilyLiveness, err error) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Return(refreshTokenFamilyLiveness, err)
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenFamilyLiveness_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)) *Database_GetRefreshTokenFamilyLiveness_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRefreshTokenOwnerClientIDByJTI provides a mock function for the type Database
+func (_mock *Database) GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error) {
+	ret := _mock.Called(ctx, tx, jti)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRefreshTokenOwnerClientIDByJTI")
+	}
+
+	var r0 int64
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (int64, bool, error)); ok {
+		return returnFunc(ctx, tx, jti)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) int64); ok {
+		r0 = returnFunc(ctx, tx, jti)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) bool); ok {
+		r1 = returnFunc(ctx, tx, jti)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, string) error); ok {
+		r2 = returnFunc(ctx, tx, jti)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRefreshTokenOwnerClientIDByJTI_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRefreshTokenOwnerClientIDByJTI'
+type Database_GetRefreshTokenOwnerClientIDByJTI_Call struct {
+	*mock.Call
+}
+
+// GetRefreshTokenOwnerClientIDByJTI is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - jti string
+func (_e *Database_Expecter) GetRefreshTokenOwnerClientIDByJTI(ctx any, tx any, jti any) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	return &Database_GetRefreshTokenOwnerClientIDByJTI_Call{Call: _e.mock.On("GetRefreshTokenOwnerClientIDByJTI", ctx, tx, jti)}
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) Run(run func(ctx context.Context, tx *sql.Tx, jti string)) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) Return(n int64, b bool, err error) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
+	_c.Call.Return(n, b, err)
+	return _c
+}
+
+func (_c *Database_GetRefreshTokenOwnerClientIDByJTI_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)) *Database_GetRefreshTokenOwnerClientIDByJTI_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -14520,49 +14801,48 @@ func (_c *Database_GetUserPermissionByUserIDAndPermissionID_Call) RunAndReturn(r
 	return _c
 }
 
-// GetUserPermissionIdentifiersForResource provides a mock function for the type Database
-func (_mock *Database) GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error) {
-	ret := _mock.Called(ctx, tx, userID, resourceIdentifier)
+// GetUserPermissionScopes provides a mock function for the type Database
+func (_mock *Database) GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error) {
+	ret := _mock.Called(ctx, tx, userID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetUserPermissionIdentifiersForResource")
+		panic("no return value specified for GetUserPermissionScopes")
 	}
 
 	var r0 []string
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) ([]string, error)); ok {
-		return returnFunc(ctx, tx, userID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]string, error)); ok {
+		return returnFunc(ctx, tx, userID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) []string); ok {
-		r0 = returnFunc(ctx, tx, userID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []string); ok {
+		r0 = returnFunc(ctx, tx, userID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]string)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string) error); ok {
-		r1 = returnFunc(ctx, tx, userID, resourceIdentifier)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// Database_GetUserPermissionIdentifiersForResource_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserPermissionIdentifiersForResource'
-type Database_GetUserPermissionIdentifiersForResource_Call struct {
+// Database_GetUserPermissionScopes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserPermissionScopes'
+type Database_GetUserPermissionScopes_Call struct {
 	*mock.Call
 }
 
-// GetUserPermissionIdentifiersForResource is a helper method to define mock.On call
+// GetUserPermissionScopes is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - userID int64
-//   - resourceIdentifier string
-func (_e *Database_Expecter) GetUserPermissionIdentifiersForResource(ctx any, tx any, userID any, resourceIdentifier any) *Database_GetUserPermissionIdentifiersForResource_Call {
-	return &Database_GetUserPermissionIdentifiersForResource_Call{Call: _e.mock.On("GetUserPermissionIdentifiersForResource", ctx, tx, userID, resourceIdentifier)}
+func (_e *Database_Expecter) GetUserPermissionScopes(ctx any, tx any, userID any) *Database_GetUserPermissionScopes_Call {
+	return &Database_GetUserPermissionScopes_Call{Call: _e.mock.On("GetUserPermissionScopes", ctx, tx, userID)}
 }
 
-func (_c *Database_GetUserPermissionIdentifiersForResource_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string)) *Database_GetUserPermissionIdentifiersForResource_Call {
+func (_c *Database_GetUserPermissionScopes_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_GetUserPermissionScopes_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -14576,26 +14856,21 @@ func (_c *Database_GetUserPermissionIdentifiersForResource_Call) Run(run func(ct
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *Database_GetUserPermissionIdentifiersForResource_Call) Return(strings []string, err error) *Database_GetUserPermissionIdentifiersForResource_Call {
+func (_c *Database_GetUserPermissionScopes_Call) Return(strings []string, err error) *Database_GetUserPermissionScopes_Call {
 	_c.Call.Return(strings, err)
 	return _c
 }
 
-func (_c *Database_GetUserPermissionIdentifiersForResource_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)) *Database_GetUserPermissionIdentifiersForResource_Call {
+func (_c *Database_GetUserPermissionScopes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)) *Database_GetUserPermissionScopes_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16285,78 +16560,6 @@ func (_c *Database_IsEmpty_Call) Return(b bool, err error) *Database_IsEmpty_Cal
 }
 
 func (_c *Database_IsEmpty_Call) RunAndReturn(run func(ctx context.Context) (bool, error)) *Database_IsEmpty_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// IsRefreshTokenFamilyLive provides a mock function for the type Database
-func (_mock *Database) IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error) {
-	ret := _mock.Called(ctx, tx, firstRefreshTokenJTI)
-
-	if len(ret) == 0 {
-		panic("no return value specified for IsRefreshTokenFamilyLive")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (bool, error)); ok {
-		return returnFunc(ctx, tx, firstRefreshTokenJTI)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) bool); ok {
-		r0 = returnFunc(ctx, tx, firstRefreshTokenJTI)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) error); ok {
-		r1 = returnFunc(ctx, tx, firstRefreshTokenJTI)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// Database_IsRefreshTokenFamilyLive_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsRefreshTokenFamilyLive'
-type Database_IsRefreshTokenFamilyLive_Call struct {
-	*mock.Call
-}
-
-// IsRefreshTokenFamilyLive is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - firstRefreshTokenJTI string
-func (_e *Database_Expecter) IsRefreshTokenFamilyLive(ctx any, tx any, firstRefreshTokenJTI any) *Database_IsRefreshTokenFamilyLive_Call {
-	return &Database_IsRefreshTokenFamilyLive_Call{Call: _e.mock.On("IsRefreshTokenFamilyLive", ctx, tx, firstRefreshTokenJTI)}
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) Run(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string)) *Database_IsRefreshTokenFamilyLive_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) Return(b bool, err error) *Database_IsRefreshTokenFamilyLive_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *Database_IsRefreshTokenFamilyLive_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)) *Database_IsRefreshTokenFamilyLive_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -19454,6 +19657,108 @@ func (_c *Database_TouchBrowserSession_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// TryCancelPendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, time.Time, error) {
+	ret := _mock.Called(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryCancelPendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) (bool, time.Time, error)); ok {
+		return returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) time.Time); ok {
+		r1 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	} else {
+		r1 = ret.Get(1).(time.Time)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time) error); ok {
+		r2 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_TryCancelPendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryCancelPendingEmailChange'
+type Database_TryCancelPendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryCancelPendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - email string
+//   - pendingEmail string
+//   - codeEncrypted []byte
+//   - lapsedBefore time.Time
+func (_e *Database_Expecter) TryCancelPendingEmailChange(ctx any, tx any, userID any, email any, pendingEmail any, codeEncrypted any, lapsedBefore any) *Database_TryCancelPendingEmailChange_Call {
+	return &Database_TryCancelPendingEmailChange_Call{Call: _e.mock.On("TryCancelPendingEmailChange", ctx, tx, userID, email, pendingEmail, codeEncrypted, lapsedBefore)}
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time)) *Database_TryCancelPendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 []byte
+		if args[5] != nil {
+			arg5 = args[5].([]byte)
+		}
+		var arg6 time.Time
+		if args[6] != nil {
+			arg6 = args[6].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) Return(b bool, time1 time.Time, err error) *Database_TryCancelPendingEmailChange_Call {
+	_c.Call.Return(b, time1, err)
+	return _c
+}
+
+func (_c *Database_TryCancelPendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, time.Time, error)) *Database_TryCancelPendingEmailChange_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TryClaimCleanupRun provides a mock function for the type Database
 func (_mock *Database) TryClaimCleanupRun(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error) {
 	ret := _mock.Called(ctx, tx, now, claimableBefore)
@@ -19528,6 +19833,108 @@ func (_c *Database_TryClaimCleanupRun_Call) Return(b bool, err error) *Database_
 }
 
 func (_c *Database_TryClaimCleanupRun_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error)) *Database_TryClaimCleanupRun_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TryConfirmPendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error) {
+	ret := _mock.Called(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryConfirmPendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) (bool, time.Time, error)); ok {
+		return returnFunc(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) time.Time); ok {
+		r1 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+	} else {
+		r1 = ret.Get(1).(time.Time)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) error); ok {
+		r2 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_TryConfirmPendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryConfirmPendingEmailChange'
+type Database_TryConfirmPendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryConfirmPendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - fromEmail string
+//   - fromVerified bool
+//   - pendingEmail string
+//   - codeEncrypted []byte
+func (_e *Database_Expecter) TryConfirmPendingEmailChange(ctx any, tx any, userID any, fromEmail any, fromVerified any, pendingEmail any, codeEncrypted any) *Database_TryConfirmPendingEmailChange_Call {
+	return &Database_TryConfirmPendingEmailChange_Call{Call: _e.mock.On("TryConfirmPendingEmailChange", ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)}
+}
+
+func (_c *Database_TryConfirmPendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, pendingEmail string, codeEncrypted []byte)) *Database_TryConfirmPendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 string
+		if args[5] != nil {
+			arg5 = args[5].(string)
+		}
+		var arg6 []byte
+		if args[6] != nil {
+			arg6 = args[6].([]byte)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryConfirmPendingEmailChange_Call) Return(b bool, time1 time.Time, err error) *Database_TryConfirmPendingEmailChange_Call {
+	_c.Call.Return(b, time1, err)
+	return _c
+}
+
+func (_c *Database_TryConfirmPendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error)) *Database_TryConfirmPendingEmailChange_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -19774,6 +20181,90 @@ func (_c *Database_TryConsumeUserOTPStep_Call) Return(b bool, err error) *Databa
 }
 
 func (_c *Database_TryConsumeUserOTPStep_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, step int64) (bool, error)) *Database_TryConsumeUserOTPStep_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TryDropPendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string, codeEncrypted []byte) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID, pendingEmail, codeEncrypted)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryDropPendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, []byte) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID, pendingEmail, codeEncrypted)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, []byte) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, pendingEmail, codeEncrypted)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, []byte) error); ok {
+		r1 = returnFunc(ctx, tx, userID, pendingEmail, codeEncrypted)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_TryDropPendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryDropPendingEmailChange'
+type Database_TryDropPendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryDropPendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - pendingEmail string
+//   - codeEncrypted []byte
+func (_e *Database_Expecter) TryDropPendingEmailChange(ctx any, tx any, userID any, pendingEmail any, codeEncrypted any) *Database_TryDropPendingEmailChange_Call {
+	return &Database_TryDropPendingEmailChange_Call{Call: _e.mock.On("TryDropPendingEmailChange", ctx, tx, userID, pendingEmail, codeEncrypted)}
+}
+
+func (_c *Database_TryDropPendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string, codeEncrypted []byte)) *Database_TryDropPendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 []byte
+		if args[4] != nil {
+			arg4 = args[4].([]byte)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryDropPendingEmailChange_Call) Return(b bool, err error) *Database_TryDropPendingEmailChange_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_TryDropPendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string, codeEncrypted []byte) (bool, error)) *Database_TryDropPendingEmailChange_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -20216,96 +20707,6 @@ func (_c *Database_TryReplacePreRegistrationCode_Call) RunAndReturn(run func(ctx
 	return _c
 }
 
-// TrySetUserEmail provides a mock function for the type Database
-func (_mock *Database) TrySetUserEmail(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, toEmail string) (bool, error) {
-	ret := _mock.Called(ctx, tx, userID, fromEmail, fromVerified, toEmail)
-
-	if len(ret) == 0 {
-		panic("no return value specified for TrySetUserEmail")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string) (bool, error)); ok {
-		return returnFunc(ctx, tx, userID, fromEmail, fromVerified, toEmail)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string) bool); ok {
-		r0 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, toEmail)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, bool, string) error); ok {
-		r1 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, toEmail)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// Database_TrySetUserEmail_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TrySetUserEmail'
-type Database_TrySetUserEmail_Call struct {
-	*mock.Call
-}
-
-// TrySetUserEmail is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tx *sql.Tx
-//   - userID int64
-//   - fromEmail string
-//   - fromVerified bool
-//   - toEmail string
-func (_e *Database_Expecter) TrySetUserEmail(ctx any, tx any, userID any, fromEmail any, fromVerified any, toEmail any) *Database_TrySetUserEmail_Call {
-	return &Database_TrySetUserEmail_Call{Call: _e.mock.On("TrySetUserEmail", ctx, tx, userID, fromEmail, fromVerified, toEmail)}
-}
-
-func (_c *Database_TrySetUserEmail_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, toEmail string)) *Database_TrySetUserEmail_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *sql.Tx
-		if args[1] != nil {
-			arg1 = args[1].(*sql.Tx)
-		}
-		var arg2 int64
-		if args[2] != nil {
-			arg2 = args[2].(int64)
-		}
-		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
-		}
-		var arg4 bool
-		if args[4] != nil {
-			arg4 = args[4].(bool)
-		}
-		var arg5 string
-		if args[5] != nil {
-			arg5 = args[5].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-			arg3,
-			arg4,
-			arg5,
-		)
-	})
-	return _c
-}
-
-func (_c *Database_TrySetUserEmail_Call) Return(b bool, err error) *Database_TrySetUserEmail_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *Database_TrySetUserEmail_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, toEmail string) (bool, error)) *Database_TrySetUserEmail_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // TrySetUserEnabled provides a mock function for the type Database
 func (_mock *Database) TrySetUserEnabled(ctx context.Context, tx *sql.Tx, userID int64, expected bool, desired bool) (bool, error) {
 	ret := _mock.Called(ctx, tx, userID, expected, desired)
@@ -20582,6 +20983,234 @@ func (_c *Database_TryStoreForgotPasswordCode_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// TryStorePendingEmailChange provides a mock function for the type Database
+func (_mock *Database) TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error) {
+	ret := _mock.Called(ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryStorePendingEmailChange")
+	}
+
+	var r0 bool
+	var r1 time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string, sql.NullString, []byte, string, []byte, time.Time) (bool, time.Time, error)); ok {
+		return returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, bool, string, sql.NullString, []byte, string, []byte, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, bool, string, sql.NullString, []byte, string, []byte, time.Time) time.Time); ok {
+		r1 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	} else {
+		r1 = ret.Get(1).(time.Time)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, string, bool, string, sql.NullString, []byte, string, []byte, time.Time) error); ok {
+		r2 = returnFunc(ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_TryStorePendingEmailChange_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryStorePendingEmailChange'
+type Database_TryStorePendingEmailChange_Call struct {
+	*mock.Call
+}
+
+// TryStorePendingEmailChange is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - fromEmail string
+//   - fromVerified bool
+//   - fromPasswordHash string
+//   - fromPendingEmail sql.NullString
+//   - fromCodeEncrypted []byte
+//   - pendingEmail string
+//   - codeEncrypted []byte
+//   - issuedAt time.Time
+func (_e *Database_Expecter) TryStorePendingEmailChange(ctx any, tx any, userID any, fromEmail any, fromVerified any, fromPasswordHash any, fromPendingEmail any, fromCodeEncrypted any, pendingEmail any, codeEncrypted any, issuedAt any) *Database_TryStorePendingEmailChange_Call {
+	return &Database_TryStorePendingEmailChange_Call{Call: _e.mock.On("TryStorePendingEmailChange", ctx, tx, userID, fromEmail, fromVerified, fromPasswordHash, fromPendingEmail, fromCodeEncrypted, pendingEmail, codeEncrypted, issuedAt)}
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time)) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 string
+		if args[5] != nil {
+			arg5 = args[5].(string)
+		}
+		var arg6 sql.NullString
+		if args[6] != nil {
+			arg6 = args[6].(sql.NullString)
+		}
+		var arg7 []byte
+		if args[7] != nil {
+			arg7 = args[7].([]byte)
+		}
+		var arg8 string
+		if args[8] != nil {
+			arg8 = args[8].(string)
+		}
+		var arg9 []byte
+		if args[9] != nil {
+			arg9 = args[9].([]byte)
+		}
+		var arg10 time.Time
+		if args[10] != nil {
+			arg10 = args[10].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+			arg8,
+			arg9,
+			arg10,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) Return(b bool, time1 time.Time, err error) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Return(b, time1, err)
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailChange_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error)) *Database_TryStorePendingEmailChange_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TryStorePendingEmailVerificationCode provides a mock function for the type Database
+func (_mock *Database) TryStorePendingEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID, email, pendingEmail, codeEncrypted, issuedAt, issuedNotAfter)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TryStorePendingEmailVerificationCode")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time, time.Time) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, issuedAt, issuedNotAfter)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, issuedAt, issuedNotAfter)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, string, []byte, time.Time, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, userID, email, pendingEmail, codeEncrypted, issuedAt, issuedNotAfter)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_TryStorePendingEmailVerificationCode_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryStorePendingEmailVerificationCode'
+type Database_TryStorePendingEmailVerificationCode_Call struct {
+	*mock.Call
+}
+
+// TryStorePendingEmailVerificationCode is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - email string
+//   - pendingEmail string
+//   - codeEncrypted []byte
+//   - issuedAt time.Time
+//   - issuedNotAfter time.Time
+func (_e *Database_Expecter) TryStorePendingEmailVerificationCode(ctx any, tx any, userID any, email any, pendingEmail any, codeEncrypted any, issuedAt any, issuedNotAfter any) *Database_TryStorePendingEmailVerificationCode_Call {
+	return &Database_TryStorePendingEmailVerificationCode_Call{Call: _e.mock.On("TryStorePendingEmailVerificationCode", ctx, tx, userID, email, pendingEmail, codeEncrypted, issuedAt, issuedNotAfter)}
+}
+
+func (_c *Database_TryStorePendingEmailVerificationCode_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time)) *Database_TryStorePendingEmailVerificationCode_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 []byte
+		if args[5] != nil {
+			arg5 = args[5].([]byte)
+		}
+		var arg6 time.Time
+		if args[6] != nil {
+			arg6 = args[6].(time.Time)
+		}
+		var arg7 time.Time
+		if args[7] != nil {
+			arg7 = args[7].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailVerificationCode_Call) Return(b bool, err error) *Database_TryStorePendingEmailVerificationCode_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_TryStorePendingEmailVerificationCode_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time) (bool, error)) *Database_TryStorePendingEmailVerificationCode_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TryUseUserRecoveryCode provides a mock function for the type Database
 func (_mock *Database) TryUseUserRecoveryCode(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error) {
 	ret := _mock.Called(ctx, tx, userID, codeHash)
@@ -20661,7 +21290,7 @@ func (_c *Database_TryUseUserRecoveryCode_Call) RunAndReturn(run func(ctx contex
 }
 
 // TryVerifyUserEmail provides a mock function for the type Database
-func (_mock *Database) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, error) {
+func (_mock *Database) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, time.Time, error) {
 	ret := _mock.Called(ctx, tx, userID, email, codeEncrypted)
 
 	if len(ret) == 0 {
@@ -20669,8 +21298,9 @@ func (_mock *Database) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userI
 	}
 
 	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, []byte) (bool, error)); ok {
+	var r1 time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, []byte) (bool, time.Time, error)); ok {
 		return returnFunc(ctx, tx, userID, email, codeEncrypted)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, []byte) bool); ok {
@@ -20678,12 +21308,17 @@ func (_mock *Database) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userI
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, []byte) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, []byte) time.Time); ok {
 		r1 = returnFunc(ctx, tx, userID, email, codeEncrypted)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(time.Time)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, string, []byte) error); ok {
+		r2 = returnFunc(ctx, tx, userID, email, codeEncrypted)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // Database_TryVerifyUserEmail_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TryVerifyUserEmail'
@@ -20734,12 +21369,12 @@ func (_c *Database_TryVerifyUserEmail_Call) Run(run func(ctx context.Context, tx
 	return _c
 }
 
-func (_c *Database_TryVerifyUserEmail_Call) Return(b bool, err error) *Database_TryVerifyUserEmail_Call {
-	_c.Call.Return(b, err)
+func (_c *Database_TryVerifyUserEmail_Call) Return(b bool, time1 time.Time, err error) *Database_TryVerifyUserEmail_Call {
+	_c.Call.Return(b, time1, err)
 	return _c
 }
 
-func (_c *Database_TryVerifyUserEmail_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, error)) *Database_TryVerifyUserEmail_Call {
+func (_c *Database_TryVerifyUserEmail_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, time.Time, error)) *Database_TryVerifyUserEmail_Call {
 	_c.Call.Return(run)
 	return _c
 }

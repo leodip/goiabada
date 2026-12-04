@@ -15,18 +15,18 @@ import (
 )
 
 // Administrative authority checks for user and client credentials access tokens (#944 decisions 1
-// to 3 and 10):
+// to 3 and 10, #969 decisions 1 to 6):
 //
 //   - A user's token carrying any of the six administrative scopes is refused if its client is no
 //     longer allowed to request administrative scopes (AdministrativeScopeNotAllowed, 0 extra
-//     reads) or if the user no longer holds each administrative permission the token carries
-//     (AdministrativePermissionNotHeld, 1 extra read).
-//   - A client's own token (no auth_time) carrying any of the six administrative scopes is never
-//     judged by the allowance switch and is refused if the client no longer holds each
-//     administrative permission the token carries (AdministrativePermissionNotHeld, 1 extra read).
+//     reads) or if the user no longer holds every permission scope the token carries
+//     (PermissionNotHeld, 1 extra read).
+//   - A client's own token (no auth_time) is never judged by the allowance switch and is refused if
+//     the client no longer holds every permission scope the token carries (PermissionNotHeld, 1
+//     extra read).
 //   - The admin console's own client is always allowed regardless of its stored flag.
-//   - A token carrying no administrative scope costs no extra read, even when the client is not
-//     allowed administrative scopes or the holder lost manage-account or a non-admin permission.
+//   - A user's token carrying only OpenID Connect scopes costs no extra read, even when the client
+//     is not allowed administrative scopes.
 //   - Every existing check runs ahead of this one, so a token refused by an earlier check never
 //     pays the extra read and is not revocable, whereas a token refused only here is revocable.
 
@@ -34,6 +34,7 @@ var allowedAdminClient = &record.Client{
 	ID:                          7,
 	ClientIdentifier:            clientIdentifier,
 	Enabled:                     true,
+	AuthorizationCodeEnabled:    true,
 	AdministrativeScopesAllowed: true,
 }
 
@@ -43,34 +44,31 @@ func expectAllowedAdminClient(database *datamocks.Database) {
 }
 
 func TestAccessToken_AdministrativePermissions_AllSixCoveredScopes(t *testing.T) {
-	allSix := []struct {
-		scope      string
-		identifier string
-	}{
-		{scope: "authserver:manage", identifier: "manage"},
-		{scope: "authserver:admin-read", identifier: "admin-read"},
-		{scope: "authserver:manage-users", identifier: "manage-users"},
-		{scope: "authserver:manage-clients", identifier: "manage-clients"},
-		{scope: "authserver:manage-settings", identifier: "manage-settings"},
-		{scope: "authserver:browser-sessions", identifier: "browser-sessions"},
+	allSix := []string{
+		"authserver:manage",
+		"authserver:admin-read",
+		"authserver:manage-users",
+		"authserver:manage-clients",
+		"authserver:manage-settings",
+		"authserver:browser-sessions",
 	}
 
 	user := &record.User{ID: 11, Subject: "admin-1", Enabled: true}
 
-	for _, tc := range allSix {
-		t.Run(tc.scope+" held", func(t *testing.T) {
+	for _, scope := range allSix {
+		t.Run(scope+" held", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			expectAllowedAdminClient(database)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-			database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-			database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-				Return([]string{tc.identifier}, nil).Once()
+			database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+				Return([]string{scope}, nil).Once()
 
 			token := accessToken(map[string]interface{}{
 				"auth_time": float64(1),
 				"sub":       user.Subject,
 				"grant_id":  "grant-1",
-				"scope":     "openid " + tc.scope,
+				"scope":     "openid " + scope,
 			})
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
@@ -83,27 +81,27 @@ func TestAccessToken_AdministrativePermissions_AllSixCoveredScopes(t *testing.T)
 			assert.Same(t, allowedAdminClient, verdict.Client)
 		})
 
-		t.Run(tc.scope+" no longer held", func(t *testing.T) {
+		t.Run(scope+" no longer held", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			expectAllowedAdminClient(database)
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-			database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-			database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-				Return([]string{"manage-account"}, nil).Once()
+			database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+				Return([]string{"authserver:manage-account"}, nil).Once()
 
 			token := accessToken(map[string]interface{}{
 				"auth_time": float64(1),
 				"sub":       user.Subject,
 				"grant_id":  "grant-1",
-				"scope":     "openid " + tc.scope,
+				"scope":     "openid " + scope,
 			})
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 			require.NoError(t, err)
-			assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 			assert.False(t, verdict.Live())
 			assert.True(t, verdict.Revocable(), "refused only for lost permission remains revocable")
-			assert.Equal(t, tc.scope, verdict.Scope)
+			assert.Equal(t, scope, verdict.Scope)
 			assert.Same(t, user, verdict.User)
 			assert.Same(t, allowedAdminClient, verdict.Client)
 		})
@@ -117,9 +115,9 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage-users", "manage-clients"}, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]string{"authserver:manage-users", "authserver:manage-clients"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -137,9 +135,9 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage-users"}, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]string{"authserver:manage-users"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -150,18 +148,39 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage-clients", verdict.Scope)
 		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("administrative scope beside lost manage-account stays live", func(t *testing.T) {
+	t.Run("same permission identifier on another resource does not satisfy authserver administrative scope", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage"}, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]string{"other-api:manage"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"auth_time": float64(1),
+			"sub":       user.Subject,
+			"grant_id":  "grant-1",
+			"scope":     "openid authserver:manage",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "authserver:manage", verdict.Scope)
+	})
+
+	t.Run("administrative scope beside lost manage-account is refused", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectAllowedAdminClient(database)
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]string{"authserver:manage"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -172,27 +191,29 @@ func TestAccessToken_AdministrativePermissions_MultipleScopesAndNonAdminScopes(t
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, Live, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "authserver:manage-account", verdict.Scope)
+		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("non-administrative scopes cost no extra read and are not refused by the allowance switch", func(t *testing.T) {
+	t.Run("OIDC-only scopes cost no extra read and are not refused by the allowance switch", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
 			"sub":       user.Subject,
 			"grant_id":  "grant-1",
-			"scope":     "openid profile authserver:manage-account authserver:custom other-api:manage",
+			"scope":     "openid profile email address phone groups attributes offline_access",
 		})
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
 		assert.Equal(t, Live, verdict.Refusal)
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 
@@ -204,7 +225,7 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -221,7 +242,7 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		assert.Equal(t, "authserver:manage", verdict.Scope)
 		assert.Same(t, enabledClient, verdict.Client)
 		assert.Same(t, user, verdict.User)
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("admin console client is always allowed regardless of stored flag, and still checks the user's permission", func(t *testing.T) {
@@ -229,15 +250,16 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 			ID:                          1,
 			ClientIdentifier:            builtin.AdminConsoleClientIdentifier,
 			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
 			AdministrativeScopesAllowed: false,
 		}
 		database := datamocks.NewDatabase(t)
 		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), builtin.AdminConsoleClientIdentifier).
 			Return(consoleClient, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage"}, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]string{"authserver:manage"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"client_id": builtin.AdminConsoleClientIdentifier,
@@ -257,8 +279,8 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		// enabledClient has AdministrativeScopesAllowed: false.
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage"}, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+			Return([]string{"authserver:manage"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
@@ -270,36 +292,33 @@ func TestAccessToken_AdministrativeAllowance(t *testing.T) {
 		assert.Equal(t, Live, verdict.Refusal)
 		assert.Nil(t, verdict.User)
 		assert.Same(t, enabledClient, verdict.Client)
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 
 func TestAccessToken_ClientCredentialsAdministrativePermissions_AllSixCoveredScopes(t *testing.T) {
-	allSix := []struct {
-		scope      string
-		identifier string
-	}{
-		{scope: "authserver:manage", identifier: "manage"},
-		{scope: "authserver:admin-read", identifier: "admin-read"},
-		{scope: "authserver:manage-users", identifier: "manage-users"},
-		{scope: "authserver:manage-clients", identifier: "manage-clients"},
-		{scope: "authserver:manage-settings", identifier: "manage-settings"},
-		{scope: "authserver:browser-sessions", identifier: "browser-sessions"},
+	allSix := []string{
+		"authserver:manage",
+		"authserver:admin-read",
+		"authserver:manage-users",
+		"authserver:manage-clients",
+		"authserver:manage-settings",
+		"authserver:browser-sessions",
 	}
 
-	for _, tc := range allSix {
-		t.Run(tc.scope+" held", func(t *testing.T) {
+	for _, scope := range allSix {
+		t.Run(scope+" held", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			// enabledClient has AdministrativeScopesAllowed: false; client credentials tokens are
 			// never judged by that switch (#944 decision 3).
 			expectEnabledClient(database)
 			database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-			database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-				Return([]string{tc.identifier}, nil).Once()
+			database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+				Return([]string{scope}, nil).Once()
 
 			token := accessToken(map[string]interface{}{
 				"sub":   clientIdentifier,
-				"scope": tc.scope,
+				"scope": scope,
 			})
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
@@ -310,30 +329,30 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_AllSixCoveredSco
 			assert.Empty(t, verdict.Scope)
 			assert.Nil(t, verdict.User)
 			assert.Same(t, enabledClient, verdict.Client)
-			database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 		})
 
-		t.Run(tc.scope+" no longer held", func(t *testing.T) {
+		t.Run(scope+" no longer held", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			expectEnabledClient(database)
 			database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-			database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-				Return([]string{"manage-account"}, nil).Once()
+			database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+				Return([]string{"authserver:manage-account"}, nil).Once()
 
 			token := accessToken(map[string]interface{}{
 				"sub":   clientIdentifier,
-				"scope": tc.scope,
+				"scope": scope,
 			})
 			verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 			require.NoError(t, err)
-			assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 			assert.False(t, verdict.Live())
 			assert.True(t, verdict.Revocable(), "refused only for lost client permission remains revocable")
-			assert.Equal(t, tc.scope, verdict.Scope)
+			assert.Equal(t, scope, verdict.Scope)
 			assert.Nil(t, verdict.User)
 			assert.Same(t, enabledClient, verdict.Client)
-			database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -343,8 +362,8 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage-users", "manage-clients"}, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+			Return([]string{"authserver:manage-users", "authserver:manage-clients"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
@@ -360,8 +379,8 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage-users"}, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+			Return([]string{"authserver:manage-users"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
@@ -370,17 +389,35 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, AdministrativePermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
 		assert.Equal(t, "authserver:manage-clients", verdict.Scope)
 		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("administrative scope beside lost unrelated permission stays live", func(t *testing.T) {
+	t.Run("same permission identifier on another resource does not satisfy authserver administrative scope", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
-			Return([]string{"manage"}, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+			Return([]string{"other-api:manage"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage",
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "authserver:manage", verdict.Scope)
+	})
+
+	t.Run("administrative scope beside lost custom permission is refused", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
+			Return([]string{"authserver:manage"}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
@@ -389,24 +426,26 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
-		assert.Equal(t, Live, verdict.Refusal)
+		assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+		assert.Equal(t, "other-api:read", verdict.Scope)
+		assert.True(t, verdict.Revocable())
 	})
 
-	t.Run("non-administrative client credentials token costs no extra read", func(t *testing.T) {
+	t.Run("client credentials token with no permission scopes costs no extra read", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"sub":   clientIdentifier,
-			"scope": "other-api:manage authserver:custom authserver:manage-account",
+			"scope": "",
 		})
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 
 		require.NoError(t, err)
 		assert.Equal(t, Live, verdict.Refusal)
-		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("revoked jti wins over missing client permission and makes no permission read", func(t *testing.T) {
@@ -423,14 +462,14 @@ func TestAccessToken_ClientCredentialsAdministrativePermissions_MultipleScopesAn
 		require.NoError(t, err)
 		assert.Equal(t, AccessTokenRevoked, verdict.Refusal)
 		assert.False(t, verdict.Revocable())
-		database.AssertNotCalled(t, "GetClientPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("client permission lookup error is a fault, never a refusal", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		expectEnabledClient(database)
 		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
-		database.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), enabledClient.ID, builtin.AuthServerResourceIdentifier).
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), enabledClient.ID).
 			Return(nil, errors.New("db down")).Once()
 
 		token := accessToken(map[string]interface{}{
@@ -453,7 +492,7 @@ func TestAccessToken_AdministrativeCheckRunsAfterEveryExistingCheck(t *testing.T
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(false, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{}, nil).Once()
 
 		token := accessToken(map[string]interface{}{
 			"auth_time": float64(1),
@@ -466,7 +505,7 @@ func TestAccessToken_AdministrativeCheckRunsAfterEveryExistingCheck(t *testing.T
 		require.NoError(t, err)
 		assert.Equal(t, GrantRevoked, verdict.Refusal)
 		assert.False(t, verdict.Revocable())
-		database.AssertNotCalled(t, "GetUserPermissionIdentifiersForResource", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("revoked jti wins over withdrawn allowance and is not revocable", func(t *testing.T) {
@@ -510,8 +549,8 @@ func TestAccessToken_AdministrativeCheckRunsAfterEveryExistingCheck(t *testing.T
 		database := datamocks.NewDatabase(t)
 		expectAllowedAdminClient(database)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), user.Subject).Return(user, nil).Once()
-		database.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(true, nil).Once()
-		database.On("GetUserPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), user.ID, builtin.AuthServerResourceIdentifier).
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-1").Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), user.ID).
 			Return(nil, errors.New("db down")).Once()
 
 		token := accessToken(map[string]interface{}{

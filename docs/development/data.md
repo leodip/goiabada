@@ -67,6 +67,12 @@ Preserve the row locks that make security decisions atomic:
   MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above).
   A credential change and a user's deletion that tell apps take each of the user's session rows
   this way, in id order, after the user's row: the deletion takes it with `GetUserByIDForUpdate`.
+- The response to a reused authorization code (`revocation.RevokeOnAuthCodeReuseTx`) takes no
+  session row: it reads only the tokens descended from that code (`GetRefreshTokensByCodeID`),
+  records that grant's family revoked and revokes its tokens inside
+  `RunInTransactionRetryingConflict`, touching no session. When it overlaps a termination of the same
+  session, both can read the family record absent and collide on its key, and the loser's retry
+  resolves the conflict (`replay_ordering_test.go`, #949 decision 7).
 - On MySQL, both deletions of a user, the administrator's and the account's own, and the
   administrator's disable make no ordinary read before they hold the user's row: the sessions and
   refresh tokens they read after the wait must include what a sign-in committed during it (#796).
@@ -144,9 +150,13 @@ the identifier checks it owes against the row it read under it, and on that answ
 client's grants in the same transaction, through `revocation.RevokeClientGrantsTx`; `UpdateClient`
 leaves the column alone (`dont-update`), and `client_identifier_test.go` shows two renames meeting
 on every engine and on SQL Server with READ_COMMITTED_SNAPSHOT on (`rcsi_test.go`'s fixture). The
-initial password grant reads the client with `GetClientByIDForUpdate`, a locking read that writes
-nothing, before it inserts its first refresh token, so it and a rename serialize on the row
-(`password_grant_rename_ordering_test.go`). Code issuance reads its client's row again with
+initial password grant reads the user with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
+users-before-clients lock order, so it and `otpcredential.Establish` serialize on the user's row;
+`otpcredential.Establish` runs in `data.RunInTransactionRetryingConflict` and revokes the user's
+password-grant grants in the same transaction, #949 decisions 5 and 8,
+`password_grant_otp_ordering_test.go`) and then reads the client with `GetClientByIDForUpdate`, a
+locking read that writes nothing, before it inserts its first refresh token, so it and a rename
+serialize on the row (`password_grant_rename_ordering_test.go`). Code issuance reads its client's row again with
 `GetClientByIDForShare` before inserting the code, a shared lock that a rename or a deletion waits
 for and that waits for theirs, and refuses when the identifier is no longer the one it looked up
 (`code_issuance_rename_ordering_test.go`); on MySQL, PostgreSQL and SQL Server two issuances' reads

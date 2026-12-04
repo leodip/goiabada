@@ -81,7 +81,7 @@ and others). Install them once, before the first run, from `e2e/playwright/`:
 
 They wrap the scripts in `infra/`, which can also be run on their own: `prepare.sh <tag | --source>`,
 `verify.sh [tag]` (check the environment again at any time), `rate-limiter.sh on | off | reset`,
-`safe-mode.sh on | off` and `teardown.sh [--all]`.
+`safe-mode.sh on | off`, `register-admin-console-uris.sh` and `teardown.sh [--all]`.
 
 `prepare.sh`:
 
@@ -157,12 +157,13 @@ state of both applications in the light and the dark scheme, the layout at phone
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
-`tests/admin-console/branding/preview.spec.ts`, `tests/admin-console/branding/font-and-logo.spec.ts`
-and `tests/admin-console/branding/footer-languages.spec.ts`
+`tests/admin-console/branding/preview.spec.ts`, `tests/admin-console/branding/font-and-logo.spec.ts`,
+`tests/admin-console/branding/footer-languages.spec.ts` and `tests/admin-console/early-submit.spec.ts`
 run in Firefox and WebKit too, as the `firefox` and `webkit` projects, since how a browser scrolls a
 focused field into view, where focus lands after showing or hiding a control, how it restores a form
-after Back, how it reads a font and picks a picture's source, and how it lays a page out right to
-left, is its engine's own code. They run eight at a time against an
+after Back, how it parses scripts and fires submit events before deferred scripts run, how it reads
+a font and picks a picture's source, and how it lays a page out right to left, is its engine's own
+code. They run eight at a time against an
 environment that stays up between runs, so every test keeps to these rules, which is what lets the
 suite run again and again without a reset:
 
@@ -180,8 +181,10 @@ suite run again and again without a reset:
   run in the `system` project, which `playwright.config.ts` runs after every other test, on one
   worker. Each puts back what it changes (`lib/settings.ts`), and retires what it published; the
   setup step restores the seeded settings before a run if one failed to. It cannot do so for the
-  Turnstile challenge, which would refuse its sign-in, so `test.sh` and `test-rate-limits.sh` turn
-  the challenge off on the VPS first, with the auth server's `recover --disable-turnstile`.
+  Turnstile challenge, which would refuse its sign-in, or for a removed admin console callback
+  address, so `test.sh` and `test-rate-limits.sh` run the auth server's `recover --disable-turnstile`
+  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the VPS
+  first.
 - **It never depends on what another test did**, or on counts or order.
 - **Users other than the administrator sign in through the browser** where the subject needs it
   (`lib/console-user.ts`, `lib/browser-sign-in.ts`), always from an empty browser state: inside a test,
@@ -203,16 +206,24 @@ suite run again and again without a reset:
   against pages of its own and needs no environment:
   `npx playwright test tests/csp-violations.spec.ts --project chromium --no-deps`.
 - **It waits for the page after a link or a form before using a control its scripts drive.** Both
-  servers load their scripts with `defer`, so the browser runs them only once the whole HTML page
-  has arrived. A button, menu or link can be drawn before the page's last bytes arrive; acting on a
-  script-driven control (a confirmation dialog, a row action, a save that asks first, a menu button,
-  a suggested short name, or a `data-history-back` link) before those scripts run lands with nothing
-  listening: doing nothing, submitting a form unasked, or following a fallback `href`. After
+  servers load their page scripts with `defer`, so the browser runs them only once the whole HTML
+  page has arrived; only the console's `form-guard.js` loads first without `defer`, holding every
+  form whose submission a script takes over (browser-posted asking forms and `data-script-submit`
+  forms) until the script taking it over wires it. A button, menu or link can be drawn
+  before the page's last bytes arrive; acting on a script-driven control (a confirmation dialog, a
+  row action, a save that asks first, a menu button, a suggested short name, or a
+  `data-history-back` link) before those deferred scripts run therefore does nothing (a guarded
+  form's early press is dropped rather than sent unasked) or follows a fallback `href`. After
   following a link or submitting a form, wait until the browser is on the new page (its URL, or a
   message or heading only the new response shows when a form reloads the same URL) and then call
   `page.waitForLoadState()`; calling it before the navigation starts can return at once for the page
   being left. A page opened by its address (`page.goto`) or reloaded (`page.reload`) already waits
-  for `load` by default, so what follows one needs nothing.
+  for `load` by default, so what follows one needs nothing. To test an early press itself over
+  HTTPS without a proxy or a Content-Security-Policy violation, `lib/hold.ts` holds a page's end
+  back inside the browser (`holdPageEnd`, inserting a held parser-blocking script of the console's
+  own origin straight before `</body>` so `document.readyState` stays `loading`) or holds one of the
+  console's static scripts at the network (`holdScript`, leaving `document.readyState` at
+  `interactive` until released).
 
 ### Right to left
 

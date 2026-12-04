@@ -102,8 +102,9 @@ type AccountNotifier interface {
 // between the code and recovery-code forms: when the proof no longer stands it restarts from the
 // password (303 to /auth/level1), and when the account is disabled it answers access_denied
 // through responder (#945 decisions 1 and 2). Otherwise authflow.OTPSubmission reads the submitted
-// form from the body alone and answers what it did: the form again beside a refusal, which for a
-// code from the next step says to check the device's time (#142), the lost-enrolment page, or the
+// form from the body alone and answers what it did: the form again beside a refusal, which on the
+// setup form says to check the device's time for a code from the next step (#142, #950), the
+// lost-enrolment page, or the
 // redirect to /auth/completed (or /auth/recovery-codes for an enrolment). An authenticator set up
 // by the submission, the refusal that disabled the authenticator, and a recovery code that signed
 // in are then told to the user through notifier, after the response (#724, #737).

@@ -100,15 +100,12 @@ func (r *AccountReservation) Release(ctx context.Context, failed bool) error {
 // The handlers that look the account up normalize identically, so the limiter and the
 // account it protects cannot disagree about who the request is.
 //
-// The result is bounded in length, because it becomes a map key the limiter's store
-// retains for two windows and it is read straight off an unauthenticated form. None of
-// the routes keyed on it caps its body, so without the bound net/http's 10 MiB form limit
-// is the only ceiling on what one accepted request can make the process hold, and the
-// forgot-password route accepts twenty per client block per window. httprate retained 8
-// bytes whatever arrived because it hashed every key to a uint64; this package stores exact
-// keys, which is what stops two accounts sharing a bucket, and digesting the overlong tail
-// here is what that costs (#276). It also bounds the key a trip puts in the warning line
-// and the audit event.
+// The result is bounded in length, because it is read straight off an unauthenticated
+// form whose routes do not cap the body below net/http's 10 MiB form limit. The
+// in-process store hashes every key with SHA-256 rather than retaining the string (#950),
+// but keeping the key bounded here still prevents an arbitrarily long submission from
+// sitting in FailureLimiter.inFlight while a credential check runs, or being copied into
+// composed (network, account) keys and shared-store digests (#276).
 //
 // A long identifier is digested rather than folded into one shared bucket. Two accounts
 // landing on one key is the cross-account leak this function exists to prevent, and

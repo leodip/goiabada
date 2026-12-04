@@ -14,10 +14,11 @@
 // RevokeGrantTx, which ends one grant at its client's request at /auth/revoke (#676).
 // RevokeAccessToken, beside them, stores the jti of an access token without a grant revoked at
 // /auth/revoke, on no transaction: a lookup, then an insert (#676).
-// RevokeUserAuthState, RevokeOnAuthCodeReuse and RevokeClientGrants are the same operations on a
-// transaction the caller owns, which they require, and RevokeRefreshTokens, beneath them, runs on
-// the caller's transaction or, given nil, on none. The Reason* constants are the reasons a
-// revocation records (#106, #129, #245, #387, #622, #676, #135).
+// RevokeUserAuthState, RevokeOnAuthCodeReuse, RevokeClientGrants and RevokePasswordGrants are the
+// operations on a transaction the caller owns, which they require (RevokePasswordGrants running
+// inside otpcredential.Establish's transaction, #949 decision 5), and RevokeRefreshTokens, beneath
+// them, runs on the caller's transaction or, given nil, on none. The Reason* constants are the
+// reasons a revocation records (#106, #129, #245, #387, #622, #676, #135, #949).
 //
 // Each operation reports what it actually did, the sessions it ended and only the tokens it moved
 // from live to revoked. On an error each *Tx operation reports nothing, the zero result, so a

@@ -37,6 +37,7 @@ func TestWorker_PerformTask_SweepsUnattachedBrandAssetsADayBack(t *testing.T) {
 			order = append(order, "brand assets")
 			createdBefore = args.Get(2).(time.Time)
 		}).Return(3, nil).Once()
+	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).
 		Run(func(mock.Arguments) { order = append(order, "settings") }).Return(nil, nil).Once()
 
@@ -67,6 +68,7 @@ func TestWorker_PerformTask_ContinuesAfterTheBrandAssetSweepFails(t *testing.T) 
 	mockDB.On("DeleteDeadPreRegistrations", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteUnattachedBrandAssets", mock.Anything, mock.Anything, mock.Anything).
 		Return(0, errors.New("foreign key violation")).Once()
+	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(&record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,

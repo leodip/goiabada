@@ -57,6 +57,7 @@ for (const { name, values, field, message } of [
   { name: "an issuer with a space", values: { issuer: "not an identifier" }, field: "issuer", message: issuerRule },
   { name: "an issuer that is a plain name", values: { issuer: "goiabada" }, field: "issuer", message: issuerRule },
   { name: "an http issuer other than the base URL", values: { issuer: "http://auth.example.com" }, field: "issuer", message: issuerRule },
+  { name: "an issuer that is not a valid URI", values: { issuer: "https://issuer.example/[x]" }, field: "issuer", message: issuerRule },
 ]) {
   test(`${name} is refused`, async ({ page }) => {
     await withSettingsRestored(page, general, async () => {

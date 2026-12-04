@@ -1,0 +1,16 @@
+-- The pending email address a signed-in user asked to move to (#947 decision 3): NULL when no
+-- self-service email change is pending, or the lowercased address waiting for a verification code
+-- to confirm it. The account stays on users.email until confirmed; the existing verification code
+-- and its issued-at date and prove the pending change.
+--
+-- The six questions a migration answers: (1) all four engines. (2) Same type and collation as
+-- users.email (TEXT on SQLite, 254 characters on the other three, case-sensitive). (3) No index:
+-- a pending address holds nothing, so registration, activation and forgot password do not look a
+-- row up by it. (4) Not unique: two accounts may have the same address pending; the first to
+-- confirm gets it under idx_email. (5) No existing row changes meaning: NULL with no default
+-- leaves every existing user with no pending change. (6) Each schema.golden gains the column.
+--
+-- Rolling upgrades stay supported (decision 13): a pending change's code is sealed with its
+-- address, so an older release sharing the database refuses it as a wrong code, and the down
+-- migration only drops the column.
+ALTER TABLE users ADD COLUMN pending_email TEXT NULL;

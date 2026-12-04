@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -195,7 +196,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--grant is not a flag recover accepts")
 		assert.Contains(t, err.Error(),
-			"--email, --password, --password-stdin, --grant-manage, --remove-otp and --disable-turnstile")
+			"--email, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile and --register-admin-console-uris")
 	})
 
 	t.Run("a positional argument is refused", func(t *testing.T) {
@@ -916,7 +917,8 @@ func TestRecover_DisableTurnstileAlreadyOffWritesNothing(t *testing.T) {
 	code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{disableTurnstile: true})
 
 	require.Equal(t, migrateExitOK, code, stderr)
-	assert.Contains(t, stdout, "turnstile challenge was already off, so nothing was changed")
+	assert.Contains(t, stdout, "turnstile challenge was already off, so the turnstile setting was not changed")
+	assert.NotContains(t, stdout, "nothing was changed")
 	assert.Empty(t, recorder.events)
 }
 
@@ -954,4 +956,82 @@ func TestRecover_DisableTurnstileWithAUserAction(t *testing.T) {
 		audit.EventRevokedUserAuthState,
 	}, recorder.events)
 	assert.Equal(t, recovery.Actor, recorder.details[2]["command"])
+}
+
+// TestRecover_DatabasePasswordPrecedence verifies that --db-password keeps its precedence across
+// both flag registrations (config.Load and parseRecoverArgs): environment survives both
+// registrations, a flag before recover survives the second registration, a flag after recover
+// overrides an earlier value (including to empty), and the last override wins without mutating
+// the caller's loaded config.
+func TestRecover_DatabasePasswordPrecedence(t *testing.T) {
+	t.Setenv("GOIABADA_DB_PASSWORD", "env-db-pass")
+
+	cases := []struct {
+		name           string
+		args           []string
+		wantLoadedPass string
+		wantFinalPass  string
+	}{
+		{
+			name:           "env survives both registrations",
+			args:           []string{"recover", "--email", "admin@example.com", "--grant-manage"},
+			wantLoadedPass: "env-db-pass",
+			wantFinalPass:  "env-db-pass",
+		},
+		{
+			name:           "flag before recover overrides env and survives second registration",
+			args:           []string{"--db-password=before-pass", "recover", "--email", "admin@example.com", "--grant-manage"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "before-pass",
+		},
+		{
+			name:           "flag after recover overrides env",
+			args:           []string{"recover", "--email", "admin@example.com", "--grant-manage", "--db-password=after-pass"},
+			wantLoadedPass: "env-db-pass",
+			wantFinalPass:  "after-pass",
+		},
+		{
+			name:           "flag after recover overrides flag before recover",
+			args:           []string{"--db-password=before-pass", "recover", "--db-password=after-pass", "--email", "admin@example.com", "--grant-manage"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "after-pass",
+		},
+		{
+			name:           "last flag after recover wins",
+			args:           []string{"--db-password=before-pass", "recover", "--db-password=mid-pass", "--email", "admin@example.com", "--grant-manage", "--db-password=last-pass"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "last-pass",
+		},
+		{
+			name:           "explicit empty flag before recover clears env and survives second registration",
+			args:           []string{"--db-password=", "recover", "--email", "admin@example.com", "--grant-manage"},
+			wantLoadedPass: "",
+			wantFinalPass:  "",
+		},
+		{
+			name:           "explicit empty flag after recover clears earlier password",
+			args:           []string{"--db-password=before-pass", "recover", "--db-password=", "--email", "admin@example.com", "--grant-manage"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := flag.NewFlagSet(t.Name(), flag.ContinueOnError)
+			fs.SetOutput(io.Discard)
+			cfg, err := config.Load(fs, tc.args)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLoadedPass, cfg.Database.Password)
+
+			cmdArgs, command, err := dispatch(cfg.Args)
+			require.NoError(t, err)
+			require.Equal(t, "recover", command)
+
+			inv, err := parseRecoverArgs(cmdArgs, cfg.Database)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFinalPass, inv.database.Password)
+			assert.Equal(t, tc.wantLoadedPass, cfg.Database.Password, "parsing recover args must not mutate the caller's config")
+		})
+	}
 }

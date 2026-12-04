@@ -224,6 +224,7 @@ func TestWhitespacePassword_ResetThenSignInAndPasswordGrant(t *testing.T) {
 // whitespace-only password is refused AUTHENTICATION_FAILED and an empty password keeps its
 // VALIDATION_ERROR answer (#719).
 func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
+	useMailpitSMTP(t)
 	changeSettings(t, func(settings *record.Settings) {
 		settings.PasswordPolicy = record.PasswordPolicyNist
 	})
@@ -304,7 +305,7 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
 
-	// Email change with the right 15-space password succeeds.
+	// Email change with the right 15-space password stores it as pending.
 	resp = makeAPIRequest(t, http.MethodPut, emailURL, accessToken, api.UpdateAccountEmailRequest{
 		Email: newEmail, CurrentPassword: fifteenSpaces,
 	})
@@ -313,7 +314,9 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 
 	updated, err = database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
-	assert.Equal(t, newEmail, updated.Email)
+	assert.Equal(t, user.Email, updated.Email)
+	assert.True(t, updated.PendingEmail.Valid)
+	assert.Equal(t, newEmail, updated.PendingEmail.String)
 }
 
 // TestWhitespacePassword_AccountOTPAndRecoveryCodes verifies that a user with a 15-space password

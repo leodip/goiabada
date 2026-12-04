@@ -8,10 +8,11 @@
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.menu.account" }}</p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.account.email.page_title" }}</h1>
-    <p class="page-lead">{{ T $.ctx "adminconsole.account.email.lead" }}</p>
+    <p class="page-lead">{{ if .smtpEnabled }}{{ T $.ctx "adminconsole.account.email.lead" }}{{ else }}{{ T $.ctx "adminconsole.account.email.lead_smtp_disabled" }}{{ end }}</p>
   </div>
 </div>
 
+{{ if .smtpEnabled }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in the #email-error notice
@@ -27,10 +28,16 @@
       <p>{{ .error }}</p>
     </div>
     {{ end }}{{ end }}
-    {{ if .savedSuccessfully }}
+    {{ if .emailChangeCancelled }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.account.email.saved_successfully" }}</p>
+      <p>{{ T $.ctx "adminconsole.account.email.change_cancelled" }}</p>
+    </div>
+    {{ end }}
+    {{ if .pendingEmail }}
+    <div class="notice notice-note">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.email.pending_notice" "email" .pendingEmail }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/account/email-verification">{{ T $.ctx "adminconsole.account_menu.email_verification" }}</a></p>
     </div>
     {{ end }}
 
@@ -64,4 +71,52 @@
     <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.account.email.update_button" }}</button>
   </div>
 </form>
+{{ else }}
+{{/* With email off no code can be sent, so users cannot change their own address (#947 decisions 2
+     and 16): show the current address and say an administrator must change it, with no form. Any
+     change already pending is named under that sentence beside Cancel change, with no link to
+     Email verification, which is 404 while email is off. */}}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="email-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ if .emailChangeCancelled }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.email.change_cancelled" }}</p>
+    </div>
+    {{ end }}
+
+    {{ if .accountEmail }}
+    <div>
+      <p class="field-label">{{ T $.ctx "adminconsole.account.email.field.email" }}</p>
+      <p class="flex flex-wrap items-center gap-2">
+        <span class="break-all font-medium"><bdi dir="ltr">{{ .accountEmail }}</bdi></span>
+      </p>
+    </div>
+    {{ end }}
+
+    <p>{{ T $.ctx "adminconsole.account.email.smtp_disabled" }}</p>
+
+    {{ if .pendingEmail }}
+    <div class="notice notice-note">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.email.pending_smtp_disabled" "email" .pendingEmail }}</p>
+    </div>
+    {{ end }}
+  </div>
+  {{ if .pendingEmail }}
+  <div class="panel-footer">
+    <form method="post" action="/account/email-cancel-pending">
+      <input type="hidden" name="returnTo" value="/account/email">
+      <button class="button" type="submit">{{ T $.ctx "adminconsole.account.email.cancel_change_button" }}</button>
+    </form>
+  </div>
+  {{ end }}
+</div>
+{{ end }}
 {{end}}

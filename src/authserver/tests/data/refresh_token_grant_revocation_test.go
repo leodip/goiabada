@@ -55,7 +55,7 @@ func TestGetRefreshTokensByFirstRefreshTokenJTI_NoMember(t *testing.T) {
 }
 
 // The members are compared with the identifier as exactly what it is, for the reason
-// TestIsRefreshTokenFamilyLive_ComparesTheIdentifierExactly states (#283): SQL Server pads for `=`,
+// TestGetRefreshTokenFamilyLiveness_ComparesTheIdentifierExactly states (#283): SQL Server pads for `=`,
 // so a trailing space would otherwise find the family without one, and a revocation of a grant
 // nobody holds would end one somebody does.
 func TestGetRefreshTokensByFirstRefreshTokenJTI_ComparesTheIdentifierExactly(t *testing.T) {

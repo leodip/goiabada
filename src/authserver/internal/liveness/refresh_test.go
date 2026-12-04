@@ -17,6 +17,60 @@ import (
 
 const familyJTI = "family-1"
 
+func TestRefreshTokenOwner(t *testing.T) {
+	t.Run("returns the owner from the narrow ownership lookup", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, (*sql.Tx)(nil), "jti-1").
+			Return(int64(42), true, nil).Once()
+
+		ownerID, found, err := RefreshTokenOwner(context.Background(), database,
+			oauth.JWTToken{Claims: map[string]interface{}{"jti": "jti-1"}})
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, int64(42), ownerID)
+	})
+
+	t.Run("absent row returns not found", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, (*sql.Tx)(nil), "jti-missing").
+			Return(int64(0), false, nil).Once()
+
+		ownerID, found, err := RefreshTokenOwner(context.Background(), database,
+			oauth.JWTToken{Claims: map[string]interface{}{"jti": "jti-missing"}})
+
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("token without jti is a fault and reads nothing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+
+		ownerID, found, err := RefreshTokenOwner(context.Background(), database,
+			oauth.JWTToken{Claims: map[string]interface{}{"typ": "Refresh"}})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "does not contain a jti claim")
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("database fault propagates", func(t *testing.T) {
+		down := errors.New("database unavailable")
+		database := datamocks.NewDatabase(t)
+		database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, (*sql.Tx)(nil), "jti-1").
+			Return(int64(0), false, down).Once()
+
+		ownerID, found, err := RefreshTokenOwner(context.Background(), database,
+			oauth.JWTToken{Claims: map[string]interface{}{"jti": "jti-1"}})
+
+		require.ErrorIs(t, err, down)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+}
+
 func TestFindRefreshToken(t *testing.T) {
 	t.Run("a code-descended token names its code's user, client and scope", func(t *testing.T) {
 		row := &record.RefreshToken{RefreshTokenJTI: "jti-1", CodeID: sql.NullInt64{Int64: 11, Valid: true}}

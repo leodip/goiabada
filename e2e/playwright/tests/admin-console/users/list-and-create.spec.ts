@@ -154,13 +154,14 @@ test("choosing to email a link hides the password field, and setting it now show
 for (const { name, user, field, message } of [
   { name: "no email", user: { email: "" }, field: "email", message: "The email address cannot be empty." },
   { name: "a malformed email", user: { email: "not-an-email" }, field: "email", message: "Please enter a valid email address." },
+  { name: "an email with a leading-hyphen domain label", user: { email: "user@-example.com" }, field: "email", message: "Please enter a valid email address." },
   { name: "a given name with digits", user: { givenName: "R2D2" }, field: "givenName", message: /^Please enter a valid given name\./ },
   { name: "no password", user: { password: "" }, field: "password", message: "Password is required" },
   { name: "a password under the policy's 15 characters", user: { password: "abc" }, field: "password", message: "Use at least 15 characters for the password." },
 ]) {
   test(`a user with ${name} is refused, and the form keeps what was typed`, async ({ page }) => {
     const email = `${uniqueIdentifier("u")}@example.com`;
-    // The two refused-email cases replace the generated address with their own.
+    // The refused-email cases replace the generated address with their own.
     const defaults = { email, givenName: "Grace", familyName: "Hopper", password: "a-good-password" };
     const submitted = { ...defaults, ...user };
     await submitNewUser(page, submitted);

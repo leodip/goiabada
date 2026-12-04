@@ -69,9 +69,10 @@ var (
 // the body is read. The last enabled user holding authserver:manage is 409 LAST_ADMINISTRATOR,
 // checked before any credential, so that user spends no password attempt and no code, and again
 // under the administrators' lock. Then the password, AUTHENTICATION_FAILED, and with two-factor on
-// the second factor: none is OTP_CODE_REQUIRED, a wrong or replayed authenticator code
-// INVALID_OTP_CODE, a code from the next step OTP_CLOCK_AHEAD, and a wrong or used recovery code
-// INVALID_RECOVERY_CODE, the sign-in page's sentence for both (decision 2).
+// the second factor: none is OTP_CODE_REQUIRED, a wrong, replayed or next-step authenticator code
+// INVALID_OTP_CODE (the next step still writes auth_failed_otp with reason clock_ahead, #950), and
+// a wrong or used recovery code INVALID_RECOVERY_CODE, the sign-in page's sentence for both
+// (decision 2).
 //
 // The deletion is DeleteUser in a transaction whose first statement takes the administrators' lock,
 // rolled back when it would leave no enabled user holding manage. A recovery code is claimed on that
@@ -325,11 +326,13 @@ func soleAdministrator(ctx context.Context, database accountDeletionDatabase, us
 }
 
 // verifyDeletionOTPCode checks code against the user's stored authenticator, claiming its step, and
-// answers the refusal when it is not accepted, reporting whether the deletion may go on. A wrong or
-// replayed code spends the budget and advances the authenticator's consecutive-failure count, as
-// everywhere a stored authenticator's code is checked (NIST SP 800-63B section 3.2.2, #489); the
-// refusal that disables the authenticator is audited and told, as at sign-in (#724 decision 7). A
-// code from the next step is no guess, so it spends nothing (#142).
+// answers the refusal when it is not accepted, reporting whether the deletion may go on. Every
+// refused code — wrong, replayed, or from the next step — spends the budget and advances the
+// authenticator's consecutive-failure count, as everywhere a stored authenticator's code is checked
+// (NIST SP 800-63B section 3.2.2, #489, #950); the refusal that disables the authenticator is
+// audited and told, as at sign-in (#724 decision 7). A code from the next step still writes
+// auth_failed_otp with reason clock_ahead and is answered INVALID_OTP_CODE like any other wrong
+// code.
 func verifyDeletionOTPCode(w http.ResponseWriter, r *http.Request, database accountDeletionDatabase,
 	auditLogger AuditLogger, credentialFailures CredentialFailureRecorder, dataCipher *encryption.DataCipher,
 	notifier AccountNotifier, user *record.User, subject string, code string) bool {
@@ -370,14 +373,12 @@ func verifyDeletionOTPCode(w http.ResponseWriter, r *http.Request, database acco
 			"logged_in_user": subject,
 		})
 	case otpcredential.OutcomeClockAhead:
+		credentialFailures.RecordCredentialFailure(r)
 		auditLogger.Log(r.Context(), audit.EventAuthFailedOTP, map[string]interface{}{
 			"user_id":        user.ID,
 			"logged_in_user": subject,
 			"reason":         audit.AuthFailedOTPClockAhead,
 		})
-		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.OTPClockAhead, nil),
-			"OTP_CLOCK_AHEAD", http.StatusBadRequest)
-		return false
 	default:
 		credentialFailures.RecordCredentialFailure(r)
 	}

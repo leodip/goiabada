@@ -50,13 +50,24 @@ func guardSettings() *record.Settings {
 	}
 }
 
-// armGuardClient has the session guard's client lookup find guardClientIdentifier enabled, and the
-// lookup of guardJTI find it not revoked, which a live token without grant_id reads last (#676
+// guardImplicitEnabled is the explicit true override for guard test clients presenting
+// implicit-flow (grant-less user) access tokens.
+var guardImplicitEnabled = true
+
+// armGuardClient has the session guard's client lookup find guardClientIdentifier enabled with its
+// flows on, and the lookup of guardJTI find it not revoked for a token without grant_id (#676
 // decision 1). Maybe, since a row refused before the client is read never reads it, and a token of
 // a grant never reads the jti.
 func armGuardClient(mockDB *datamocks.Database) {
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
-		Return(&record.Client{ID: 7, ClientIdentifier: guardClientIdentifier, Enabled: true}, nil).Maybe()
+		Return(&record.Client{
+			ID:                       7,
+			ClientIdentifier:         guardClientIdentifier,
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+			ClientCredentialsEnabled: true,
+			ImplicitGrantEnabled:     &guardImplicitEnabled,
+		}, nil).Maybe()
 	mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).Return(false, nil).Maybe()
 }
 
@@ -81,9 +92,9 @@ func TestRequireValidSession_RFC9068(t *testing.T) {
 		wantLog    string
 	}{
 		{label: "a user's token as issued", claims: userToken,
-			client: &record.Client{ClientIdentifier: guardClientIdentifier, Enabled: true}, readsUser: true, wantStatus: http.StatusOK},
+			client: &record.Client{ClientIdentifier: guardClientIdentifier, Enabled: true, ImplicitGrantEnabled: &guardImplicitEnabled}, readsUser: true, wantStatus: http.StatusOK},
 		{label: "a client's token as issued", claims: clientToken,
-			client: &record.Client{ClientIdentifier: guardClientIdentifier, Enabled: true}, wantStatus: http.StatusOK},
+			client: &record.Client{ClientIdentifier: guardClientIdentifier, Enabled: true, ClientCredentialsEnabled: true}, wantStatus: http.StatusOK},
 		{label: "a token from before the upgrade, whose header says JWT", header: map[string]interface{}{"alg": "RS256", "typ": "JWT"},
 			claims: userToken, wantStatus: http.StatusUnauthorized, wantLog: "rejecting bearer token: the header's typ is not at+jwt"},
 		{label: "a client's token from before the upgrade", header: map[string]interface{}{"alg": "RS256", "typ": "JWT"},
@@ -115,7 +126,7 @@ func TestRequireValidSession_RFC9068(t *testing.T) {
 					Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil).Once()
 			}
 			if tc.wantStatus == http.StatusOK {
-				// A live token without grant_id is judged last by its jti (#676 decision 1).
+				// Check whether the grantless token's jti was revoked (#676 decision 1).
 				mockDB.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), guardJTI).Return(false, nil).Once()
 			}
 

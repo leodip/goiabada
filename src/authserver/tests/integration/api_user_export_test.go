@@ -170,7 +170,7 @@ func expectedExport(user *record.User, issuer string) string {
 			"id": %d, "createdAt": %s, "updatedAt": %s, "enabled": true, "subject": %q,
 			"username": %q, "givenName": "Ana", "middleName": "Maria", "familyName": "Silva",
 			"nickname": "Aninha", "website": "https://ana.example.com", "gender": "female",
-			"email": %q, "emailVerified": true, "zoneInfoCountryName": "Brazil",
+			"email": %q, "emailVerified": true, "pendingEmail": "", "zoneInfoCountryName": "Brazil",
 			"zoneInfo": "America/Sao_Paulo", "locale": "pt-BR", "pageLanguage": "",
 			"birthDate": %s, "phoneNumberCountryUniqueId": "BRA_0",
 			"phoneNumberCountryCallingCode": "+55", "phoneNumber": "11 91234-5678",
@@ -840,6 +840,9 @@ func expectedExportRefreshTokens(r exportedRefreshTokens) string {
 func TestAPIUserExport_ListsEveryRefreshToken(t *testing.T) {
 	adminToken, _ := createAdminClientWithToken(t)
 	user, _ := newExportedUser(t)
+	// Password-grant refresh tokens cannot rotate while the user has an authenticator.
+	user.OTPEnabled = false
+	require.NoError(t, database.UpdateUser(context.Background(), nil, user))
 	r := newExportedUserRefreshTokens(t, user)
 
 	answer := getUserExport(t, adminToken, user.ID, "gzip")

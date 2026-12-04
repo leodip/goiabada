@@ -19,3 +19,8 @@ export const rateLimiterScript = path.resolve(here, "../../infra/rate-limiter.sh
 // Switches the auth server's brand safe mode, GOIABADA_AUTHSERVER_BRAND_SAFE_MODE, for the system test
 // of the switch (tests/admin-console/branding/safe-mode-switch.system.ts).
 export const safeModeScript = path.resolve(here, "../../infra/safe-mode.sh");
+
+// Registers the admin console's configured redirect URI and sign-out redirect URI on
+// admin-console-client, for the redirect-URI recovery system test
+// (tests/admin-console/clients/recover-redirect-uris.system.ts).
+export const registerAdminConsoleUrisScript = path.resolve(here, "../../infra/register-admin-console-uris.sh");

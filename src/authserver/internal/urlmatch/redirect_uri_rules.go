@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/leodip/goiabada/core/rfc3986"
 )
 
 // authorizationResponseParamNames are the query parameter names an authorization response owns in
@@ -70,7 +72,7 @@ func CheckRedirectURIRules(uri string, list RedirectURIList) []RedirectURIProble
 	if HasHTTPUserinfo(uri) {
 		problems = append(problems, RedirectURIProblem{Rule: RedirectURIRuleUserinfo})
 	}
-	if !IsRFC3986AbsoluteURI(uri) {
+	if !rfc3986.IsAbsoluteURI(uri) {
 		problems = append(problems, RedirectURIProblem{Rule: RedirectURIRuleInvalidSyntax})
 	}
 	if list == RedirectURIListRedirect {

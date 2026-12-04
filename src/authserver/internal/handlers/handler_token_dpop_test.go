@@ -95,7 +95,7 @@ func newDPoPTokenEndpointWithPrevious(t *testing.T, publicBaseURL string, sessio
 	}
 	proofs := TokenProofs{Checker: checker, Nonces: dpop.NewNonces(sessionKey, previousSessionKey), Replays: e.database, Now: func() time.Time { return e.now }}
 	e.handler = TokenDPoPNonce(proofs)(HandleTokenPost(render.New(nil, nil, nil), e.database, e.issuer, e.validator, e.auditLogger,
-		e.credentialFailures, tokenmetrics.Register(e.registry), &recordingLogoutTokens{}, proofs)).ServeHTTP
+		e.credentialFailures, tokenmetrics.Register(e.registry), proofs)).ServeHTTP
 	return e
 }
 

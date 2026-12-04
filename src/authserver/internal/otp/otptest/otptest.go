@@ -56,9 +56,10 @@ const stepSeconds = 30
 const stepMargin = 2 * time.Second
 
 // NextStepCode returns the code an authenticator whose clock runs one step ahead shows now: the
-// code of the step after the current one, which the server refuses as a clock running ahead
-// (#142). Near the end of a step it first waits for the next step to begin, so the step cannot turn
-// before the server checks the code and make it the current step's.
+// code of the step after the current one, which the server refuses — as a wrong code against a
+// stored authenticator and with the clock message during setup (#142, #950). Near the end of a step
+// it first waits for the next step to begin, so the step cannot turn before the server checks the
+// code and make it the current step's.
 func NextStepCode(t testing.TB, secret string) string {
 	t.Helper()
 

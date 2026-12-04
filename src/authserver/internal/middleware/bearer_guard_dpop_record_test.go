@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/dpop/dpoptest"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/httpmw"
 )
 
@@ -76,9 +77,9 @@ func TestBearerGuardDPoP_ASweepByAnotherClockNeverLetsAProofBeAcceptedTwice(t *t
 
 	// Once every instance's clock is past the window and the grace, the record goes, and the proof
 	// is refused for its iat.
-	store.sweep(dpopNow.Add(60*time.Second + dpop.ReplayRecordGrace + time.Second))
+	store.sweep(dpopNow.Add(60*time.Second + record.InstanceClockSkewAllowance + time.Second))
 	assert.Equal(t, 0, store.count())
-	late := newResourceInstance(t, store, dpopNow.Add(60*time.Second+dpop.ReplayRecordGrace))
+	late := newResourceInstance(t, store, dpopNow.Add(60*time.Second+record.InstanceClockSkewAllowance))
 	assert.Equal(t, http.StatusUnauthorized, late.serve(proof).Code)
 }
 

@@ -87,10 +87,11 @@ func HandleUserEmailPut(
 
 		// The address group alone, never the row as read: writing that back would undo a disable, a
 		// password change or an OTP change made while this request was in flight (#471). The write
-		// also clears the pending verification code and any reset code, which belong to the previous
-		// address.
+		// also clears any pending email change and verification code, and any reset code when the
+		// address changes (#947 decision 3).
 		user.Email = email
 		user.EmailVerified = req.EmailVerified
+		user.PendingEmail = sql.NullString{}
 		user.EmailVerificationCodeEncrypted = nil
 		user.EmailVerificationCodeIssuedAt = sql.NullTime{Valid: false}
 		user.ForgotPasswordCodeEncrypted = nil

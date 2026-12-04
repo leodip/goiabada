@@ -173,11 +173,9 @@ func TestToken_Refresh_Replay_ContainsFamily(t *testing.T) {
 // TestToken_Refresh_Replay_DoesNotContainOtherFamilies pins decision 3: containment is
 // scoped to the rotation family, NOT to the browser session.
 //
-// This is the only test that fails if containment is widened to session scope, which is
-// what the authorization-code reuse path does (it revokes by session identifier and deletes
-// the session). That is right for a code replay, which implicates the browser ceremony, and
-// wrong for a refresh token replay, which implicates one grant's client-side storage.
-// Widening it would punish the legitimate user for the thief's access.
+// Widening containment to session scope would punish the legitimate user for the thief's access,
+// ending other clients' grants and the session when only one grant's client-side storage is
+// implicated.
 func TestToken_Refresh_Replay_DoesNotContainOtherFamilies(t *testing.T) {
 	secretA := fake.Password(32)
 	httpClient, codeA := createAuthCode(t, secretA, "openid profile email")

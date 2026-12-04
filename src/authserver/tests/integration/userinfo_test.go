@@ -283,22 +283,21 @@ func TestUserinfo_EndedSessionIsRefused(t *testing.T) {
 	assertUserinfoRefuses(t, accessToken, http.StatusUnauthorized, "invalid_token")
 }
 
-// TestUserinfo_LegacyAccessTokenCarryingTheAppendedScope is an access token whose scope carries
-// both openid and the authserver:userinfo issuance appended before #449. It is admitted on its
-// openid. The token is a real one re-signed with the current signing key under its at+jwt header,
-// its scope claim set to what issuance used to write.
-func TestUserinfo_LegacyAccessTokenCarryingTheAppendedScope(t *testing.T) {
+// TestUserinfo_LegacyAppendedUserinfoScopeIsRefused checks that an access token carrying both
+// openid and the authserver:userinfo scope that issuance appended before #449 is refused when the
+// user does not hold authserver:userinfo (#969 decision 4). Every resource:permission scope is
+// checked with no exception, matching TestUserinfo_LegacyROPCGrantNamingUserinfo, and real
+// pre-#449 tokens already fail the at+jwt header check (#676). The token is a real one re-signed
+// with the current signing key under its at+jwt header, its scope claim set to what issuance used
+// to write.
+func TestUserinfo_LegacyAppendedUserinfoScopeIsRefused(t *testing.T) {
 	data, code, _, _ := userTokenResponseWithScope(t, "openid", nil)
+	accessToken := data["access_token"].(string)
+	assertUserinfoAdmits(t, accessToken, code.User.Subject)
 
-	claims := jwt.MapClaims(decodeJWTPayload(t, data["access_token"].(string)))
+	claims := jwt.MapClaims(decodeJWTPayload(t, accessToken))
 	claims["scope"] = "openid authserver:userinfo"
 	legacyAccessToken := resignWithCurrentKey(t, claims, "at+jwt")
 
-	resp := userinfoGet(t, legacyAccessToken)
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(resp.Body)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "body: %s", string(body))
-	var userinfo map[string]interface{}
-	require.NoError(t, json.Unmarshal(body, &userinfo))
-	assert.Equal(t, code.User.Subject, userinfo["sub"])
+	assertUserinfoRefuses(t, legacyAccessToken, http.StatusUnauthorized, "invalid_token")
 }

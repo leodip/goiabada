@@ -36,6 +36,9 @@ func TestDefaultAdminURLAndEmail(t *testing.T) {
 		{"https://auth.example.co.uk", "https://admin.example.co.uk", "admin@example.co.uk"},
 		{"https://auth.eu.acme.com", "https://admin.eu.acme.com", "admin@eu.acme.com"},
 		{"https://auth.example.com:8443/x", "https://admin.example.com", "admin@example.com"},
+		{"https://auth.example.xn--p1ai", "https://admin.example.xn--p1ai", ""},
+		{"https://auth.example.a", "https://admin.example.a", ""},
+		{"https://auth.example.1", "https://admin.example.1", ""},
 		{"https://10.0.0.5", "", ""},
 		{"https://[::1]:9090", "", ""},
 		{"https://localhost", "", ""},
@@ -67,6 +70,8 @@ func TestSiteOf_TheMismatchComparison(t *testing.T) {
 		{"https://10.0.0.5", "https://10.0.0.5:8443", false},
 		{"https://10.0.0.5", "https://10.0.0.6", true},
 		{"https://localhost:9090", "https://admin.example.com", true},
+		{"http://[::1]:9090", "http://[::1]:9091", false},
+		{"https://[2001:db8::1]", "https://[2001:db8::2]", true},
 	}
 	for _, tc := range cases {
 		if differ := siteOf(tc.auth) != siteOf(tc.admin); differ != tc.differ {
@@ -93,17 +98,17 @@ func TestValidateListenerHostname(t *testing.T) {
 		"::1":                          "is an IP address",
 		"Auth.example.com":             "has 'A'",
 		"auth.EXAMPLE.com":             "has 'E'",
-		"auth_1.example.com":           "has '_'",
-		"auth..example.com":            "a label of 0 characters",
-		"":                             "a label of 0 characters",
-		label63 + "a.example.com":      "a label of 64 characters",
-		name253 + "b":                  "too long",
-		"-auth.example.com":            "starting or ending with '-'",
-		"auth-.example.com":            "starting or ending with '-'",
-		"auth.example.com.":            "a label of 0 characters",
-		"*.example.com":                "has '*'",
-		"auth.example.com:8443":        "has ':'",
-		"auth.example.com/admin/path1": "has '/'",
+		"auth_1.example.com":           "invalid character '_'",
+		"auth..example.com":            "label cannot be empty",
+		"":                             "hostname cannot be empty",
+		label63 + "a.example.com":      "label too long (max 63 characters)",
+		name253 + "b":                  "hostname too long (max 253 characters)",
+		"-auth.example.com":            "label cannot start or end with '-'",
+		"auth-.example.com":            "label cannot start or end with '-'",
+		"auth.example.com.":            "label cannot be empty",
+		"*.example.com":                "invalid character '*'",
+		"auth.example.com:8443":        "invalid character ':'",
+		"auth.example.com/admin/path1": "invalid character '/'",
 	} {
 		err := validateListenerHostname(host)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -112,30 +117,50 @@ func TestValidateListenerHostname(t *testing.T) {
 	}
 }
 
-// validateURL refuses what url.Parse reads differently from the host it checked, so hostOf is
-// always the host validated: userinfo moved the host to evil.com, and a port nothing can dial or a
-// broken escape does not parse at all (#430).
+// validateURL parses the URL first and holds it to core/baseurl's rule (so user info, queries,
+// fragments and trailing slashes are refused and the scheme is matched in any case), accepts an IP
+// literal (bracketed IPv6 included) and checks any other host label by label, and holds any port
+// to 1..65535 without leading zeros (#713 decision 10).
 func TestValidateURL(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
 	for _, url := range []string{
-		"https://auth.example.com", "https://auth.example.com/", "https://auth.example.com:8443/base/path",
+		"https://auth.example.com", "https://auth.example.com:8443/base/path",
 		"http://localhost:9090", "https://10.0.0.5", "https://Auth.Example.com", "https://auth.example.com:65535",
+		"https://" + label63 + ".example.com",
+		"http://[::1]:9090", "https://[::1]:9090", "https://[2001:db8::1]:8443", "https://[2001:db8::1]",
+		"HTTPS://auth.example.com", "Https://auth.example.com:8443/tenant", "HTTP://[::1]:9090",
+		"https://auth.example.com/tenant%2F",
 	} {
 		if err := validateURL(url); err != nil {
 			t.Errorf("validateURL(%q) = %v, want accepted", url, err)
 		}
 	}
 	for url, want := range map[string]string{
-		"https://auth.example.com:x@evil.com/":   "cannot carry a user name or password",
-		"https://auth.example.com:x:y@evil.com/": "cannot carry a user name or password",
-		"https://auth.example.com:abc":           "cannot be parsed",
+		"https://auth.example.com/":              `it ends in a trailing slash, remove the trailing "/"`,
+		"https://auth.example.com/tenant/":       `it ends in a trailing slash, remove the trailing "/"`,
+		"https://auth.example/?tenant=x":         `it has a query, remove the "?" and everything after it`,
+		"https://auth.example.com?":              `it has a query, remove the "?" and everything after it`,
+		"https://auth.example/#frag":             `it has a fragment, remove the "#" and everything after it`,
+		"https://auth.example.com#":              `it has a fragment, remove the "#" and everything after it`,
+		"https://user:pass@auth.example.com":     `it has user info, remove the user info before "@"`,
+		"https://auth.example.com:x@evil.com/":   `it has user info, remove the user info before "@"`,
+		"https://auth.example.com:x:y@evil.com/": `it has user info, remove the user info before "@"`,
+		"https://auth.example.com:abc":           "it is not a valid http or https URL",
 		"https://auth.example.com:02000":         "URL port 02000 is not a port from 1 to 65535",
 		"https://auth.example.com:65536":         "URL port 65536 is not a port from 1 to 65535",
-		"https://auth.example.com:0/":            "URL port 0 is not a port from 1 to 65535",
-		"https://auth.example.com/%zz":           "cannot be parsed",
-		"auth.example.com":                       "must start with http:// or https://",
+		"https://auth.example.com:0":             "URL port 0 is not a port from 1 to 65535",
+		"https://auth.example.com/%zz":           "it is not a valid http or https URL",
+		"https://%61uth.example":                 "it is not a valid http or https URL",
+		"https://[v1.x]":                         "it is not a valid http or https URL",
+		"https://[fe80::1%25eth0]":               "it is not a valid http or https URL",
+		"ftp://auth.example.com":                 "its scheme must be http or https",
+		"auth.example.com":                       "it is not a valid http or https URL",
 		"https://auth_example.com":               "invalid character '_'",
-		"https://[::1]:9090":                     "invalid character '['",
-		"":                                       "cannot be empty",
+		"https://auth..example.com":              "label cannot be empty",
+		"https://auth.-bad.example":              "label cannot start or end with '-'",
+		"https://auth.bad-.example":              "label cannot start or end with '-'",
+		"https://" + label63 + "a.example":       "label too long (max 63 characters)",
+		"":                                       "it is empty, set an http or https URL",
 	} {
 		err := validateURL(url)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -149,7 +174,9 @@ func TestValidateURL(t *testing.T) {
 func TestDefaultAdminURL_KeepsTheHTTPSPortForKubernetes(t *testing.T) {
 	for auth, want := range map[string]string{
 		"https://auth.example.com:8443/x": "https://admin.example.com:8443",
+		"HTTPS://auth.example.com:8443/x": "https://admin.example.com:8443",
 		"https://auth.example.com:443/x":  "https://admin.example.com",
+		"Https://auth.example.com:443/x":  "https://admin.example.com",
 		"https://auth.example.com":        "https://admin.example.com",
 		"http://auth.example.com:8080":    "https://admin.example.com",
 	} {
@@ -162,9 +189,12 @@ func TestDefaultAdminURL_KeepsTheHTTPSPortForKubernetes(t *testing.T) {
 // The database host is what GOIABADA_DB_HOST accepts: a hostname, or an IP literal, IPv6 bare or
 // bracketed. Anything else is still refused by the hostname rule (#430).
 func TestValidateDatabaseHost(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
+	name253 := strings.Repeat(label63+".", 3) + strings.Repeat("b", 61)
 	for _, host := range []string{
-		"db.example.com", "localhost", "postgres-service", "10.0.0.5",
+		"db.example.com", "Db-1.Example.COM", "localhost", "postgres-service", "10.0.0.5",
 		"::1", "[::1]", "2001:db8::5", "[2001:db8::5]", "::ffff:10.0.0.5",
+		label63 + ".example.com", name253,
 	} {
 		if err := validateDatabaseHost(host); err != nil {
 			t.Errorf("validateDatabaseHost(%q) = %v, want accepted", host, err)
@@ -173,9 +203,74 @@ func TestValidateDatabaseHost(t *testing.T) {
 	for _, host := range []string{
 		"", "[::1", "::1]", "[[::1]]", "::g", "[db.example.com]", "db_example", "db example.com",
 		"fe80::1%eth0", "-db.example.com", "db.example.com.",
+		"auth..example.com", "auth.-bad.example", "auth.bad-.example",
+		label63 + "a.example", name253 + "b",
 	} {
 		if err := validateDatabaseHost(host); err == nil {
 			t.Errorf("validateDatabaseHost(%q) accepted, want refused", host)
+		}
+	}
+}
+
+// emailOfLength builds a well-formed email address of exactly n ASCII characters (n >= 70):
+// a 64-character local part and a domain of RFC 1123 labels of at most 63 characters ending in .com.
+func emailOfLength(n int) string {
+	remaining := n - 64 - len("@.com")
+	var labels []string
+	for remaining > 63 {
+		labels = append(labels, strings.Repeat("d", 61))
+		remaining -= 62
+	}
+	labels = append(labels, strings.Repeat("d", remaining), "com")
+	return strings.Repeat("a", 64) + "@" + strings.Join(labels, ".")
+}
+
+// validateEmail applies the shared email format rule and its 254-character bound so the wizard
+// writes no address the first start or the account forms refuse (#713 decision 11).
+func TestValidateEmail(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
+	email254 := emailOfLength(254)
+	email255 := emailOfLength(255)
+	if len(email254) != 254 || len(email255) != 255 {
+		t.Fatalf("fixture lengths = %d, %d; want 254, 255", len(email254), len(email255))
+	}
+
+	for _, email := range []string{
+		"admin@example.com",
+		"User.Name+Tag_1%2-3@Sub-1.Example.COM",
+		strings.Repeat("a", 64) + "@example.com",
+		"user@" + label63 + ".com",
+		email254,
+	} {
+		if err := validateEmail(email); err != nil {
+			t.Errorf("validateEmail(%q) = %v, want accepted", email, err)
+		}
+	}
+
+	for email, want := range map[string]string{
+		"":                                       "it is empty",
+		"admin":                                  "it must contain '@'",
+		"a@b@example.com":                        "it must contain only one '@'",
+		"@example.com":                           "it must have text before '@'",
+		"user@":                                  "it must have text after '@'",
+		"admin@localhost":                        "its domain must contain '.'",
+		"user@.example.com":                      "label cannot be empty",
+		"user@-example.com":                      "label cannot start or end with '-'",
+		"user@example-.com":                      "label cannot start or end with '-'",
+		"user@" + label63 + "b.com":              "label too long (max 63 characters)",
+		"a b@example.com":                        "its local part contains an invalid character",
+		"a..b@example.com":                       "its local part cannot contain consecutive dots",
+		".user@example.com":                      "its local part cannot start or end with '.'",
+		"user.@example.com":                      "its local part cannot start or end with '.'",
+		strings.Repeat("a", 65) + "@example.com": "its local part is longer than 64 characters",
+		"user@example.c":                         "its domain must end in a label of two or more ASCII letters",
+		"user@host.1":                            "its domain must end in a label of two or more ASCII letters",
+		"user@10.0.0.5":                          "its domain must end in a label of two or more ASCII letters",
+		email255:                                 "it is 255 characters long, and an email address allows at most 254 characters",
+	} {
+		err := validateEmail(email)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("validateEmail(%q) = %v, want error containing %q", email, err, want)
 		}
 	}
 }

@@ -43,7 +43,7 @@ func wrappedTokenRequest(t *testing.T, failure error) (
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	formData := "grant_type=authorization_code&code=abc&redirect_uri=http://example.com&client_id=test_client"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -163,8 +163,7 @@ func TestHandleTokenPost_WrappedAuthCodeReuseStillRevokes(t *testing.T) {
 		errs.Wrap(reuse, "unable to validate the token request"))
 
 	datamocks.ExpectRunInTransaction(database, revokeTx)
-	database.EXPECT().AcquireUserSessionRow(mock.Anything, revokeTx, "sid-reused").Return(true, nil).Once()
-	database.EXPECT().GetRefreshTokensBySessionIdentifier(mock.Anything, revokeTx, "sid-reused").
+	database.EXPECT().GetRefreshTokensByCodeID(mock.Anything, revokeTx, int64(7)).
 		Return(nil, nil).Once()
 
 	var auditedCodeID int64

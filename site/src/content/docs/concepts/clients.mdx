@@ -76,7 +76,7 @@ A public client has no secret, so three rules make up for it:
 - **It can't use the client credentials flow,** since that flow is nothing but the client's own secret.
 - **A user's earlier approval doesn't skip the consent screen,** unless you turn on [**Remember consent**](#consent-required) for it.
 
-Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. Switching the other way revokes nothing.
+Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse the access tokens the client already got for itself through the client credentials flow, along with those of the revoked grants: see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued). Switching the other way revokes nothing.
 
 ## Flows
 
@@ -85,6 +85,8 @@ The **OAuth2 flows** tab turns each flow on or off for the client.
 - **Authorization code with PKCE** signs users in. Your app sends the browser to `/auth/authorize`, the user signs in, and the auth server sends back an authorization code, which your app exchanges at `/auth/token` for tokens. See [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/) and [Add sign-in to a SPA or mobile app](/guides/add-sign-in-to-a-spa-or-mobile-app/).
 - **Client credentials** lets a confidential client get an access token for itself, with no user involved. See [Protect an API](/guides/protect-an-api/#let-a-service-call-your-api).
 - **Implicit flow** and **Resource Owner Password Credentials (ROPC)** are legacy flows, deprecated in OAuth 2.1. Each one is on for a client or off, or inherits the global setting under **Admin**, **General**, which is off in a new install. Leave them off unless an old app needs one. See [Implicit](/legacy-flows/implicit/) and [ROPC](/legacy-flows/ropc/).
+
+Turning a flow off stops new tokens through it and refuses any refresh tokens it issued while it stays off. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse access tokens already issued by that flow while it stays off, whether turned off on the client or through the global setting a client follows for a legacy flow. Turning the flow back on before a token expires lets it work again, if nothing else has ended it. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 The same tab sets **PKCE** for a confidential client: **Required**, **Optional (not recommended)**, or inherit **Require PKCE** under **Admin**, **General**, which is on in a new install. New clients inherit it.
 
@@ -101,7 +103,7 @@ Every redirect URI must:
 - **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone, such as `[::1]` or `[0:0:0:0:0:0:0:1]`) or `localhost`, on any port, is fine.
 - **have no fragment.** `https://example.com/callback#done` is refused. An encoded `%23` is fine.
 - **have well-formed percent-escapes.** `https://example.com/a%zz` is refused.
-- **fit the limits:** at most 2048 bytes each, at most 60 per client, and no duplicates.
+- **fit the limits:** at most 2048 bytes each, at most 60 in a registration or a save, and no duplicates.
 
 **A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names. In the default `query` response mode, the auth server removes those names from any already-stored query, even when the response doesn't set them, so a `state` in the callback is always the one your app sent and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
 
@@ -129,7 +131,7 @@ A sign-out redirect URI is an address the auth server may send the browser back 
 
 The [redirect URI rules](#redirect-uris) apply to each one, with these differences:
 
-- **The list is its own.** A client can have up to 60 sign-out redirect URIs, besides its redirect URIs.
+- **The list is its own.** A registration or a save accepts up to 60 sign-out redirect URIs, besides the client's redirect URIs.
 - **Any query parameter name is allowed.** `code`, `state`, `error`, `error_description` and `iss` are accepted here, since sign-out removes none of them on its own (`state` is replaced only when the sign-out request supplies one).
 - **The port of a loopback address counts.** Register the exact port your app listens on: `http://127.0.0.1/signed-out` doesn't match `http://127.0.0.1:54321/signed-out`. An app that picks its port at startup needs a fixed port to be sent back.
 

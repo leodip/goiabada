@@ -116,7 +116,7 @@ test("the user chooses a page language, which wins over ui_locales, and Automati
 // The console's own sentence for the auth server's 429, as password-and-otp.spec.ts reads it.
 const tooManyAttempts = "Too many requests have come from this browser, or for this account, in a short time. Please wait a few minutes and try again.";
 
-test("the user changes their email with their password, which must be right and confirmed, five times an hour", async ({ page, browser, users }) => {
+test("the user asks for an email change with their password, which stays pending and is not refused for a taken address, five times an hour", async ({ page, browser, users }) => {
   const user = await users.create();
   const other = await users.create();
   const newEmail = `${uniqueIdentifier("u")}@example.com`;
@@ -128,28 +128,46 @@ test("the user changes their email with their password, which must be right and 
     await own.page.getByRole("button", { name: "Change email" }).click();
   };
 
+  // Mismatch is the console's own check and does not reach the auth server.
   await submit(newEmail, `x${newEmail}`, user.password);
   await expectFieldRefusal(own.page, "emailConfirmation", "The email addresses don't match.");
+  // 1 and 2 of 5: empty and wrong current password.
   await submit(newEmail, newEmail, "");
   await expectFieldRefusal(own.page, "currentPassword", "Current password is required.");
   await submit(newEmail, newEmail, "not-the-password");
   await expectFieldRefusal(own.page, "currentPassword", "That password isn't right. Try again.");
-  // Whether another account has the address is said only once the password is right.
-  await submit(other.email, other.email, user.password);
-  await expectFieldRefusal(own.page, "email", "Apologies, but this email address is already registered.");
-  await expect(own.page.locator("#email-error")).toHaveClass(/\bfield-error\b/);
-  await submit(newEmail, newEmail, user.password);
-  await expect(own.page.getByText("Email changed.", { exact: true })).toBeVisible();
 
-  // Every change counts against the account, five an hour, whatever the address and whether the
-  // password was right, since past the password the answer says whether an address is taken (#683).
-  // Counted by the user whatever the rate limiter switch says: the four above that reached the auth
-  // server (the mismatch is the console's own) and this idle re-save of the address it now has, which
-  // changes nothing and is answered as a change, are five.
-  const currentPassword = own.page.locator("#currentPassword");
+  // 3 of 5: asking for an address another account holds is not refused; it becomes pending and
+  // sends the user on to Email verification without saying whether the address is taken.
+  await submit(other.email, other.email, user.password);
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
+  await expect(own.page.locator("main").getByText(other.email, { exact: true })).toBeVisible();
+  await expect(own.page.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(own.page.getByText(`We sent a code to ${other.email}. Enter it below to confirm the change.`, { exact: true })).toBeVisible();
+
+  // Back on Email, the pending change is named above the form with a link to Email verification,
+  // and submitting the form again replaces the pending address (4 of 5).
+  await own.page.goto(`${env.adminUrl}/account/email`);
+  const pendingNotice = own.page.locator(".notice-note");
+  await expect(pendingNotice).toContainText(`A change to ${other.email} is pending. Enter the code sent to it to confirm.`);
+  await expect(pendingNotice.getByRole("link", { name: "Email verification", exact: true })).toHaveAttribute("href", "/account/email-verification");
   await submit(newEmail, newEmail, user.password);
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
+
+  // Every request counts against the account, five an hour, whatever the address and whether the
+  // password was right: the four above that reached the auth server and this idle re-save of the
+  // address the account already has, which changes nothing and leaves the pending change pending,
+  // are five.
+  await own.page.goto(`${env.adminUrl}/account/email`);
+  await expect(pendingNotice).toContainText(`A change to ${newEmail} is pending.`);
+  const currentPassword = own.page.locator("#currentPassword");
+  await submit(user.email, user.email, user.password);
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email`);
   await expect(currentPassword).toHaveValue("");
-  await expect(own.page.getByText("Email changed.", { exact: true })).toBeVisible();
+  await expect(pendingNotice).toContainText(`A change to ${newEmail} is pending.`);
+
   // The sixth is refused with the right password and a free address, on the form, not the error page.
   const freeEmail = `${uniqueIdentifier("u")}@example.com`;
   await submit(freeEmail, freeEmail, user.password);
@@ -161,16 +179,11 @@ test("the user changes their email with their password, which must be right and 
   await expect(currentPassword).toBeFocused();
   await expect(own.page.getByRole("heading", { name: "Something went wrong" })).toHaveCount(0);
   await expect(own.page.getByRole("button", { name: "Change email" })).toBeVisible();
-
-  // A new address starts unverified, and the one refused above was not stored; verifying it with the
-  // mailed code is in email.spec.ts.
-  await own.page.goto(`${env.adminUrl}/account/email-verification`);
-  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
-  await expect(own.page.getByText("Not verified", { exact: true })).toBeVisible();
   await own.context.close();
 
+  // Until confirmed, the account stays on its current address; confirming the mailed code is in email.spec.ts.
   await page.goto(userUrl(user.id, "email"));
-  await expect(page.locator("#email")).toHaveValue(newEmail);
+  await expect(page.locator("#email")).toHaveValue(user.email);
   await expect(page.locator("#emailVerified")).not.toBeChecked();
 });
 

@@ -14,10 +14,17 @@ import (
 )
 
 // accountEmailAPI is what the account email page needs: the profile it renders from, and the
-// email write.
+// email change write.
 type accountEmailAPI interface {
 	GetAccountProfile(ctx context.Context, accessToken string) (*api.UserResponse, error)
 	UpdateAccountEmail(ctx context.Context, accessToken string, request *api.UpdateAccountEmailRequest) (*api.UserResponse, error)
+}
+
+// accountEmailPendingCancelAPI is what cancelling a pending email change needs: the cancel write,
+// and the profile to redraw the page when the write is refused.
+type accountEmailPendingCancelAPI interface {
+	GetAccountProfile(ctx context.Context, accessToken string) (*api.UserResponse, error)
+	CancelAccountPendingEmail(ctx context.Context, accessToken string) (*api.UserResponse, error)
 }
 
 func HandleEmailGet(
@@ -47,8 +54,8 @@ func HandleEmailGet(
 			return
 		}
 
-		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
-		if savedSuccessfully {
+		_, emailChangeCancelled := sess.TakeFlash(r.URL.Path, "emailChangeCancelled")
+		if emailChangeCancelled {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -63,12 +70,13 @@ func HandleEmailGet(
 		}
 
 		bind := map[string]interface{}{
-			"savedSuccessfully": savedSuccessfully,
-			"accountEmail":      user.Email,
-			"email":             user.Email,
-			"emailVerified":     user.EmailVerified,
-			"emailConfirmation": "",
-			"smtpEnabled":       settings.SMTPEnabled,
+			"emailChangeCancelled": emailChangeCancelled,
+			"accountEmail":         user.Email,
+			"email":                user.Email,
+			"emailVerified":        user.EmailVerified,
+			"pendingEmail":         user.PendingEmail,
+			"emailConfirmation":    "",
+			"smtpEnabled":          settings.SMTPEnabled,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_email.html", bind)
@@ -79,22 +87,20 @@ func HandleEmailGet(
 	}
 }
 
-// accountEmailErrorFields maps the refusals the email change can meet to the field each is about: the
-// address the validator refused or another account holds, found before the write or by the unique
-// key at it, and the current password the auth server found wrong. A missing password answers
-// VALIDATION_ERROR, which names no field, so the field is the one sent empty.
+// accountEmailErrorFields maps the refusals the email change can meet to the field each is about:
+// the address the validator refused (presence, format or max length), and the current password the
+// auth server found wrong. Whether another account holds the address is decided only on
+// confirmation (#947 decision 6). A missing password answers VALIDATION_ERROR, which names no
+// field, so the field is the one sent empty.
 var accountEmailErrorFields = map[string]string{
-	i18n.ErrCodeEmailRequired:          "email",
-	i18n.ErrCodeEmailInvalidFormat:     "email",
-	i18n.ErrCodeEmailTooLong:           "email",
-	i18n.ErrCodeEmailAlreadyRegistered: "email",
-	"EMAIL_ALREADY_EXISTS":             "email",
-	"AUTHENTICATION_FAILED":            "currentPassword",
+	i18n.ErrCodeEmailRequired:      "email",
+	i18n.ErrCodeEmailInvalidFormat: "email",
+	i18n.ErrCodeEmailTooLong:       "email",
+	"AUTHENTICATION_FAILED":        "currentPassword",
 }
 
 func HandleEmailPost(
 	httpHelper HTTPHelper,
-	httpSession sessionstore.Store,
 	apiClient accountEmailAPI,
 	baseURL string,
 ) http.HandlerFunc {
@@ -113,6 +119,12 @@ func HandleEmailPost(
 			return
 		}
 
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
 		email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 		emailConfirmation := strings.ToLower(strings.TrimSpace(r.FormValue("emailConfirmation")))
 		// The auth server refuses the change without the current password (#404). Read from the
@@ -121,20 +133,31 @@ func HandleEmailPost(
 		// into the page, so a re-render asks for it again.
 		currentPassword := r.PostFormValue("currentPassword")
 
-		// UI-level confirmation check
-		if email != emailConfirmation {
+		renderRefused := func(errorMessage, errorField string) {
+			// If SMTP was turned off since the page was drawn, the form is no longer drawn, so
+			// treat any field refusal as form-level so the top notice shows the sentence (#845, #947).
+			if !settings.SMTPEnabled {
+				errorField = ""
+			}
 			bind := map[string]interface{}{
 				"user":              user,
 				"accountEmail":      user.Email,
 				"email":             email,
 				"emailVerified":     user.EmailVerified,
+				"pendingEmail":      user.PendingEmail,
 				"emailConfirmation": emailConfirmation,
-				"error":             i18n.T(r.Context(), "adminconsole.refusal.account_email.confirmation_mismatch"),
-				"errorField":        "emailConfirmation",
+				"smtpEnabled":       settings.SMTPEnabled,
+				"error":             errorMessage,
+				"errorField":        errorField,
 			}
 			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_email.html", bind); renderErr != nil {
 				httpHelper.InternalServerError(w, r, renderErr)
 			}
+		}
+
+		// UI-level confirmation check
+		if email != emailConfirmation {
+			renderRefused(i18n.T(r.Context(), "adminconsole.refusal.account_email.confirmation_mismatch"), "emailConfirmation")
 			return
 		}
 
@@ -148,15 +171,83 @@ func HandleEmailPost(
 		_, err = apiClient.UpdateAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 		if err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
+				errorField := render.ErrorFieldOrBlank(err, accountEmailErrorFields,
+					render.RequiredField{Name: "currentPassword", Value: currentPassword})
+				renderRefused(errorMessage, errorField)
+			})
+			return
+		}
+
+		// Submitting the address the account already has changes nothing and mails no code; a new
+		// address is stored as pending and mailed a code, so send the user on to Email
+		// verification to enter it (#947 decision 10).
+		if email != user.Email {
+			http.Redirect(w, r, baseURL+"/account/email-verification", http.StatusFound)
+			return
+		}
+
+		http.Redirect(w, r, baseURL+"/account/email", http.StatusFound)
+	}
+}
+
+// HandleEmailPendingCancelPost cancels any pending self-service email change and returns the user
+// to the page they acted from: Email verification while email is on and the button came from there,
+// or Email otherwise (including whenever email is off, since Email verification is 404 then)
+// (#947 decisions 10 and 16).
+func HandleEmailPendingCancelPost(
+	httpHelper HTTPHelper,
+	httpSession sessionstore.Store,
+	apiClient accountEmailPendingCancelAPI,
+	baseURL string,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
+		pagePath := "/account/email"
+		if settings.SMTPEnabled && r.PostFormValue("returnTo") == "/account/email-verification" {
+			pagePath = "/account/email-verification"
+		}
+
+		_, err := apiClient.CancelAccountPendingEmail(r.Context(), jwtInfo.TokenResponse.AccessToken)
+		if err != nil {
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
+				user, profileErr := apiClient.GetAccountProfile(r.Context(), jwtInfo.TokenResponse.AccessToken)
+				if profileErr != nil {
+					render.HandleAPIError(httpHelper, w, r, profileErr)
+					return
+				}
+				if pagePath == "/account/email-verification" {
+					bind := map[string]interface{}{
+						"savedSuccessfully": false,
+						"email":             user.Email,
+						"emailVerified":     user.EmailVerified,
+						"pendingEmail":      user.PendingEmail,
+						"smtpEnabled":       settings.SMTPEnabled,
+						"error":             errorMessage,
+					}
+					if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_email_verification.html", bind); renderErr != nil {
+						httpHelper.InternalServerError(w, r, renderErr)
+					}
+					return
+				}
 				bind := map[string]interface{}{
-					"user":              user,
 					"accountEmail":      user.Email,
-					"email":             email,
+					"email":             user.Email,
 					"emailVerified":     user.EmailVerified,
-					"emailConfirmation": emailConfirmation,
+					"pendingEmail":      user.PendingEmail,
+					"emailConfirmation": "",
+					"smtpEnabled":       settings.SMTPEnabled,
 					"error":             errorMessage,
-					"errorField": render.ErrorFieldOrBlank(err, accountEmailErrorFields,
-						render.RequiredField{Name: "currentPassword", Value: currentPassword}),
 				}
 				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_email.html", bind); renderErr != nil {
 					httpHelper.InternalServerError(w, r, renderErr)
@@ -171,8 +262,7 @@ func HandleEmailPost(
 			return
 		}
 
-		pagePath := "/account/email"
-		sess.SetFlash(pagePath, "savedSuccessfully", "true")
+		sess.SetFlash(pagePath, "emailChangeCancelled", "true")
 		if err := httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return

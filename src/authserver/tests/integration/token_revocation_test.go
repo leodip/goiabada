@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -17,12 +18,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Revocation at /auth/revoke (RFC 7009, #676 decisions 1, 8, 9, 10 and 12). A client sends its
-// refresh token or an access token carrying grant_id, and the whole grant ends at once: the refresh
-// token is refused at the token endpoint, every token of its family with it, and every access token
-// of the grant at /userinfo. Another client's live token is refused with 400 invalid_grant and stays
-// live; an invalid token is answered 200 with an empty body; the hint is ignored. The endpoint answers
-// CORS for registered web origins, is exempt from the CSRF check and is announced in discovery.
+// Revocation at /auth/revoke (RFC 7009, #676 decisions 1, 8, 9, 10 and 12; #949 decisions 4 and 9).
+// A client sends its refresh token or an access token carrying grant_id, and the whole grant ends
+// at once: the refresh token is refused at the token endpoint, every token of its family with it,
+// and every access token of the grant at /userinfo. Another client's token is refused with 400
+// invalid_grant whether it still works or not, with nothing revoked; a token the parser refuses,
+// one that is neither an access nor a refresh token, an access token whose owner cannot be
+// established, a refresh token with no row and the owner's own non-revocable token are answered
+// 200 with an empty body; the hint is ignored. The endpoint answers CORS for registered web
+// origins, is exempt from the CSRF check and is announced in discovery.
 
 // revokeRequest is one request to the revocation endpoint: the form, and Basic credentials when
 // basicUser is not empty, and header fields of its own.
@@ -183,8 +187,9 @@ func TestRevoke_APublicClientRevokesWithItsIdentifierAlone(t *testing.T) {
 	assertUserinfoRefusesTheToken(t, data["access_token"].(string))
 }
 
-// A client that sends another client's live token is refused with 400 invalid_grant (decision 8),
-// and nothing is revoked: the token goes on working for the client it was issued to.
+// A client that sends another client's token is refused with 400 invalid_grant whether the token
+// still works or has already been revoked (#949 decision 4), and nothing is revoked: a live token
+// goes on working for the client it was issued to.
 func TestRevoke_AnotherClientsLiveTokenIsRefused(t *testing.T) {
 	data, code, httpClient, clientSecret := userTokenResponseWithScope(t, "openid", nil)
 	otherSecret := fake.LetterN(32)
@@ -192,8 +197,8 @@ func TestRevoke_AnotherClientsLiveTokenIsRefused(t *testing.T) {
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, otherCode.ClientID) })
 
 	for name, token := range map[string]string{
-		"a refresh token": data["refresh_token"].(string),
-		"an access token": data["access_token"].(string),
+		"a live refresh token": data["refresh_token"].(string),
+		"a live access token":  data["access_token"].(string),
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := postRevoke(t, revokeRequest{form: url.Values{
@@ -206,7 +211,147 @@ func TestRevoke_AnotherClientsLiveTokenIsRefused(t *testing.T) {
 
 	assertUserinfoAdmits(t, data["access_token"].(string), code.User.Subject)
 	status, refreshed := refreshAuthCodeGrant(t, httpClient, code, clientSecret, data["refresh_token"].(string), "")
-	assert.Equal(t, http.StatusOK, status, "the grant is untouched: %v", refreshed)
+	require.Equal(t, http.StatusOK, status, "the grant is untouched: %v", refreshed)
+
+	// Once the owner revokes the grant, another client presenting the revoked tokens still gets
+	// the exact same 400 invalid_grant, never 200.
+	revokeAs(t, code.Client.ClientIdentifier, clientSecret, refreshed["refresh_token"].(string))
+	for name, token := range map[string]string{
+		"a revoked refresh token": refreshed["refresh_token"].(string),
+		"a revoked access token":  refreshed["access_token"].(string),
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := postRevoke(t, revokeRequest{form: url.Values{
+				"token": {token}, "client_id": {otherCode.Client.ClientIdentifier}, "client_secret": {otherSecret},
+			}})
+
+			assertRevokeError(t, answer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+		})
+	}
+}
+
+// An older access token without client_internal_id, really signed by the server's key (#949
+// decision 9): its owner still revokes it, another client is refused 400 invalid_grant with the
+// token_revocation_refused audit entry (including when the owning client is disabled), and one
+// whose owner cannot be established is answered 200 with no audit entry.
+func TestRevoke_OlderAccessTokenWithoutInternalID(t *testing.T) {
+	enableAuditLogsInDatabase(t)
+	data, code, _, clientSecret := userTokenResponseWithScope(t, "openid", nil)
+	otherSecret := fake.LetterN(32)
+	_, otherCode := createAuthCode(t, otherSecret, "openid")
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, otherCode.ClientID) })
+
+	claims := jwt.MapClaims(decodeJWTPayload(t, data["access_token"].(string)))
+	delete(claims, "client_internal_id")
+	olderAccessToken := resignWithCurrentKey(t, claims, "at+jwt")
+
+	t.Run("another client is refused with the audit entry and leaves the grant live", func(t *testing.T) {
+		reqID := "older-refused-" + fake.LetterN(12)
+		answer := postRevoke(t, revokeRequest{
+			form: url.Values{
+				"token": {olderAccessToken}, "client_id": {otherCode.Client.ClientIdentifier}, "client_secret": {otherSecret},
+			},
+			header: map[string]string{"X-Request-Id": reqID},
+		})
+		assertRevokeError(t, answer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+
+		rows, total, err := database.GetAuditLogsPaginated(context.Background(), nil, 1, 10,
+			record.AuditLogFilter{AuditEvent: audit.EventTokenRevocationRefused, RequestID: reqID})
+		require.NoError(t, err)
+		require.Equal(t, 1, total)
+		var details map[string]any
+		require.NoError(t, json.Unmarshal([]byte(rows[0].Details), &details))
+		assert.Equal(t, map[string]any{
+			"client_id":       float64(otherCode.ClientID),
+			"token_client_id": float64(code.ClientID),
+			"token_type":      "access_token",
+		}, details)
+		assertUserinfoAdmits(t, olderAccessToken, code.User.Subject)
+	})
+
+	t.Run("the owner revokes its older access token", func(t *testing.T) {
+		revokeAs(t, code.Client.ClientIdentifier, clientSecret, olderAccessToken)
+		assertUserinfoRefusesTheToken(t, olderAccessToken)
+		assertRevokedRefreshRefused(t, code.Client.ClientIdentifier, clientSecret, data["refresh_token"].(string))
+	})
+
+	t.Run("another client is still refused after the older access token is revoked", func(t *testing.T) {
+		answer := postRevoke(t, revokeRequest{
+			form: url.Values{
+				"token": {olderAccessToken}, "client_id": {otherCode.Client.ClientIdentifier}, "client_secret": {otherSecret},
+			},
+		})
+		assertRevokeError(t, answer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+	})
+
+	t.Run("a token whose owner cannot be established answers 200 with no audit entry", func(t *testing.T) {
+		// Issued before the current client holding the identifier was created (a predecessor was
+		// deleted and another client later took its identifier).
+		staleClaims := jwt.MapClaims(decodeJWTPayload(t, data["access_token"].(string)))
+		delete(staleClaims, "client_internal_id")
+		staleClaims["iat"] = float64(code.Client.CreatedAt.Time.Add(-time.Minute).Unix())
+		staleClaims["nbf"] = staleClaims["iat"]
+		staleClaims["exp"] = float64(time.Now().Add(time.Hour).Unix())
+		staleToken := resignWithCurrentKey(t, staleClaims, "at+jwt")
+
+		reqID := "older-unestablished-" + fake.LetterN(12)
+		answer := postRevoke(t, revokeRequest{
+			form: url.Values{
+				"token": {staleToken}, "client_id": {otherCode.Client.ClientIdentifier}, "client_secret": {otherSecret},
+			},
+			header: map[string]string{"X-Request-Id": reqID},
+		})
+		require.Equal(t, http.StatusOK, answer.status, answer.body)
+		assert.Empty(t, answer.body)
+
+		_, total, err := database.GetAuditLogsPaginated(context.Background(), nil, 1, 10,
+			record.AuditLogFilter{AuditEvent: audit.EventTokenRevocationRefused, RequestID: reqID})
+		require.NoError(t, err)
+		assert.Equal(t, 0, total)
+	})
+}
+
+// An expired token (refused by the parser) and an ID token (neither an access nor a refresh token)
+// are answered 200 with no audit entry before any ownership comparison, whoever presents them
+// (#949 decision 4).
+func TestRevoke_ExpiredTokenAndIDTokenAreAnsweredOKForAnyCaller(t *testing.T) {
+	enableAuditLogsInDatabase(t)
+	data, code, _, clientSecret := userTokenResponseWithScope(t, "openid", nil)
+	otherSecret := fake.LetterN(32)
+	_, otherCode := createAuthCode(t, otherSecret, "openid")
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, otherCode.ClientID) })
+
+	expiredClaims := jwt.MapClaims(decodeJWTPayload(t, data["access_token"].(string)))
+	expiredClaims["exp"] = float64(time.Now().Add(-time.Minute).Unix())
+	expiredAccessToken := resignWithCurrentKey(t, expiredClaims, "at+jwt")
+	idToken := data["id_token"].(string)
+
+	for name, token := range map[string]string{
+		"an expired access token": expiredAccessToken,
+		"an ID token":             idToken,
+	} {
+		for callerName, creds := range map[string]struct{ id, secret string }{
+			"by its owner":      {code.Client.ClientIdentifier, clientSecret},
+			"by another client": {otherCode.Client.ClientIdentifier, otherSecret},
+		} {
+			t.Run(name+" "+callerName, func(t *testing.T) {
+				reqID := "pre-ownership-ok-" + fake.LetterN(12)
+				answer := postRevoke(t, revokeRequest{
+					form: url.Values{
+						"token": {token}, "client_id": {creds.id}, "client_secret": {creds.secret},
+					},
+					header: map[string]string{"X-Request-Id": reqID},
+				})
+				require.Equal(t, http.StatusOK, answer.status, answer.body)
+				assert.Empty(t, answer.body)
+
+				_, total, err := database.GetAuditLogsPaginated(context.Background(), nil, 1, 10,
+					record.AuditLogFilter{AuditEvent: audit.EventTokenRevocationRefused, RequestID: reqID})
+				require.NoError(t, err)
+				assert.Equal(t, 0, total)
+			})
+		}
+	}
 }
 
 // Replaying live tokens under different public client identifiers must not persist an event per

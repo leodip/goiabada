@@ -46,6 +46,7 @@ func accountEmailUserWithPassword(t *testing.T) (string, *record.User) {
 }
 
 func TestAPIAccountEmailPut_Success(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 
 	// New random email (<= 60 chars total)
@@ -67,19 +68,56 @@ func TestAPIAccountEmailPut_Success(t *testing.T) {
 	err := json.NewDecoder(resp.Body).Decode(&updateResp)
 	require.NoError(t, err)
 	assert.Equal(t, u.ID, updateResp.User.ID)
-	assert.Equal(t, newEmail, updateResp.User.Email)
-	assert.False(t, updateResp.User.EmailVerified)
+	assert.Equal(t, u.Email, updateResp.User.Email, "current address stays unchanged until confirmed")
+	assert.Equal(t, u.EmailVerified, updateResp.User.EmailVerified)
+	assert.Equal(t, newEmail, updateResp.User.PendingEmail)
 
 	// Verify persisted changes
 	updatedUser, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
-	assert.NotNil(t, updatedUser)
-	assert.Equal(t, newEmail, updatedUser.Email)
-	assert.False(t, updatedUser.EmailVerified)
-	assert.Nil(t, updatedUser.EmailVerificationCodeEncrypted)
+	require.NotNil(t, updatedUser)
+	assert.Equal(t, u.Email, updatedUser.Email)
+	assert.Equal(t, u.EmailVerified, updatedUser.EmailVerified)
+	assert.True(t, updatedUser.PendingEmail.Valid)
+	assert.Equal(t, newEmail, updatedUser.PendingEmail.String)
+	assert.NotEmpty(t, updatedUser.EmailVerificationCodeEncrypted)
+	assert.True(t, updatedUser.EmailVerificationCodeIssuedAt.Valid)
+
+	// Verify the verification code was mailed to the pending address, and nothing to the current one.
+	sent := awaitMailTo(t, newEmail)
+	require.Len(t, sent, 1)
+	assert.Contains(t, sent[0].Subject, "Email verification")
+	assert.Contains(t, sent[0].HTML, "Hello "+newEmail+",")
+	assert.Empty(t, sentTo(t, u.Email), "asking sends nothing to the current address")
+}
+
+func TestAPIAccountEmailPut_SMTPNotEnabled(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) {
+		settings.SMTPEnabled = false
+	})
+
+	accessToken, u := accountEmailUserWithPassword(t)
+	newEmail := strings.ToLower(fake.LetterN(8)) + "@example.com"
+
+	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
+	resp := makeAPIRequest(t, "PUT", url, accessToken,
+		api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "SMTP_NOT_ENABLED", errResp.ErrorCode)
+	assert.Equal(t, "SMTP is not enabled", errResp.ErrorDescription)
+
+	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	assert.Equal(t, u.Email, persisted.Email)
+	assert.False(t, persisted.PendingEmail.Valid)
 }
 
 func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, _ := accountEmailUserWithPassword(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
@@ -117,8 +155,9 @@ func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
 }
 
 // TestAPIAccountEmailPut_AnAddressAtTheLimits is the boundary beside the refusals above: the
-// person's own change stores an address of 254 characters, and one with 64 before the @ (#632).
+// person's own change stores a pending address of 254 characters, and one with 64 before the @ (#632).
 func TestAPIAccountEmailPut_AnAddressAtTheLimits(t *testing.T) {
+	useMailpitSMTP(t)
 	for _, tc := range []struct{ name, email string }{
 		{"254 characters", uniqueAddressOfLength(254)},
 		{"a local part of 64 characters", uniqueLocalPartOfLength(64) + "@example.com"},
@@ -137,13 +176,19 @@ func TestAPIAccountEmailPut_AnAddressAtTheLimits(t *testing.T) {
 			updatedUser, err := database.GetUserByID(context.Background(), nil, u.ID)
 			require.NoError(t, err)
 			require.NotNil(t, updatedUser)
-			assert.Equal(t, newEmail, updatedUser.Email)
+			assert.Equal(t, u.Email, updatedUser.Email)
+			assert.True(t, updatedUser.PendingEmail.Valid)
+			assert.Equal(t, newEmail, updatedUser.PendingEmail.String)
 		})
 	}
 }
 
-func TestAPIAccountEmailPut_EmailAlreadyExists(t *testing.T) {
-	accessToken, _ := accountEmailUserWithPassword(t)
+// TestAPIAccountEmailPut_TakenAddressIsAcceptedAsPending pins decision 6 over real HTTP: asking
+// for an address another account holds answers 200 with pendingEmail set and mails the code,
+// without revealing that the address is already registered and without moving either account.
+func TestAPIAccountEmailPut_TakenAddressIsAcceptedAsPending(t *testing.T) {
+	useMailpitSMTP(t)
+	accessToken, u := accountEmailUserWithPassword(t)
 
 	// Create another user with a known email
 	otherEmail := "existing_" + strings.ToLower(fake.LetterN(6)) + "@example.com"
@@ -156,10 +201,15 @@ func TestAPIAccountEmailPut_EmailAlreadyExists(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
 		api.UpdateAccountEmailRequest{Email: otherEmail, CurrentPassword: accountEmailPassword})
 	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "Apologies, but this email address is already registered.", errResp.ErrorDescription)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var updateResp api.UpdateUserResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&updateResp))
+	assert.Equal(t, u.Email, updateResp.User.Email)
+	assert.Equal(t, otherEmail, updateResp.User.PendingEmail)
+
+	sent := awaitMailTo(t, otherEmail)
+	require.Len(t, sent, 1)
 }
 
 func TestAPIAccountEmailPut_UnauthorizedAndScope(t *testing.T) {
@@ -187,6 +237,7 @@ func TestAPIAccountEmailPut_UnauthorizedAndScope(t *testing.T) {
 }
 
 func TestAPIAccountEmailPut_InvalidRequestBody(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, _ := getUserAccessTokenWithAccountScopeEmail(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
@@ -206,9 +257,10 @@ func TestAPIAccountEmailPut_InvalidRequestBody(t *testing.T) {
 }
 
 // TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing is #404 decision 3, over real
-// HTTP: a wrong password is refused 400 AUTHENTICATION_FAILED before the address is looked at, so
-// an address another account holds gets the same answer as a free one, and the row is unchanged.
+// HTTP: a wrong password is refused 400 AUTHENTICATION_FAILED before the address is looked at,
+// and the row is unchanged.
 func TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
@@ -232,6 +284,7 @@ func TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing(t *testing.
 	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	assert.Equal(t, u.Email, persisted.Email, "a refused change writes nothing")
+	assert.False(t, persisted.PendingEmail.Valid)
 }
 
 // TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError is #404 decision 3 and #719: a
@@ -239,6 +292,7 @@ func TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing(t *testing.
 // whitespace-only password is compared and refused 400 AUTHENTICATION_FAILED when it does not
 // match the stored password.
 func TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
@@ -268,22 +322,33 @@ func TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError(t *testing.T) {
 	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	assert.Equal(t, u.Email, persisted.Email, "a refused change writes nothing")
+	assert.False(t, persisted.PendingEmail.Valid)
 }
 
-// TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified is #404 decision 10: the
-// address the account already has, in any case and with surrounding spaces, answers 200 with the
-// user as stored and writes nothing, so the verified flag survives.
+// TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified is #404 decision 10 and #947:
+// the address the account already has, in any case and with surrounding spaces, answers 200 with
+// the user as stored and writes nothing, keeping both the verified flag and any pending change.
 func TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified(t *testing.T) {
+	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 	verified, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	verified.EmailVerified = true
 	require.NoError(t, database.UpdateUser(context.Background(), nil, verified))
+
+	// Put a pending change in place first, then re-submit the current address.
+	pending := strings.ToLower(fake.LetterN(10)) + "@example.com"
+	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
+	askResp := makeAPIRequest(t, "PUT", url, accessToken,
+		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+	_ = askResp.Body.Close()
+	require.Equal(t, http.StatusOK, askResp.StatusCode)
+
 	before, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	require.True(t, before.EmailVerified)
+	require.True(t, before.PendingEmail.Valid)
 
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
 		api.UpdateAccountEmailRequest{Email: "  " + strings.ToUpper(before.Email) + " ", CurrentPassword: accountEmailPassword})
 	defer func() { _ = resp.Body.Close() }()
@@ -293,17 +358,18 @@ func TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified(t *test
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&updateResp))
 	assert.Equal(t, before.Email, updateResp.User.Email)
 	assert.True(t, updateResp.User.EmailVerified)
+	assert.Equal(t, pending, updateResp.User.PendingEmail)
 
 	after, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	assert.Equal(t, before.Email, after.Email)
 	assert.True(t, after.EmailVerified, "re-saving the address must not clear its verified flag")
+	assert.Equal(t, pending, after.PendingEmail.String, "submitting the current address leaves a pending change pending")
 	assert.Equal(t, before.UpdatedAt, after.UpdatedAt, "nothing was written")
 }
 
 // awaitMailTo returns every message Goiabada has sent to an address, once at least one has
-// arrived or afterResponseWait has run out, for the caller to refuse an empty result. The notice
-// is sent after the response, so it is waited for rather than expected at once (#404 decision 11).
+// arrived or afterResponseWait has run out, for the caller to refuse an empty result.
 func awaitMailTo(t *testing.T, to string) []mailpit.Message {
 	t.Helper()
 
@@ -330,83 +396,63 @@ func awaitMailTo(t *testing.T, to string) []mailpit.Message {
 	}
 }
 
-// TestAPIAccountEmailPut_TellsThePreviousAddress is #404 decisions 9 and 11 over real SMTP: once
-// the change is answered, the address the account had receives one notice, in the user's locale,
-// saying the address was changed, warning that someone else may know the password, and naming
-// neither the new address nor carrying a link. The new address receives nothing.
-func TestAPIAccountEmailPut_TellsThePreviousAddress(t *testing.T) {
+// TestAPIAccountEmailPut_MailsVerificationCodeGreetingThePendingAddress pins decisions 7, 8 and 15
+// over real SMTP: asking mails a verification code in the user's locale to the pending address,
+// greeting that address rather than the account's name or current address, sends nothing to the
+// previous address, and asking again for a corrected address mails it immediately despite the
+// resend cooldown.
+func TestAPIAccountEmailPut_MailsVerificationCodeGreetingThePendingAddress(t *testing.T) {
 	useMailpitSMTP(t)
 
 	for _, tc := range []struct {
-		locale  string
-		subject string
-		warning string
+		locale   string
+		subject  string
+		greeting string
 	}{
-		{"en", "Your email address was changed", "someone else may know your password"},
-		{"pt-BR", "Seu endereço de e-mail foi alterado", "outra pessoa pode saber a sua senha"},
+		{"en", "Email verification - code ", "Hello "},
+		{"pt-BR", "Verificação de e-mail - código ", "Olá "},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			accessToken, u := accountEmailUserWithPassword(t)
 			stored, err := database.GetUserByID(context.Background(), nil, u.ID)
 			require.NoError(t, err)
+			stored.GivenName = "Ana"
+			stored.FamilyName = "Silva"
 			stored.Locale = tc.locale
 			stored.EmailVerified = true
 			require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
 			previous := stored.Email
-			newEmail := strings.ToLower(fake.LetterN(12)) + "@example.com"
+			firstPending := strings.ToLower(fake.LetterN(12)) + "@example.com"
+			secondPending := strings.ToLower(fake.LetterN(12)) + "@example.com"
 
-			resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-				api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+			url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
+			resp := makeAPIRequest(t, "PUT", url, accessToken,
+				api.UpdateAccountEmailRequest{Email: firstPending, CurrentPassword: accountEmailPassword})
 			_ = resp.Body.Close()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
-			messages := awaitMailTo(t, previous)
-			require.Len(t, messages, 1, "the previous address is told exactly once")
-			notice := messages[0]
-			assert.Equal(t, tc.subject, notice.Subject)
-			assert.Contains(t, notice.HTML, tc.warning)
-			assert.NotContains(t, strings.ToLower(notice.HTML+notice.Text), newEmail, "the notice must not name the new address")
-			assertCarriesNoLink(t, notice.HTML)
+			messages := awaitMailTo(t, firstPending)
+			require.Len(t, messages, 1)
+			mail := messages[0]
+			assert.True(t, strings.HasPrefix(mail.Subject, tc.subject), "subject = %q", mail.Subject)
+			assert.Contains(t, mail.HTML, tc.greeting+firstPending+",")
+			assert.NotContains(t, mail.HTML+mail.Text+mail.Subject, "Ana")
+			assert.NotContains(t, mail.HTML+mail.Text+mail.Subject, "Silva")
+			assert.NotContains(t, strings.ToLower(mail.HTML+mail.Text+mail.Subject), previous)
+			assert.Empty(t, sentTo(t, previous), "asking sends no notice to the previous address")
 
-			// Read once the notice has arrived, which is when the same job would have sent to the
-			// new address too.
-			assert.Empty(t, sentTo(t, newEmail), "the new address is not sent the notice")
+			// Asking again inside the 5-minute cooldown mails the replacement pending address at once.
+			resp2 := makeAPIRequest(t, "PUT", url, accessToken,
+				api.UpdateAccountEmailRequest{Email: secondPending, CurrentPassword: accountEmailPassword})
+			_ = resp2.Body.Close()
+			require.Equal(t, http.StatusOK, resp2.StatusCode)
+
+			messages2 := awaitMailTo(t, secondPending)
+			require.Len(t, messages2, 1)
+			assert.Contains(t, messages2[0].HTML, tc.greeting+secondPending+",")
+			assert.Empty(t, sentTo(t, previous))
 		})
 	}
-}
-
-// TestAPIAccountEmailPut_SendsNoNoticeToAnUnverifiedAddress is the notice's bound over real
-// SMTP: a caller who sets an address they do not hold and then changes away from it must not be
-// able to mail that address, so a previous address never verified is told nothing.
-//
-// The first change's notice, to the verified address the account started with, shows only that
-// mail was on; it is no barrier for the second change's job, which runs on its own goroutine. The
-// absence check below therefore catches a notice that has already arrived and nothing slower. The
-// proof ordered on completion is TestHandleAccountEmailPut_SendsNoNoticeToAnUnverifiedAddress,
-// whose runner holds every job the request hands off.
-func TestAPIAccountEmailPut_SendsNoNoticeToAnUnverifiedAddress(t *testing.T) {
-	useMailpitSMTP(t)
-
-	accessToken, u := accountEmailUserWithPassword(t)
-	stored, err := database.GetUserByID(context.Background(), nil, u.ID)
-	require.NoError(t, err)
-	stored.EmailVerified = true
-	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
-	verified := stored.Email
-	unverified := strings.ToLower(fake.LetterN(12)) + "@example.com"
-	final := strings.ToLower(fake.LetterN(12)) + "@example.com"
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
-	for _, email := range []string{unverified, final} {
-		resp := makeAPIRequest(t, "PUT", url, accessToken,
-			api.UpdateAccountEmailRequest{Email: email, CurrentPassword: accountEmailPassword})
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode)
-	}
-
-	require.Len(t, awaitMailTo(t, verified), 1, "the verified address the account started with is told, so mail was on")
-	assert.Empty(t, sentTo(t, unverified), "an address the account never verified is sent nothing")
-	assert.Empty(t, sentTo(t, final), "the new address is sent nothing")
 }
 
 // sentTo returns what Mailpit holds for an address now, without waiting.

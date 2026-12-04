@@ -3,8 +3,9 @@ package config
 // The server start refuses an admin console URL that is plain http on a host other than
 // loopback (#590): the first start registers the console's redirect URIs from it, and a
 // redirect URI like that receives nothing from this release on, so the console would be
-// locked out with nothing at start to say why. `migrate` and `recover` read no console URL and
-// are not refused, so a repair never waits on it.
+// locked out with nothing at start to say why. `migrate` never reads the console URL, and
+// `recover` checks it only when `--register-admin-console-uris` asks for it, so other repairs
+// never wait on it.
 //
 // It reads the environment and the flags and nothing else.
 
@@ -15,16 +16,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// adminConsoleURLRefusal is the whole refusal Load answers for value, written out here rather
-// than built the way config.go builds it.
+// adminConsoleURLRefusal is the whole refusal Load answers for a safe-to-print value, written out
+// here rather than built the way config.go builds it.
 func adminConsoleURLRefusal(value string) string {
 	return `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is "` + value +
 		`", plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; ` +
-		`nothing was changed. Move the console to https in this order: on the release that ran before this one, ` +
-		`add the console's https URL, and that URL followed by /auth/callback, on the Redirect URIs tab of ` +
-		`admin-console-client; serve the console over https and set GOIABADA_ADMINCONSOLE_BASEURL to that URL ` +
-		`on both servers; then start this release`
+		`nothing was changed. Move the console to https in this order: serve the console over https and set ` +
+		`GOIABADA_ADMINCONSOLE_BASEURL to that URL on both servers; start this release; then run ` +
+		`goiabada-authserver recover --register-admin-console-uris`
 }
+
+// adminConsoleURLPlainHTTPDetail is the plain-http refusal body without a quoted value, used when
+// decision 12 withholds the value from every refusal on the line.
+const adminConsoleURLPlainHTTPDetail = `GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is plain http on a host other than 127.0.0.1, [::1] or localhost, ` +
+	`where the admin console cannot sign in; nothing was changed. Move the console to https in this order: serve the console over https and set ` +
+	`GOIABADA_ADMINCONSOLE_BASEURL to that URL on both servers; start this release; then run ` +
+	`goiabada-authserver recover --register-admin-console-uris`
 
 func TestLoad_APlainHTTPAdminConsoleURLOffLoopbackIsRefused(t *testing.T) {
 	tests := []struct {
@@ -123,6 +130,33 @@ func TestLoad_APlainHTTPAdminConsoleURLOffLoopbackIsRefused(t *testing.T) {
 			env:   map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com"},
 			args:  []string{"recover", "--email", "admin@example.com"},
 			value: "http://admin.example.com",
+		},
+		{
+			name: "plain http with user info withholds the value from both refusals (decision 12)",
+			env:  map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://user:s3cr3t@admin.example.com"},
+			want: `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl): it has user info, remove the user info before "@"; ` +
+				adminConsoleURLPlainHTTPDetail,
+		},
+		{
+			name: "plain http with query withholds the value from both refusals (decision 12)",
+			env:  map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com?token=s3cr3t"},
+			want: `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl): it has a query, remove the "?" and everything after it; ` +
+				adminConsoleURLPlainHTTPDetail,
+		},
+		{
+			name: "plain http with fragment withholds the value from both refusals (decision 12)",
+			env:  map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com/path#token=s3cr3t"},
+			want: `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl): it has a fragment, remove the "#" and everything after it; ` +
+				adminConsoleURLPlainHTTPDetail,
+		},
+		{
+			name: "plain http with trailing slash quotes the safe value in both refusals (decision 12)",
+			env:  map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com/"},
+			want: `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is "http://admin.example.com/": it ends in a trailing slash, remove the trailing "/"; ` +
+				`GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is "http://admin.example.com/", plain http on a host other than 127.0.0.1, [::1] or localhost, ` +
+				`where the admin console cannot sign in; nothing was changed. Move the console to https in this order: serve the console over https and set ` +
+				`GOIABADA_ADMINCONSOLE_BASEURL to that URL on both servers; start this release; then run ` +
+				`goiabada-authserver recover --register-admin-console-uris`,
 		},
 	}
 

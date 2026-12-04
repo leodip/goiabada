@@ -54,7 +54,8 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 			arm: func(mockDB *datamocks.Database) {
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-42").
 					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true}, nil).Once()
-				mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), "grant-42").Return(true, nil).Once()
+				mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-42").
+					Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			},
 			token:    map[string]interface{}{"auth_time": float64(1), "sub": "user-42", "grant_id": "grant-42"},
 			wantUser: true,
@@ -62,8 +63,8 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 		{
 			label: "a client credentials token",
 			arm: func(mockDB *datamocks.Database) {
-				mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), int64(7), "authserver").
-					Return([]string{"manage"}, nil).Once()
+				mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(7)).
+					Return([]string{"authserver:manage"}, nil).Once()
 			},
 			token:    map[string]interface{}{"sub": guardClientIdentifier, "scope": "authserver:manage"},
 			wantUser: false,

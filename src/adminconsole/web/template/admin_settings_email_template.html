@@ -165,7 +165,7 @@
        administrator's own to start with, in this language and the brand chosen for the preview;
        email-template-preview.js sends it and says the answer in sendTestStatus. With SMTP off it is
        disabled, with a note pointing to the email settings. */}}
-  <form class="panel" id="sendTestForm" method="post" action="{{ .pagePath }}/send-test" novalidate>
+  <form class="panel" id="sendTestForm" method="post" action="{{ .pagePath }}/send-test" novalidate data-script-submit>
     <div class="panel-body stacked">
       <div>
         <h2 class="panel-title" id="sendTestTitle">{{ T $.ctx "adminconsole.email_tabs.send_test" }}</h2>

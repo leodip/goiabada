@@ -289,18 +289,6 @@ func (p Proof) ReplayKey() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ReplayRecordGrace is how long the replay store keeps a proof's record past the last moment the
-// instance accepting it could accept it again. The sweep judges that moment by its own instance's
-// clock, and another instance's clock may run behind it, still within a nonce's or an iat's window:
-// a record swept the moment the proof expired by one clock could let an instance whose clock reads
-// earlier accept the proof again (RFC 9449 section 11.1). The grace keeps the record while any
-// instance whose clock is within it of the sweeper's could still accept the proof. It is five times
-// the skew the windows themselves allow an instance's clock. The token endpoint records a proof
-// once its grant has validated, so it checks the nonce's freshness again at its own clock then,
-// and a request that was still being validated when its proof expired cannot record it as new after
-// the sweep; the resources record a proof straight after checking it. It is fixed, not a setting.
-const ReplayRecordGrace = 5 * time.Minute
-
 // RequestPath is the escaped path of the request as its client sent it, the path htu must name
 // (#42 decision 6): read from requestURI, the request-target as it arrived (http.Request.RequestURI),
 // since routing may since have rewritten the request's URL, as stripping a trailing slash does.

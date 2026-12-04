@@ -3,6 +3,10 @@ package config
 import (
 	"errors"
 	"flag"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"log/slog"
 	"os"
@@ -574,10 +578,7 @@ func TestConfigVariables_EveryRowCanFail(t *testing.T) {
 // The drift guard: the table is exhaustive rather than plausible
 // -----------------------------------------------------------------------------
 
-var (
-	envNameInSource  = regexp.MustCompile(`GOIABADA_[A-Z0-9_]+`)
-	flagNameInSource = regexp.MustCompile(`fs\.[A-Za-z0-9]+Var\([^,]+, *"([^"]+)"`)
-)
+var envNameInSource = regexp.MustCompile(`GOIABADA_[A-Z0-9_]+`)
 
 // TestConfigSource_EveryVariableAndFlagHasARow reads config.go and compares what Load
 // actually names against the table, in both directions. A variable or a flag added with no
@@ -629,9 +630,12 @@ func TestConfigSource_EveryVariableAndFlagHasARow(t *testing.T) {
 			}
 		}
 
-		inSource := map[string]bool{}
-		for _, match := range flagNameInSource.FindAllStringSubmatch(string(source), -1) {
-			inSource[match[1]] = true
+		inSource, unreadable, err := flagRegistrationsInSource("config.go", source)
+		if err != nil {
+			t.Fatalf("parsing config.go: %v", err)
+		}
+		for _, msg := range unreadable {
+			t.Errorf("unreadable flag registration: %s", msg)
 		}
 		if len(inSource) == 0 {
 			t.Fatal("found no flag registrations in config.go at all, so this guard checked nothing")
@@ -646,6 +650,141 @@ func TestConfigSource_EveryVariableAndFlagHasARow(t *testing.T) {
 			if !inSource[name] {
 				t.Errorf("a row claims the flag %q, which config.go no longer registers", name)
 			}
+		}
+	})
+}
+
+// flagRegistrationsInSource parses a Go source file and collects the flag name
+// registered by every fs.Var or typed fs.*Var call. Any registration call whose
+// flag name cannot be read as a string literal, or any non-*Var flag.FlagSet
+// registration call, is reported in unreadable with its source position so a
+// form the census cannot read fails loudly instead of passing silently.
+func flagRegistrationsInSource(filename string, src []byte) (map[string]bool, []string, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	names := map[string]bool{}
+	var unreadable []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		recv, ok := sel.X.(*ast.Ident)
+		if !ok || recv.Name != "fs" {
+			return true
+		}
+
+		pos := fset.Position(call.Pos())
+		switch sel.Sel.Name {
+		case "Var",
+			"BoolVar",
+			"DurationVar",
+			"Float64Var",
+			"IntVar",
+			"Int64Var",
+			"StringVar",
+			"TextVar",
+			"UintVar",
+			"Uint64Var":
+			if len(call.Args) < 2 {
+				unreadable = append(unreadable, fmt.Sprintf("%s: fs.%s call has fewer than 2 arguments", pos, sel.Sel.Name))
+				return true
+			}
+			lit, isLit := call.Args[1].(*ast.BasicLit)
+			if !isLit || lit.Kind != token.STRING {
+				unreadable = append(unreadable, fmt.Sprintf("%s: fs.%s flag name is not a string literal", pos, sel.Sel.Name))
+				return true
+			}
+			name, unquoteErr := strconv.Unquote(lit.Value)
+			if unquoteErr != nil {
+				unreadable = append(unreadable, fmt.Sprintf("%s: fs.%s flag name %s cannot be unquoted: %v", pos, sel.Sel.Name, lit.Value, unquoteErr))
+				return true
+			}
+			names[name] = true
+		case "Bool",
+			"BoolFunc",
+			"Duration",
+			"Float64",
+			"Func",
+			"Int",
+			"Int64",
+			"String",
+			"Uint",
+			"Uint64":
+			unreadable = append(unreadable, fmt.Sprintf("%s: fs.%s is not read by the flag census; use fs.Var or a typed fs.*Var call", pos, sel.Sel.Name))
+		}
+		return true
+	})
+
+	return names, unreadable, nil
+}
+
+func TestFlagRegistrationsInSource(t *testing.T) {
+	t.Run("reads single-line and wrapped fs.*Var calls and ignores comments", func(t *testing.T) {
+		src := []byte(`package config
+
+import "flag"
+
+func register(fs *flag.FlagSet, s *string, v flag.Value) {
+	fs.StringVar(s, "inline-string", "", "usage")
+	fs.StringVar(
+		s,
+		"wrapped-string",
+		"",
+		"usage",
+	)
+	fs.Var(v,
+		"wrapped-var",
+		"usage",
+	)
+	// fs.StringVar(s, "commented-out", "", "usage")
+}
+`)
+		got, unreadable, err := flagRegistrationsInSource("fixture.go", src)
+		if err != nil {
+			t.Fatalf("unexpected parse error: %v", err)
+		}
+		if len(unreadable) != 0 {
+			t.Fatalf("unexpected unreadable registrations: %v", unreadable)
+		}
+		want := map[string]bool{
+			"inline-string":  true,
+			"wrapped-string": true,
+			"wrapped-var":    true,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %v, want %v", sortedKeys(got), sortedKeys(want))
+		}
+	})
+
+	t.Run("reports registrations whose name cannot be read", func(t *testing.T) {
+		src := []byte(`package config
+
+import "flag"
+
+func register(fs *flag.FlagSet, s *string, v flag.Value, name string) {
+	fs.StringVar(s, name, "", "usage")
+	fs.Var(v, "prefix-"+name, "usage")
+	fs.String("non-var-registration", "", "usage")
+}
+`)
+		got, unreadable, err := flagRegistrationsInSource("fixture.go", src)
+		if err != nil {
+			t.Fatalf("unexpected parse error: %v", err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("expected no readable flag names, got %v", sortedKeys(got))
+		}
+		if len(unreadable) != 3 {
+			t.Fatalf("got %d unreadable registrations (%v), want 3", len(unreadable), unreadable)
 		}
 	})
 }
@@ -703,7 +842,7 @@ func TestLoad_SaysNothingWhenNoRemovedSettingIsSet(t *testing.T) {
 // TestLoad_TrustProxyHeadersHelpNamesTheHeadersRead: the switch's help named True-Client-IP,
 // which the real-IP middleware never reads, a header a CDN can pass through from the client
 // untouched. It names what is read, X-Forwarded-For, and X-Real-IP after it, read only when
-// X-Forwarded-For has no address (#727).
+// X-Forwarded-For has no entry (#727, #950).
 func TestLoad_TrustProxyHeadersHelpNamesTheHeadersRead(t *testing.T) {
 	fs, _ := loadMatrix(t, nil, nil)
 

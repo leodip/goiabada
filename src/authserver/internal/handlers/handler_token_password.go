@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/clientauth"
@@ -11,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/hashutil"
 )
 
 // respondPassword issues a validated resource owner password credentials grant (RFC 6749 section
@@ -31,6 +33,19 @@ func (tr tokenResponder) respondPassword(w http.ResponseWriter, r *http.Request,
 		Scope:          grant.Scope,
 		DPoPThumbprint: dpopThumbprint,
 	})
+	if errors.Is(err, issuance.ErrPasswordGrantTwoFactorEnabled) {
+		// The user turned two-factor authentication on after password validation and before the
+		// grant wrote its first refresh token: refuse with the password grant's existing two-factor
+		// answer, write ropc_auth_failed, and charge no wrong-password budget (#949 decision 8).
+		slog.WarnContext(r.Context(), "password grant refused: the user enabled two-factor authentication before the grant committed",
+			"user_id", grant.User.ID, "client_id", grant.Client.ID)
+		tr.auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
+			"email_digest":      hashutil.HashString(strings.ToLower(strings.TrimSpace(grant.User.Email))),
+			"client_identifier": grant.Client.ClientIdentifier,
+		})
+		tr.refuse(w, r, oidc.GrantTypePassword, protocolvalidation.PasswordGrantTwoFactorRefusal())
+		return
+	}
 	if errors.Is(err, issuance.ErrPasswordGrantClientRenamed) {
 		// The client was renamed, or deleted, after the request named it, and before the grant wrote
 		// its first refresh token: the request named an identifier no client holds now, and is
