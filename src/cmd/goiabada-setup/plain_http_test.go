@@ -26,13 +26,15 @@ func TestWizard_AdminURLFlagPlainHTTPOffLoopbackIsRefusedBeforeAnythingIsWritten
 		deployment, admin string
 	}{
 		{"native", "http://admin.example.org"},
-		{"native", "http://admin.example.org:9091/"},
+		{"native", "http://admin.example.org:9091"},
+		{"native", "HTTP://admin.example.org"},
 		{"production", "http://admin.example.org"},
 		{"kubernetes", "http://admin.example.org"},
 		{"native", "http://localhost.example.org"},
 		{"native", "http://localhostx"},
 		{"native", "http://127.0.0.2:9091"},
 		{"native", "http://192.168.1.50:9091"},
+		{"native", "http://[2001:db8::1]:9091"},
 	} {
 		t.Run(tc.deployment+" "+tc.admin, func(t *testing.T) {
 			flags := &CLIFlags{DeploymentType: tc.deployment, DBType: "postgres", AuthServerURL: "https://auth.example.org",
@@ -53,7 +55,15 @@ func TestWizard_AdminURLFlagPlainHTTPOffLoopbackIsRefusedBeforeAnythingIsWritten
 // The admin console URL that passes is https, or http on loopback, which the auth server accepts,
 // and a loopback one is not warned of: it is what the auth server's own default is.
 func TestWizard_AdminURLFlagLoopbackAndHTTPSAreAccepted(t *testing.T) {
-	for _, admin := range []string{"http://localhost:9091", "http://127.0.0.1:9091", "http://LOCALHOST:9091", "https://admin.example.org"} {
+	for _, admin := range []string{
+		"http://localhost:9091",
+		"http://127.0.0.1:9091",
+		"http://[::1]:9091",
+		"HTTP://[::1]:9091",
+		"http://LOCALHOST:9091",
+		"https://admin.example.org",
+		"HTTPS://admin.example.org",
+	} {
 		t.Run(admin, func(t *testing.T) {
 			flags := &CLIFlags{DeploymentType: "native", DBType: "sqlite", AuthServerURL: "https://auth.example.org", AdminConsoleURL: admin}
 			w, _, out, _ := testWizard(t, flags, nil)
@@ -81,8 +91,11 @@ func TestWizard_AuthURLFlagWarnsOfPlainHTTPOnlyOffLoopback(t *testing.T) {
 		{"http://localhost.example.org", true},
 		{"http://localhost:9090", false},
 		{"http://127.0.0.1:9090", false},
+		{"http://[::1]:9090", false},
+		{"http://[2001:db8::1]:9090", true},
 		{"http://LOCALHOST:9090", false},
 		{"https://auth.example.org", false},
+		{"HTTPS://auth.example.org", false},
 	} {
 		t.Run(tc.auth, func(t *testing.T) {
 			flags := &CLIFlags{DeploymentType: "native", DBType: "sqlite", AuthServerURL: tc.auth,
@@ -96,6 +109,35 @@ func TestWizard_AuthURLFlagWarnsOfPlainHTTPOnlyOffLoopback(t *testing.T) {
 			}
 			if warned := strings.Contains(out.String(), httpWarning); warned != tc.warn {
 				t.Errorf("warned of HTTP: %v, want %v\n%s", warned, tc.warn, out)
+			}
+		})
+	}
+}
+
+// Decision 8 (#726): http://[::1]:9090 and http://[::1]:9091 pass together through flags in
+// deployments that take URLs without the plain-HTTP warning or a domain mismatch.
+func TestWizard_IPv6LoopbackFlagsPassWithoutHTTPWarning(t *testing.T) {
+	for _, deployment := range []string{"production", "native"} {
+		t.Run(deployment, func(t *testing.T) {
+			flags := &CLIFlags{
+				DeploymentType:  deployment,
+				DBType:          "sqlite",
+				AuthServerURL:   "http://[::1]:9090",
+				AdminConsoleURL: "http://[::1]:9091",
+				AdminEmail:      "ops@example.org",
+			}
+			w, _, out, _ := testWizard(t, flags, nil)
+			if err := w.setup(); err != nil {
+				t.Fatalf("setup: %v\n%s", err, out)
+			}
+			if w.config.AuthServerURL != "http://[::1]:9090" || w.config.AdminConsoleURL != "http://[::1]:9091" {
+				t.Errorf("URLs %q, %q; want http://[::1]:9090 and http://[::1]:9091", w.config.AuthServerURL, w.config.AdminConsoleURL)
+			}
+			if strings.Contains(out.String(), httpWarning) {
+				t.Errorf("warned of HTTP for IPv6 loopback:\n%s", out)
+			}
+			if strings.Contains(out.String(), "Domain mismatch") {
+				t.Errorf("warned of domain mismatch for IPv6 loopback:\n%s", out)
 			}
 		})
 	}
@@ -174,6 +216,10 @@ func TestWizard_InteractiveAuthURLAsksToContinueWithHTTPOnlyOffLoopback(t *testi
 			{prompt: authPrompt, answer: "http://localhost:9090"},
 			{prompt: "Admin console URL (e.g., https://admin.example.com): ", answer: "http://localhost:9091"},
 		}, "http://localhost:9090", "http://localhost:9091", true},
+		"[::1] asks nothing": {[]scriptedStep{
+			{prompt: authPrompt, answer: "http://[::1]:9090"},
+			{prompt: "Admin console URL (e.g., https://admin.example.com): ", answer: "http://[::1]:9091"},
+		}, "http://[::1]:9090", "http://[::1]:9091", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			steps := replaceURLSteps(t, interactiveScript(deployments[deploymentProduction], testEngine("sqlite")), tc.steps...)
@@ -188,6 +234,9 @@ func TestWizard_InteractiveAuthURLAsksToContinueWithHTTPOnlyOffLoopback(t *testi
 			in.assertConsumed()
 			if c := w.config; c.AuthServerURL != tc.wantAuth || c.AdminConsoleURL != tc.wantAdmin {
 				t.Errorf("URLs %q, %q; want %q, %q", c.AuthServerURL, c.AdminConsoleURL, tc.wantAuth, tc.wantAdmin)
+			}
+			if tc.email && strings.Contains(out.String(), httpWarning) {
+				t.Errorf("warned of HTTP on loopback:\n%s", out)
 			}
 		})
 	}

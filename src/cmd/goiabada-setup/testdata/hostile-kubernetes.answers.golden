@@ -10,8 +10,8 @@
 version: 1
 type: "kubernetes"
 db: "postgres"
-auth-url: "https://auth.example.com/p\"a$HOME #x: y"
-admin-url: "https://admin.example.com/`id`\\q'r ${PATH}"
+auth-url: "https://auth.example.com/$HOME'a$(id)*!&:x~$$"
+admin-url: "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
 namespace: "goiabada"
 create-namespace: true
 routing: "envoy-gateway"

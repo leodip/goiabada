@@ -665,7 +665,7 @@ func TestWizard_NonInteractiveDefaultsFollowTheSiblingRule(t *testing.T) {
 		{auth: "https://auth.example.co.uk", wantAdmin: "https://admin.example.co.uk", wantEmail: "admin@example.co.uk"},
 		{auth: "https://auth.eu.acme.com", wantAdmin: "https://admin.eu.acme.com", wantEmail: "admin@eu.acme.com"},
 		{auth: "https://example.com", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
-		{auth: "https://auth.example.com:8443/base/", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
+		{auth: "https://auth.example.com:8443/base", wantAdmin: "https://admin.example.com", wantEmail: "admin@example.com"},
 		{auth: "https://auth.acme.io", admin: "https://console.acme.io", wantAdmin: "https://console.acme.io", wantEmail: "admin@acme.io"},
 		{auth: "https://auth.example.co.uk", admin: "https://admin.other.co.uk", wantAdmin: "https://admin.other.co.uk", wantEmail: "admin@example.co.uk",
 			warning: "Domain mismatch: auth=example.co.uk, admin=other.co.uk"},
@@ -692,17 +692,22 @@ func TestWizard_NonInteractiveDefaultsFollowTheSiblingRule(t *testing.T) {
 }
 
 // A host Kubernetes can route and certify is only checked for Kubernetes: the other types take an
-// uppercase host, an IP address and one host for both URLs as they did.
+// uppercase host, an IP address (bracketed IPv6 included) and one host for both URLs (#713
+// decision 10).
 func TestWizard_OnlyKubernetesHoldsTheHostsToTheListenerRule(t *testing.T) {
-	for _, urls := range [][2]string{
-		{"https://Auth.example.org", "https://Admin.example.org"},
-		{"https://auth.example.org", "https://auth.example.org/admin"},
-		{"https://10.0.0.5", "https://10.0.0.5:8443"},
-	} {
-		flags := CLIFlags{DeploymentType: "native", DBType: "sqlite", AuthServerURL: urls[0], AdminConsoleURL: urls[1], AdminEmail: "ops@example.org"}
-		w, _, out, _ := testWizard(t, &flags, nil)
-		if err := w.setup(); err != nil {
-			t.Errorf("native with %v: setup: %v\n%s", urls, err, out)
+	for _, deployment := range []string{"native", "production"} {
+		for _, urls := range [][2]string{
+			{"https://Auth.example.org", "https://Admin.example.org"},
+			{"https://auth.example.org", "https://auth.example.org/admin"},
+			{"https://10.0.0.5", "https://10.0.0.5:8443"},
+			{"http://[::1]:9090", "http://[::1]:9091"},
+			{"https://[2001:db8::1]:8443", "https://[2001:db8::1]:8444"},
+		} {
+			flags := CLIFlags{DeploymentType: deployment, DBType: "sqlite", AuthServerURL: urls[0], AdminConsoleURL: urls[1], AdminEmail: "ops@example.org"}
+			w, _, out, _ := testWizard(t, &flags, nil)
+			if err := w.setup(); err != nil {
+				t.Errorf("%s with %v: setup: %v\n%s", deployment, urls, err, out)
+			}
 		}
 	}
 }
@@ -713,8 +718,7 @@ func TestWizard_OnlyKubernetesHoldsTheHostsToTheListenerRule(t *testing.T) {
 // TestWizard_InteractiveAuthURLPastTheIssuersLengthIsAskedAgain.
 func TestWizard_AnAuthURLAtTheIssuersLengthIsWritten(t *testing.T) {
 	for name, url := range map[string]string{
-		"60 ASCII characters":       "https://auth.example.org/" + strings.Repeat("a", 35),
-		"60 code units in 64 bytes": "https://auth.example.org/" + strings.Repeat("a", 31) + "\U0001F600\U0001F600",
+		"60 ASCII characters": "https://auth.example.org/" + strings.Repeat("a", 35),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if n := len(utf16.Encode([]rune(url))); n != 60 {
@@ -756,7 +760,7 @@ func TestWizard_InteractiveAuthURLPastTheIssuersLengthIsAskedAgain(t *testing.T)
 	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
 	steps := replaceURLSteps(t, interactiveScript(d, e),
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org/" + strings.Repeat("a", 36)},
-		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org/" + strings.Repeat("a", 34) + "\U0001F600"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org:8443/" + strings.Repeat("a", 31)},
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
 		scriptedStep{prompt: "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: ", answer: ""},
 	)
@@ -920,7 +924,7 @@ func TestWizard_InteractiveOffersNoDefaultWithoutAParent(t *testing.T) {
 	if c.AuthServerURL != "https://10.0.0.5" || c.AdminConsoleURL != "https://10.0.0.5:8443" || c.AdminEmail != "ops@example.org" {
 		t.Errorf("URLs and email %q, %q, %q", c.AuthServerURL, c.AdminConsoleURL, c.AdminEmail)
 	}
-	for _, line := range []string{"Invalid URL: URL cannot be empty. Please try again.", "Invalid email: email cannot be empty. Please try again."} {
+	for _, line := range []string{"Invalid URL: it is empty, set an http or https URL. Please try again.", "Invalid email: email cannot be empty. Please try again."} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
 		}
@@ -972,9 +976,11 @@ func TestWizard_InteractiveKubernetesHostsAreAskedAgain(t *testing.T) {
 	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
 	steps := replaceURLSteps(t, interactiveScript(d, e),
 		scriptedStep{prompt: authPrompt, answer: "https://10.0.0.5"},
+		scriptedStep{prompt: authPrompt, answer: "https://[2001:db8::1]:8443"},
 		scriptedStep{prompt: authPrompt, answer: "https://Auth.example.org"},
 		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
 		scriptedStep{prompt: adminPrompt, answer: "https://auth.example.org/admin"},
+		scriptedStep{prompt: adminPrompt, answer: "https://[::1]:9091"},
 		scriptedStep{prompt: adminPrompt, answer: "https://ADMIN.example.org"},
 		scriptedStep{prompt: adminPrompt, answer: ""},
 	)
@@ -988,13 +994,70 @@ func TestWizard_InteractiveKubernetesHostsAreAskedAgain(t *testing.T) {
 	}
 	for _, line := range []string{
 		"Invalid URL: 10.0.0.5 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
+		"Invalid URL: 2001:db8::1 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
 		"Invalid URL: host Auth.example.org has 'A', and a Kubernetes host is lowercase a-z, 0-9 and '-'. Please try again.",
 		"Invalid URL: the admin console URL has the auth server's host, auth.example.org, and each needs a host of its own. Please try again.",
+		"Invalid URL: ::1 is an IP address, and a Kubernetes host must be a domain name. Please try again.",
 		"Invalid URL: host ADMIN.example.org has 'A'",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
 		}
+	}
+}
+
+// At the prompt, queries, fragments, user info and trailing slashes are refused by the shared
+// base-URL rule and asked again for both URLs (#713 decision 10).
+func TestWizard_InteractiveBaseURLRefusalsAreAskedAgain(t *testing.T) {
+	d, e := deployments[deploymentProduction], testEngine("sqlite")
+	authPrompt := "Auth server URL (e.g., https://auth.example.com) [https://auth.example.com]: "
+	adminPrompt := "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: "
+	steps := replaceURLSteps(t, interactiveScript(d, e),
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example/?tenant=x"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example/#frag"},
+		scriptedStep{prompt: authPrompt, answer: "https://user:pass@auth.example.org"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.com/"},
+		scriptedStep{prompt: authPrompt, answer: "https://auth.example.org"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/?tenant=x"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/#frag"},
+		scriptedStep{prompt: adminPrompt, answer: "https://admin.example.org/"},
+		scriptedStep{prompt: adminPrompt, answer: ""},
+	)
+	w, in, out, _ := testWizard(t, &CLIFlags{}, steps)
+	if err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	in.assertConsumed()
+	if c := w.config; c.AuthServerURL != "https://auth.example.org" || c.AdminConsoleURL != "https://admin.example.org" {
+		t.Errorf("URLs %q, %q", c.AuthServerURL, c.AdminConsoleURL)
+	}
+	for _, want := range []string{
+		`Invalid URL: it has a query, remove the "?" and everything after it. Please try again.`,
+		`Invalid URL: it has a fragment, remove the "#" and everything after it. Please try again.`,
+		`Invalid URL: it has user info, remove the user info before "@". Please try again.`,
+		`Invalid URL: it ends in a trailing slash, remove the trailing "/". Please try again.`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// Local testing sets its own two localhost URLs and reads neither --auth-url nor --admin-url, so
+// a malformed URL flag does not fail a local run (#713 decision 10).
+func TestWizard_LocalDeploymentIsNotFailedByMalformedURLFlags(t *testing.T) {
+	flags := &CLIFlags{
+		DeploymentType:  "local",
+		DBType:          "sqlite",
+		AuthServerURL:   "https://auth.example/?tenant=x",
+		AdminConsoleURL: "https://admin.example.com/#frag",
+	}
+	w, _, out, _ := testWizard(t, flags, nil)
+	if err := w.setup(); err != nil {
+		t.Fatalf("local setup with malformed URL flags failed: %v\n%s", err, out)
+	}
+	if w.config.AuthServerURL != "http://localhost:9090" || w.config.AdminConsoleURL != "http://localhost:9091" {
+		t.Errorf("local URLs %q, %q; want localhost defaults", w.config.AuthServerURL, w.config.AdminConsoleURL)
 	}
 }
 
@@ -1033,6 +1096,11 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		change(&f)
 		return f
 	}
+	production := func(change func(f *CLIFlags)) CLIFlags {
+		f := CLIFlags{DeploymentType: "production", DBType: "postgres", AuthServerURL: "https://auth.example.org"}
+		change(&f)
+		return f
+	}
 	kubernetes := func(change func(f *CLIFlags)) CLIFlags {
 		f := native(change)
 		f.DeploymentType = "kubernetes"
@@ -1053,7 +1121,15 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		"an unknown engine":                            {CLIFlags{DeploymentType: "local", DBType: "oracle"}, "invalid database type: oracle"},
 		"Kubernetes on SQLite":                         {CLIFlags{DeploymentType: "kubernetes", DBType: "sqlite"}, "is not supported for Kubernetes deployments"},
 		"no auth URL":                                  {native(func(f *CLIFlags) { f.AuthServerURL = "" }), "--auth-url is required"},
-		"an invalid auth URL":                          {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: URL must start with http:// or https://"},
+		"an invalid auth URL":                          {native(func(f *CLIFlags) { f.AuthServerURL = "auth.example.org" }), "invalid auth URL: it is not a valid http or https URL"},
+		"an auth URL with a query":                     {production(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example/?tenant=x" }), `invalid auth URL: it has a query, remove the "?" and everything after it`},
+		"an auth URL with a fragment":                  {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example/#frag" }), `invalid auth URL: it has a fragment, remove the "#" and everything after it`},
+		"an auth URL with a trailing slash":            {production(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.com/" }), `invalid auth URL: it ends in a trailing slash, remove the trailing "/"`},
+		"an auth URL with a path trailing slash":       {kubernetes(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.com/tenant/" }), `invalid auth URL: it ends in a trailing slash, remove the trailing "/"`},
+		"an admin URL with a query":                    {production(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/?tenant=x" }), `invalid admin URL: it has a query, remove the "?" and everything after it`},
+		"an admin URL with a fragment":                 {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/#frag" }), `invalid admin URL: it has a fragment, remove the "#" and everything after it`},
+		"an admin URL with userinfo":                   {native(func(f *CLIFlags) { f.AdminConsoleURL = "https://user:pass@admin.example.org" }), `invalid admin URL: it has user info, remove the user info before "@"`},
+		"an admin URL with a trailing slash":           {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.example.org/" }), `invalid admin URL: it ends in a trailing slash, remove the trailing "/"`},
 		"an auth URL with an empty host label":         {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth..example.com" }), "invalid auth URL: label cannot be empty"},
 		"an auth URL with a leading-hyphen label":      {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.-bad.example" }), "invalid auth URL: label cannot start or end with '-'"},
 		"an auth URL with a trailing-hyphen label":     {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.bad-.example" }), "invalid auth URL: label cannot start or end with '-'"},
@@ -1071,24 +1147,32 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		"an invalid namespace":                         {CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", Namespace: "Upper"}, "invalid namespace"},
 		// A host with no parent offers no admin console URL or email to default to (#430).
 		"no admin URL for an IP host":          {native(func(f *CLIFlags) { f.AuthServerURL = "https://10.0.0.5" }), "--admin-url is required when the auth URL's host, 10.0.0.5, is an IP address or a single label"},
+		"no admin URL for an IPv6 host":        {native(func(f *CLIFlags) { f.AuthServerURL = "https://[2001:db8::1]:8443" }), "--admin-url is required when the auth URL's host, 2001:db8::1, is an IP address or a single label"},
 		"no admin URL for a single-label host": {native(func(f *CLIFlags) { f.AuthServerURL = "https://goiabada:9090" }), "--admin-url is required when the auth URL's host, goiabada, is"},
 		"no admin email for an IP host":        {native(func(f *CLIFlags) { f.AuthServerURL, f.AdminConsoleURL = "https://10.0.0.5", "https://10.0.0.5:8443" }), "--admin-email is required when the auth URL's host, 10.0.0.5, is an IP address or a single label"},
+		"no admin email for an IPv6 host": {native(func(f *CLIFlags) {
+			f.AuthServerURL, f.AdminConsoleURL = "https://[2001:db8::1]:8443", "https://[2001:db8::1]:8444"
+		}), "--admin-email is required when the auth URL's host, 2001:db8::1, is an IP address or a single label"},
 		"no admin email for a single-label host": {native(func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://goiabada:9090", "https://goiabada:9091"
 		}), "--admin-email is required"},
 		// The first start seeds the auth server URL as the issuer and refuses to start on one longer
 		// than the issuer allows, 60 UTF-16 code units, so the wizard writes none (#615).
 		"an auth URL longer than the issuer allows": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org/" + strings.Repeat("a", 36) }), "invalid auth URL: it is 61 characters long, and the issuer allows at most 60 characters"},
-		"an auth URL past the issuer's length in code units": {native(func(f *CLIFlags) {
+		"an auth URL with non-ASCII in path": {native(func(f *CLIFlags) {
 			f.AuthServerURL = "https://auth.example.org/" + strings.Repeat("a", 34) + "\U0001F600"
-		}), "invalid auth URL: it is 61 characters long"},
-		"an auth URL carrying userinfo": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org:x@evil.com/" }), "invalid auth URL: URL cannot carry a user name or password"},
+		}), "invalid auth URL: it is not a valid http or https URL"},
+		"an auth URL carrying userinfo": {native(func(f *CLIFlags) { f.AuthServerURL = "https://auth.example.org:x@evil.com/" }), `invalid auth URL: it has user info, remove the user info before "@"`},
 		// Kubernetes routes and certifies each URL by its host, which a Gateway listener must be able
 		// to carry, one host per listener (#430).
 		"a Kubernetes auth host that is an IP": {kubernetes(func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://10.0.0.5", "https://admin.example.org"
 		}), "invalid auth URL: 10.0.0.5 is an IP address, and a Kubernetes host must be a domain name"},
+		"a Kubernetes auth host that is IPv6": {kubernetes(func(f *CLIFlags) {
+			f.AuthServerURL, f.AdminConsoleURL = "https://[2001:db8::1]:8443", "https://admin.example.org"
+		}), "invalid auth URL: 2001:db8::1 is an IP address, and a Kubernetes host must be a domain name"},
 		"a Kubernetes admin host that is an IP": {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://10.0.0.6" }), "invalid admin URL: 10.0.0.6 is an IP address"},
+		"a Kubernetes admin host that is IPv6":  {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://[::1]:9091" }), "invalid admin URL: ::1 is an IP address, and a Kubernetes host must be a domain name"},
 		"an uppercase Kubernetes auth host":     {kubernetes(func(f *CLIFlags) { f.AuthServerURL = "https://Auth.example.org" }), "invalid auth URL: host Auth.example.org has 'A', and a Kubernetes host is lowercase"},
 		"an uppercase Kubernetes admin host":    {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://admin.Example.org" }), "invalid admin URL: host admin.Example.org has 'E'"},
 		"one Kubernetes host for both":          {kubernetes(func(f *CLIFlags) { f.AdminConsoleURL = "https://auth.example.org/admin" }), "invalid admin URL: the admin console URL has the auth server's host, auth.example.org, and each needs a host of its own"},

@@ -64,7 +64,7 @@ services:
       - "TZ=UTC"
       - "GOIABADA_ADMIN_EMAIL=a\"b$$c`d\\e #f'g@example.com"
       - "GOIABADA_APPNAME=Goiabada"
-      - "GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/p\"a$$HOME #x: y"
+      - "GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/$$HOME'a$$(id)*!&:x~$$$$"
       # Plain HTTP: the admin console's secret and tokens cross this hop unencrypted, so it assumes a network you trust.
       - "GOIABADA_AUTHSERVER_INTERNALBASEURL=http://goiabada-authserver:9090"
       - "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=0.0.0.0"
@@ -107,7 +107,7 @@ services:
       # encryption, and checks no certificate.
       # Set verify-full, with GOIABADA_DB_TLS_CA_FILE, for a database reached across a network.
       - "GOIABADA_DB_TLS_MODE=prefer"
-      - "GOIABADA_ADMINCONSOLE_BASEURL=https://admin.example.com/`id`\\q'r $${PATH}"
+      - "GOIABADA_ADMINCONSOLE_BASEURL=https://admin.example.com/$$(id)'q;r=$$PATH:y~$$$$"
 
   goiabada-adminconsole:
     image: "docker.io/leodip/goiabada:adminconsole-latest"
@@ -135,7 +135,7 @@ services:
       - goiabada-network
     environment:
       - "TZ=UTC"
-      - "GOIABADA_ADMINCONSOLE_BASEURL=https://admin.example.com/`id`\\q'r $${PATH}"
+      - "GOIABADA_ADMINCONSOLE_BASEURL=https://admin.example.com/$$(id)'q;r=$$PATH:y~$$$$"
       - "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP=0.0.0.0"
       - "GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=9091"
       - "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS="
@@ -154,7 +154,7 @@ services:
       - "GOIABADA_ADMINCONSOLE_LOG_HTTP_REQUESTS=true"
       - "GOIABADA_ADMINCONSOLE_LOG_LEVEL=info"
       - "GOIABADA_ADMINCONSOLE_LOG_FORMAT=text"
-      - "GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/p\"a$$HOME #x: y"
+      - "GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com/$$HOME'a$$(id)*!&:x~$$$$"
       # Plain HTTP: the admin console's secret and tokens cross this hop unencrypted, so it assumes a network you trust.
       - "GOIABADA_AUTHSERVER_INTERNALBASEURL=http://goiabada-authserver:9090"
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/dnslabel"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hostport"
@@ -25,34 +26,22 @@ func checkWritable(value string) error {
 	return nil
 }
 
+// validateURL parses the URL first and holds it to core/baseurl's rule (refusing user info,
+// queries, fragments, trailing slashes and non-URIs, and matching the scheme in any case),
+// accepts an IP literal (bracketed IPv6 included) and checks any other host label by label, and
+// holds any port to 1..65535 written without leading zeros (#713 decision 10, #686 section 3).
 func validateURL(urlStr string) error {
-	if urlStr == "" {
-		return errs.Errorf("URL cannot be empty")
-	}
-	if !strings.HasPrefix(urlStr, "http://") && !strings.HasPrefix(urlStr, "https://") {
-		return errs.Errorf("URL must start with http:// or https://")
-	}
-	hostname := strings.TrimPrefix(urlStr, "https://")
-	hostname = strings.TrimPrefix(hostname, "http://")
-	if idx := strings.Index(hostname, ":"); idx != -1 {
-		hostname = hostname[:idx]
-	}
-	if idx := strings.Index(hostname, "/"); idx != -1 {
-		hostname = hostname[:idx]
-	}
-	if err := validateHostname(hostname); err != nil {
+	if err := baseurl.Check(urlStr); err != nil {
 		return err
 	}
-	// hostOf reads the host with url.Parse, and these two refusals make it the host validated
-	// above: https://auth.example.com:x@evil.com/ passed as auth.example.com while every URL
-	// parser reads evil.com, and https://auth.example.com:abc carried a port nothing can dial
-	// (#430).
 	u, err := url.Parse(urlStr)
 	if err != nil {
-		return errs.New("URL cannot be parsed")
+		return errs.New("it is not a valid http or https URL")
 	}
-	if u.User != nil {
-		return errs.New("URL cannot carry a user name or password")
+	if host := u.Hostname(); net.ParseIP(host) == nil {
+		if err := validateHostname(host); err != nil {
+			return err
+		}
 	}
 	// A port is one a client can dial, written as a plain number: url.Parse takes any digits, and
 	// 02000 reached a Kubernetes manifest as YAML's octal 1024 (#686 section 3).
@@ -64,9 +53,6 @@ func validateURL(urlStr string) error {
 	return nil
 }
 
-// hostOf is the host of a URL validateURL accepted, without its port, path or trailing slash:
-// what a Kubernetes host and a certificate name, and so the default admin URL too, are about.
-// Trimming the scheme alone put https://auth.example.com/ and :8443 into the Ingress (#430).
 // clusterInternalHost reports whether host has the shape of a name only a Kubernetes cluster's DNS
 // answers: a Service's short name, which has no dot, a name ending in .svc, or one under the default
 // cluster domain, cluster.local, such as postgres.db.svc.cluster.local. It's a reading of the name,
@@ -81,6 +67,9 @@ func clusterInternalHost(host string) bool {
 	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".svc") || strings.HasSuffix(h, ".cluster.local")
 }
 
+// hostOf is the host of a URL validateURL accepted, without its port or path: what a Kubernetes
+// host and a certificate name, and so the default admin URL too, are about. Trimming the scheme
+// alone put paths and :8443 into the Ingress (#430).
 func hostOf(urlStr string) string {
 	u, err := url.Parse(urlStr)
 	if err != nil {

@@ -10,8 +10,8 @@
 version: 1
 type: "production"
 db: "mssql"
-auth-url: "https://auth.example.com/p\"a$HOME #x: y"
-admin-url: "https://admin.example.com/`id`\\q'r ${PATH}"
+auth-url: "https://auth.example.com/$HOME'a$(id)*!&:x~$$"
+admin-url: "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
 rate-limiter: true
 image-repository: "docker.io/leodip/goiabada"
 image-digest: true

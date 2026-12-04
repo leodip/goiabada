@@ -39,7 +39,7 @@ GOIABADA_DB_TLS_CA_FILE="/etc/ssl/\"db\" \$HOME \`id\` #x: ca's.pem"
 # =============================================================================
 # Auth server settings
 # =============================================================================
-GOIABADA_AUTHSERVER_BASEURL="https://auth.example.com/p\"a\$HOME #x: y"
+GOIABADA_AUTHSERVER_BASEURL="https://auth.example.com/\$HOME'a\$(id)*!&:x~\$\$"
 # A reverse proxy on this machine forwards to this server, so it listens on 127.0.0.1
 # alone, and trusts the forwarded headers of a connection from 127.0.0.1 alone. For a
 # proxy on another host, set the listen host to an address that host reaches, and the
@@ -71,7 +71,7 @@ GOIABADA_AUTHSERVER_LOG_FORMAT="text"
 # =============================================================================
 # Admin console settings
 # =============================================================================
-GOIABADA_ADMINCONSOLE_BASEURL="https://admin.example.com/\`id\`\\q'r \${PATH}"
+GOIABADA_ADMINCONSOLE_BASEURL="https://admin.example.com/\$(id)'q;r=\$PATH:y~\$\$"
 # A reverse proxy on this machine forwards to this server, so it listens on 127.0.0.1
 # alone, and trusts the forwarded headers of a connection from 127.0.0.1 alone. For a
 # proxy on another host, set the listen host to an address that host reaches, and the
