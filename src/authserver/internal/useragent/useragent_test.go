@@ -374,6 +374,17 @@ func TestLabels_ClientHints(t *testing.T) {
 			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
 		},
 		{
+			// RFC 9651 3.1.2 and 4.2.3.2 step 3 discard *SP after each ";" before the
+			// parameter key (3.1.2's own Item example is `1; a; b=?0`).
+			name: "spaces after parameter semicolons on the item hints are accepted",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Chromium";v="120", "Google Chrome";v="120", "Not?A_Brand";v="24"`,
+				"Sec-CH-UA-Mobile":   "?1; a; b=?0",
+				"Sec-CH-UA-Platform": `"Android"; a=1`,
+			},
+			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
+		},
+		{
 			// A parameter whose value is "?1" does not turn a false mobile hint into true.
 			name: "parameters on a false mobile hint stay desktop",
 			headers: map[string]string{
@@ -779,8 +790,9 @@ func TestLabels_PlatformHintsThatDoNotParseAreAbsent(t *testing.T) {
 		{"a second parameter that does not parse", `"Android";a;=junk`},
 		// Gate: non-parameter content trailing a valid parameter is still refused.
 		{"trailing junk after a valid parameter", `"Android";future=?1 x`},
-		// Gate: RFC 9651 3.1.2 allows *SP after ";" but never before it.
+		// Gate: RFC 9651 3.1.2 allows *SP after ";" but never before it, and never HTAB.
 		{"a space before the parameter semicolon", `"Android" ;a=1`},
+		{"a tab after the parameter semicolon", `"Android";` + "\ta"},
 		// Gate: unterminated.
 		{"never closed", `"Windows`},
 		// Gate: a control character, unescaped.
@@ -830,6 +842,8 @@ func TestLabels_MobileHintsThatDoNotParseAreNotMobile(t *testing.T) {
 		{"a second parameter that does not parse", "?1;a;=junk"},
 		{"trailing junk after a valid parameter", "?1;future=?1 x"},
 		{"a space before the parameter semicolon", "?1 ;a=1"},
+		// Gate: RFC 9651 3.1.2 separates a parameter from its ";" with *SP, not OWS.
+		{"a tab after the parameter semicolon", "?1;\ta"},
 		// Gate: RFC 9651 4.2 steps 2 and 6 accept *SP at Item edges, never HTAB.
 		{"a leading tab", "\t?1"},
 		{"a trailing tab", "?1\t"},
