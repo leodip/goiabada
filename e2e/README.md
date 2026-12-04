@@ -81,7 +81,7 @@ and others). Install them once, before the first run, from `e2e/playwright/`:
 
 They wrap the scripts in `infra/`, which can also be run on their own: `prepare.sh <tag | --source>`,
 `verify.sh [tag]` (check the environment again at any time), `rate-limiter.sh on | off | reset`,
-`safe-mode.sh on | off` and `teardown.sh [--all]`.
+`safe-mode.sh on | off`, `register-admin-console-uris.sh` and `teardown.sh [--all]`.
 
 `prepare.sh`:
 
@@ -181,8 +181,10 @@ suite run again and again without a reset:
   run in the `system` project, which `playwright.config.ts` runs after every other test, on one
   worker. Each puts back what it changes (`lib/settings.ts`), and retires what it published; the
   setup step restores the seeded settings before a run if one failed to. It cannot do so for the
-  Turnstile challenge, which would refuse its sign-in, so `test.sh` and `test-rate-limits.sh` turn
-  the challenge off on the VPS first, with the auth server's `recover --disable-turnstile`.
+  Turnstile challenge, which would refuse its sign-in, or for a removed admin console callback
+  address, so `test.sh` and `test-rate-limits.sh` run the auth server's `recover --disable-turnstile`
+  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the VPS
+  first.
 - **It never depends on what another test did**, or on counts or order.
 - **Users other than the administrator sign in through the browser** where the subject needs it
   (`lib/console-user.ts`, `lib/browser-sign-in.ts`), always from an empty browser state: inside a test,

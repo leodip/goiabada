@@ -562,28 +562,27 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		assertInactive(t, introspector.introspect(t, implicitToken))
 	})
 
-	t.Run("disabled client's token presented by another enabled client answers 200 and revokes nothing", func(t *testing.T) {
+	t.Run("disabled client's token presented by another enabled client meets 400 invalid_grant and revokes nothing", func(t *testing.T) {
 		adminReadID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
 		clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
 			builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
 		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
 		assertActive(t, introspector.introspect(t, clientToken))
 
-		// Disable the client and also turn its client credentials flow off: ClientDisabled runs
-		// ahead of FlowDisabled, so the token is not revocable.
+		// Disable the client and also turn its client credentials flow off: ownership is checked
+		// ahead of token state (#949 decision 4), so another client still meets 400 invalid_grant.
 		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
 			ClientCredentialsEnabled: false,
 		})
 		setClientEnabled(t, client.ID, false)
 
-		// Another, enabled client presents the token at /auth/revoke: 200 empty body, nothing revoked.
+		// Another, enabled client presents the token at /auth/revoke: 400 invalid_grant, nothing revoked.
 		answer := postRevoke(t, revokeRequest{form: url.Values{
 			"token":         {clientToken},
 			"client_id":     {otherClient.ClientIdentifier},
 			"client_secret": {otherSecret},
 		}})
-		require.Equal(t, http.StatusOK, answer.status, answer.body)
-		assert.Empty(t, answer.body)
+		assertRevokeError(t, answer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 
 		// Re-enabling the client and turning the flow back on proves nothing was revoked.
 		setClientEnabled(t, client.ID, true)
@@ -674,7 +673,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		assertInactive(t, introspectAs(t, client.ClientIdentifier, clientSecret, refreshToken))
 	})
 
-	t.Run("already revoked grant while flow is off answers 200 to another client", func(t *testing.T) {
+	t.Run("already revoked grant while flow is off meets 400 invalid_grant from another client", func(t *testing.T) {
 		client, clientSecret := createClientWithSecret(t, func(c *record.Client) {
 			c.ResourceOwnerPasswordCredentialsEnabled = flowBoolPtr(true)
 		})
@@ -686,8 +685,8 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		assertUserinfoAdmits(t, accessToken, user.Subject)
 		assertActive(t, introspector.introspect(t, accessToken))
 
-		// Revoke the grant first, then also turn the flow off: GrantRevoked runs ahead of
-		// FlowDisabled, so another client's revoke call answers 200 empty body, not 400.
+		// Revoke the grant first, then also turn the flow off: ownership is checked ahead of token
+		// state (#949 decision 4), so another client still meets 400 invalid_grant.
 		revokeAs(t, client.ClientIdentifier, clientSecret, accessToken)
 		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
 			ResourceOwnerPasswordCredentialsEnabled: flowBoolPtr(false),
@@ -697,8 +696,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 			"client_id":     {otherClient.ClientIdentifier},
 			"client_secret": {otherSecret},
 		}})
-		require.Equal(t, http.StatusOK, otherAnswer.status, otherAnswer.body)
-		assert.Empty(t, otherAnswer.body)
+		assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 	})
 }
 

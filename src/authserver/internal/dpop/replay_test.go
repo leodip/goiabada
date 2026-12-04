@@ -41,7 +41,7 @@ func TestProof_ReplayKeyNamesOneProof(t *testing.T) {
 // ExpiresAt is the last moment Accepts takes a nonce, ten minutes after it was minted, and a
 // moment later it is refused, whether the nonce was minted under the current key or the previous
 // one (#42 decision 8, #893). The token endpoint keeps a proof's replay record until this instant
-// plus ReplayRecordGrace.
+// plus record.InstanceClockSkewAllowance.
 func TestNonces_ExpiresAtIsTheLastMomentTheNonceIsAccepted(t *testing.T) {
 	wantExpiry := time.Unix(1_800_000_600, 0)
 

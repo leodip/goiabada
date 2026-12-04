@@ -29,8 +29,7 @@ func extractSidClaim(t *testing.T, accessToken string) string {
 // TestSession_AdminAPI_DeletedSessionRejectsBearer covers the broadened bearer
 // surface: a user-bound admin access token (with `sid`) must be rejected at
 // /api/v1/admin once its underlying UserSession is deleted, even though the
-// JWT itself remains cryptographically valid until expiry. This is the
-// guarantee that closes the auth-code reuse / RFC 6749 §4.1.2 gap.
+// JWT itself remains cryptographically valid until expiry.
 func TestSession_AdminAPI_DeletedSessionRejectsBearer(t *testing.T) {
 	scope := "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
 	accessToken, _ := createUserAccessTokenWithScope(t, scope)

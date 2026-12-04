@@ -1,7 +1,7 @@
 // RFC 7009, token revocation: a client sends one of its tokens to /auth/revoke and the whole grant
 // behind it ends (section 2.1), the refresh token at the token endpoint and the access tokens at
-// /userinfo. An invalid token is answered 200 (2.2), another client's live token is refused with
-// invalid_grant and left live, the hint is ignored, and a public client revokes with its client_id
+// /userinfo. An invalid token is answered 200 (2.2), another client's token is refused with
+// invalid_grant with nothing revoked, the hint is ignored, and a public client revokes with its client_id
 // alone (section 5). A client credentials token, which belongs to no grant, is revoked on its own. The test app's sign-out, which revokes first, is in ../testapp/sign-out.spec.ts
 // and ../testapp/spa.spec.ts.
 import type { APIRequestContext } from "@playwright/test";
@@ -74,7 +74,7 @@ test("revoking an access token ends its grant, refresh token included, whatever 
   expect(await revoke(request, client.identifier, secret, { token: tokens.body.refresh_token as string })).toEqual({ status: 200, text: "" });
 });
 
-test("another client's live token is refused with invalid_grant, and stays live (section 2.1)", async ({ page, clients, users, request }) => {
+test("another client's token is refused with invalid_grant, live or revoked (section 2.1)", async ({ page, clients, users, request }) => {
   const user = await users.create();
   const owner = await passwordGrantClient(page, clients);
   const other = await passwordGrantClient(page, clients);
@@ -87,6 +87,18 @@ test("another client's live token is refused with invalid_grant, and stays live 
   expect((await userinfo(request, tokens.body.access_token as string)).status).toBe(200);
   const refreshed = await refreshToken(request, owner.client.identifier, owner.secret, tokens.body.refresh_token as string);
   expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+
+  await test.step("a token its owner already revoked gets the same refusal", async () => {
+    const revokedRefresh = refreshed.body.refresh_token as string;
+    const revokedAccess = refreshed.body.access_token as string;
+    expect(await revoke(request, owner.client.identifier, owner.secret, { token: revokedRefresh })).toEqual({ status: 200, text: "" });
+
+    for (const token of [revokedRefresh, revokedAccess]) {
+      const refused = await revoke(request, other.client.identifier, other.secret, { token });
+      expect(refused.status).toBe(400);
+      expect(JSON.parse(refused.text)).toEqual({ error: "invalid_grant", error_description: "The token was issued to another client." });
+    }
+  });
 });
 
 test("an invalid token is answered 200 with an empty body (section 2.2)", async ({ page, clients, users, request }) => {

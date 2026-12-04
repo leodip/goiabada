@@ -34,6 +34,7 @@ curl -fsS -o /dev/null --max-time 10 "$auth_url/health" ||
 
 require_vps
 turnstile_off
+"$E2E_DIR/infra/register-admin-console-uris.sh" || exit 1
 trap '"$E2E_DIR/infra/rate-limiter.sh" off || warn "the rate limiter may still be on: e2e/infra/rate-limiter.sh off"' EXIT
 "$E2E_DIR/infra/rate-limiter.sh" on || exit 1
 

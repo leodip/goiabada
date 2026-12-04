@@ -129,6 +129,7 @@ func run() int {
 		if recovery, ok = readRecoverCommand(commandArgs, cfg.Database, os.Stdin, os.Stderr); !ok {
 			return migrateExitUsage
 		}
+		recovery.adminConsoleBaseURL = cfg.AdminConsole.BaseURL
 	}
 	var reencryption reencryptInvocation
 	if command == "reencrypt" {
@@ -323,6 +324,7 @@ func run() int {
 		logStoredIssuer(settings.Issuer, cfg.AuthServer.BaseURL)
 	}
 	logInvalidEmailTemplates(startupCtx, database)
+	logUnregisteredAdminConsoleURIs(startupCtx, database, cfg.AdminConsole.BaseURL)
 
 	// Validate and decode the session keys for normal operation, after the bootstrap check,
 	// which mints them on a fresh install. previousKeys is nil unless an operator is rotating
@@ -480,7 +482,7 @@ func logConfiguration(cfg *config.Config) {
 	slog.Info("using configuration",
 		"auth_server_base_url", cfg.AuthServer.BaseURL,
 		"auth_server_internal_base_url", cfg.AuthServer.InternalBaseURL,
-		"admin_console_base_url", cfg.AdminConsole.BaseURL,
+		"admin_console_base_url", redactURLWithAt(cfg.AdminConsole.BaseURL),
 		"debug_api_requests", cfg.AuthServer.DebugAPIRequests,
 		"rate_limiter_enabled", cfg.AuthServer.RateLimiterEnabled)
 }

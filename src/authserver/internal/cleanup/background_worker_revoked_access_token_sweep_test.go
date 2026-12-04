@@ -14,12 +14,14 @@ import (
 )
 
 // The jtis of revoked access tokens without a grant are swept by the claimed task once their tokens
-// have expired (#676 decision 1). Past its expiry a token is refused for that alone, so its row has
-// nothing left to refuse; before it, the row is what refuses the token, so the sweep deletes by the
-// run's own moment and no later one.
+// expired more than five minutes ago (#676 decision 1, #949 decision 6). Stored expires_at stays
+// the token's own exp, and the five-minute allowance keeps the row while another instance whose
+// clock runs behind the sweeper's could still accept the token — the same single definition the
+// DPoP replay store keeps for its records.
 
-// The sweep runs after the family sweep and before the code sweep, at the moment the run reads.
-func TestWorker_PerformTask_SweepsRevokedAccessTokensAtTheRunsMoment(t *testing.T) {
+// The sweep runs after the family sweep and before the code sweep, five minutes behind the run's
+// own clock so a token expired by this instance's clock is kept for instances running behind.
+func TestWorker_PerformTask_SweepsRevokedAccessTokensFiveMinutesPastExpiry(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
 
@@ -47,10 +49,13 @@ func TestWorker_PerformTask_SweepsRevokedAccessTokensAtTheRunsMoment(t *testing.
 	worker.performTask(context.Background())
 	after := time.Now().UTC()
 
+	wantEarliest := before.Add(-5 * time.Minute)
+	wantLatest := after.Add(-5 * time.Minute)
 	assert.Equal(t, []string{"families", "access tokens", "codes"}, order)
-	assert.Equal(t, time.UTC, sweptAt.Location(), "the moment is read in UTC, as expires_at is written")
-	assert.False(t, sweptAt.Before(before) || sweptAt.After(after),
-		"the sweep deletes by the run's own moment, %v, not by one before or after the run (%v to %v)", sweptAt, before, after)
+	assert.Equal(t, time.UTC, sweptAt.Location(), "the cutoff is read in UTC, as expires_at is written")
+	assert.False(t, sweptAt.Before(wantEarliest) || sweptAt.After(wantLatest),
+		"the sweep deletes tokens expired more than five minutes before the run (%v to %v), got %v",
+		wantEarliest, wantLatest, sweptAt)
 	mockDB.AssertExpectations(t)
 }
 

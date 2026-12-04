@@ -840,6 +840,9 @@ func expectedExportRefreshTokens(r exportedRefreshTokens) string {
 func TestAPIUserExport_ListsEveryRefreshToken(t *testing.T) {
 	adminToken, _ := createAdminClientWithToken(t)
 	user, _ := newExportedUser(t)
+	// Password-grant refresh tokens cannot rotate while the user has an authenticator.
+	user.OTPEnabled = false
+	require.NoError(t, database.UpdateUser(context.Background(), nil, user))
 	r := newExportedUserRefreshTokens(t, user)
 
 	answer := getUserExport(t, adminToken, user.ID, "gzip")

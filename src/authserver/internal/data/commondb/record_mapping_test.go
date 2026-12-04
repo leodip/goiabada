@@ -730,6 +730,9 @@ func refreshTokenMapping() mappingCase {
 			"GetRefreshTokensByUserID": func(ctx context.Context, d *Database) (any, error) {
 				return firstPointerOf(d.GetRefreshTokensByUserID(ctx, nil, 1))
 			},
+			"GetPasswordGrantRefreshTokensByUserID": func(ctx context.Context, d *Database) (any, error) {
+				return firstPointerOf(d.GetPasswordGrantRefreshTokensByUserID(ctx, nil, 1))
+			},
 			"GetRefreshTokensByUserIDAndClientID": func(ctx context.Context, d *Database) (any, error) {
 				return firstPointerOf(d.GetRefreshTokensByUserIDAndClientID(ctx, nil, 1, 2))
 			},

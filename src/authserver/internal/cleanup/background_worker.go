@@ -390,10 +390,12 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		return false, stepFailed
 	}
 
-	// The jtis of revoked access tokens without a grant, once their tokens have expired: past its exp
-	// a token is refused for that alone, so its row has nothing left to refuse (#676). By the run's
-	// own moment, since before it the row is what refuses a token that has not expired.
-	err = w.database.DeleteExpiredRevokedAccessTokens(ctx, nil, time.Now().UTC())
+	// The jtis of revoked access tokens without a grant, once their tokens expired more than
+	// record.InstanceClockSkewAllowance ago (#676, #949 decision 6). Stored expires_at stays the
+	// token's own exp; subtracting the allowance at the sweep keeps a row while another instance
+	// whose clock runs behind the sweeper's could still take the token as unexpired, sharing the
+	// one clock-skew definition the DPoP replay store keeps for its records.
+	err = w.database.DeleteExpiredRevokedAccessTokens(ctx, nil, time.Now().UTC().Add(-record.InstanceClockSkewAllowance))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired revoked access tokens", "error", err)
 		stepFailed = true

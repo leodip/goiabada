@@ -197,6 +197,75 @@ func grantStatements() []narrowWrite {
 			statements: []string{"SELECT <columns> FROM refresh_tokens WHERE refresh_token_jti = 'jti-1'"},
 		},
 		{
+			name: "GetRefreshTokenOwnerClientIDByJTI",
+			rows: []*scriptedRows{{
+				cols:   []string{"refresh_token_jti", "client_id"},
+				values: [][]driver.Value{{"jti-1", int64(grantClientID)}},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				id, found, err := d.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, "jti-1")
+				return [2]any{id, found}, err
+			},
+			answer: [2]any{int64(grantClientID), true},
+			statements: []string{
+				"SELECT refresh_tokens.refresh_token_jti, " +
+					"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+					"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+					"WHERE refresh_tokens.refresh_token_jti = 'jti-1'",
+			},
+		},
+		{
+			name: "GetRefreshTokenOwnerClientIDByJTI when the engine folded the match",
+			rows: []*scriptedRows{{
+				cols:   []string{"refresh_token_jti", "client_id"},
+				values: [][]driver.Value{{"jti-1", int64(grantClientID)}},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				id, found, err := d.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, "jti-1 ")
+				return [2]any{id, found}, err
+			},
+			answer: [2]any{int64(0), false},
+			statements: []string{
+				"SELECT refresh_tokens.refresh_token_jti, " +
+					"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+					"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+					"WHERE refresh_tokens.refresh_token_jti = 'jti-1 '",
+			},
+		},
+		{
+			name: "GetRefreshTokenOwnerClientIDByJTI when no row matches",
+			rows: []*scriptedRows{{cols: []string{"refresh_token_jti", "client_id"}}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				id, found, err := d.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, "jti-missing")
+				return [2]any{id, found}, err
+			},
+			answer: [2]any{int64(0), false},
+			statements: []string{
+				"SELECT refresh_tokens.refresh_token_jti, " +
+					"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+					"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+					"WHERE refresh_tokens.refresh_token_jti = 'jti-missing'",
+			},
+		},
+		{
+			name: "GetRefreshTokenOwnerClientIDByJTI when client_id is null",
+			rows: []*scriptedRows{{
+				cols:   []string{"refresh_token_jti", "client_id"},
+				values: [][]driver.Value{{"jti-1", nil}},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				id, found, err := d.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, "jti-1")
+				return [2]any{id, found}, err
+			},
+			answer: [2]any{int64(0), false},
+			statements: []string{
+				"SELECT refresh_tokens.refresh_token_jti, " +
+					"CASE WHEN refresh_tokens.code_id IS NULL THEN refresh_tokens.client_id ELSE codes.client_id END " +
+					"FROM refresh_tokens LEFT JOIN codes ON codes.id = refresh_tokens.code_id " +
+					"WHERE refresh_tokens.refresh_token_jti = 'jti-1'",
+			},
+		},
+		{
 			name: "GetRefreshTokensByCodeID",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				_, err := d.GetRefreshTokensByCodeID(ctx, nil, grantCodeID)
@@ -240,6 +309,16 @@ func grantStatements() []narrowWrite {
 				"SELECT <columns> FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
 					"WHERE codes.user_id = 7 " +
 					"UNION ALL SELECT <columns> FROM refresh_tokens WHERE refresh_tokens.user_id = 7",
+			},
+		},
+		{
+			name: "GetPasswordGrantRefreshTokensByUserID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				_, err := d.GetPasswordGrantRefreshTokensByUserID(ctx, nil, grantUserID)
+				return nil, err
+			},
+			statements: []string{
+				"SELECT <columns> FROM refresh_tokens WHERE refresh_tokens.user_id = 7 AND refresh_tokens.code_id IS NULL",
 			},
 		},
 		{

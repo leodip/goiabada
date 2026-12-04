@@ -122,6 +122,48 @@ func TestLogConfiguration_NamesTheRateLimiterSwitch(t *testing.T) {
 	}
 }
 
+// A misconfigured admin console base URL containing "@" (such as embedded user info, RFC 3986
+// section 3.2.1) is redacted in the startup configuration summary so credentials never reach the
+// INFO log either.
+func TestLogConfiguration_RedactsAdminConsoleURLContainingAt(t *testing.T) {
+	const placeholderSecret = "placeholder-console-secret"
+	for _, tc := range []struct {
+		name    string
+		baseURL string
+	}{
+		{"userinfo password", "https://admin:" + placeholderSecret + "@admin.example.com"},
+		{"unparseable with password", "https://admin:" + placeholderSecret + "@bad host:xyz/\x7f"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			cfg := &config.Config{}
+			cfg.AuthServer.BaseURL = "https://auth.example.com"
+			cfg.AuthServer.InternalBaseURL = "http://authserver:9090"
+			cfg.AdminConsole.BaseURL = tc.baseURL
+			cfg.AuthServer.DebugAPIRequests = false
+			cfg.AuthServer.RateLimiterEnabled = true
+
+			logConfiguration(cfg)
+
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelInfo, records[0].Level)
+			assert.Equal(t, "using configuration", records[0].Message)
+			assert.Equal(t, map[string]any{
+				"auth_server_base_url":          "https://auth.example.com",
+				"auth_server_internal_base_url": "http://authserver:9090",
+				"admin_console_base_url":        "[redacted]",
+				"debug_api_requests":            false,
+				"rate_limiter_enabled":          true,
+			}, records[0].Attrs)
+			text := logs.Text()
+			assert.NotContains(t, text, placeholderSecret)
+			assert.NotContains(t, text, "admin.example.com")
+			assert.NotContains(t, text, "@")
+		})
+	}
+}
+
 // A stored issuer the issuer rule refuses goes on being served, in tokens, in discovery and in
 // iss, until the operator changes it, so the start says so once, as a Warn naming the remedy
 // (#576 decision 4, #713). The issuer attribute is included only when baseurl.SafeToPrint

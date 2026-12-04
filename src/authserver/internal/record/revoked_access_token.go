@@ -8,7 +8,8 @@ import "time"
 // instead, and the access-token liveness check refuses it while the row exists.
 //
 // There is no id: the jti is the key, and a token is revoked once. ExpiresAt is the token's own
-// exp, past which the row has nothing left to refuse and the background worker deletes it.
+// exp; the background worker deletes the row once ExpiresAt is more than
+// InstanceClockSkewAllowance in the past (#949 decision 6).
 type RevokedAccessToken struct {
 	JTI       string    `db:"jti"`
 	ExpiresAt time.Time `db:"expires_at"`
