@@ -546,9 +546,11 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 		),
 	)
 	tokenServer := httptest.NewServer(tokenHandler)
-	t.Cleanup(tokenServer.Close)
+	defer tokenServer.Close()
+	// Release any paused issuance before tokenServer.Close waits for active handlers on early exit.
+	defer pausingDB.proceed()
 
-	postPasswordGrant := func(pw, reqID string) (int, map[string]interface{}) {
+	postPasswordGrant := func(pw, reqID string) (int, map[string]interface{}, error) {
 		req, reqErr := http.NewRequest(http.MethodPost, tokenServer.URL+"/auth/token", strings.NewReader(url.Values{
 			"grant_type": {"password"},
 			"client_id":  {client.ClientIdentifier},
@@ -556,24 +558,31 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 			"password":   {pw},
 			"scope":      {"openid"},
 		}.Encode()))
-		require.NoError(t, reqErr)
+		if reqErr != nil {
+			return 0, nil, reqErr
+		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if reqID != "" {
 			req.Header.Set("X-Request-Id", reqID)
 		}
 		resp, doErr := tokenServer.Client().Do(req)
-		require.NoError(t, doErr)
+		if doErr != nil {
+			return 0, nil, doErr
+		}
 		defer func() { _ = resp.Body.Close() }()
 		var body map[string]interface{}
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		return resp.StatusCode, body
+		if decodeErr := json.NewDecoder(resp.Body).Decode(&body); decodeErr != nil {
+			return resp.StatusCode, nil, decodeErr
+		}
+		return resp.StatusCode, body, nil
 	}
 
 	// Spend 9 of the 10 per-network-and-account wrong-password attempts so exactly 1 attempt
 	// remains in the failure budget.
 	const perNetworkAccountLimit = 10
 	for attempt := 1; attempt <= perNetworkAccountLimit-1; attempt++ {
-		status, body := postPasswordGrant("wrong-"+password, "")
+		status, body, postErr := postPasswordGrant("wrong-"+password, "")
+		require.NoError(t, postErr)
 		require.Equal(t, http.StatusBadRequest, status, "wrong-password attempt %d should be inside the budget: %v", attempt, body)
 		require.Equal(t, "invalid_grant", body["error"])
 		require.Equal(t, "Invalid resource owner credentials.", body["error_description"])
@@ -584,16 +593,23 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	type grantResult struct {
 		status int
 		body   map[string]interface{}
+		err    error
 	}
 	grantDone := make(chan grantResult, 1)
+	var grantWG sync.WaitGroup
+	grantWG.Add(1)
 	go func() {
-		status, body := postPasswordGrant(password, reqID)
-		grantDone <- grantResult{status: status, body: body}
+		defer grantWG.Done()
+		status, body, postErr := postPasswordGrant(password, reqID)
+		grantDone <- grantResult{status: status, body: body, err: postErr}
 	}()
+	defer grantWG.Wait()
+	defer pausingDB.proceed()
 
 	select {
 	case <-pausingDB.paused:
 	case res := <-grantDone:
+		require.NoError(t, res.err, "password grant failed before reaching IssuePasswordGrant (status=%d)", res.status)
 		t.Fatalf("password grant finished before reaching IssuePasswordGrant (status=%d body=%v)", res.status, res.body)
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for password grant to pass validation and reach IssuePasswordGrant")
@@ -612,6 +628,7 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	// returns ErrPasswordGrantTwoFactorEnabled, which respondPassword refuses and audits.
 	pausingDB.proceed()
 	res := <-grantDone
+	require.NoError(t, res.err, "password grant request failed after resuming issuance (status=%d)", res.status)
 
 	require.Equal(t, http.StatusBadRequest, res.status, "%v", res.body)
 	assert.Equal(t, "invalid_grant", res.body["error"])
@@ -633,13 +650,15 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 
 	// Probe the failure budget: one attempt must still be left (400 wrong credentials, not 429),
 	// and consuming it must exhaust the budget on the very next probe (429).
-	probeStatus, probeBody := postPasswordGrant("wrong-"+password, "")
+	probeStatus, probeBody, postErr := postPasswordGrant("wrong-"+password, "")
+	require.NoError(t, postErr)
 	require.Equal(t, http.StatusBadRequest, probeStatus,
 		"the late two-factor refusal must spend no failure budget, leaving the 10th attempt available: %v", probeBody)
 	assert.Equal(t, "invalid_grant", probeBody["error"])
 	assert.Equal(t, "Invalid resource owner credentials.", probeBody["error_description"])
 
-	exhaustedStatus, exhaustedBody := postPasswordGrant("wrong-"+password, "")
+	exhaustedStatus, exhaustedBody, postErr := postPasswordGrant("wrong-"+password, "")
+	require.NoError(t, postErr)
 	require.Equal(t, http.StatusTooManyRequests, exhaustedStatus,
 		"the 11th wrong-password attempt must hit 429, confirming exactly one attempt remained before the probe: %v", exhaustedBody)
 	assert.Equal(t, "invalid_request", exhaustedBody["error"])

@@ -285,7 +285,7 @@ func (e revocationEndpoint) revokeRefreshToken(w http.ResponseWriter, r *http.Re
 		e.fault(w, r, err)
 		return
 	}
-	if stored == nil {
+	if stored == nil || stored.ClientID <= 0 {
 		e.invalid(w)
 		return
 	}

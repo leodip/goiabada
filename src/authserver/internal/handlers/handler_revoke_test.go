@@ -774,6 +774,16 @@ func TestHandleRevokePost_AnInvalidTokenIsAnsweredOK(t *testing.T) {
 			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
 			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(nil, nil).Once()
 		}},
+		{"a code-descended refresh token whose code was deleted between owner check and full load", func(e *revokeEndpoint) {
+			e.parses(sessionRefreshToken())
+			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
+				CodeID: sql.NullInt64{Int64: 5, Valid: true}}
+			e.database.On("GetRefreshTokenOwnerClientIDByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(revokeCallerID, true, nil).Once()
+			e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, revokeRefreshJTI).Return(row, nil).Once()
+			// Concurrent code deletion leaves row.Code empty (ClientID 0) with nil error.
+			e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Return(nil).Once()
+			e.database.On("CodeLoadUser", mock.Anything, mock.Anything, &row.Code).Return(nil).Once()
+		}},
 		{"a refresh token already revoked", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
 			row := &record.RefreshToken{ID: 9, RefreshTokenJTI: revokeRefreshJTI, FirstRefreshTokenJTI: revokeGrantID,
