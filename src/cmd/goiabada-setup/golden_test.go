@@ -306,14 +306,14 @@ func (c goldenCase) config() *Config {
 
 // hostileConfig sets every answer that can carry any character to a value built from the shapes
 // hostileValues lists: the passwords and the database username are free text, the admin email
-// passes a check that looks only for an `@` and a dot, and a URL's path holds RFC 3986 path
-// characters ($HOME, $$, $(id), single quotes, colons, YAML indicators) that shell, Compose and
-// YAML still treat specially (#713 decision 10). Host, port, database name and namespace are
-// validated to safe characters and keep goldenConfig's values; the generated keys are hex and
-// alphanumeric.
+// uses the non-alphanumeric characters the shared email rule allows in a local part (#713
+// decision 11), and a URL's path holds RFC 3986 path characters ($HOME, $$, $(id), single
+// quotes, colons, YAML indicators) that shell, Compose and YAML still treat specially (#713
+// decision 10). Host, port, database name and namespace are validated to safe characters and
+// keep goldenConfig's values; the generated keys are hex and alphanumeric.
 func hostileConfig(config *Config) {
 	config.AdminPassword = "pa\"ss'$HOME`id`\\x #y: z${HOME}$$\n*- ~ yes\t\u2028end\\"
-	config.AdminEmail = "a\"b$c`d\\e #f'g@example.com"
+	config.AdminEmail = "a+b%c-d_e.f@example.com"
 	config.AuthServerURL = "https://auth.example.com/$HOME'a$(id)*!&:x~$$"
 	config.AdminConsoleURL = "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
 	// An annotation's value is free text but a comma, which separates the pairs.

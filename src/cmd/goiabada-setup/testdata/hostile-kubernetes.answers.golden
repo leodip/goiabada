@@ -25,7 +25,7 @@ image-digest: true
 image-pull-secret: ""
 labels: ""
 annotations: "example.com/note=a\"b $HOME `id` #x: y \\ z' ~ yes"
-admin-email: "a\"b$c`d\\e #f'g@example.com"
+admin-email: "a+b%c-d_e.f@example.com"
 db-host: "goiabada-db"
 db-port: "5432"
 db-name: "goiabada"

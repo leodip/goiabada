@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/dnslabel"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hostport"
 )
@@ -209,28 +210,14 @@ func validateHostname(hostname string) error {
 	return nil
 }
 
+// validateEmail holds an admin email to the shared email format rule and its 254-character bound
+// (core/emailaddress), so the wizard writes no address the first start or the account forms refuse
+// (#713 decision 11).
 func validateEmail(email string) error {
-	if email == "" {
-		return errs.Errorf("email cannot be empty")
+	if err := emailaddress.CheckFormat(email); err != nil {
+		return err
 	}
-	atIndex := strings.Index(email, "@")
-	if atIndex == -1 {
-		return errs.Errorf("email must contain '@'")
-	}
-	if atIndex == 0 {
-		return errs.Errorf("email must have text before '@'")
-	}
-	if atIndex == len(email)-1 {
-		return errs.Errorf("email must have text after '@'")
-	}
-	if strings.Count(email, "@") > 1 {
-		return errs.Errorf("email must contain only one '@'")
-	}
-	domain := email[atIndex+1:]
-	if !strings.Contains(domain, ".") {
-		return errs.Errorf("email domain must contain '.'")
-	}
-	return nil
+	return emailaddress.CheckLength(email)
 }
 
 func validatePort(port string) error {

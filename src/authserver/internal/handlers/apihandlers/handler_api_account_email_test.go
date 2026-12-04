@@ -342,7 +342,7 @@ func TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten(t
 // checks: present, well-formed, local part <= 64, total length <= 254. None consults GetUserByEmail
 // or writes anything.
 func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T) {
-	tooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	tooLong := emailOf(255)
 	require.Len(t, tooLong, 255)
 
 	for _, tc := range []struct {

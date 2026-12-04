@@ -71,9 +71,18 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `dnslabel/` - The one RFC 1123 section 2.1 host name label rule, `Check`: 1 to 63 ASCII letters,
   digits and hyphens, starting and ending with a letter or digit (#713 decision 7). Shared by the
   auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check, the setup wizard's host-name checks
-  (URL hosts and the database host) and the shared email rule. A leaf importing only `core/errs`
+  (URL hosts and the database host) and `core/emailaddress`. A leaf importing only `core/errs`
   and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
   `core/guard`'s `imports_only_lint_test.go`
+- `emailaddress/` - The one email address format rule (`CheckFormat`: 1 to 64 ASCII local-part
+  characters from `[a-zA-Z0-9._%+-]` with no leading/trailing `.` or `..`, a domain of RFC 1123
+  labels through `core/dnslabel`, and a final label of two or more ASCII letters) and beside it the
+  254-character bound (`MaxLength`, `CheckLength`, RFC 5321 section 4.5.3.1.3) as a separate outcome
+  so callers distinguish overlong from badly formed addresses (#713 decisions 5, 6 and 11). Shared
+  by the auth server's `accountvalidation.EmailValidator`, its first-start `GOIABADA_ADMIN_EMAIL`
+  check and the setup wizard. A leaf importing only `core/errs`, `core/dnslabel` and the standard
+  library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
+  `imports_only_lint_test.go`
 - There is no `enums/` here: the six auth-server-only enumerations it held went to the domains that
   own them — `ACRLevel`, `PasswordPolicy`, `ThreeStateSetting` and `KeyState` to
   `authserver/internal/record`, forced there because `internal/data` names them and imports nothing

@@ -270,6 +270,11 @@ func TestSetupWizardDocs_URLRowsStateBaseURLAndLoopbackRules(t *testing.T) {
 			t.Errorf("%s, --admin-url row does not mention %s:\n%s", setupWizardPage, want, byFlag["admin-url"])
 		}
 	}
+	for _, want := range []string{"254 characters", "64 characters", "DNS labels", "two ASCII letters"} {
+		if !strings.Contains(byFlag["admin-email"], want) {
+			t.Errorf("%s, --admin-email row does not mention %s:\n%s", setupWizardPage, want, byFlag["admin-email"])
+		}
+	}
 }
 
 // wizardQuestions is the title of every step that asks something, in the order the wizard runs

@@ -64,6 +64,20 @@ func TestDocsReader_ImportsNothingButErrsAndTheStandardLibrary(t *testing.T) {
 		"the wizard's go.sum (#500, #536).")
 }
 
+// TestEmailAddress_ImportsNothingButErrsDNSLabelAndTheStandardLibrary holds core/emailaddress to
+// being a leaf, for core/adminpassword's reason: the setup wizard calls the shared email format
+// and length checks on the admin email it writes, and links whatever this package imports (#713
+// decisions 5, 6 and 11).
+func TestEmailAddress_ImportsNothingButErrsDNSLabelAndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/emailaddress", map[string]string{
+		"github.com/leodip/goiabada/core/errs":     "the error constructor pattern 7 requires",
+		"github.com/leodip/goiabada/core/dnslabel": "the shared RFC 1123 host name label rule, a leaf of core/errs and the standard library (#713 decision 7)",
+	}, "The setup wizard links whatever this package imports. The shared email rule needs only "+
+		"core/dnslabel, core/errs and the standard library; a refusal message that needs "+
+		"localizing, or anything else that needs a dependency, belongs with the caller that "+
+		"renders it (#713).")
+}
+
 // TestIssuerLength_ImportsNothingButErrsAndTheStandardLibrary holds core/issuerlength to being a
 // leaf, for core/adminpassword's reason: the setup wizard calls its one function on the auth server
 // URL it writes, and links whatever it imports (#615).

@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/adminpassword"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/securerandom"
@@ -460,14 +461,16 @@ GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY=%s
 }
 
 // checkAdminEmail refuses an admin email longer than an account's address may be, counted after the
-// seed's trimming as every other path counts one, or one that is not a single bare address, naming
-// the variable it came from. Without the length check such an address failed the first start with a
-// database error on MySQL, PostgreSQL and SQL Server, and seeded on SQLite (#632). Without the shape
-// check a list such as "first@example.com, second@example.com" seeded, and every email to the
-// administrator then failed. The shape is the email sender's own parser's, not the stricter rule the
-// account forms apply, so admin@localhost seeds. The refusal does not quote the value, since the
-// startup log records it (#779). Checked before anything is generated or written, so the database
-// stays empty for the next start, with the variable fixed.
+// seed's trimming as every other path counts one, one that is not a single bare address, or one
+// the shared email rule (core/emailaddress) refuses, naming the variable it came from. Without the
+// length check such an address failed the first start with a database error on MySQL, PostgreSQL
+// and SQL Server, and seeded on SQLite (#632). Without the single-address check a list such as
+// "first@example.com, second@example.com" seeded, and every email to the administrator then failed.
+// Applying core/emailaddress.CheckFormat keeps the first start in step with the setup wizard and
+// the account forms, so addresses such as admin@localhost or ones with invalid domain labels are
+// refused (#713 decision 5). The refusal does not quote the value, since the startup log records
+// it (#779). Checked before anything is generated or written, so the database stays empty for the
+// next start, with the variable fixed.
 func checkAdminEmail(email string) error {
 	if inputvalidation.TextLength(email) > accountvalidation.MaxEmailLength {
 		return errs.Errorf("GOIABADA_ADMIN_EMAIL cannot be the first administrator's email address: it is longer than %d characters",
@@ -475,6 +478,9 @@ func checkAdminEmail(email string) error {
 	}
 	if parsed, err := mail.ParseAddress(email); err != nil || parsed.Name != "" || parsed.Address != email {
 		return errs.New("GOIABADA_ADMIN_EMAIL cannot be the first administrator's email address: it is not a single email address")
+	}
+	if err := emailaddress.CheckFormat(email); err != nil {
+		return errs.Wrap(err, "GOIABADA_ADMIN_EMAIL cannot be the first administrator's email address")
 	}
 	return nil
 }

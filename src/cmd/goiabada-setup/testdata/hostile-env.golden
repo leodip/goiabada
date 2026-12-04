@@ -14,7 +14,7 @@
 # Application settings
 # =============================================================================
 GOIABADA_APPNAME="Goiabada"
-GOIABADA_ADMIN_EMAIL="a\"b\$c\`d\\e #f'g@example.com"
+GOIABADA_ADMIN_EMAIL="a+b%c-d_e.f@example.com"
 GOIABADA_ADMIN_PASSWORD="pa\"ss'\$HOME\`id\`\\x #y: z\${HOME}\$\$
 *- ~ yes	 end\\"
 

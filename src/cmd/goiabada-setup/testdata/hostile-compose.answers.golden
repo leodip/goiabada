@@ -15,4 +15,4 @@ admin-url: "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
 rate-limiter: true
 image-repository: "docker.io/leodip/goiabada"
 image-digest: true
-admin-email: "a\"b$c`d\\e #f'g@example.com"
+admin-email: "a+b%c-d_e.f@example.com"

@@ -208,3 +208,66 @@ func TestValidateDatabaseHost(t *testing.T) {
 		}
 	}
 }
+
+// emailOfLength builds a well-formed email address of exactly n ASCII characters (n >= 70):
+// a 64-character local part and a domain of RFC 1123 labels of at most 63 characters ending in .com.
+func emailOfLength(n int) string {
+	remaining := n - 64 - len("@.com")
+	var labels []string
+	for remaining > 63 {
+		labels = append(labels, strings.Repeat("d", 61))
+		remaining -= 62
+	}
+	labels = append(labels, strings.Repeat("d", remaining), "com")
+	return strings.Repeat("a", 64) + "@" + strings.Join(labels, ".")
+}
+
+// validateEmail applies the shared email format rule and its 254-character bound so the wizard
+// writes no address the first start or the account forms refuse (#713 decision 11).
+func TestValidateEmail(t *testing.T) {
+	label63 := strings.Repeat("a", 63)
+	email254 := emailOfLength(254)
+	email255 := emailOfLength(255)
+	if len(email254) != 254 || len(email255) != 255 {
+		t.Fatalf("fixture lengths = %d, %d; want 254, 255", len(email254), len(email255))
+	}
+
+	for _, email := range []string{
+		"admin@example.com",
+		"User.Name+Tag_1%2-3@Sub-1.Example.COM",
+		strings.Repeat("a", 64) + "@example.com",
+		"user@" + label63 + ".com",
+		email254,
+	} {
+		if err := validateEmail(email); err != nil {
+			t.Errorf("validateEmail(%q) = %v, want accepted", email, err)
+		}
+	}
+
+	for email, want := range map[string]string{
+		"":                                       "it is empty",
+		"admin":                                  "it must contain '@'",
+		"a@b@example.com":                        "it must contain only one '@'",
+		"@example.com":                           "it must have text before '@'",
+		"user@":                                  "it must have text after '@'",
+		"admin@localhost":                        "its domain must contain '.'",
+		"user@.example.com":                      "label cannot be empty",
+		"user@-example.com":                      "label cannot start or end with '-'",
+		"user@example-.com":                      "label cannot start or end with '-'",
+		"user@" + label63 + "b.com":              "label too long (max 63 characters)",
+		"a b@example.com":                        "its local part contains an invalid character",
+		"a..b@example.com":                       "its local part cannot contain consecutive dots",
+		".user@example.com":                      "its local part cannot start or end with '.'",
+		"user.@example.com":                      "its local part cannot start or end with '.'",
+		strings.Repeat("a", 65) + "@example.com": "its local part is longer than 64 characters",
+		"user@example.c":                         "its domain must end in a label of two or more ASCII letters",
+		"user@host.1":                            "its domain must end in a label of two or more ASCII letters",
+		"user@10.0.0.5":                          "its domain must end in a label of two or more ASCII letters",
+		email255:                                 "it is 255 characters long, and an email address allows at most 254 characters",
+	} {
+		err := validateEmail(email)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("validateEmail(%q) = %v, want error containing %q", email, err, want)
+		}
+	}
+}

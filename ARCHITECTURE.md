@@ -104,6 +104,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/countries` | kernel | — |
 | `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |
+| `core/emailaddress` | kernel | — |
 | `core/errs` | kernel | — |
 | `core/gender` | kernel | — |
 | `core/guard` | kernel | — |
@@ -248,6 +249,13 @@ Notes on rows that are not self-evident:
   check, the setup wizard's host-name checks (URL hosts and the database host) and the shared email
   rule, so they cannot disagree on what a valid label is (#713 decision 7). `core/guard`'s
   `imports_only_lint_test.go` holds it to `core/errs` and the standard library.
+- `core/emailaddress` is kernel for `core/adminpassword`'s reason: it holds the shared email address
+  format rule (`CheckFormat`), built on `core/dnslabel` with the application's local-part checks and
+  a final label of two or more ASCII letters, and beside it the 254-character bound (`MaxLength`,
+  `CheckLength`) as an outcome of its own, once for the auth server's account email validator, its
+  first-start check of `GOIABADA_ADMIN_EMAIL` and the setup wizard, so they cannot disagree on which
+  addresses are valid (#713 decisions 5, 6 and 11). `core/guard`'s `imports_only_lint_test.go` holds
+  it to `core/errs`, `core/dnslabel` and the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

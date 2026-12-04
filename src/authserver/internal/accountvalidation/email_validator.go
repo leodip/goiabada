@@ -3,10 +3,9 @@ package accountvalidation
 import (
 	"context"
 	"database/sql"
-	"regexp"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -33,37 +32,13 @@ func NewEmailValidator(database emailValidatorDatabase) *EmailValidator {
 // one applies it, the administrator's change through ValidateEmailChange, the self-service change
 // through ValidateEmail, and creating a user and self-registration in their own handlers, so all
 // four engines store the same addresses (#207). The email settings' sender address and the first
-// start's GOIABADA_ADMIN_EMAIL read it too. It is 254, the longest address SMTP can carry:
-// RFC 5321 section 4.5.3.1.3 bounds a path at 256 octets, its angle brackets included (#632).
-const MaxEmailLength = 254
-
-// maxLocalPartLength is the longest part of an address before the @, in characters: RFC 5321
-// section 4.5.3.1.1 caps it at 64 octets, and a compliant server will not deliver to a longer one.
-// The shape admits ASCII alone, so octets and characters are the same count (#632).
-const maxLocalPartLength = 64
-
-// emailShape is the basic shape of an address: a local part, one @, and a domain ending in a label
-// of two or more letters.
-var emailShape = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+// start's GOIABADA_ADMIN_EMAIL read it too. It aliases core/emailaddress.MaxLength (254, RFC 5321
+// section 4.5.3.1.3) (#632, #713 decision 11).
+const MaxEmailLength = emailaddress.MaxLength
 
 func (val *EmailValidator) ValidateEmailAddress(emailAddress string) error {
 	// i18n surface: A | C — emitted to browser-flow handlers and admin/account API.
-	if !emailShape.MatchString(emailAddress) {
-		return i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
-	}
-
-	// The shape above guarantees exactly one @ with at least one character before it.
-	localPart, _, _ := strings.Cut(emailAddress, "@")
-
-	if strings.Contains(emailAddress, "..") {
-		return i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
-	}
-
-	if localPart[0] == '.' || localPart[len(localPart)-1] == '.' {
-		return i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
-	}
-
-	if len(localPart) > maxLocalPartLength {
+	if err := emailaddress.CheckFormat(emailAddress); err != nil {
 		return i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil)
 	}
 
