@@ -160,6 +160,60 @@ func Subject(token oauth.JWTToken) (string, bool) {
 	return subject, subject != ""
 }
 
+// AccessTokenOwnerDatabase is what AccessTokenOwner reads for an older access token that carries
+// no client_internal_id claim: the client its client_id names and, when the token was issued in
+// that client's creation second, any recorded deletion of that identifier. A current access token
+// names its client's row in its own signed claims and reads nothing.
+type AccessTokenOwnerDatabase interface {
+	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
+	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
+}
+
+// AccessTokenOwner reports the internal id of the client an access token was issued to, without
+// reading anything about the token's state (#949 decisions 4 and 9).
+//
+// A current access token carries client_internal_id in its signed claims: when present and well
+// formed (a positive int64, exact beyond float64's 2^53-1 limit), that id is returned with no
+// database read; when present and malformed or non-positive, no owner can be established.
+//
+// An older access token without client_internal_id is matched by the identity-only checks
+// AccessToken uses: the client its client_id names, its creation time against the token's iat and,
+// for a token issued in that same second, the record of deleted identifiers. The client's enabled
+// flag, the user, the session, the grant and permissions are not consulted. When no owner can be
+// established, it returns (0, false, nil). Any database error is returned as a fault.
+func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, token oauth.JWTToken) (int64, bool, error) {
+	if !HasAccessTokenHeader(token) {
+		return 0, false, nil
+	}
+	clientRow, namesClientRow, wellFormed := tokenClientRow(token)
+	if namesClientRow {
+		if !wellFormed || clientRow <= 0 {
+			return 0, false, nil
+		}
+		return clientRow, true, nil
+	}
+
+	clientIdentifier := token.StringClaim("client_id")
+	if clientIdentifier == "" {
+		return 0, false, nil
+	}
+	client, err := database.GetClientByClientIdentifier(ctx, nil, clientIdentifier)
+	if err != nil {
+		return 0, false, errs.Wrap(err, "failed to look up client for bearer token ownership")
+	}
+	if client == nil {
+		return 0, false, nil
+	}
+	issued, err := issuedToClient(ctx, database, token, client)
+	if err != nil {
+		return 0, false, err
+	}
+	if !issued {
+		return 0, false, nil
+	}
+	return client.ID, true, nil
+}
+
 // AccessToken checks an access token whose signature, audience and expiry the caller has already
 // verified, against the state it stands for at now.
 //
@@ -236,7 +290,7 @@ func Subject(token oauth.JWTToken) (string, bool) {
 func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, settings *record.Settings,
 	now time.Time) (Verdict, error) {
 
-	if !hasAccessTokenHeader(token) {
+	if !HasAccessTokenHeader(token) {
 		return Verdict{Refusal: NotAnAccessTokenHeader}, nil
 	}
 	if settings == nil {
@@ -378,7 +432,7 @@ func signedClientRow(compact string) (int64, bool) {
 // A token without an integral iat is one the auth server never signs, and is refused unread. A
 // client without created_at, which only a row written outside the auth server has, is not judged
 // here.
-func issuedToClient(ctx context.Context, database Database, token oauth.JWTToken, client *record.Client) (bool, error) {
+func issuedToClient(ctx context.Context, database AccessTokenOwnerDatabase, token oauth.JWTToken, client *record.Client) (bool, error) {
 	if !client.CreatedAt.Valid {
 		return true, nil
 	}
@@ -653,10 +707,10 @@ func userAccessToken(ctx context.Context, database Database, token oauth.JWTToke
 	return Verdict{Refusal: Live, User: user, SessionIdentifier: sid, Session: session}, nil
 }
 
-// hasAccessTokenHeader reports whether the token's JOSE header typ is at+jwt, which RFC 9068
+// HasAccessTokenHeader reports whether the token's JOSE header typ is at+jwt, which RFC 9068
 // section 4 says a resource server MUST require, accepting application/at+jwt too. A typ is a media
 // type, compared without regard to case (RFC 7515 section 4.1.9).
-func hasAccessTokenHeader(token oauth.JWTToken) bool {
+func HasAccessTokenHeader(token oauth.JWTToken) bool {
 	typ, _ := token.Header["typ"].(string)
 	return strings.EqualFold(typ, issuance.AccessTokenHeaderType) ||
 		strings.EqualFold(typ, "application/"+issuance.AccessTokenHeaderType)

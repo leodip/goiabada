@@ -243,7 +243,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	// group its path is under, whose chain runs before the 405, as it did when the route was its
 	// own (#435). TokenDPoPNonce heads the route, so an answer the limiter writes to a DPoP request
 	// carries its nonce too (#42 decision 7).
-	token.With(handlers.TokenDPoPNonce(s.tokenProofs), rateLimiter.LimitROPC).Post("/auth/token", handlers.HandleTokenPost(httpHelper, s.database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, tokenMetrics, logoutTokens, s.tokenProofs))
+	token.With(handlers.TokenDPoPNonce(s.tokenProofs), rateLimiter.LimitROPC).Post("/auth/token", handlers.HandleTokenPost(httpHelper, s.database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, tokenMetrics, s.tokenProofs))
 	// Token revocation (RFC 7009, #676), outside the /auth group for the reason the token endpoint
 	// is, on a branch of its own that answers a fault 503. No rate limit: the client authenticates
 	// before anything else, as at the token endpoint's grants that have none (decision 10).

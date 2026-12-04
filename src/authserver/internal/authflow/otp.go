@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -509,20 +510,20 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	enrolled := false
 	var recoveryCodes []string
 	if !user.OTPEnabled {
-		generation, codes, current, established, establishErr := otpcredential.Establish(ctx, o.database, o.dataCipher, user, secret)
+		established, establishErr := otpcredential.Establish(ctx, o.database, o.dataCipher, user, secret)
 		if establishErr != nil {
 			return OTPSubmissionResult{}, establishErr
 		}
-		if !established {
+		if !established.Established {
 			return o.endLostEnrolment(ctx, browser, result, user.ID, authContext.CeremonyID), nil
 		}
-		verifiedGeneration = generation
+		verifiedGeneration = established.Generation
 		enrolled = true
-		recoveryCodes = codes
+		recoveryCodes = established.RecoveryCodes
 		// Committed: the user is told once the handler has answered, whatever the rotation and
 		// the save then do (#724).
 		result.Notice = OTPNoticeAuthenticatorSetUp
-		result.NoticeTo = current
+		result.NoticeTo = established.Current
 
 		o.auditLogger.Log(ctx, audit.EventEnabledOTP, map[string]interface{}{
 			"user_id": user.ID,
@@ -532,6 +533,12 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		o.auditLogger.Log(ctx, audit.EventRecoveryCodesCreated, map[string]interface{}{
 			"user_id": user.ID,
 		})
+		// Beside the enable, after the commit, only when this call moved a password-grant
+		// refresh token from live to revoked (#949 decision 5).
+		if len(established.RevokedPasswordGrants.RevokedRefreshTokenJTIs) > 0 {
+			revocation.LogRevokedPasswordGrants(ctx, o.auditLogger, user.ID,
+				revocation.ReasonTwoFactorEnabled, "", established.RevokedPasswordGrants)
+		}
 	}
 
 	o.auditLogger.Log(ctx, audit.EventAuthSuccessOTP, map[string]interface{}{

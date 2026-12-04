@@ -131,9 +131,9 @@ func TestVerifyStored_RefusesAPasscodeCheckedAgainstAReplacedAuthenticator(t *te
 	enrolled := func(t *testing.T) int64 {
 		t.Helper()
 		user := otpStateUser(t, false)
-		_, _, _, established, err := otpcredential.Establish(ctx, database, dataCipher, user, firstSeed)
-		if err != nil || !established {
-			t.Fatalf("the first authenticator must establish: established=%v err=%v", established, err)
+		established, err := otpcredential.Establish(ctx, database, dataCipher, user, firstSeed)
+		if err != nil || !established.Established {
+			t.Fatalf("the first authenticator must establish: established=%v err=%v", established.Established, err)
 		}
 		return user.ID
 	}
@@ -158,9 +158,9 @@ func TestVerifyStored_RefusesAPasscodeCheckedAgainstAReplacedAuthenticator(t *te
 		if err != nil || !removed {
 			t.Fatalf("the removal must land: removed=%v err=%v", removed, err)
 		}
-		_, _, _, established, err := otpcredential.Establish(ctx, database, dataCipher, reloadUser(t, userID), replacementSeed)
-		if err != nil || !established {
-			t.Fatalf("the replacement must establish: established=%v err=%v", established, err)
+		established, err := otpcredential.Establish(ctx, database, dataCipher, reloadUser(t, userID), replacementSeed)
+		if err != nil || !established.Established {
+			t.Fatalf("the replacement must establish: established=%v err=%v", established.Established, err)
 		}
 		replaced := reloadUser(t, userID)
 		if !replaced.OTPEnabled || replaced.LastOTPStep != 0 {

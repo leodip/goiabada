@@ -62,7 +62,7 @@ func headerEndpoints() []headerEndpoint {
 		{
 			name: "token", path: "/auth/token", warning: "client authentication refused at the token endpoint",
 			handler: func(t *testing.T, database *datamocks.Database) http.HandlerFunc {
-				return HandleTokenPost(render.New(nil, nil, nil), datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), protocolvalidation.NewTokenValidator(database, nil, nil, testDataCipher), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+				return HandleTokenPost(render.New(nil, nil, nil), datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), protocolvalidation.NewTokenValidator(database, nil, nil, testDataCipher), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 			},
 			form: url.Values{"grant_type": {"client_credentials"}},
@@ -245,7 +245,7 @@ func TestClientAuthentication_SpacesAfterBasic(t *testing.T) {
 				mock.MatchedBy(func(input *protocolvalidation.ValidateTokenRequestInput) bool {
 					return input.ClientID == headerClientIdentifier && input.ClientSecret == headerClientSecret
 				})).Return(nil, oauth.NewErrorDetailWithHTTPStatus("unauthorized_client", "Stops here.", http.StatusBadRequest)).Once()
-			handler := HandleTokenPost(render.New(nil, nil, nil), datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), validator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			handler := HandleTokenPost(render.New(nil, nil, nil), datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), validator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 			rr := postWithAuthorization(handler, "/auth/token", url.Values{"grant_type": {"client_credentials"}}, field)
 

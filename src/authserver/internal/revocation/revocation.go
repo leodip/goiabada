@@ -15,8 +15,8 @@ import (
 )
 
 // Database is what the revocation service needs: the generation counters it advances,
-// and the sessions, codes and refresh tokens the advance invalidates, and the session row the
-// reuse response takes first (#139), and the apps an ended session served, which its logout tokens
+// and the sessions, codes and refresh tokens the advance invalidates, the session row a
+// termination takes first (#139), and the apps an ended session served, which its logout tokens
 // go to (#784).
 //
 // Exported, unlike the per-file ports #386 left in the handler packages, because it is this
@@ -231,8 +231,8 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 	// THE SESSION ROWS BEFORE THE TOKEN SWEEP, so that this transaction and a termination of
 	// one of these sessions, which deletes the session row as its first statement, serialize
 	// on that row rather than each holding half of what the other wants and reaching the retry
-	// (#139). The same holds against the replay response and against an authorization ceremony,
-	// which both take the session row before any grant.
+	// (#139). The same holds against an authorization ceremony, which also takes the session
+	// row before any grant.
 	//
 	// The two refresh-token reads below are unaffected by running after these deletes.
 	// GetRefreshTokensByUserID unions a codes join with refresh_tokens.user_id and
@@ -383,7 +383,9 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 // and ReasonSessionTerminated and ReasonAuthCodeReuse the ones it carries when a session's
 // termination or the response to a reused authorization code wrote it (#676).
 // ReasonClientSignedOut is the one it carries when a sign-out with a confirmed id_token_hint revoked
-// the departing client's session-bound grants (#135 decision 9).
+// the departing client's session-bound grants (#135 decision 9), and ReasonTwoFactorEnabled the one
+// it carries when turning two-factor authentication on revoked the user's password-grant grants
+// (#949 decision 5).
 // Constants rather than inline strings so the sites cannot drift and a log consumer has
 // something to match against, and one block so the next site's reason has one place to go.
 // Every value is stored data: renaming a constant is free, changing its string is not.
@@ -406,6 +408,7 @@ const (
 	ReasonSessionTerminated       = "session_terminated"
 	ReasonClientSignedOut         = "client_signed_out"
 	ReasonAuthCodeReuse           = "auth_code_reuse"
+	ReasonTwoFactorEnabled        = "two_factor_enabled"
 )
 
 // RevokeUserAuthStateTx runs a narrow credential write and the revocation sweep inside ONE
@@ -951,15 +954,11 @@ func revokeSignOutGrants(ctx context.Context, db ClientPartDatabase, tx *sql.Tx,
 // carries what the auth_code_reuse_detected payload needs beyond the code the caller already holds.
 type AuthCodeReuseResult struct {
 	// RevokedRefreshTokenJTIs lists only the tokens this call transitioned, per
-	// RevokeRefreshTokens. A token already revoked before the call is absent, which is what tells a
-	// losing racer of a concurrent redemption apart from a real replay (#77). Non-nil on the
-	// success path, so a JSON audit payload carries [] rather than null.
+	// RevokeRefreshTokens. A token already revoked before the call is absent, and a duplicate
+	// exchange that reads before the first refresh token is stored transitions none (#77, #949
+	// decision 3). Non-nil on the success path, so a JSON audit payload carries [] rather than
+	// null.
 	RevokedRefreshTokenJTIs []string
-	// LogoutDeliveries is a logout token for each app on the session the response ended, with a
-	// back-channel logout URI, when the caller's live said the session was still valid; nil
-	// otherwise. The caller hands it to the back-channel sender after the commit, beside the audit
-	// event (#784 decision 1). It is no part of the audit payload.
-	LogoutDeliveries []backchannel.Delivery
 }
 
 // SessionLive reports whether a session was still valid, within its idle timeout and maximum
@@ -976,76 +975,40 @@ func LiveUnder(idleTimeoutInSeconds, maxLifetimeInSeconds int) SessionLive {
 	}
 }
 
-// RevokeOnAuthCodeReuse is the RFC 6749 section 10.5 response to a reused authorization code, on
-// the caller's transaction: it records the families of the refresh tokens issued through the
-// replayed code's session revoked, revokes those tokens, and deletes that session when it revoked
-// something.
+// RevokeOnAuthCodeReuse is the RFC 6749 sections 4.1.2 and 10.5 response to a reused authorization
+// code, on the caller's transaction: it reads the refresh tokens descended from that code alone,
+// records that grant's family revoked under ReasonAuthCodeReuse, and revokes those tokens (#949
+// decisions 1, 2 and 7).
 //
-// Its first statement takes the session row, ahead of every grant that hangs off it, so that this
-// response and a termination of the same session serialize on that row (#139). See the comment on
-// that statement for what it prevents.
+// It takes no session row, deletes no session and sends no back-channel logout token: only the
+// grant the replayed code produced ends. Without the session row, this response and a termination
+// of the same session can both read the family record absent and collide on its key; the caller's
+// transaction boundary (RevokeOnAuthCodeReuseTx, through RunInTransactionRetryingConflict) answers
+// that by running the loser again (#949 decision 7).
 //
-// The caller owns the transaction, which is REQUIRED, as it is for RevokeUserAuthState: the
-// acquisition is worth nothing on an autocommitted statement, which releases the row before the
-// sweep runs. RevokeOnAuthCodeReuseTx is the caller that opens one; this form exists so the data
-// tier's ordering test can hold the transaction open across a termination's arrival and still run
-// the statements that ship.
-//
-// When it ends the session and live says the session was still valid, it reads the apps the session
-// served before the deletion takes their rows, under the session row the first statement took, so
-// they can be told (#784 decision 1). The subject is the code's user's, which the token endpoint
-// loaded with the code.
-func RevokeOnAuthCodeReuse(ctx context.Context, db Database, tx *sql.Tx, code *record.Code,
-	live SessionLive) (AuthCodeReuseResult, error) {
+// The caller owns the transaction, which is REQUIRED so that recording the family and revoking its
+// tokens commit or roll back together. RevokeOnAuthCodeReuseTx is the caller that opens one; this
+// form exists so the data tier's ordering test can hold the transaction open across a termination's
+// arrival and still run the statements that ship.
+func RevokeOnAuthCodeReuse(ctx context.Context, db Database, tx *sql.Tx, code *record.Code) (AuthCodeReuseResult, error) {
 	if tx == nil {
-		return AuthCodeReuseResult{}, errs.New("the response to a reused authorization code requires a transaction: the session row it takes first is released by an autocommitted statement")
+		return AuthCodeReuseResult{}, errs.New("the response to a reused authorization code requires a transaction: recording the family and revoking its tokens must not be separable")
 	}
 	if code == nil {
 		return AuthCodeReuseResult{}, errs.New("the response to a reused authorization code requires the reused code")
 	}
 
-	// THE SESSION ROW FIRST, before any grant that hangs off it (#139). A termination of this
-	// session deletes that row as its first statement, so with this leading the two transactions
-	// serialize on the row and one simply waits. Without it this one takes refresh_tokens and then
-	// user_sessions while the termination takes user_sessions and then refresh_tokens, and the two
-	// deadlock on MySQL and SQL Server with this one the victim, which the retry would answer by
-	// rerunning it, at the cost of a rerun on every such race. The same statement also orders this
-	// response against an authorization ceremony for the same session, which takes the row before
-	// it inserts. This is a local reason for this transaction's first statement and obliges no
-	// other site (#301).
-	//
-	// The result is deliberately NOT a branch. This response revokes whatever tokens it finds
-	// whether or not the session row is still there, because an offline grant's tokens outlive
-	// their session by design; the acquisition is here for the order it imposes, not for the answer
-	// it returns. A code with no session identifier acquires nothing: no row carries an empty
-	// identifier, and the code-id-scoped fallback below touches no session row either.
-	if code.SessionIdentifier != "" {
-		if _, err := db.AcquireUserSessionRow(ctx, tx, code.SessionIdentifier); err != nil {
-			return AuthCodeReuseResult{}, err
-		}
-	}
-
-	var refreshTokens []*record.RefreshToken
-	var err error
-	if code.SessionIdentifier != "" {
-		refreshTokens, err = db.GetRefreshTokensBySessionIdentifier(ctx, tx, code.SessionIdentifier)
-	} else {
-		// Defensive fallback: auth-code-flow codes always carry a session identifier today, but if
-		// a future change ever produces a session-less auth code, fall back to revoking only the
-		// refresh tokens directly linked to this code so reuse still has teeth.
-		slog.WarnContext(ctx, "auth code reuse on a code without a session identifier, falling back to code-id-scoped revocation",
-			"code_id", code.ID)
-		refreshTokens, err = db.GetRefreshTokensByCodeID(ctx, tx, code.ID)
-	}
+	refreshTokens, err := db.GetRefreshTokensByCodeID(ctx, tx, code.ID)
 	if err != nil {
 		return AuthCodeReuseResult{}, err
 	}
 
-	// A record for every family the sweep read, before it flips a row, for the reason
-	// TerminateUserSessionTx states: a rotation of one of these families that claimed its parent
-	// before the read inserts a child the sweep never reaches, and the access token it minted would
-	// otherwise stay live under a grant this response ended (#676 decision 1). A losing racer of a
-	// concurrent redemption reads no committed token, so it records nothing, as it revokes nothing.
+	// A record for the family the sweep read, before it flips a row, for the reason
+	// TerminateUserSessionTx states: a rotation of this family that claimed its parent before the
+	// read inserts a child the sweep never reaches, and the access token it minted would otherwise
+	// stay live under a grant this response ended (#676 decision 1). A duplicate exchange that reads
+	// before the first refresh token is stored reads no committed token, so it records nothing and
+	// revokes nothing (#949 decision 3).
 	err = recordFamilies(ctx, db, tx, refreshTokens, ReasonAuthCodeReuse)
 	if err != nil {
 		return AuthCodeReuseResult{}, err
@@ -1056,46 +1019,7 @@ func RevokeOnAuthCodeReuse(ctx context.Context, db Database, tx *sql.Tx, code *r
 		return AuthCodeReuseResult{}, err
 	}
 
-	// Tear down the session only when we actually revoked tokens issued from the replayed code.
-	// If there were none to revoke, there is nothing to contain, and deleting the session would
-	// disrupt an unrelated/in-flight session. That is what makes concurrent redemption safe: a
-	// losing racer finds no committed tokens yet (revokedJTIs is empty), so it leaves the winner's
-	// live session row in place instead of tearing it down out from under the winner's in-progress
-	// mint, which read that session for its refresh-token lifetime. (#77)
-	//
-	// The guard's OUTCOME is what #77 needs and it is unchanged. What changed is the argument for
-	// it: since the acquisition above is unconditional, a losing racer now HOLDS the session row for
-	// the rest of this transaction even in the case where it goes on to write nothing, so the
-	// winner's own session read can be made to wait where it previously never did. Measured on all
-	// four engines: on SQLite, PostgreSQL and MySQL the winner's read is unaffected, because MVCC
-	// readers do not block and SQLite serializes the two transactions anyway. On SQL Server, whose
-	// READ COMMITTED takes shared locks, that read waits for this whole transaction. A bounded wait
-	// on a handful of statements, and not a deadlock: this transaction takes no lock any mint
-	// holds. Paying it is what buys the absence of the deadlock the acquisition's own comment
-	// describes. (#139)
-	var deliveries []backchannel.Delivery
-	if code.SessionIdentifier != "" && len(revokedJTIs) > 0 {
-		session, err := db.GetUserSessionBySessionIdentifier(ctx, tx, code.SessionIdentifier)
-		if err != nil {
-			return AuthCodeReuseResult{}, err
-		}
-		if session != nil {
-			// The apps to tell, before the deletion takes their rows. The session row is held since
-			// the first statement, so an app a ceremony adds to it meanwhile is either here or the
-			// ceremony finds the session gone.
-			if live != nil && live(session) && code.User.ID == code.UserID && code.User.Subject != "" {
-				deliveries, err = backchannel.SessionDeliveries(ctx, db, tx, session, code.User.Subject)
-				if err != nil {
-					return AuthCodeReuseResult{}, err
-				}
-			}
-			if err := db.DeleteUserSession(ctx, tx, session.ID); err != nil {
-				return AuthCodeReuseResult{}, err
-			}
-		}
-	}
-
-	return AuthCodeReuseResult{RevokedRefreshTokenJTIs: revokedJTIs, LogoutDeliveries: deliveries}, nil
+	return AuthCodeReuseResult{RevokedRefreshTokenJTIs: revokedJTIs}, nil
 }
 
 // RevokeOnAuthCodeReuseTx runs RevokeOnAuthCodeReuse in one transaction it opens and commits, so
@@ -1107,10 +1031,7 @@ func RevokeOnAuthCodeReuse(ctx context.Context, db Database, tx *sql.Tx, code *r
 // order is not optional: AuditLogger.Log writes on a nil transaction, and on SQLite the whole
 // process shares the one connection this transaction holds, so an audit written inside it would
 // wait on itself. A logged response that then rolled back would also be a false record.
-//
-// live says whether the session the response ends was still valid, so its apps are told; the logout
-// tokens are the caller's to send after the commit, as the audit event is.
-func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code, live SessionLive) (AuthCodeReuseResult, error) {
+func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code) (AuthCodeReuseResult, error) {
 	// Refused before a transaction is opened, so a bad argument is not reported as a database
 	// failure after a round trip.
 	if code == nil {
@@ -1118,14 +1039,14 @@ func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code
 	}
 
 	// Opened through RunInTransactionRetryingConflict, so a deadlock reruns the body (#301), and so
-	// does a family record lost to an overlapping containment of the same family, as
-	// RevokeClientGrantsTx states. It is safe to rerun: every read is inside the closure, the family
-	// records are written or found already written, and result is whatever the attempt that
-	// committed revoked.
+	// does a family record lost to an overlapping containment or session termination of the same
+	// family (#949 decision 7), as RevokeClientGrantsTx states. It is safe to rerun: every read is
+	// inside the closure, the family record is written or found already written, and result is
+	// whatever the attempt that committed revoked.
 	var result AuthCodeReuseResult
 	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		result, err = RevokeOnAuthCodeReuse(ctx, db, tx, code, live)
+		result, err = RevokeOnAuthCodeReuse(ctx, db, tx, code)
 		return err
 	})
 	if err != nil {
@@ -1685,6 +1606,135 @@ func RevokeGrantTx(ctx context.Context, db Database, grantID string) (GrantRevoc
 	return result, nil
 }
 
+// PasswordGrantDatabase is what RevokePasswordGrants reads and writes: the user's password-grant
+// refresh tokens across every client, each family's revocation record, and the conditional revoke
+// write. Exported so otpcredential.Database can embed it (#949 decision 5).
+type PasswordGrantDatabase interface {
+	familyRecorder
+	refreshTokenMarker
+
+	GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
+}
+
+// PasswordGrantResult reports what revoking a user's password-grant grants actually did (#949
+// decision 5).
+type PasswordGrantResult struct {
+	// RevokedRefreshTokenJTIs lists only the tokens that were live immediately before this call
+	// and that this call moved to revoked. A token already marked revoked, a token revoked by an
+	// overlapping revocation that committed first, an unmarked child row in a family already
+	// recorded revoked earlier, and an already-expired unswept token are all absent. Non-nil on
+	// the success path, so a JSON audit payload carries [] rather than null.
+	RevokedRefreshTokenJTIs []string
+}
+
+// RevokePasswordGrants revokes every live password-grant refresh token the user holds, at every
+// client, and records their rotation families revoked under reason, on the caller's transaction
+// (#949 decision 5). Browser sign-in tokens (descended from an authorization code) are untouched,
+// and no back-channel logout token is sent because no session ends.
+//
+// The caller owns the transaction, which is REQUIRED so that recording the families and revoking
+// their tokens commit or roll back with the caller's own write (establishing the authenticator).
+// The caller opens its transaction through data.RunInTransactionRetryingConflict, so a family
+// record lost to an overlapping revocation runs the whole transaction again.
+//
+// A family already recorded revoked, by /auth/revoke for one, keeps its first reason and time.
+// Any unmarked row in such a family, or any expired unswept row, is still marked revoked in
+// storage while being excluded from RevokedRefreshTokenJTIs so the audit entry names only tokens
+// that were actually live before this call.
+func RevokePasswordGrants(ctx context.Context, db PasswordGrantDatabase, tx *sql.Tx, userID int64,
+	reason string) (PasswordGrantResult, error) {
+
+	if tx == nil {
+		return PasswordGrantResult{}, errs.New("revoking a user's password grants requires a transaction: recording the families and revoking their tokens must not be separable")
+	}
+
+	now := time.Now().UTC()
+
+	tokens, err := db.GetPasswordGrantRefreshTokensByUserID(ctx, tx, userID)
+	if err != nil {
+		return PasswordGrantResult{}, err
+	}
+
+	// Record each family before flipping its tokens, as every other grant revocation does (#259,
+	// #676 decision 1): liveness.AccessToken refuses the grant's access tokens at once at the auth
+	// server's own endpoints and at introspection. Track which families this call newly recorded
+	// so an unmarked child row in a family already recorded revoked earlier is still marked
+	// revoked without being attributed to two-factor enrolment (#949 decision 5).
+	newlyRecordedFamilies := make(map[string]bool, len(tokens))
+	for _, rt := range tokens {
+		jti := rt.FirstRefreshTokenJTI
+		if jti == "" {
+			continue
+		}
+		if _, seen := newlyRecordedFamilies[jti]; seen {
+			continue
+		}
+		wrote, err := db.RecordRefreshTokenFamilyRevoked(ctx, tx, jti, reason)
+		if err != nil {
+			return PasswordGrantResult{}, err
+		}
+		newlyRecordedFamilies[jti] = wrote
+	}
+
+	revokedJTIs := make([]string, 0, len(tokens))
+	for _, rt := range tokens {
+		if rt.Revoked {
+			continue
+		}
+		marked, err := db.MarkRefreshTokenAsRevoked(ctx, tx, rt.ID)
+		if err != nil {
+			return PasswordGrantResult{}, err
+		}
+		if !marked {
+			continue
+		}
+		rt.Revoked = true
+		if rt.FirstRefreshTokenJTI != "" && !newlyRecordedFamilies[rt.FirstRefreshTokenJTI] {
+			continue
+		}
+		if passwordGrantRefreshTokenExpired(rt, now) {
+			continue
+		}
+		revokedJTIs = append(revokedJTIs, rt.RefreshTokenJTI)
+	}
+
+	return PasswordGrantResult{RevokedRefreshTokenJTIs: revokedJTIs}, nil
+}
+
+// passwordGrantRefreshTokenExpired reports whether a stored password-grant refresh token is past
+// its idle timeout (expires_at) or absolute cap (max_lifetime) at now. A NULL timestamp is not
+// treated as expired, matching DeleteExpiredRefreshTokens for legacy rows without expiry columns.
+func passwordGrantRefreshTokenExpired(rt *record.RefreshToken, now time.Time) bool {
+	if rt.ExpiresAt.Valid && !rt.ExpiresAt.Time.After(now) {
+		return true
+	}
+	if rt.MaxLifetime.Valid && !rt.MaxLifetime.Time.After(now) {
+		return true
+	}
+	return false
+}
+
+// LogRevokedPasswordGrants emits EventRevokedPasswordGrants, the security record of password-grant
+// grants revoked when a user turned two-factor authentication on (#949 decision 5). One function
+// beside the other Log* helpers so both enrolment sites write one payload shape.
+//
+// Call this only after the committing transaction returned without error AND only when
+// len(result.RevokedRefreshTokenJTIs) > 0: a user with no live password-grant token, or holding
+// only families already revoked earlier, gets no entry. loggedInUser is the caller's subject on
+// the Account API and "" on the sign-in setup step.
+//
+// ctx is the request's, for the reason LogRevokedClientGrants states (#328).
+func LogRevokedPasswordGrants(ctx context.Context, auditLogger AuditLogger, userID int64, reason string,
+	loggedInUser string, result PasswordGrantResult) {
+
+	auditLogger.Log(ctx, audit.EventRevokedPasswordGrants, map[string]interface{}{
+		"user_id":                    userID,
+		"reason":                     reason,
+		"logged_in_user":             loggedInUser,
+		"revoked_refresh_token_jtis": result.RevokedRefreshTokenJTIs,
+	})
+}
+
 // AuditLogger records one security event. This package declares only the shape its Log*
 // helpers need rather than depending on the audit implementation that satisfies it, and rather
 // than importing a handler package to borrow the declaration: the context is first because every
@@ -1899,10 +1949,11 @@ func LogRevokedGrant(ctx context.Context, auditLogger AuditLogger, clientID int6
 }
 
 // LogTokenRevocationRefused emits EventTokenRevocationRefused, the record of a client that sent the
-// revocation endpoint another client's revocable token and was refused (#676 decisions 8 and 11).
-// Nothing is revoked, so there is no operation to wait for. clientID is the client that called,
-// which client authentication proved; tokenClientID the client the token was issued to, which the
-// token's signature or row proves; tokenType is TokenTypeAccessToken or TokenTypeRefreshToken.
+// revocation endpoint another client's token and was refused (#676 decisions 8 and 11, #949
+// decision 4). Nothing is revoked, so there is no operation to wait for. clientID is the client
+// that called, which client authentication proved; tokenClientID the client the token was issued
+// to, which the token's signature or row proves; tokenType is TokenTypeAccessToken or
+// TokenTypeRefreshToken.
 //
 // ctx is the request's, for the reason LogRevokedClientGrants states (#328).
 func LogTokenRevocationRefused(ctx context.Context, auditLogger AuditLogger, clientID int64, tokenClientID int64,

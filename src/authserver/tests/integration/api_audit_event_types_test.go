@@ -44,7 +44,7 @@ func TestAPIAuditEventTypesGet_ServesTheWholeCatalog(t *testing.T) {
 		"the theme setting's event is retired with the setting (#810)")
 	assert.NotContains(t, body.AuditEventTypes, "revoked_consent_grants",
 		"a consent withdrawal writes disconnected_client now, and the old name is retired (#135)")
-	assert.Len(t, body.AuditEventTypes, 145,
+	assert.Len(t, body.AuditEventTypes, 146,
 		"the catalog is the 104 declared names less the four #351 decision 11 deleted, "+
 			"plus failed_account_activation_code (#435), requested_password_reset (#404), "+
 			"administrator_change_refused, administrative_permission_changed and "+
@@ -66,7 +66,7 @@ func TestAPIAuditEventTypesGet_ServesTheWholeCatalog(t *testing.T) {
 			"deleted_brand and updated_default_brand (#810), and updated_client_brand (#812), and "+
 			"uploaded_brand_asset (#813), and updated_email_template and reset_email_template (#818), and "+
 			"reencrypted_stored_secrets (#492), and requested_own_email_change and "+
-			"cancelled_own_email_change (#947), less "+
+			"cancelled_own_email_change (#947), and revoked_password_grants (#949), less "+
 			"updated_ui_theme_settings, which #810 retires")
 
 	// The wire end of the chain openapi.yaml declares. The unit tier's

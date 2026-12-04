@@ -23,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/metrics"
@@ -53,7 +54,7 @@ func TestHandleTokenPost(t *testing.T) {
 			t.Run(test.name, func(t *testing.T) {
 				jsonWriter := handlersmocks.NewJSONWriter(t)
 				database := datamocks.NewDatabase(t)
-				handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), handlersmocks.NewTokenValidator(t), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+				handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), handlersmocks.NewTokenValidator(t), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 				rr := httptest.NewRecorder()
 				req, _ := http.NewRequest("POST", "/token", test.body(rr))
@@ -85,7 +86,7 @@ func TestHandleTokenPost(t *testing.T) {
 			})).Return(nil, refused).Once()
 			jsonWriter := handlersmocks.NewJSONWriter(t)
 
-			handler := HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			handler := HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 			rr := httptest.NewRecorder()
 			req, _ := http.NewRequest("POST", "/token",
@@ -111,7 +112,7 @@ func TestHandleTokenPost(t *testing.T) {
 		t.Run("a body cut before the handler, as the ROPC limiter leaves it", func(t *testing.T) {
 			jsonWriter := handlersmocks.NewJSONWriter(t)
 			database := datamocks.NewDatabase(t)
-			handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), protocolvalidation.NewTokenValidator(database, nil, nil, testDataCipher), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), protocolvalidation.NewTokenValidator(database, nil, nil, testDataCipher), handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 			rr := httptest.NewRecorder()
 			req, _ := http.NewRequest("POST", "/token",
@@ -165,7 +166,7 @@ func TestHandleTokenPost(t *testing.T) {
 		tokenValidator := handlersmocks.NewTokenValidator(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+		handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 		formData := "grant_type=authorization_code&code=test_code&redirect_uri=http://example.com&client_id=test_client"
 		req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -312,6 +313,62 @@ func TestHandleTokenPost(t *testing.T) {
 
 		endpoint.assertExpectations(t)
 		endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	// An authenticator enrolment that committed before the grant wrote its first refresh token
+	// refuses the grant with the password grant's existing two-factor refusal, writes
+	// ropc_auth_failed, and spends no wrong-password budget (#949 decision 8).
+	t.Run("Password: two-factor turned on before the grant is answered invalid_grant and audited without charging", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		tokenValidator := handlersmocks.NewTokenValidator(t)
+		tokenIssuer := handlersmocks.NewTokenIssuer(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		rateLimiter := newTestRateLimiter(nil)
+		handler := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), tokenIssuer, tokenValidator, auditLogger, rateLimiter, testTokenMetrics(), testTokenProofs()))
+
+		grant := &protocolvalidation.PasswordGrant{
+			Client: &record.Client{ID: 1, ClientIdentifier: "test_client"},
+			User:   &record.User{ID: 42, Email: "victim@example.com"},
+			Scope:  "openid",
+		}
+		tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).Return(grant, nil)
+		tokenIssuer.On("IssuePasswordGrant", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, errs.WithStack(issuance.ErrPasswordGrantTwoFactorEnabled))
+		jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+			var detail *oauth.ErrorDetail
+			return errors.As(err, &detail) && detail.Code() == "invalid_grant" &&
+				detail.Description() == protocolvalidation.PasswordGrantTwoFactorRefusal().Description() &&
+				detail.HTTPStatus() == http.StatusBadRequest
+		})).Return()
+		// SHA-256 of "victim@example.com", computed independently.
+		auditLogger.On("Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
+			"email_digest":      "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"client_identifier": "test_client",
+		}).Return()
+
+		// Past the per-network-and-account wrong-password budget (10) and IP budget (30; the
+		// account-wide tier allows 100): none is spent.
+		for i := 0; i < 40; i++ {
+			form := url.Values{
+				"grant_type": {"password"},
+				"client_id":  {"test_client"},
+				"username":   {"  Victim@Example.COM "},
+				"password":   {"right-password"},
+				"scope":      {"openid"},
+			}
+			req, _ := http.NewRequest("POST", "/auth/token", strings.NewReader(form.Encode()))
+			req = withSettings(req, &record.Settings{})
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.RemoteAddr = "203.0.113.7:5000"
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusOK, rr.Code, "attempt %d must not be rate-limited", i+1)
+		}
+
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventTokenIssuedROPCResponse, mock.Anything)
+		jsonWriter.AssertExpectations(t)
+		tokenIssuer.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
 	})
 
 	t.Run("Password successful flow", func(t *testing.T) {
@@ -529,7 +586,7 @@ func newTokenEndpoint(t *testing.T) *tokenEndpoint {
 		settings:    &record.Settings{},
 		registry:    metrics.NewRegistry(),
 	}
-	endpoint.handler = HandleTokenPost(endpoint.jsonWriter, endpoint.database, endpoint.issuer, endpoint.validator, endpoint.auditLogger, noCredentialFailures{}, tokenmetrics.Register(endpoint.registry), &recordingLogoutTokens{}, testTokenProofs())
+	endpoint.handler = HandleTokenPost(endpoint.jsonWriter, endpoint.database, endpoint.issuer, endpoint.validator, endpoint.auditLogger, noCredentialFailures{}, tokenmetrics.Register(endpoint.registry), testTokenProofs())
 
 	return endpoint
 }
@@ -608,7 +665,7 @@ func TestHandleTokenPost_AuthCodeReuse_RevokeFailureReturns500(t *testing.T) {
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	formData := "grant_type=authorization_code&code=replayed&redirect_uri=http://example.com&client_id=test_client"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -632,15 +689,11 @@ func TestHandleTokenPost_AuthCodeReuse_RevokeFailureReturns500(t *testing.T) {
 
 	stub := datamocks.ExpectRunInTransaction(database, revokeTx)
 
-	// The session row is taken first, ahead of the grants that hang off it (#139). Stubbed as
-	// succeeding so this case still fails where it means to, at the token read below. Both reads
-	// name revokeTx rather than nil, which is what says they happened inside the transaction:
-	// until #422 this case expected (*sql.Tx)(nil), which a call made outside one also matches.
-	database.On("AcquireUserSessionRow", mock.Anything, revokeTx, "sid-reused").
-		Return(true, nil).Once()
-
+	// The read names revokeTx rather than nil, which is what says it happened inside the
+	// transaction: until #422 this case expected (*sql.Tx)(nil), which a call made outside one also
+	// matches.
 	dbErr := errors.New("connection refused")
-	database.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, "sid-reused").
+	database.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 		Return(nil, dbErr).Once()
 
 	jsonWriter.On("JSONError", rr, req, mock.MatchedBy(func(err error) bool {
@@ -673,7 +726,7 @@ func TestHandleTokenPost_AuthCodeReuse_BeginTransactionFailureReturns500(t *test
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	formData := "grant_type=authorization_code&code=replayed&redirect_uri=http://example.com&client_id=test_client"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -720,7 +773,7 @@ func TestHandleTokenPost_AuthCodeReuse_AuditsAfterTheCommit(t *testing.T) {
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	formData := "grant_type=authorization_code&code=replayed&redirect_uri=http://example.com&client_id=test_client"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -739,15 +792,13 @@ func TestHandleTokenPost_AuthCodeReuse_AuditsAfterTheCommit(t *testing.T) {
 	note := func(what string) func(mock.Arguments) {
 		return func(mock.Arguments) { order = append(order, what) }
 	}
-	token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1"}
+	token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
 	datamocks.ExpectRunInTransaction(database, revokeTx, func(edge string) { order = append(order, edge) })
-	database.On("AcquireUserSessionRow", mock.Anything, revokeTx, "sid-reused").Return(true, nil).Once()
-	database.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, "sid-reused").
+	database.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 		Return([]*record.RefreshToken{token}, nil).Once()
+	database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", revocation.ReasonAuthCodeReuse).
+		Return(true, nil).Once()
 	database.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Run(note("revoke")).Return(nil).Once()
-	database.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, "sid-reused").
-		Return(&record.UserSession{ID: 9, SessionIdentifier: "sid-reused"}, nil).Once()
-	database.On("DeleteUserSession", mock.Anything, revokeTx, int64(9)).Return(nil).Once()
 
 	var audited map[string]interface{}
 	auditLogger.On("Log", mock.Anything, audit.EventAuthCodeReuseDetected, mock.Anything).
@@ -766,13 +817,62 @@ func TestHandleTokenPost_AuthCodeReuse_AuditsAfterTheCommit(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
+// TestHandleTokenPost_AuthCodeReuse_AuditsEmptyListWhenNoTokenStoredYet pins decision 3's second
+// outcome (#949): when a duplicate request finds the code already used before the first exchange
+// stores its refresh token, the endpoint still logs auth_code_reuse_detected with an empty
+// revoked_refresh_token_jtis list (never nil) and answers invalid_grant.
+func TestHandleTokenPost_AuthCodeReuse_AuditsEmptyListWhenNoTokenStoredYet(t *testing.T) {
+	jsonWriter := handlersmocks.NewJSONWriter(t)
+	database := datamocks.NewDatabase(t)
+	tokenValidator := handlersmocks.NewTokenValidator(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	handler := HandleTokenPost(jsonWriter, database, handlersmocks.NewTokenIssuer(t), tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
+
+	formData := "grant_type=authorization_code&code=replayed&redirect_uri=http://example.com&client_id=test_client"
+	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
+	req = withSettings(req, &record.Settings{})
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+
+	reuseErr := &protocolvalidation.AuthCodeReusedError{
+		Detail: oauth.NewErrorDetailWithHTTPStatus("invalid_grant", "Code is invalid.", http.StatusBadRequest),
+		Code:   &record.Code{ID: 42, ClientID: 7, UserID: 13, SessionIdentifier: "sid-reused"},
+	}
+	tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything, mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).
+		Return(nil, reuseErr)
+
+	datamocks.ExpectRunInTransaction(database, revokeTx)
+	database.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
+		Return([]*record.RefreshToken{}, nil).Once()
+
+	var audited map[string]interface{}
+	auditLogger.On("Log", mock.Anything, audit.EventAuthCodeReuseDetected, mock.Anything).
+		Run(func(args mock.Arguments) {
+			audited, _ = args.Get(2).(map[string]interface{})
+		}).Return().Once()
+	jsonWriter.On("JSONError", rr, req, reuseErr.Detail).Return().Once()
+
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, map[string]interface{}{
+		"client_id":                  int64(7),
+		"user_id":                    int64(13),
+		"code_id":                    int64(42),
+		"session_identifier":         "sid-reused",
+		"revoked_refresh_token_jtis": []string{},
+	}, audited)
+	database.AssertExpectations(t)
+	auditLogger.AssertExpectations(t)
+	jsonWriter.AssertExpectations(t)
+}
+
 // TestHandleTokenPost_AuthCode_ConcurrentDoubleSpendLoses verifies the handler half of the #77 fix:
 // a redemption whose claim was lost (issuance.ErrCodeNotClaimed) is refused as an invalid code, and
-// does NOT run the session-wide reuse cascade (no transaction, no session teardown, no reuse audit),
-// which running concurrently with the winner's mint on the same session rows is what deadlocks the
-// winner. That the loser mints nothing is the issuer's, and is pinned in issuance's
-// TestIssueAuthorizationCodeGrant_ALostClaimMintsNothing. A genuine LATER replay is still cascaded,
-// by the sequential-reuse path (covered by the integration CodeReuse_* tests).
+// does NOT run the reuse response (no transaction, no family record, no reuse audit; #949 decision 3).
+// That the loser mints nothing is the issuer's, and is pinned in issuance's
+// TestIssueAuthorizationCodeGrant_ALostClaimMintsNothing. A genuine LATER replay still revokes its
+// grant, by the sequential-reuse path (covered by the integration CodeReuse_* tests).
 func TestHandleTokenPost_AuthCode_ConcurrentDoubleSpendLoses(t *testing.T) {
 	endpoint := newTokenEndpoint(t)
 	racedCode := &record.Code{ID: 42, ClientID: 7, UserID: 13, SessionIdentifier: "sid-raced"}
@@ -962,7 +1062,7 @@ func TestHandleTokenPost_ScopeReachesTheValidatorAsGiven(t *testing.T) {
 			tokenValidator := handlersmocks.NewTokenValidator(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
-			handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 			form := url.Values{"grant_type": {tc.grantType}, "client_id": {"test_client"}}
 			if tc.rawScope != omittedScope {
@@ -1010,7 +1110,7 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 		tokenValidator := handlersmocks.NewTokenValidator(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		return jsonWriter, tokenValidator, tokenIssuer, auditLogger,
-			HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 	}
 
 	// Rows 1 and 2 differ ONLY in grant type. Row 2 fails if a GrantType check is ever added to the
@@ -1184,7 +1284,7 @@ func TestHandleTokenPost_ROPC_IgnoresBrowserSession(t *testing.T) {
 	tokenIssuer := handlersmocks.NewTokenIssuer(t)
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	form := "grant_type=password&client_id=test_client&username=u&password=p&scope=openid"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(form))
@@ -1237,7 +1337,7 @@ func TestHandleTokenPost_SupersededRefreshTokenIsSurfaced(t *testing.T) {
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	formData := "grant_type=refresh_token&refresh_token=superseded&client_id=test_client"
 	req, _ := http.NewRequest("POST", "/token", strings.NewReader(formData))
@@ -1309,7 +1409,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing
 		auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 
 		rateLimiter := newTestRateLimiter(nil)
-		handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+		handler := HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, testTokenMetrics(), testTokenProofs())
 
 		return rateLimiter.LimitROPC(handler), auditLogger
 	}
@@ -1365,7 +1465,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing
 		quietAudit := handlersmocks.NewAuditLogger(t)
 		quietAudit.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 		rateLimiter := newTestRateLimiter(nil)
-		token := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, quietAudit, rateLimiter, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs()))
+		token := rateLimiter.LimitROPC(HandleTokenPost(jsonWriter, datamocks.NewDatabase(t), handlersmocks.NewTokenIssuer(t), tokenValidator, quietAudit, rateLimiter, testTokenMetrics(), testTokenProofs()))
 		for i := 0; i < attempts; i++ {
 			require.Equal(t, http.StatusOK, post(token), "attempt %d should reach the handler", i+1)
 		}
@@ -1596,7 +1696,7 @@ func TestHandleTokenPost_RedemptionRegistrationRefusalAudit(t *testing.T) {
 		tokenValidator := handlersmocks.NewTokenValidator(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		return jsonWriter, tokenValidator, auditLogger,
-			HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+			HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 	}
 
 	const form = "grant_type=authorization_code&client_id=test_client&client_secret=s&" +

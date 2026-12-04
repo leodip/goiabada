@@ -101,8 +101,8 @@ const (
 	// EventAuthCodeReuseDetected is logged when an authorization code is replayed
 	// at the token endpoint by an authenticated requester (correct client_id,
 	// redirect_uri, client_secret/PKCE). Per RFC 6749 Section 4.1.2 the server
-	// then revokes refresh tokens issued from that code and terminates the
-	// associated user session.
+	// revokes the grant descended from that code alone and leaves the user
+	// session and other grants untouched (#949 decision 1).
 	EventAuthCodeReuseDetected = "auth_code_reuse_detected"
 	// EventRefreshTokenReplayDetected records an authenticated presentation of an
 	// already-revoked refresh token that caused at least one live member of the
@@ -431,6 +431,20 @@ const (
 	// Its payload carries user_id, client_id, revoked_code_count and revoked_refresh_token_jtis,
 	// plus logged_in_user.
 	EventDisconnectedClient = "disconnected_client"
+	// EventRevokedPasswordGrants records that turning two-factor authentication on revoked every
+	// live password-grant refresh token the user held at every client and recorded their rotation
+	// families revoked under two_factor_enabled, so their access tokens are refused at once at the
+	// auth server's own endpoints and at introspection (#949 decision 5). Emitted AFTER the
+	// enrolment's transaction commits, beside enabled_otp, from both entry points (the Account API
+	// and the sign-in setup step), and ONLY when this call moved at least one token from live to
+	// revoked: a user with no live password-grant token, or holding only families already revoked
+	// earlier, gets no entry. Browser sign-in grants are untouched and no back-channel logout
+	// token is sent.
+	//
+	// Its payload carries user_id, reason (two_factor_enabled), logged_in_user (the caller's
+	// subject on the Account API, empty on the sign-in setup step) and revoked_refresh_token_jtis,
+	// the tokens this call moved from live to revoked.
+	EventRevokedPasswordGrants = "revoked_password_grants"
 	// EventRevokedSignOutGrants records that a sign-out with a confirmed id_token_hint revoked the
 	// departing client's session-bound grants from the session it signed out of (#135 decision 9):
 	// it marked that client's codes from the session not yet redeemed revoked, revoked the
@@ -486,12 +500,12 @@ const (
 	// side; and logged_in_user.
 	EventUpdatedClientIntrospectionResources = "updated_client_introspection_resources"
 	// EventTokenRevocationRefused records that a client sent the revocation endpoint another
-	// client's revocable token and was refused with invalid_grant, RFC 7009 section 2.1's check
-	// that the token was issued to the client making the request (#676 decision 8). Nothing was
-	// revoked.
+	// client's token and was refused with invalid_grant, RFC 7009 section 2.1's check that the
+	// token was issued to the client making the request (#676 decision 8, #949 decision 4). Nothing
+	// was revoked.
 	//
 	// An audit event where a refused client authentication is only a log record, because the token's
-	// owner is proven by its signature or its row, and a revocable token reached the wrong client.
+	// owner is proven by its signature or its row, and that client's token reached another client.
 	// The calling client is proven only when it is confidential: a public caller names itself by
 	// client_id alone.
 	//
@@ -878,6 +892,7 @@ var auditEventTypes = []string{
 	EventRevokedClientGrants,
 	EventRevokedGrant,
 	EventRevokedKey,
+	EventRevokedPasswordGrants,
 	EventRevokedSignOutGrants,
 	EventRevokedUserAuthState,
 	EventROPCAuthFailed,

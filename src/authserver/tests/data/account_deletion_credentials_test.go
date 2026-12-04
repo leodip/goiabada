@@ -77,9 +77,9 @@ func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.
 			body := map[string]string{"password": password}
 			if tc.name == "authenticator replaced" {
 				secret := otptest.NewSecret(t)
-				_, _, _, established, establishErr := otpcredential.Establish(ctx, h.DB, dataCipher, user, secret)
+				established, establishErr := otpcredential.Establish(ctx, h.DB, dataCipher, user, secret)
 				require.NoError(t, establishErr)
-				require.True(t, established)
+				require.True(t, established.Established)
 				body["otpCode"] = otptest.Code(t, secret, time.Now())
 			}
 
@@ -101,9 +101,9 @@ func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.
 				removed, removedOK, removeErr := otpcredential.Remove(ctx, h.DB, current)
 				require.NoError(t, removeErr)
 				require.True(t, removedOK)
-				_, _, _, reenrolled, reenrollErr := otpcredential.Establish(ctx, h.DB, dataCipher, removed, otptest.NewSecret(t))
+				reenrolled, reenrollErr := otpcredential.Establish(ctx, h.DB, dataCipher, removed, otptest.NewSecret(t))
 				require.NoError(t, reenrollErr)
-				require.True(t, reenrolled)
+				require.True(t, reenrolled.Established)
 			}}
 
 			encoded, err := json.Marshal(body)

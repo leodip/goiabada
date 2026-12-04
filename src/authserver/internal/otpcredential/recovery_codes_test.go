@@ -69,15 +69,18 @@ func TestEstablish_CreatesASetOfRecoveryCodesInItsTransaction(t *testing.T) {
 			stored = hashes
 			return nil
 		}).Once()
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, &calls)
 
-	generation, codes, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.NoError(t, err)
-	assert.True(t, established)
-	assert.EqualValues(t, 9, generation)
+	assert.True(t, established.Established)
+	assert.EqualValues(t, 9, established.Generation)
 	assert.Equal(t, []string{"begin", "establish", "increment", "clear", "clear-count", "recovery-codes", "read", "commit"}, calls,
 		"the set is created in the authenticator's own transaction, so no committed state has one without the other")
+
+	codes := established.RecoveryCodes
 
 	require.Len(t, codes, 10, "a set is ten codes")
 	require.Len(t, stored, 10, "and ten are stored")
@@ -101,12 +104,13 @@ func TestEstablish_DrawsANewSetEachTime(t *testing.T) {
 		datamocks.ExpectRunInTransaction(database, otpTx)
 		expectEstablishWrites(database, &calls)
 		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
+		database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 		expectHeldRead(database, nil)
 
-		_, codes, _, established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
+		established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
 		require.NoError(t, err)
-		require.True(t, established)
-		for _, code := range codes {
+		require.True(t, established.Established)
+		for _, code := range established.RecoveryCodes {
 			assert.False(t, all[code], "a code drawn twice: %s", code)
 			all[code] = true
 		}
@@ -126,13 +130,13 @@ func TestEstablish_ARefusedSetEstablishesNothing(t *testing.T) {
 	expectEstablishWrites(database, &calls)
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(writeErr).Once()
 
-	generation, codes, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.ErrorIs(t, err, writeErr)
 	require.ErrorIs(t, stub.BodyErr, writeErr, "the body hands the error to the helper, which rolls back")
-	assert.False(t, established)
-	assert.Zero(t, generation)
-	assert.Nil(t, codes, "codes that were never stored must not be shown")
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
+	assert.Nil(t, established.RecoveryCodes, "codes that were never stored must not be shown")
 	assert.False(t, user.OTPEnabled)
 }
 
@@ -145,13 +149,14 @@ func TestEstablish_ACommitFailureYieldsNoRecoveryCodes(t *testing.T) {
 	datamocks.ExpectRunInTransactionThenFail(database, otpTx, commitErr)
 	expectEstablishWrites(database, &calls)
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
 
-	_, codes, _, established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
 
 	require.ErrorIs(t, err, commitErr)
-	assert.False(t, established)
-	assert.Nil(t, codes)
+	assert.False(t, established.Established)
+	assert.Nil(t, established.RecoveryCodes)
 }
 
 // An establish whose compare-and-set matched nothing creates no set either: the authenticator it
@@ -163,11 +168,11 @@ func TestEstablish_ALostCompareAndSetCreatesNoRecoveryCodes(t *testing.T) {
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(false, nil).Once()
 
-	_, codes, _, established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, enrollableUser(), otpSeed)
 
 	require.NoError(t, err)
-	assert.False(t, established)
-	assert.Nil(t, codes)
+	assert.False(t, established.Established)
+	assert.Nil(t, established.RecoveryCodes)
 	database.AssertNotCalled(t, "ReplaceUserRecoveryCodes", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 

@@ -1059,8 +1059,9 @@ type Database interface {
 	// IsAccessTokenRevoked reports whether an access token's jti is stored as revoked. An empty jti
 	// is an error.
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
-	// DeleteExpiredRevokedAccessTokens reaps on expires_at alone: past it the token is refused for
-	// its expiry, so its row has nothing left to refuse.
+	// DeleteExpiredRevokedAccessTokens reaps on expires_at alone, deleting rows whose expires_at is
+	// before now (the caller's cutoff, which the cleanup worker sets
+	// record.InstanceClockSkewAllowance behind its clock).
 	DeleteExpiredRevokedAccessTokens(ctx context.Context, tx *sql.Tx, now time.Time) error
 	// RecordDPoPProof stores an accepted DPoP proof's replay key, the SHA-256 hex digest of its
 	// normalized htu and its jti, until expiresAt, and reports whether this call stored it: false is
@@ -1072,6 +1073,11 @@ type Database interface {
 	DeleteExpiredDPoPProofs(ctx context.Context, tx *sql.Tx, now time.Time) error
 	GetRefreshTokenByID(ctx context.Context, tx *sql.Tx, refreshTokenID int64) (*record.RefreshToken, error)
 	GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)
+	// GetRefreshTokenOwnerClientIDByJTI returns the owning client's internal id for the refresh
+	// token named by jti (refresh_tokens.client_id for a password-grant token, codes.client_id for
+	// one descended from an authorization code), reading no grant state columns (#949 decision 4).
+	// Reports found = false when no row matches that exact jti or when no owner client id is set.
+	GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)
 	// GetRefreshTokensByFirstRefreshTokenJTI returns every member of one rotation family, live and
 	// revoked, which is what a client revoking the grant ends (#676 decision 1). An empty identifier
 	// is an error, for the reason RevokeRefreshTokenFamily states.
@@ -1090,6 +1096,11 @@ type Database interface {
 	// substitute for it, because that query joins through codes and so excludes ROPC
 	// rows, and because it needs a live session row to supply the identifier (#106).
 	GetRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
+	// GetPasswordGrantRefreshTokensByUserID returns every password-grant refresh token belonging to
+	// a user across every client (refresh_tokens.user_id = userID and code_id IS NULL), live and
+	// revoked alike, excluding tokens descended from an authorization code. Turning two-factor
+	// authentication on sweeps these in the enrolment's transaction (#949 decision 5).
+	GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
 	// GetUsableRefreshTokenClientIDsByUserID answers the clients holding one of the user's refresh
 	// tokens that is unrevoked and unexpired at now, each once, through either linkage shape. It is
 	// the grants a user-wide end tells (#784 decision 3).

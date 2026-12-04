@@ -45,7 +45,7 @@ func TestHandleTokenPost_AServerFaultAnswersJSON(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	tokenValidator := handlersmocks.NewTokenValidator(t)
 
-	handler := HandleTokenPost(render.New(nil, nil, nil), database, handlersmocks.NewTokenIssuer(t), tokenValidator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), &recordingLogoutTokens{}, testTokenProofs())
+	handler := HandleTokenPost(render.New(nil, nil, nil), database, handlersmocks.NewTokenIssuer(t), tokenValidator, handlersmocks.NewAuditLogger(t), noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 
 	reuse := &protocolvalidation.AuthCodeReusedError{
 		Detail: oauth.NewErrorDetailWithHTTPStatus("invalid_grant", "Code is invalid.",

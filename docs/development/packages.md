@@ -370,9 +370,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   verdict and leaves the answer and the log record to the caller: the bearer guard
   `RequireValidSession`, the refresh grant, revocation and introspection, so they cannot disagree.
   `Subject` is the one reading of a token's subject, which `reqctx` answers through (#676)
-- `internal/revocation/` - The six revocation operations, their results, reason constants and audit
-  helpers, the sixth, `RevokeGrantTx`, ending one grant at its client's request at `/auth/revoke`
-  (#676). No handler package owns revocation orchestration or its transactions any more (#387)
+- `internal/revocation/` - The revocation operations, their results, reason constants and audit
+  helpers, including `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
+  session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
+  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
+  live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
+  `LogRevokedPasswordGrants`, #949 decision 5). No handler package owns revocation orchestration or
+  its transactions any more (#387)
 - `internal/revocationmetrics/` - `goiabada_revocation_requests_total`, the revocation endpoint's
   answers by outcome, a closed set (#676)
 - `internal/turnstile/` - The Cloudflare Turnstile challenge's check: `Verifier.Check` refuses an
@@ -406,7 +410,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   written by one middleware and read through a typed accessor; services take theirs as parameters,
   and the context-value guard holds every module file to them with no exemption (#433, #439)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
-  supplied code, and the seed's encryption at rest. A removal also lowers the user's sessions to
+  supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
+  live password-grant grants across every client in the same transaction via
+  `revocation.RevokePasswordGrants` (#949 decision 5), running in
+  `data.RunInTransactionRetryingConflict`. A removal also lowers the user's sessions to
   what a password alone reaches, in the same transaction and one statement (#542). `OTPClaim` is
   here too: a sign-in's claim to a one-time code stands only while the user still has the
   authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes

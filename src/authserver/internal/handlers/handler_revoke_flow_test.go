@@ -18,9 +18,10 @@ import (
 //   - /auth/revoke carries out revocation (by jti without a grant, or by ending the grant with one)
 //     for a token refused only for its flow (alone or together with #944's lost administrative
 //     authority) under the existing ownership rules.
-//   - Another client attempting to revoke during the refusal still meets 400 invalid_grant.
-//   - A token refused by an earlier check (a disabled client, or an already-revoked grant) is
-//     answered 200 with nothing revoked or recorded.
+//   - Another client attempting to revoke meets 400 invalid_grant, whether the flow is off or the
+//     owning client is disabled (#949 decision 4).
+//   - An owner's token refused by an earlier check (such as an already-revoked grant) is answered
+//     200 with nothing revoked or recorded.
 
 func TestHandleIntrospectPost_InactiveWhenIssuingFlowDisabled(t *testing.T) {
 	t.Run("client credentials token inactive when client credentials flow is off", func(t *testing.T) {
@@ -135,7 +136,8 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
 			Claims: map[string]interface{}{
 				"iss": revokeIssuer, "sub": revokeCallerName, "client_id": revokeCallerName,
-				"jti": revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
+				"client_internal_id": float64(revokeCallerID),
+				"jti":                revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
 				"scope": "authserver:manage",
 			},
 		}
@@ -170,7 +172,8 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
 			Claims: map[string]interface{}{
 				"iss": revokeIssuer, "sub": "the-subject", "client_id": revokeCallerName,
-				"jti": revokeAccessJTI, "typ": "Bearer", "auth_time": float64(time.Now().Unix()),
+				"client_internal_id": float64(revokeCallerID),
+				"jti":                revokeAccessJTI, "typ": "Bearer", "auth_time": float64(time.Now().Unix()),
 				"auth_state_generation": float64(0), "exp": float64(expires.Unix()),
 				"scope": "openid authserver:manage",
 			},
@@ -200,24 +203,17 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 		caller := confidentialCaller(t)
 		e.callerFound(caller)
 
-		owner := &record.Client{
-			ID:                       revokeOwnerID,
-			ClientIdentifier:         revokeOwnerName,
-			Enabled:                  true,
-			ClientCredentialsEnabled: false,
-		}
 		expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
 		token := &oauth.JWTToken{
 			TokenBase64: revokeTokenString,
 			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
 			Claims: map[string]interface{}{
 				"iss": revokeIssuer, "sub": revokeOwnerName, "client_id": revokeOwnerName,
-				"jti": revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
+				"client_internal_id": float64(revokeOwnerID),
+				"jti":                revokeAccessJTI, "typ": "Bearer", "exp": float64(expires.Unix()),
 			},
 		}
 		e.parses(token)
-		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).Return(owner, nil).Once()
-		e.database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, revokeAccessJTI).Return(false, nil).Once()
 		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 			"client_id":       revokeCallerID,
 			"token_client_id": revokeOwnerID,
@@ -230,32 +226,31 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
 	})
 
-	t.Run("disabled client's token presented by another enabled client answers 200 with nothing revoked", func(t *testing.T) {
+	t.Run("disabled client's token presented by another enabled client meets 400 invalid_grant with nothing revoked", func(t *testing.T) {
 		e := newRevokeEndpoint(t)
 		caller := confidentialCaller(t)
 		e.callerFound(caller)
 
-		owner := &record.Client{
-			ID:                       revokeOwnerID,
-			ClientIdentifier:         revokeOwnerName,
-			Enabled:                  false,
-			ClientCredentialsEnabled: false,
-		}
 		token := &oauth.JWTToken{
 			TokenBase64: revokeTokenString,
 			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
 			Claims: map[string]interface{}{
 				"iss": revokeIssuer, "sub": revokeOwnerName, "client_id": revokeOwnerName,
-				"jti": revokeAccessJTI, "typ": "Bearer", "exp": float64(time.Now().Add(time.Hour).Unix()),
+				"client_internal_id": float64(revokeOwnerID),
+				"jti":                revokeAccessJTI, "typ": "Bearer", "exp": float64(time.Now().Add(time.Hour).Unix()),
 			},
 		}
 		e.parses(token)
-		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).Return(owner, nil).Once()
+		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
+			"client_id":       revokeCallerID,
+			"token_client_id": revokeOwnerID,
+			"token_type":      "access_token",
+		}).Return().Once()
 
 		rr := e.post(t, callerForm())
 
-		assertRevokedAnswer(t, rr)
-		assert.Equal(t, revokeOutcome("invalid_token"), e.samples(t))
+		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
+		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
 		e.database.AssertNotCalled(t, "RecordAccessTokenRevoked", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }
@@ -268,7 +263,7 @@ func TestHandleRevokePost_RevokesGrantTokensWhenIssuingFlowDisabled(t *testing.T
 		caller.AdministrativeScopesAllowed = false
 		e.callerFound(caller)
 
-		token := grantAccessToken(revokeCallerName)
+		token := grantAccessToken(revokeCallerName, revokeCallerID)
 		token.Claims["scope"] = "openid authserver:manage"
 		e.parses(token)
 		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
@@ -300,7 +295,7 @@ func TestHandleRevokePost_RevokesGrantTokensWhenIssuingFlowDisabled(t *testing.T
 		caller.ResourceOwnerPasswordCredentialsEnabled = nil
 		e.callerFound(caller)
 
-		token := grantAccessToken(revokeCallerName)
+		token := grantAccessToken(revokeCallerName, revokeCallerID)
 		e.parses(token)
 		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
 		e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
@@ -327,18 +322,7 @@ func TestHandleRevokePost_RevokesGrantTokensWhenIssuingFlowDisabled(t *testing.T
 		caller := confidentialCaller(t)
 		e.callerFound(caller)
 
-		owner := &record.Client{
-			ID:                       revokeOwnerID,
-			ClientIdentifier:         revokeOwnerName,
-			Enabled:                  true,
-			AuthorizationCodeEnabled: false,
-		}
-		e.parses(grantAccessToken(revokeOwnerName))
-		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeOwnerName).Return(owner, nil).Once()
-		e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
-			Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()
-		e.database.On("GetRefreshTokenFamilyLiveness", mock.Anything, mock.Anything, revokeGrantID).
-			Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: false}, nil).Once()
+		e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
 		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
 			"client_id":       revokeCallerID,
 			"token_client_id": revokeOwnerID,
@@ -357,7 +341,7 @@ func TestHandleRevokePost_RevokesGrantTokensWhenIssuingFlowDisabled(t *testing.T
 		caller.AuthorizationCodeEnabled = false
 		e.callerFound(caller)
 
-		e.parses(grantAccessToken(revokeCallerName))
+		e.parses(grantAccessToken(revokeCallerName, revokeCallerID))
 		e.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, revokeCallerName).Return(caller, nil).Once()
 		e.database.On("GetUserBySubject", mock.Anything, mock.Anything, "the-subject").
 			Return(&record.User{ID: revokeUserID, Subject: "the-subject", Enabled: true}, nil).Once()

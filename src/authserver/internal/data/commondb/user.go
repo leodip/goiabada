@@ -799,10 +799,10 @@ func (d *Database) SearchUsersPaginated(ctx context.Context, tx *sql.Tx, query s
 // THE SESSION ROWS GO BEFORE BOTH OF THOSE, and the order is load bearing rather than
 // tidiness to be folded back into the cascade. The cascade would remove the same rows one
 // statement later, so nothing about the outcome changes; what changes is which row this
-// transaction writes first. A termination of one of these sessions, the replay response to a
-// reused code and an authorization ceremony all write the session row before anything that
-// hangs off it, so a delete that starts on the same row waits behind them, or they behind it,
-// instead of each holding half of what the other wants and reaching the retry (#139, #301).
+// transaction writes first. A termination of one of these sessions and an authorization
+// ceremony both write the session row before anything that hangs off it, so a delete that
+// starts on the same row waits behind them, or they behind it, instead of each holding half
+// of what the other wants and reaching the retry (#139, #301).
 // Measured clean against a ceremony holding the session row, in both orderings, on all four
 // engines.
 //
