@@ -2,11 +2,12 @@ package i18n
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/leodip/goiabada/core/oauth"
+	"golang.org/x/text/language"
 )
 
 // UILocalesReader supplies locale preferences from an in-flight authorize
@@ -18,26 +19,73 @@ type UILocalesReader interface {
 }
 
 const (
-	bcp47ShapePattern = `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`
-	maxUILocaleTags   = 10
-	maxUILocaleBytes  = 256
+	maxUILocaleTags  = 10
+	maxUILocaleBytes = 256
 )
 
-var bcp47ShapeRe = regexp.MustCompile(bcp47ShapePattern)
+// isWellFormedBCP47Tag reports whether tag is a non-empty ASCII [A-Za-z0-9-]+
+// entry up to maxUILocaleBytes that golang.org/x/text/language.Parse accepts
+// without a syntax error.
+//
+// The length guard runs before scanning or parsing because no single entry
+// longer than maxUILocaleBytes can fit in SanitizeUILocales's 256-byte budget,
+// and language.Parse has O(N^2) cost on long hyphen-filled inputs.
+//
+// The ASCII check runs before language.Parse because golang.org/x/text/language
+// treats underscores as hyphen separators (accepting e.g. "en_US"). Entries
+// that produce a language.ValueError (unknown subtags such as "zz", as well as
+// some misplaced subtags such as "zh-TW-Hant" that x/text classifies as
+// ValueError rather than a syntax error, matching what the previous regex
+// passed through) are kept; syntax errors (such as a dangling singleton like
+// "de-x") are rejected.
+func isWellFormedBCP47Tag(tag string) bool {
+	if len(tag) == 0 || len(tag) > maxUILocaleBytes {
+		return false
+	}
+	for i := 0; i < len(tag); i++ {
+		c := tag[i]
+		isAlpha := ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+		isDigit := '0' <= c && c <= '9'
+		if !isAlpha && !isDigit && c != '-' {
+			return false
+		}
+	}
+	_, err := language.Parse(tag)
+	if err == nil {
+		return true
+	}
+	var valErr language.ValueError
+	return errors.As(err, &valErr)
+}
 
 // SanitizeUILocales filters and bounds an OIDC ui_locales value: reads it
 // as every other space-delimited parameter is read (oauth.IsWellFormedSpaceDelimited
 // and oauth.SplitSpaceDelimited, so only a single space separates two tags, #244),
-// drops entries that don't match a permissive BCP 47 shape, caps at 10 tags and
-// 256 total bytes (preserving order, dropping the tail when caps trip). Bounds
-// prevent attacker-controlled input from bloating the session cookie.
+// keeps only ASCII [A-Za-z0-9-]+ entries up to maxUILocaleBytes that
+// golang.org/x/text/language.Parse accepts without a syntax error, and caps
+// the result at 10 tags and 256 total bytes (preserving order and original tag
+// spelling, dropping the tail when caps trip). Any single entry longer than
+// maxUILocaleBytes is skipped rather than ending the loop, because it can never
+// fit in the 256-byte budget and skipping it leaves shorter following tags
+// eligible under both caps. Bounds prevent attacker-controlled input from
+// bloating the session cookie.
 //
 // A value that is not well formed, a run of spaces or one at either end, is
 // read as no ui_locales rather than refused: OIDC Core 1.0 section 3.1.2.1 says
 // "an error SHOULD NOT result if some or all of the requested locales are not
 // supported", and the parameter is a preference the server may ignore. A tab or
-// a no-break space between two tags joins them into one entry the shape filter
+// a no-break space between two tags joins them into one entry the BCP 47 filter
 // drops.
+//
+// Parsing with golang.org/x/text/language keeps tags that parse cleanly or
+// return language.ValueError (unknown subtags such as zz, and some misplaced
+// subtags such as zh-TW-Hant that x/text reports as ValueError rather than a
+// syntax error, passing through as they did under the previous regex) and
+// admits valid RFC 5646 extension and private-use sequences such as
+// de-u-co-phonebk and de-x-acme, while dropping syntax errors such as a
+// dangling singleton (de-x). Underscore separators (en_US) are dropped earlier
+// by the ASCII [A-Za-z0-9-]+ pre-check because x/text treats underscores as
+// hyphen separators (#717).
 //
 // Returning nil means "no usable ui_locales was supplied" — callers should
 // treat that as if the parameter was absent.
@@ -48,7 +96,7 @@ func SanitizeUILocales(raw string) []string {
 	var out []string
 	bytesUsed := 0
 	for _, tag := range oauth.SplitSpaceDelimited(raw) {
-		if !bcp47ShapeRe.MatchString(tag) {
+		if !isWellFormedBCP47Tag(tag) {
 			continue
 		}
 		if bytesUsed+len(tag) > maxUILocaleBytes {
