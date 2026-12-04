@@ -167,8 +167,9 @@ func TestLabels_ClientHints(t *testing.T) {
 			wantName: "Chrome 120", wantType: "Desktop", wantOS: "",
 		},
 		{
-			// Gate: UA-CH 3.7 makes Sec-CH-UA-Mobile a boolean, so "?1" is the only value that
-			// means mobile. A reader treating any non-empty value as true labels this Mobile.
+			// Gate: UA-CH 3.7 makes Sec-CH-UA-Mobile a boolean Item, so only a whole Item
+			// whose bare item is "?1" (with optional valid parameters) means mobile. A reader
+			// treating any non-empty value as true labels this Mobile.
 			name: "a mobile hint that is not a boolean is not mobile",
 			headers: map[string]string{
 				"Sec-CH-UA":          `"Google Chrome";v="120"`,
@@ -360,6 +361,65 @@ func TestLabels_ClientHints(t *testing.T) {
 				"Sec-CH-UA-Platform": `"Android";=junk`,
 			},
 			wantName: "Chrome 120", wantType: "Desktop", wantOS: "",
+		},
+		{
+			// RFC 9651 3.1.2 allows any number of parameters on an Item, not just one; a
+			// reader that parsed a single parameter instead of looping fails here.
+			name: "multiple parameters on the item hints leave the labels alone",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Chromium";v="120", "Google Chrome";v="120", "Not?A_Brand";v="24"`,
+				"Sec-CH-UA-Mobile":   "?1;a;b=2",
+				"Sec-CH-UA-Platform": `"Android";a;b="x"`,
+			},
+			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
+		},
+		{
+			// A parameter whose value is "?1" does not turn a false mobile hint into true.
+			name: "parameters on a false mobile hint stay desktop",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Mobile":   "?0;future=?1",
+				"Sec-CH-UA-Platform": `"Windows"`,
+			},
+			wantName: "Chrome 120", wantType: "Desktop", wantOS: "Windows",
+		},
+		{
+			// A semicolon inside a quoted sf-string is content, not a parameter separator.
+			name: "a quoted semicolon in the platform string is kept as platform text",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Platform": `"And;roid"`,
+			},
+			wantName: "Chrome 120", wantType: "Desktop", wantOS: "And;roid",
+		},
+		{
+			// UA-CH 3.9's "Unknown" sentinel still means absent when parameters are attached.
+			name: "an Unknown platform with a parameter still means absent",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Platform": `"Unknown";future=?1`,
+			},
+			wantName: "Chrome 120", wantType: "Desktop", wantOS: "",
+		},
+		{
+			// RFC 9651 4.2 steps 2 and 6 discard leading and trailing *SP around an Item.
+			// Separate rows for each edge so dropping either skipSP call fails a row.
+			name: "leading SP on the item hints is accepted",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Mobile":   " ?1",
+				"Sec-CH-UA-Platform": ` "Android"`,
+			},
+			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
+		},
+		{
+			name: "trailing SP on the item hints is accepted",
+			headers: map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Mobile":   "?1 ",
+				"Sec-CH-UA-Platform": `"Android" `,
+			},
+			wantName: "Chrome 120", wantType: "Mobile", wantOS: "Android",
 		},
 	}
 
@@ -695,9 +755,10 @@ func TestLabels_ClientHintsThatDoNotParseFallToTheUserAgent(t *testing.T) {
 	}
 }
 
-// Sec-CH-UA-Platform goes through the same sf-string reader, so it is absent unless it parses
-// as one whole sf-string. The brands parse in every row here, which is what makes the platform
-// the only label that moves and keeps each row a test of one thing.
+// Sec-CH-UA-Platform goes through the whole-Item reader, so it is absent unless it parses as
+// one whole RFC 9651 String Item (a String bare item plus optional valid parameters). The
+// brands parse in every row here, which is what makes the platform the only label that moves
+// and keeps each row a test of one thing.
 func TestLabels_PlatformHintsThatDoNotParseAreAbsent(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -706,10 +767,20 @@ func TestLabels_PlatformHintsThatDoNotParseAreAbsent(t *testing.T) {
 		// Gate: an sf-string is quoted. Without the gate this reads as the platform Windows,
 		// which is the shape the derivation had before the gates were added.
 		{"unquoted", "Windows"},
+		// Gate: a valid non-string Item is still not an sf-string platform.
+		{"a boolean rather than a string", "?1"},
 		// Gate: RFC 9651 3.3.3 again, the escape rule, on the platform rather than a brand.
 		{"an invalid escape", `"Win\dows"`},
-		// Gate: nothing may trail the closing quote.
+		// Gate: only valid ";"-led parameters may trail the closing quote.
 		{"junk after the closing quote", `"Windows" x`},
+		// Gate: an unparsable parameter invalidates the whole Item.
+		{"an unparsable parameter", `"Android";=junk`},
+		// Gate: every parameter in the list must parse, not just the first.
+		{"a second parameter that does not parse", `"Android";a;=junk`},
+		// Gate: non-parameter content trailing a valid parameter is still refused.
+		{"trailing junk after a valid parameter", `"Android";future=?1 x`},
+		// Gate: RFC 9651 3.1.2 allows *SP after ";" but never before it.
+		{"a space before the parameter semicolon", `"Android" ;a=1`},
 		// Gate: unterminated.
 		{"never closed", `"Windows`},
 		// Gate: a control character, unescaped.
@@ -740,6 +811,45 @@ func TestLabels_PlatformHintsThatDoNotParseAreAbsent(t *testing.T) {
 	}
 }
 
+// Sec-CH-UA-Mobile goes through the same whole-Item reader, so it is Desktop unless it parses
+// as one whole RFC 9651 Boolean true Item ("?1" plus optional valid parameters).
+func TestLabels_MobileHintsThatDoNotParseAreNotMobile(t *testing.T) {
+	testCases := []struct {
+		name   string
+		mobile string
+	}{
+		// Gate: valid Items of non-boolean bare-item types are not mobile.
+		{"a token rather than a boolean", "yes"},
+		{"a string rather than a boolean", `"1"`},
+		// Gate: sf-boolean is "?" followed by "0" or "1".
+		{"a bare question mark", "?"},
+		{"a boolean digit other than 0 or 1", "?2"},
+		// Gate: only valid ";"-led parameters may trail the boolean.
+		{"junk after the boolean", "?1 x"},
+		{"an unparsable parameter", "?1;=junk"},
+		{"a second parameter that does not parse", "?1;a;=junk"},
+		{"trailing junk after a valid parameter", "?1;future=?1 x"},
+		{"a space before the parameter semicolon", "?1 ;a=1"},
+		// Gate: RFC 9651 4.2 steps 2 and 6 accept *SP at Item edges, never HTAB.
+		{"a leading tab", "\t?1"},
+		{"a trailing tab", "?1\t"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			name, deviceType, os := Labels(newRequest(map[string]string{
+				"Sec-CH-UA":          `"Google Chrome";v="120"`,
+				"Sec-CH-UA-Mobile":   tc.mobile,
+				"Sec-CH-UA-Platform": `"Android"`,
+			}))
+
+			assert.Equal(t, "Chrome 120", name)
+			assert.Equal(t, "Desktop", deviceType)
+			assert.Equal(t, "Android", os)
+		})
+	}
+}
+
 // A header may arrive as more than one field line, and a structured field's value is those
 // lines joined with ", " before anything parses them (RFC 9110 5.3, RFC 9651 4.2).
 //
@@ -765,8 +875,8 @@ func TestLabels_RepeatedFieldLinesAreJoinedBeforeParsing(t *testing.T) {
 
 	// An Item-valued hint has no list to join into, so two lines combine into something that
 	// is not an Item at all. RFC 8942 2.2 makes that a hint to ignore, which is exactly what
-	// each field's own gate does once the lines are joined: the mobile flag is compared
-	// against "?1" and the platform goes through the sf-string reader whole.
+	// parseItem does once the lines are joined: neither the mobile flag nor the platform
+	// accepts the comma-joined second line as a trailing parameter.
 	t.Run("a repeated mobile hint is not a boolean", func(t *testing.T) {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Header.Set("Sec-CH-UA", `"Google Chrome";v="120"`)
@@ -777,10 +887,30 @@ func TestLabels_RepeatedFieldLinesAreJoinedBeforeParsing(t *testing.T) {
 		assert.Equal(t, "Desktop", deviceType)
 	})
 
+	t.Run("a repeated mobile hint carrying parameters is not a boolean", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("Sec-CH-UA", `"Google Chrome";v="120"`)
+		req.Header.Add("Sec-CH-UA-Mobile", "?1;a")
+		req.Header.Add("Sec-CH-UA-Mobile", "?0")
+
+		_, deviceType, _ := Labels(req)
+		assert.Equal(t, "Desktop", deviceType)
+	})
+
 	t.Run("a repeated platform hint is not one sf-string", func(t *testing.T) {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Header.Set("Sec-CH-UA", `"Google Chrome";v="120"`)
 		req.Header.Add("Sec-CH-UA-Platform", `"Windows"`)
+		req.Header.Add("Sec-CH-UA-Platform", `"Linux"`)
+
+		_, _, os := Labels(req)
+		assert.Empty(t, os)
+	})
+
+	t.Run("a repeated platform hint carrying parameters is not one Item", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("Sec-CH-UA", `"Google Chrome";v="120"`)
+		req.Header.Add("Sec-CH-UA-Platform", `"Android";a`)
 		req.Header.Add("Sec-CH-UA-Platform", `"Linux"`)
 
 		_, _, os := Labels(req)
@@ -1186,11 +1316,12 @@ func TestBoundRaw(t *testing.T) {
 	}
 }
 
-// Every prefix of a header carrying every bare-item form, and every prefix of a platform hint.
+// Every prefix of a header carrying every bare-item form, and every prefix of parameterized
+// platform and mobile hints.
 //
 // The reader walks a byte at a time and several of its steps look ahead, so the failure it is
 // prone to is indexing past a field that stopped early -- and a field stops wherever the sender
-// chose, since both hints are request headers. That is not hypothetical: `v=@` was a panic
+// chose, since all three hints are request headers. That is not hypothetical: `v=@` was a panic
 // inside Labels, reachable by anyone able to send a header, because parseDate stepped over the
 // "@" and handed parseNumber an index one past the end.
 //
@@ -1224,7 +1355,7 @@ func TestLabels_NoPrefixOfAHintCanPanic(t *testing.T) {
 		})
 	}
 
-	const plat = `"Windows"`
+	const plat = `"Windows";a=1.5;b=tok;c=:QQ==:;d=@1;e=%"caf%c3%a9";f=?0`
 	for i := 0; i <= len(plat); i++ {
 		prefix := plat[:i]
 		t.Run("platform cut at "+strconv.Itoa(i), func(t *testing.T) {
@@ -1233,6 +1364,20 @@ func TestLabels_NoPrefixOfAHintCanPanic(t *testing.T) {
 					"Sec-CH-UA":          `"Google Chrome";v="120"`,
 					"Sec-CH-UA-Platform": prefix,
 					"User-Agent":         firefoxLinux,
+				}))
+			})
+		})
+	}
+
+	const mobile = `?1;a=1;b=@1659578233;c=%"caf%c3%a9"`
+	for i := 0; i <= len(mobile); i++ {
+		prefix := mobile[:i]
+		t.Run("mobile cut at "+strconv.Itoa(i), func(t *testing.T) {
+			assert.NotPanics(t, func() {
+				Labels(newRequest(map[string]string{
+					"Sec-CH-UA":        `"Google Chrome";v="120"`,
+					"Sec-CH-UA-Mobile": prefix,
+					"User-Agent":       firefoxLinux,
 				}))
 			})
 		})
