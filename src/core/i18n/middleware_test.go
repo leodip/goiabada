@@ -43,7 +43,7 @@ func TestSanitizeUILocales(t *testing.T) {
 		{"garbage with a trailing space", "!!!! garbage \U0001F608 ", nil},
 
 		// No character but the space separates, so two tags joined by any other one are a single
-		// entry no locale has, and the shape filter drops it whole. A tab, a newline, a form feed
+		// entry no locale has, and the BCP 47 filter drops it whole. A tab, a newline, a form feed
 		// and a carriage return used to separate; a no-break space, a next-line character and a
 		// vertical tab did not. The escapes are spelled out so no editor can turn one into a space.
 		{"a tab joins two tags", "pt-BR\tes", nil},
@@ -62,10 +62,40 @@ func TestSanitizeUILocales(t *testing.T) {
 
 		// A one-character subtag is a singleton, which RFC 5646 2.1 uses to start an extension
 		// or a private-use sequence. Both of these are well-formed preferences the matcher reads
-		// as German; the shape filter used to drop them whole (#717).
+		// as German; the old regex filter used to drop them whole (#717).
 		{"a private-use sequence is kept", "de-x-acme", []string{"de-x-acme"}},
 		{"a Unicode extension is kept", "de-u-co-phonebk", []string{"de-u-co-phonebk"}},
 		{"extensions survive beside a plain tag", "de-u-co-phonebk fr", []string{"de-u-co-phonebk", "fr"}},
+
+		// Other syntactically well-formed BCP 47 tags are kept, including standalone private-use,
+		// grandfathered tags, unknown-but-well-formed subtags (language.ValueError), one-character
+		// private-use subtags, and numeric-singleton extensions (#717).
+		{"standalone private-use tag", "x-acme", []string{"x-acme"}},
+		{"grandfathered tag", "i-klingon", []string{"i-klingon"}},
+		{"unknown but syntactically well-formed language subtag", "zz", []string{"zz"}},
+		{"one-character private-use subtag", "de-x-a", []string{"de-x-a"}},
+		{"numeric singleton extension", "de-0-foo", []string{"de-0-foo"}},
+
+		// Ill-formed singleton sequences and underscore separators must be dropped (#717).
+		{"dangling private-use singleton", "de-x", nil},
+		{"dangling Unicode extension singleton", "de-u", nil},
+		{"dangling numeric singleton", "en-1", nil},
+		{"dangling singleton after region", "pt-BR-x", nil},
+		{"consecutive singletons", "de-a-b", nil},
+		{"one-character non-x extension subtag", "de-u-a", nil},
+		{"empty u extension before t extension", "de-u-t-en", nil},
+		{"empty u extension before private-use", "de-u-x-acme", nil},
+		{"underscore separator rejected", "en_US", nil},
+		{"unknown subtag with dangling singleton", "zz-x", nil},
+		{"dangling singleton dropped, valid sibling kept", "de-x fr", []string{"fr"}},
+
+		// Empty subtags, leading/trailing dashes, and bare single letters must be dropped.
+		{"trailing dash", "de-", nil},
+		{"empty subtag between dashes", "de--x", nil},
+		{"leading dash", "-de", nil},
+		{"trailing dash after singleton", "de-x-", nil},
+		{"bare single letter", "a", nil},
+		{"trailing dash dropped, valid sibling kept", "de- fr", []string{"fr"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -156,6 +186,50 @@ func TestLocale_UILocalesUsesTheSharedGrammar(t *testing.T) {
 		assert.NotEqual(t, "Entrar", title, "%v carries no usable tag", query)
 		assert.False(t, explicit, "%v: no usable tag, so ui_locales states no preference", query)
 	}
+}
+
+// Ill-formed ui_locales values are ignored rather than attached as an explicit English locale,
+// so the request falls back to Accept-Language without marking explicit intent (#717).
+func TestLocale_MalformedUILocalesFallsBackToAcceptLanguage(t *testing.T) {
+	mw := Locale(nil)
+
+	for _, raw := range []string{"de-x", "de-u", "pt-BR-x", "de-a-b", "de-u-a", "en_US"} {
+		t.Run(raw, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/auth/authorize?ui_locales="+raw, nil)
+			req.Header.Set("Accept-Language", "pt-BR")
+			rr := httptest.NewRecorder()
+
+			var title, catalog string
+			var explicit bool
+			mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				title = T(r.Context(), "auth.pwd.title")
+				catalog = CatalogTag(r.Context())
+				explicit = hasExplicitIntent(r.Context())
+			})).ServeHTTP(rr, req)
+
+			assert.Equal(t, "Entrar", title)
+			assert.Equal(t, "pt-BR", catalog)
+			assert.False(t, explicit, "malformed ui_locales must not set explicit intent")
+		})
+	}
+
+	t.Run("well-formed extension wins over Accept-Language", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/auth/authorize?ui_locales=de-u-co-phonebk", nil)
+		req.Header.Set("Accept-Language", "pt-BR")
+		rr := httptest.NewRecorder()
+
+		var title, catalog string
+		var explicit bool
+		mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			title = T(r.Context(), "auth.pwd.title")
+			catalog = CatalogTag(r.Context())
+			explicit = hasExplicitIntent(r.Context())
+		})).ServeHTTP(rr, req)
+
+		assert.Equal(t, "Anmelden", title)
+		assert.Equal(t, "de", catalog)
+		assert.True(t, explicit)
+	})
 }
 
 func TestLocale_UILocalesReaderWinsOverHeader(t *testing.T) {

@@ -154,7 +154,7 @@ type AuthContext struct {
 	CeremonyID string `json:"CeremonyId"`
 	// UILocales carries the OIDC ui_locales hint as captured on /auth/authorize,
 	// preserving the RP's stated preference across the multi-step auth flow.
-	// Sanitized before storage (BCP 47 shape filter, capped at 10 tags / 256 bytes).
+	// Sanitized before storage (BCP 47 syntax filter, capped at 10 tags / 256 bytes).
 	UILocales []string `json:"UILocales"`
 	// DeferredErrorCode and DeferredErrorDescription park an authorization error that the
 	// server refused to deliver until somebody had authenticated. RFC 9700 4.11.2 requires
