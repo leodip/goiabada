@@ -41,6 +41,18 @@ const legalDocumentsOwedNoBrowserSignInErrorMsg = "The user has not accepted a l
 	"'All apps' already covers it. " +
 	"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 
+// PasswordGrantTwoFactorRefusal is the password grant's refusal for a user who has two-factor
+// authentication enabled. Two places emit it: validatePasswordGrant when the user already has an
+// authenticator, and the token handler's password responder when an enrolment committed between
+// password validation and the grant's first refresh token (#949 decision 8). Neither is a
+// WrongCredentialsError, so neither charges the wrong-password budgets.
+func PasswordGrantTwoFactorRefusal() *oauth.ErrorDetail {
+	return oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+		"Resource owner password credentials grant is not available for accounts with "+
+			"two-factor authentication enabled. Please use the authorization code flow instead.",
+		http.StatusBadRequest)
+}
+
 // WrongCredentialsError is the password grant's refusal of a wrong guess: a wrong password, an
 // address with no account, or an account with no password yet. It is the only refusal of this grant
 // the token handler charges to the rate limiter's failure budgets, which the browser's sign-in form
@@ -166,10 +178,7 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// Block ROPC for users with 2FA enabled
 	// ROPC cannot securely support a second factor, so allowing it would bypass 2FA security
 	if user.OTPEnabled {
-		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			"Resource owner password credentials grant is not available for accounts with "+
-				"two-factor authentication enabled. Please use the authorization code flow instead.",
-			http.StatusBadRequest)
+		return nil, PasswordGrantTwoFactorRefusal()
 	}
 
 	// The acceptance step is a page, which this grant can never show, so a user who owes it a

@@ -62,7 +62,8 @@ func (m *BearerToken) RequireBearerTokenScopeAnyOf(requiredScopes []string) func
 //
 // Neither existing guard catches this. RequireBearerTokenScope checks only the scope
 // string, and RequireValidSession finds no user in a client_credentials token, so it judges
-// only the token itself, its client, its jti and any administrative permissions it carries.
+// only the token itself, its client, its jti, its issuing flow and every permission scope it
+// carries.
 //
 // The discriminator is the `auth_time` claim, NOT `sid`. `sid` is conditional: it is set
 // only when a session exists, so ROPC tokens issued without a browser session have none
@@ -118,22 +119,23 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 // RequireValidSession rejects bearer tokens that are not access tokens under RFC 9068 or no
 // longer represent live, current authentication state, as liveness.AccessToken judges it: the
 // at+jwt header, the configured issuer and the client the token names, then the user, the session
-// the token names and the authentication generation, the grant or jti, and last, for an
-// administrative token, the holder's administrative permissions (and, for a user's token, the
-// client's allowance). The check
-// decides; this guard answers and logs. Each refusal is 401 invalid_token. A refusal of the token
-// itself, of its client, of its grant or jti, or of its administrative authority answers what a
-// token that does not parse answers, "The access token is invalid.", so an access token issued
-// before #676, one from another issuer, one whose client is disabled or gone, one whose grant was
-// revoked, one without a grant revoked by its jti, and one whose administrative authority ended
-// all read as one (#676, #944). Of the rest, only two descriptions say why: a blank subject and an
-// expired session. Every
-// other refusal reuses "Session has been terminated", a session of another user included (#133): a
+// the token names and the authentication generation, the grant or jti, the issuing flow, and last,
+// permission authority (for a user's token, the client's administrative scope allowance when
+// applicable, and for every token, every resource:permission scope it carries). The check decides;
+// this guard answers and logs. Each refusal is 401 invalid_token. A refusal of the token itself,
+// of its client, of its grant or jti, of its issuing flow, or of its permission authority answers
+// what a token that does not parse answers, "The access token is invalid.", so an access token
+// issued before #676, one from another issuer, one whose client is disabled or gone, one whose
+// grant was revoked, one without a grant revoked by its jti, one whose issuing flow is off for its
+// client, and one whose permission authority ended all read as one (#676, #944, #968, #969). Of
+// the rest, only two descriptions say why: a blank subject and an expired session. Every other
+// refusal reuses "Session has been terminated", a session of another user included (#133): a
 // presenter has already proven it holds the token, but the wording still reaches a caller, and a
 // distinct message would say which sessions exist.
 //
-// A client credentials token passes once its own checks, its client's, its jti's and any
-// administrative permissions it carries do, since the check finds no user to check anything about.
+// A client credentials token passes once its own checks, its client's, its jti's, its issuing
+// flow's and every permission scope it carries do, since the check finds no user to check anything
+// about.
 // The middleware also passes through when the request has no bearer token at all, since
 // enforcing "must be authenticated" belongs to a scope middleware running alongside this one.
 //
@@ -166,7 +168,7 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				return
 			}
 
-			// Each refusal is logged here. Token, client, grant, jti and administrative refusals
+			// Each refusal is logged here. Token, client, grant, jti, flow and permission refusals
 			// answer invalidTokenDescription directly, and BlankSubject and SessionExpired answer
 			// their own descriptions; the remaining user and session refusals share "Session has
 			// been terminated" below the switch.
@@ -211,6 +213,12 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 					"jti", jwtToken.StringClaim("jti"))
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return
+			case liveness.FlowDisabled:
+				slog.WarnContext(r.Context(), "rejecting bearer token: issuing flow is disabled for client",
+					"client_identifier", verdict.Client.ClientIdentifier,
+					"flow", verdict.Flow)
+				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+				return
 			case liveness.AdministrativeScopeNotAllowed:
 				slog.WarnContext(r.Context(), "rejecting bearer token: client is no longer allowed to request administrative scopes",
 					"client_id", verdict.Client.ClientIdentifier,
@@ -218,14 +226,14 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 					"scope", verdict.Scope)
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return
-			case liveness.AdministrativePermissionNotHeld:
+			case liveness.PermissionNotHeld:
 				if verdict.User != nil {
-					slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds administrative permission",
+					slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds permission",
 						"user_id", verdict.User.ID,
 						"scope", verdict.Scope)
 				} else {
-					slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds administrative permission",
-						"client_id", verdict.Client.ClientIdentifier,
+					slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds permission",
+						"client_identifier", verdict.Client.ClientIdentifier,
 						"scope", verdict.Scope)
 				}
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))

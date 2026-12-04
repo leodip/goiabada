@@ -93,6 +93,10 @@ func TestEventTypes_ContainsCriticalEvents(t *testing.T) {
 		// the session (#135 decision 9). Same class: deleted_user_session_client says the client
 		// left the session, and names nothing it revoked.
 		EventRevokedSignOutGrants,
+		// Records that turning two-factor authentication on revoked the user's live password-grant
+		// grants across every client (#949 decision 5). Same class: enabled_otp says the
+		// authenticator was set up, and names nothing it revoked.
+		EventRevokedPasswordGrants,
 	}
 
 	for _, critical := range criticalEvents {
@@ -163,6 +167,7 @@ func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 		{"EventTerminatedUserSession", EventTerminatedUserSession, "terminated_user_session"},
 		{"EventRevokedClientGrants", EventRevokedClientGrants, "revoked_client_grants"},
 		{"EventDisconnectedClient", EventDisconnectedClient, "disconnected_client"},
+		{"EventRevokedPasswordGrants", EventRevokedPasswordGrants, "revoked_password_grants"},
 		{"EventRevokedSignOutGrants", EventRevokedSignOutGrants, "revoked_sign_out_grants"},
 		{"EventRotatedKeys", EventRotatedKeys, "rotated_keys"},
 		{"EventRevokedKey", EventRevokedKey, "revoked_key"},

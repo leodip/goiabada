@@ -50,12 +50,12 @@ metadata:
   annotations:
     "example.com/note": "a\"b $HOME `id` #x: y \\ z' ~ yes"
 data:
-  GOIABADA_AUTHSERVER_BASEURL: "https://auth.example.com/p\"a$HOME #x: y"
+  GOIABADA_AUTHSERVER_BASEURL: "https://auth.example.com/$HOME'a$(id)*!&:x~$$"
   # Plain HTTP: the admin console's secret and tokens cross this hop unencrypted, so it assumes a network you trust.
   GOIABADA_AUTHSERVER_INTERNALBASEURL: "http://goiabada-authserver:9090"
-  GOIABADA_ADMINCONSOLE_BASEURL: "https://admin.example.com/`id`\\q'r ${PATH}"
+  GOIABADA_ADMINCONSOLE_BASEURL: "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
   GOIABADA_APPNAME: "Goiabada"
-  GOIABADA_ADMIN_EMAIL: "a\"b$c`d\\e #f'g@example.com"
+  GOIABADA_ADMIN_EMAIL: "a+b%c-d_e.f@example.com"
   # Envoy, the one gateway in front, appends the address it received each connection from
   # to X-Forwarded-For, so trusting one hop, the rightmost entry, needs no list.
   # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
@@ -111,10 +111,10 @@ metadata:
   annotations:
     "example.com/note": "a\"b $HOME `id` #x: y \\ z' ~ yes"
 data:
-  GOIABADA_AUTHSERVER_BASEURL: "https://auth.example.com/p\"a$HOME #x: y"
+  GOIABADA_AUTHSERVER_BASEURL: "https://auth.example.com/$HOME'a$(id)*!&:x~$$"
   # Plain HTTP: the admin console's secret and tokens cross this hop unencrypted, so it assumes a network you trust.
   GOIABADA_AUTHSERVER_INTERNALBASEURL: "http://goiabada-authserver:9090"
-  GOIABADA_ADMINCONSOLE_BASEURL: "https://admin.example.com/`id`\\q'r ${PATH}"
+  GOIABADA_ADMINCONSOLE_BASEURL: "https://admin.example.com/$(id)'q;r=$PATH:y~$$"
   # Envoy, the one gateway in front, appends the address it received each connection from
   # to X-Forwarded-For, so trusting one hop, the rightmost entry, needs no list.
   # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
@@ -213,7 +213,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "7023d4d64af91f22db3a9684b029852c568d444ac117a874e498ab2df95292ec"
+        goiabada.dev/config-checksum: "2d5ef12c50507a27d1ae36c204e0597b79ee909c5fe96856ff2a929cfd428230"
         "example.com/note": "a\"b $HOME `id` #x: y \\ z' ~ yes"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
@@ -443,7 +443,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "cb1496432977bc7ca3b42aacb895a27451a593793d71b44dc79c75b644a89b13"
+        goiabada.dev/config-checksum: "b6c3f0b6b0445a6e2380e2d09af4201e54055c63c6db264f00a2e20e00ee91d3"
         "example.com/note": "a\"b $HOME `id` #x: y \\ z' ~ yes"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.

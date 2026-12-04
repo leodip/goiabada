@@ -2,6 +2,7 @@ package apihandlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -47,7 +48,7 @@ type settingsGeneralDatabase interface {
 }
 
 // HandleSettingsGeneralPut - PUT /api/v1/admin/settings/general. baseURL is the auth server's
-// configured base URL, the one issuer the rule accepts whatever its scheme.
+// configured base URL, the one http issuer the rule accepts alongside https issuers.
 func HandleSettingsGeneralPut(
 	database settingsGeneralDatabase,
 	auditLogger AuditLogger,
@@ -73,13 +74,22 @@ func HandleSettingsGeneralPut(
 			return
 		}
 
-		// Validation: Issuer. Only the issuer rule is limited to an issuer that differs from the stored
-		// one: a stored issuer the rule refuses stands until the operator changes it, because changing
-		// it makes every relying party that checks iss reject tokens until reconfigured, so the
-		// operator picks the moment, and the other general settings still save around it (#576
-		// decision 4). The length limit and the angle-bracket refusal hold every save, as before it.
-		issuer := strings.TrimSpace(req.Issuer)
-		if issuer != currentSettings.Issuer && !oidc.IssuerIsAcceptable(issuer, baseURL) {
+		// Validation: Issuer. A byte-for-byte unchanged stored issuer is preserved verbatim (an
+		// older first start could seed a flag value with surrounding whitespace), while any newly
+		// entered issuer is trimmed. For a changed issuer, the pre-#713 URL-shape check runs ahead
+		// of the length and angle-bracket bounds so overlapping refusals (such as a query holding
+		// angle brackets or exceeding 60 characters) keep issuer_uri_invalid, while values that
+		// passed the prior URL check (such as https://example.org/<b> or an overlong non-ASCII
+		// path) keep their existing length or angle-bracket codes before the stricter RFC 3986
+		// grammar check runs (#275, #713). Only the issuer rule stands aside for an unchanged stored
+		// issuer — and is re-checked against the locked row on each transaction attempt below — so
+		// the other general settings still save around a legacy issuer (#576 decision 4).
+		issuer := req.Issuer
+		if req.Issuer != currentSettings.Issuer {
+			issuer = strings.TrimSpace(req.Issuer)
+		}
+		issuerChanged := issuer != currentSettings.Issuer
+		if issuerChanged && !oidc.IssuerHasValidURLShape(issuer, baseURL) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerURIInvalid, nil))
 			return
 		}
@@ -87,10 +97,13 @@ func HandleSettingsGeneralPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerTooLong, map[string]any{"max": issuerlength.Max}))
 			return
 		}
-		// The rule accepts "<" in a path or a host, and the issuer is copied into the iss claim of
-		// every token this server signs (#275).
 		if err = accountvalidation.ValidateNoAngleBrackets(issuer, i18n.ErrCodeSettingsIssuerAngleBrackets); err != nil {
 			writeValidationError(w, r, err)
+			return
+		}
+		needsUnchangedException := !oidc.IssuerIsAcceptable(issuer, baseURL)
+		if issuerChanged && needsUnchangedException {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerURIInvalid, nil))
 			return
 		}
 
@@ -109,8 +122,14 @@ func HandleSettingsGeneralPut(
 			return
 		}
 
-		// Apply updates, onto the row as stored when the save runs (#407)
-		saved, err := saveSettingsSection(r.Context(), database, currentSettings.ID, func(stored *record.Settings) {
+		// Apply updates, onto the row as stored when the save runs (#407). When this save relies
+		// on the unchanged-issuer exception, confirm on the locked row that it still holds that
+		// exact legacy value so a concurrent save that corrected the issuer is never overwritten
+		// with the legacy one (#713).
+		saved, err := saveSettingsSectionOrRefuse(r.Context(), database, currentSettings.ID, func(stored *record.Settings) error {
+			if needsUnchangedException && stored.Issuer != issuer {
+				return i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerURIInvalid, nil)
+			}
 			stored.AppName = appName
 			stored.Issuer = issuer
 			stored.SelfRegistrationEnabled = req.SelfRegistrationEnabled
@@ -126,7 +145,13 @@ func HandleSettingsGeneralPut(
 			stored.ImplicitFlowEnabled = req.ImplicitFlowEnabled
 			stored.ResourceOwnerPasswordCredentialsEnabled = req.ResourceOwnerPasswordCredentialsEnabled
 			stored.AccountDeletionEnabled = *req.AccountDeletionEnabled
+			return nil
 		})
+		var refusal *i18n.LocalizedError
+		if errors.As(err, &refusal) {
+			writeValidationError(w, r, refusal)
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

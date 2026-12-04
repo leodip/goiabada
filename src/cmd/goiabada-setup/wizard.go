@@ -1116,7 +1116,11 @@ func (w *wizard) askAdmin() error {
 	adminEmail := w.flags.AdminEmail
 	if adminEmail == "" {
 		if w.defaultAdminEmail == "" {
-			return errs.Errorf("--admin-email is required when the auth URL's host, %s, is an IP address or a single label, which no admin email can be derived from", hostOf(w.config.AuthServerURL))
+			host := hostOf(w.config.AuthServerURL)
+			if _, ok := parentDomain(host); !ok {
+				return errs.Errorf("--admin-email is required when the auth URL's host, %s, is an IP address or a single label, which no admin email can be derived from", host)
+			}
+			return errs.Errorf("--admin-email is required when no valid admin email can be derived from the auth URL's host, %s", host)
 		}
 		adminEmail = w.defaultAdminEmail
 	}

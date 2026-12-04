@@ -149,5 +149,8 @@ groupsForm.addEventListener("submit", function (event) {
   event.preventDefault();
   saveGroups();
 });
+if (typeof markFormReady === "function") {
+  markFormReady(groupsForm);
+}
 // pageshow comes after the browser restores the form, on the first visit and on Back alike.
 window.addEventListener("pageshow", showGroupDescription);

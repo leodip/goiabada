@@ -37,7 +37,8 @@ func TestRequireValidSession_Grant(t *testing.T) {
 			armGuardClient(mockDB)
 			mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-1").
 				Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil).Once()
-			mockDB.On("IsRefreshTokenFamilyLive", mock.Anything, (*sql.Tx)(nil), grantID).Return(tc.grantLive, nil).Once()
+			mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), grantID).
+				Return(record.RefreshTokenFamilyLiveness{Live: tc.grantLive}, nil).Once()
 
 			token := issuedAccessToken(map[string]interface{}{"auth_time": float64(1), "sub": "user-1", "grant_id": grantID})
 			req := httptest.NewRequest(http.MethodGet, "/test", nil)
@@ -93,7 +94,13 @@ func TestRequireValidSession_RevokedJTI(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
 			mockDB := datamocks.NewDatabase(t)
 			mockDB.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), guardClientIdentifier).
-				Return(&record.Client{ID: 7, ClientIdentifier: guardClientIdentifier, Enabled: true}, nil).Once()
+				Return(&record.Client{
+					ID:                       7,
+					ClientIdentifier:         guardClientIdentifier,
+					Enabled:                  true,
+					ClientCredentialsEnabled: true,
+					ImplicitGrantEnabled:     &guardImplicitEnabled,
+				}, nil).Once()
 			if _, isUsers := tc.claims["auth_time"]; isUsers {
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-1").
 					Return(&record.User{ID: 1, Subject: "user-1", Enabled: true}, nil).Once()

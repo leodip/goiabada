@@ -8,6 +8,7 @@ import (
 	"time"
 
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -45,12 +46,17 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 	for _, arm := range []struct {
 		name    string
 		code    func() string
+		at      time.Time
 		replay  bool
 		outcome VerifyOutcome
 	}{
-		{name: "a wrong code", code: func() string { return "000000" }, outcome: OutcomeWrong},
-		{name: "a replayed code", code: func() string { return codeFor(t, otpSeed, now) }, replay: true,
+		{name: "a wrong code", code: func() string { return "000000" }, at: now, outcome: OutcomeWrong},
+		{name: "a replayed code", code: func() string { return codeFor(t, otpSeed, now) }, at: now, replay: true,
 			outcome: OutcomeReplayed},
+		{name: "a code from the next step",
+			code:    func() string { return codeFor(t, otpSeed, clockAheadNow.Add(otp.StepSeconds*time.Second)) },
+			at:      clockAheadNow,
+			outcome: OutcomeClockAhead},
 	} {
 		t.Run(arm.name+" that reaches the limit reports the disable", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -69,7 +75,7 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 				}).Once()
 			expectHeldRead(database, &calls)
 
-			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), now)
+			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), arm.at)
 
 			require.NoError(t, err)
 			assert.Equal(t, arm.outcome, result.Outcome, "the submitter is answered as for any refused code")
@@ -93,7 +99,7 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 				IncrementUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID, otpReadGeneration).
 				Return(false, writeErr).Once()
 
-			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), now)
+			result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t), arm.code(), arm.at)
 
 			require.ErrorIs(t, err, writeErr,
 				"a refusal the count missed must not be answered as counted: the caller fails the request")
@@ -180,12 +186,13 @@ func TestEstablish_ClearsTheConsecutiveFailuresCountInTheRebind(t *testing.T) {
 			return nil
 		}).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
+	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
 
-	_, _, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.NoError(t, err)
-	assert.True(t, established)
+	assert.True(t, established.Established)
 	assert.Equal(t, []string{"begin", "increment", "clear", "clear-count", "commit"}, calls,
 		"the rebind's clear belongs to the establish's transaction: a count left standing would "+
 			"disable the enrolment that exists to clear it (#489)")
@@ -206,11 +213,11 @@ func TestEstablish_AFailedCountClearEstablishesNothing(t *testing.T) {
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(clearErr).Once()
 
-	generation, _, _, established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
+	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
 
 	require.ErrorIs(t, err, clearErr)
 	require.ErrorIs(t, stub.BodyErr, clearErr, "the body hands the error to the helper, which rolls back")
-	assert.False(t, established)
-	assert.Zero(t, generation)
+	assert.False(t, established.Established)
+	assert.Zero(t, established.Generation)
 	assert.False(t, user.OTPEnabled, "the user carries nothing that did not commit")
 }

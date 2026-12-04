@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/typedcode"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
@@ -509,18 +510,18 @@ func HandleAccountOTPPut(
 			// pre-enrollment value earlier in the same ceremony, has a use for it. The recovery
 			// codes created with the authenticator are answered below and nowhere else: this
 			// response is the one time they are shown (#257 decisions 1 and 8).
-			_, codes, current, established, establishErr := otpcredential.Establish(r.Context(), database, dataCipher, user, pendingSecret)
+			established, establishErr := otpcredential.Establish(r.Context(), database, dataCipher, user, pendingSecret)
 			if establishErr != nil {
 				writeInternalServerError(w, r, establishErr)
 				return
 			}
-			if !established {
+			if !established.Established {
 				// The authenticator is no longer as this request read it, so nothing was
 				// stored; the passcode's step stays spent, as for a failed enable (#111).
 				writeLostOTPChange(w, r, database, user.ID, true)
 				return
 			}
-			defer notifier.Send(r, accountnotice.OTPEnabled, accountnotice.To(current))
+			defer notifier.Send(r, accountnotice.OTPEnabled, accountnotice.To(established.Current))
 
 			auditLogger.Log(r.Context(), audit.EventEnabledOTP, map[string]interface{}{
 				"user_id":        user.ID,
@@ -531,7 +532,13 @@ func HandleAccountOTPPut(
 				"user_id":        user.ID,
 				"logged_in_user": subject,
 			})
-			recoveryCodes = codes
+			// Beside the enable, after the commit, only when this call moved a password-grant
+			// refresh token from live to revoked (#949 decision 5).
+			if len(established.RevokedPasswordGrants.RevokedRefreshTokenJTIs) > 0 {
+				revocation.LogRevokedPasswordGrants(r.Context(), auditLogger, user.ID,
+					revocation.ReasonTwoFactorEnabled, subject, established.RevokedPasswordGrants)
+			}
+			recoveryCodes = established.RecoveryCodes
 		} else {
 			// Disable OTP
 			if !user.OTPEnabled {

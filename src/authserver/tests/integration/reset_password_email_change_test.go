@@ -44,7 +44,7 @@ func TestResetPassword_AnEmailChangeRetiresTheLinkMailedToThePreviousAddress(t *
 			},
 		},
 		{
-			name: "the account's own change",
+			name: "the self-service confirmed email change",
 			account: func(t *testing.T) (*record.User, string, func(t *testing.T, toEmail string)) {
 				accessToken, u := accountEmailUserWithPassword(t)
 				stored, err := database.GetUserByID(context.Background(), nil, u.ID)
@@ -54,10 +54,16 @@ func TestResetPassword_AnEmailChangeRetiresTheLinkMailedToThePreviousAddress(t *
 				stored.Enabled = true
 				require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
 				return stored, accountEmailPassword, func(t *testing.T, toEmail string) {
-					resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+					askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
 						api.UpdateAccountEmailRequest{Email: toEmail, CurrentPassword: accountEmailPassword})
-					_ = resp.Body.Close()
-					require.Equal(t, http.StatusOK, resp.StatusCode)
+					_ = askResp.Body.Close()
+					require.Equal(t, http.StatusOK, askResp.StatusCode)
+
+					code := latestEmailedVerificationCode(t, toEmail, 1)
+					confirmResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", accessToken,
+						api.VerifyAccountEmailRequest{VerificationCode: code})
+					_ = confirmResp.Body.Close()
+					require.Equal(t, http.StatusOK, confirmResp.StatusCode)
 				}
 			},
 		},
@@ -102,4 +108,56 @@ func TestResetPassword_AnEmailChangeRetiresTheLinkMailedToThePreviousAddress(t *
 				"a link mailed to the previous address must not set the account's password")
 		})
 	}
+}
+
+// TestResetPassword_AskingForAnEmailChangeLeavesTheResetLinkWorking pins #947: asking for a
+// self-service email change leaves the account on its current address, so a password reset link
+// already mailed to that address keeps working until the change is confirmed.
+func TestResetPassword_AskingForAnEmailChangeLeavesTheResetLinkWorking(t *testing.T) {
+	useMailpitSMTP(t)
+
+	accessToken, u := accountEmailUserWithPassword(t)
+	stored, err := database.GetUserByID(context.Background(), nil, u.ID)
+	require.NoError(t, err)
+	stored.Email = plusAddress()
+	stored.EmailVerified = true
+	stored.Enabled = true
+	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
+
+	requestPasswordReset(t, createHTTPClient(t), stored.Email)
+	link := latestResetLink(t, stored.Email)
+
+	pending := plusAddress()
+	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
+		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+	_ = askResp.Body.Close()
+	require.Equal(t, http.StatusOK, askResp.StatusCode)
+
+	afterAsk, err := database.GetUserByID(context.Background(), nil, stored.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stored.Email, afterAsk.Email)
+	assert.True(t, afterAsk.PendingEmail.Valid)
+	assert.Equal(t, pending, afterAsk.PendingEmail.String)
+
+	// The reset link mailed before the pending change was asked for still works.
+	browser := createHTTPClient(t)
+	cleanURL := followResetLink(t, browser, link)
+	continuationID := loadResetForm(t, browser, cleanURL)
+
+	newPassword := "N3wP4ss!wordAfterPendingEmail"
+	resp := postCleanReset(t, browser, cleanURL, newPassword, continuationID)
+	body := bodyString(t, resp)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	assert.True(t, passwordhash.Verify(passwordHashOf(t, stored.ID), newPassword),
+		"the reset link must still set the account's password while the email change is only pending")
+
+	// Completing the password reset discards the pending email change in the same write (#947 decision 14).
+	afterReset, err := database.GetUserByID(context.Background(), nil, stored.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stored.Email, afterReset.Email)
+	assert.True(t, afterReset.EmailVerified)
+	assert.False(t, afterReset.PendingEmail.Valid, "a completed password reset must discard any pending email change")
+	assert.Empty(t, afterReset.EmailVerificationCodeEncrypted)
+	assert.False(t, afterReset.EmailVerificationCodeIssuedAt.Valid)
 }

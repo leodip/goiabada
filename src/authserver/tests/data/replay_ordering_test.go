@@ -2,55 +2,70 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
 	"testing"
+	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestLockOrder_ReplayResponseAgainstTermination measures the one order the replay response keeps
-// on purpose where it has to hold: on a real catalog, on every engine, with two transactions
-// genuinely overlapping.
+// TestLockOrder_ReplayResponseAgainstTermination verifies that the response to a reused
+// authorization code and an explicit session termination coexist cleanly on every engine when two
+// transactions overlap (#949 decision 7).
 //
-// The replay response to a reused authorization code (RFC 6749 section 10.5) and an explicit
-// session termination both write a session row and that session's grants. Both take the session
-// row first, so one of them simply waits for the other and reads its answer after the wait. This
-// test asserts that in both orderings: neither party may return an error, because a deadlock is
-// reported as one on the three engines that detect it, and the retry that would otherwise answer
-// it is not what this pair relies on. The order is kept so the pair never reaches the retry, and
-// so the replay reads the session's fate after the termination rather than from a snapshot taken
-// before it (#139, #301).
+// The replay response revokes only the replayed code's grant and takes no session row: it records
+// that grant's family revoked and then revokes its tokens, the order a session's termination also
+// writes them in after deleting the session row. Without the session row, both can read the
+// family's record absent and collide on its key; each operation's shipping transaction boundary
+// (RunInTransactionRetryingConflict) answers that collision by rerunning the loser.
 //
-// The replay is revocation.RevokeOnAuthCodeReuse itself, on a transaction this test holds open, so
-// the statements measured here are the ones that ship; its unit test pins their order by mock, and
-// this tier answers what a mock cannot, whether two real transactions of these shapes wait for each
-// other on a real catalog.
+// In each ordering, one operation is held open on a transaction to fix the overlap and the other
+// runs through its shipping *Tx boundary, retry included, never as a bare call on a transaction
+// the test opened. Both orders must finish without error, leaving the grant revoked, its family
+// recorded and the session gone.
 func TestLockOrder_ReplayResponseAgainstTermination(t *testing.T) {
-	t.Run("the replay goes first and the termination waits", func(t *testing.T) {
-		other := secondDatabase(t)
+	// On MySQL, PostgreSQL and SQL Server, use a second pool so the two transactions genuinely
+	// overlap inside the engine and exercise the unique-key collision and retry. On SQLite,
+	// sqlitedb.Pool() pins MaxOpenConns(1), so a deployment never runs overlapping transactions on
+	// separate connections (a second connection starting with a read fails read-to-write upgrade
+	// immediately with SQLITE_BUSY); using the same handle mirrors production's pool serialization.
+	otherHandle := func(t *testing.T) data.Database {
+		t.Helper()
+		if dbType() == data.SQLite {
+			return database
+		}
+		return secondDatabase(t)
+	}
+
+	t.Run("the replay goes first and the termination runs through its transaction boundary", func(t *testing.T) {
+		other := otherHandle(t)
 
 		client := createTestClient(t)
 		user := createTestUser(t)
 		session := createTestUserSession(t, user.ID)
 		code := createTestCodeInSession(t, client.ID, user.ID, session.SessionIdentifier)
-		token := createTokenOfCode(t, client.ID, user.ID, code.ID, session.SessionIdentifier)
+		token := createFamilyTokenOfCode(t, client.ID, user.ID, code.ID, session.SessionIdentifier)
 
 		tx, err := database.BeginTransaction(context.Background())
 		require.NoError(t, err, "opening the replay's transaction")
 		defer func() { _ = database.RollbackTransaction(context.Background(), tx) }()
 
-		result, err := revocation.RevokeOnAuthCodeReuse(context.Background(), database, tx, code, nil)
-		require.NoError(t, err, "the replay response on a session nothing else has touched yet")
+		result, err := revocation.RevokeOnAuthCodeReuse(context.Background(), database, tx, code)
+		require.NoError(t, err, "the replay response on a grant nothing else has touched yet")
 		assert.Equal(t, []string{token.RefreshTokenJTI}, result.RevokedRefreshTokenJTIs,
 			"the replay revokes the grant's token")
 
-		// The real termination, on the other handle, arriving while the replay holds the row.
-		// Its first statement is the delete, which is what makes it wait.
+		// The shipping termination, on the other handle, arriving while the replay holds the
+		// uncommitted family record and token row.
 		termination := goBlocked(t, "the termination", tx, func(reached func()) error {
 			reached()
-			_, err := revocation.TerminateUserSessionTx(context.Background(), other, session, false)
-			return err
+			_, termErr := revocation.TerminateUserSessionTx(context.Background(), other, session, false)
+			return termErr
 		})
 
 		termination.requireBlocked(t)
@@ -58,21 +73,24 @@ func TestLockOrder_ReplayResponseAgainstTermination(t *testing.T) {
 		require.NoError(t, database.CommitTransaction(context.Background(), tx), "committing the replay")
 
 		require.NoError(t, termination.await(t),
-			"the termination must wait for the replay and then commit, not deadlock with it")
+			"the termination must finish without error once retried through its transaction boundary")
 
 		assertCodeRevoked(t, code.ID, true, "the code of the terminated session")
 		assertTokenRevoked(t, token.ID, true, "the token the replay revoked")
-		assertSessionGone(t, session.ID, "the session both parties removed")
+		recorded, err := database.IsRefreshTokenFamilyRevoked(context.Background(), nil, token.FirstRefreshTokenJTI)
+		require.NoError(t, err)
+		assert.True(t, recorded, "the grant's family must be recorded revoked")
+		assertSessionGone(t, session.ID, "the terminated session")
 	})
 
-	t.Run("the termination goes first and the replay waits", func(t *testing.T) {
-		other := secondDatabase(t)
+	t.Run("the termination goes first and the replay runs through its transaction boundary", func(t *testing.T) {
+		other := otherHandle(t)
 
 		client := createTestClient(t)
 		user := createTestUser(t)
 		session := createTestUserSession(t, user.ID)
 		code := createTestCodeInSession(t, client.ID, user.ID, session.SessionIdentifier)
-		token := createTokenOfCode(t, client.ID, user.ID, code.ID, session.SessionIdentifier)
+		token := createFamilyTokenOfCode(t, client.ID, user.ID, code.ID, session.SessionIdentifier)
 
 		tx, err := database.BeginTransaction(context.Background())
 		require.NoError(t, err, "opening the termination's transaction")
@@ -85,20 +103,12 @@ func TestLockOrder_ReplayResponseAgainstTermination(t *testing.T) {
 			result revocation.AuthCodeReuseResult
 			err    error
 		}
+		// The shipping replay response, on the other handle, through RevokeOnAuthCodeReuseTx so
+		// its conflict retry is part of what is measured (#949 decision 7).
 		replay := goBlocked(t, "the replay response", tx, func(reached func()) replayOutcome {
-			otherTx, err := other.BeginTransaction(context.Background())
-			if err != nil {
-				reached()
-				return replayOutcome{err: err}
-			}
-			defer func() { _ = other.RollbackTransaction(context.Background(), otherTx) }()
-
 			reached()
-			result, err := revocation.RevokeOnAuthCodeReuse(context.Background(), other, otherTx, code, nil)
-			if err != nil {
-				return replayOutcome{result: result, err: err}
-			}
-			return replayOutcome{result: result, err: other.CommitTransaction(context.Background(), otherTx)}
+			result, replayErr := revocation.RevokeOnAuthCodeReuseTx(context.Background(), other, code)
+			return replayOutcome{result: result, err: replayErr}
 		})
 
 		replay.requireBlocked(t)
@@ -107,20 +117,42 @@ func TestLockOrder_ReplayResponseAgainstTermination(t *testing.T) {
 
 		outcome := replay.await(t)
 		require.NoError(t, outcome.err,
-			"the replay must wait for the termination and then commit, not deadlock with it")
+			"the replay must finish without error once retried through its transaction boundary")
 
-		// The whole value of waiting: the replay reads its answer AFTER the wait rather than from
-		// a snapshot taken before it, so it finds the token the termination already revoked and
-		// transitions nothing, which also keeps #77's guard from deleting anything. A replay that
-		// read the token before the termination committed would revoke it again and report it.
 		require.NotNil(t, outcome.result.RevokedRefreshTokenJTIs)
 		assert.Empty(t, outcome.result.RevokedRefreshTokenJTIs,
-			"the replay must see the termination's revocation, which is what waiting for it buys")
+			"after waiting or retrying, the replay sees the token the termination already revoked")
 
 		assertCodeRevoked(t, code.ID, true, "the code the termination revoked")
 		assertTokenRevoked(t, token.ID, true, "the token the termination revoked")
+		recorded, err := database.IsRefreshTokenFamilyRevoked(context.Background(), nil, token.FirstRefreshTokenJTI)
+		require.NoError(t, err)
+		assert.True(t, recorded, "the grant's family must be recorded revoked")
 		assertSessionGone(t, session.ID, "the terminated session")
 	})
+}
+
+// createFamilyTokenOfCode creates a refresh token descending from codeID with FirstRefreshTokenJTI
+// set as issuance writes it, so both RevokeOnAuthCodeReuse and TerminateUserSessionTx write the
+// family's revocation record and exercise the unique-key collision path.
+func createFamilyTokenOfCode(t *testing.T, clientID, userID, codeID int64, sessionIdentifier string) *record.RefreshToken {
+	t.Helper()
+	jti := fake.UUID()
+	token := &record.RefreshToken{
+		CodeID:               sql.NullInt64{Int64: codeID, Valid: true},
+		UserID:               sql.NullInt64{Int64: userID, Valid: true},
+		ClientID:             sql.NullInt64{Int64: clientID, Valid: true},
+		RefreshTokenJTI:      jti,
+		FirstRefreshTokenJTI: jti,
+		SessionIdentifier:    sessionIdentifier,
+		RefreshTokenType:     "Refresh",
+		Scope:                "openid profile",
+		IssuedAt:             sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+		ExpiresAt:            sql.NullTime{Time: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond), Valid: true},
+		MaxLifetime:          sql.NullTime{Time: time.Now().UTC().Add(24 * time.Hour).Truncate(time.Microsecond), Valid: true},
+	}
+	require.NoError(t, database.CreateRefreshToken(context.Background(), nil, token))
+	return token
 }
 
 // assertSessionGone reloads a session row and requires it to be absent.

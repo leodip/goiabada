@@ -84,7 +84,7 @@ func TestPasswordGrant_IssuedWhileTheClientKeepsItsIdentifier(t *testing.T) {
 	ctx := context.Background()
 	withRealSigningKeyOn(t, database)
 	client := createIdentifierTestClient(t)
-	user := createTestUserOn(t, database)
+	user := createEnrollableUserOn(t, database)
 
 	response, err := passwordGrantIssuerOn(database).IssuePasswordGrant(ctx, rotationSettings(), passwordGrantInput(client, user))
 
@@ -102,7 +102,7 @@ func TestPasswordGrant_RefusedAfterARenameCommittedSinceTheRequestNamedTheClient
 	ctx := context.Background()
 	withRealSigningKeyOn(t, database)
 	client := createIdentifierTestClient(t)
-	user := createTestUserOn(t, database)
+	user := createEnrollableUserOn(t, database)
 	input := passwordGrantInput(client, user)
 
 	_, err := renameRevoking(ctx, database, client.ID, "renamed_"+fake.LetterN(8))
@@ -136,7 +136,7 @@ func runPasswordGrantOrderingAgainstRename(t *testing.T, db data.Database, other
 		ctx := context.Background()
 		withRealSigningKeyOn(t, db)
 		client := createTestClientOn(t, db)
-		user := createTestUserOn(t, db)
+		user := createEnrollableUserOn(t, db)
 
 		// The real grant, held at its refresh token's insert: it has read the client's row with its
 		// lock and not yet written or committed.
@@ -195,7 +195,7 @@ func runPasswordGrantOrderingAgainstRename(t *testing.T, db data.Database, other
 		ctx := context.Background()
 		withRealSigningKeyOn(t, db)
 		client := createTestClientOn(t, db)
-		user := createTestUserOn(t, db)
+		user := createEnrollableUserOn(t, db)
 		input := passwordGrantInput(client, user)
 
 		// RevokeClientGrantsTx owns and commits its own transaction, so the rename HELD OPEN across
@@ -259,7 +259,7 @@ func runDeleteClientOrderingAgainstPasswordGrant(t *testing.T, db data.Database,
 		ctx := context.Background()
 		withRealSigningKeyOn(t, db)
 		client := createTestClientOn(t, db)
-		user := createTestUserOn(t, db)
+		user := createEnrollableUserOn(t, db)
 
 		// The real grant, held at its refresh token's insert: it has read the client's row with its
 		// lock and not yet written or committed.
@@ -312,7 +312,7 @@ func runDeleteClientOrderingAgainstPasswordGrant(t *testing.T, db data.Database,
 		ctx := context.Background()
 		withRealSigningKeyOn(t, db)
 		client := createTestClientOn(t, db)
-		user := createTestUserOn(t, db)
+		user := createEnrollableUserOn(t, db)
 		input := passwordGrantInput(client, user)
 
 		tx, err := db.BeginTransaction(ctx)

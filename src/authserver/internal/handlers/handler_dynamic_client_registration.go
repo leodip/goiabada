@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/core/logging"
 	"github.com/leodip/goiabada/core/loopback"
 	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/rfc3986"
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
@@ -417,7 +418,7 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 	}
 	// RFC 3986 section 4.3 absolute-URI syntax, checked beside CheckBackchannelLogoutURI and after
 	// it so older rules keep their refusals, and without repeating the URI (#712 decisions 9 and 10).
-	if !urlmatch.IsRFC3986AbsoluteURI(uri) {
+	if !rfc3986.IsAbsoluteURI(uri) {
 		return errs.Errorf("backchannel_logout_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)")
 	}
 	if !containsGrantType(req.GrantTypes, oidc.GrantTypeAuthorizationCode) {

@@ -88,3 +88,56 @@ func TestHandleGeneralPost_AnIssuerChangeDeletesTheTokenResponseAndItsExpiry(t *
 	assert.NotContains(t, readBack.Values, sessionkeys.JWTExpiresAt)
 	assert.Equal(t, "kept", readBack.Values["Unrelated"])
 }
+
+type issuerRecordingAPI struct {
+	before string
+	sent   *api.UpdateSettingsGeneralRequest
+}
+
+func (a *issuerRecordingAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
+	return &api.SettingsGeneralResponse{Issuer: a.before}, nil
+}
+
+func (a *issuerRecordingAPI) UpdateSettingsGeneral(_ context.Context, _ string, req *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
+	a.sent = req
+	return &api.SettingsGeneralResponse{Issuer: req.Issuer}, nil
+}
+
+// A byte-for-byte unchanged legacy issuer (including surrounding whitespace) passes through the
+// console unmodified so the API's unchanged-issuer exception can preserve it, while a newly
+// entered issuer is still trimmed (#713).
+func TestHandleGeneralPost_PreservesExactUnchangedIssuerAndTrimsChangedIssuer(t *testing.T) {
+	t.Run("preserves unchanged issuer with trailing space", func(t *testing.T) {
+		const legacy = "https://auth.example.com/café "
+		apiClient := &issuerRecordingAPI{before: legacy}
+		req := handlertest.Request(http.MethodPost, "/admin/settings/general",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{"appName": {"Goiabada"}, "issuer": {legacy}}))
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		w := httptest.NewRecorder()
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, consoleBaseURL+"/admin/settings/general", w.Header().Get("Location"))
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, legacy, apiClient.sent.Issuer)
+	})
+
+	t.Run("trims a newly entered issuer", func(t *testing.T) {
+		apiClient := &issuerRecordingAPI{before: "https://old.example.com"}
+		req := handlertest.Request(http.MethodPost, "/admin/settings/general",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{"appName": {"Goiabada"}, "issuer": {"  https://new.example.com  "}}))
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		w := httptest.NewRecorder()
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, "https://new.example.com", apiClient.sent.Issuer)
+	})
+}

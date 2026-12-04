@@ -95,13 +95,16 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 |---|---|---|
 | `core/adminpassword` | kernel | — |
 | `core/api` | kernel | — |
+| `core/baseurl` | kernel | — |
 | `core/boundedread` | kernel | — |
 | `core/brandkit` | kernel | — |
 | `core/buildinfo` | kernel | — |
 | `core/builtin` | kernel | — |
 | `core/cmd` | kernel | — |
 | `core/countries` | kernel | — |
+| `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |
+| `core/emailaddress` | kernel | — |
 | `core/errs` | kernel | — |
 | `core/gender` | kernel | — |
 | `core/guard` | kernel | — |
@@ -126,6 +129,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/phonecountries` | kernel | — |
 | `core/pkgload` | kernel | — |
 | `core/requestid` | kernel | — |
+| `core/rfc3986` | kernel | — |
 | `core/routing` | kernel | — |
 | `core/securerandom` | kernel | — |
 | `core/sessionstore` | kernel | — |
@@ -229,6 +233,29 @@ Notes on rows that are not self-evident:
   auth server's redirect-URI matching, intakes and admin-console URL start check and for the setup
   wizard's URL checks, so they cannot disagree on which URLs are loopback. `core/guard`'s
   `imports_only_lint_test.go` holds it to the standard library (#590, #712).
+- `core/rfc3986` is kernel for `core/adminpassword`'s reason: it holds the strict, position-aware
+  RFC 3986 section 4.3 `absolute-URI` grammar check (`IsAbsoluteURI`), once for the auth server's
+  redirect-URI and back-channel logout checks and for the shared base-URL and issuer rules the two
+  servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `core/guard`'s
+  `imports_only_lint_test.go` holds it to the standard library.
+- `core/baseurl` is kernel for `core/adminpassword`'s reason: it holds the shared base-URL rule
+  (`Check`, `ErrTrailingSlash`) and secret-safe quoting predicate (`SafeToPrint`), built on
+  `core/rfc3986` and Go's URL parser, once for both servers' configuration loads, the auth server's
+  issuer rule and the setup wizard's URL checks, so they cannot disagree on which base URLs are
+  accepted or when a refused value may be printed (#713). `core/guard`'s
+  `imports_only_lint_test.go` holds it to `core/errs`, `core/rfc3986` and the standard library.
+- `core/dnslabel` is kernel for `core/adminpassword`'s reason: it holds the RFC 1123 section 2.1
+  host name label rule (`Check`), once for the auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME`
+  check, the setup wizard's host-name checks (URL hosts and the database host) and the shared email
+  rule, so they cannot disagree on what a valid label is (#713 decision 7). `core/guard`'s
+  `imports_only_lint_test.go` holds it to `core/errs` and the standard library.
+- `core/emailaddress` is kernel for `core/adminpassword`'s reason: it holds the shared email address
+  format rule (`CheckFormat`), built on `core/dnslabel` with the application's local-part checks and
+  a final label of two or more ASCII letters, and beside it the 254-character bound (`MaxLength`,
+  `CheckLength`) as an outcome of its own, once for the auth server's account email validator, its
+  first-start check of `GOIABADA_ADMIN_EMAIL` and the setup wizard, so they cannot disagree on which
+  addresses are valid (#713 decisions 5, 6 and 11). `core/guard`'s `imports_only_lint_test.go` holds
+  it to `core/errs`, `core/dnslabel` and the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

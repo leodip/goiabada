@@ -33,7 +33,7 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an email change whose confirmation differs",
 			template: "/account_email.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPost(h, nil, &emailRecordingAPIClient{}, consoleBaseURL)
+				return HandleEmailPost(h, &emailRecordingAPIClient{}, consoleBaseURL)
 			},
 			target: "/account/email",
 			form: url.Values{"email": {"new@example.com"}, "emailConfirmation": {"other@example.com"},
@@ -77,7 +77,8 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 				handlertest.ExpectRender(httpHelper, mock.Anything, testCase.template).Once()
 
 				req := handlertest.Request(http.MethodPost, testCase.target,
-					handlertest.WithAccessToken(), handlertest.WithLocale(language.tag),
+					handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
+					handlertest.WithLocale(language.tag),
 					handlertest.WithForm(testCase.form))
 				testCase.handler(httpHelper).ServeHTTP(httptest.NewRecorder(), req)
 

@@ -238,6 +238,7 @@ func TestUserBoundToken_ClientCredentialsCannotActAsUser(t *testing.T) {
 // than discover; but the guard's whole premise is that claim's universality and nothing
 // else asserts it end to end.
 func TestUserBoundToken_EveryUserTokenPathStillWorks(t *testing.T) {
+	useMailpitSMTP(t)
 	accountEmailURL := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
 	assertEmailChangeSucceeds := func(t *testing.T, accessToken string, user *record.User) {
@@ -259,7 +260,9 @@ func TestUserBoundToken_EveryUserTokenPathStillWorks(t *testing.T) {
 
 		persisted, err := database.GetUserByID(context.Background(), nil, user.ID)
 		require.NoError(t, err)
-		assert.Equal(t, newEmail, persisted.Email)
+		assert.Equal(t, user.Email, persisted.Email)
+		assert.True(t, persisted.PendingEmail.Valid)
+		assert.Equal(t, newEmail, persisted.PendingEmail.String)
 	}
 
 	t.Run("authorization code token", func(t *testing.T) {

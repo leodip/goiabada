@@ -587,7 +587,10 @@ func TestAPIAccountOTPPut_Enable_WrongCode(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	var errResp api.ErrorResponse
 	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now.", errResp.ErrorDescription)
+	assert.Equal(t,
+		"That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. "+
+			"If your codes keep being refused, check that your device sets its date and time automatically.",
+		errResp.ErrorDescription)
 }
 
 func TestAPIAccountOTPPut_Disable_Success(t *testing.T) {

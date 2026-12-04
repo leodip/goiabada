@@ -16,6 +16,9 @@ relative to `src/authserver/internal/handlers/`; service filenames are relative 
 Primary flow for web/mobile apps. User authenticates via browser, receives code, exchanges for
 tokens.
 - Endpoint: `GET /auth/authorize` → `POST /auth/token` (grant_type=authorization_code)
+- Requires: `Client.AuthorizationCodeEnabled = true`; existing access tokens issued through this
+  flow (initial or refreshed, session-bound or offline) are also refused by `liveness.AccessToken`
+  while the flow is off (#968)
 - PKCE: always required for a public client; otherwise configurable globally
   (`Settings.PKCERequired`) or per-client (`Client.PKCERequired`)
 - Supports `response_type=code` with optional `code_challenge` + `code_challenge_method`
@@ -29,6 +32,12 @@ tokens.
   (#866). Two issuances' shared reads of one client's row do not wait for each other.
   `code_issuance_rename_ordering_test.go` shows both orders on MySQL, PostgreSQL and SQL Server, and
   again with READ_COMMITTED_SNAPSHOT on
+- Code replay (RFC 6749 sections 4.1.2 and 10.5): after client authentication, PKCE and any DPoP
+  binding pass, presenting a used code again (at any age) returns `AuthCodeReusedError` and runs
+  `revocation.RevokeOnAuthCodeReuseTx`, which reads only the refresh tokens descended from that code
+  (`GetRefreshTokensByCodeID`), records that grant's family under `ReasonAuthCodeReuse` and revokes
+  them, taking no session row, ending no session and sending no back-channel logout token (#949
+  decisions 1, 2, 3 and 7)
 - Implementation: `handler_authorize.go`, `authflow/authorization.go`, `issuance/code_issuer.go`;
   redeemed by `handler_token_authorization_code.go`,
   `protocolvalidation/token_grant_authorization_code.go`, `issuance/grant_authorization_code.go`
@@ -36,7 +45,9 @@ tokens.
 ### Client Credentials
 Server-to-server auth. No user context, client authenticates directly for access token.
 - Endpoint: `POST /auth/token` (grant_type=client_credentials)
-- Requires: `Client.ClientCredentialsEnabled = true`
+- Requires: `Client.ClientCredentialsEnabled = true` and a confidential client; existing access
+  tokens issued through this flow are also refused by `liveness.AccessToken` while the flow is off
+  or the client is public (#968)
 - Auth methods: `client_secret_basic` (Authorization header) or `client_secret_post` (form body)
 - Implementation: `handler_token_client_credentials.go`,
   `protocolvalidation/token_grant_client_credentials.go`, `issuance/grant_client_credentials.go`
@@ -141,9 +152,10 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
 - Each proof is accepted once (section 11.1, #42 decision 9). Once `ValidateTokenRequest` has
   accepted the grant, just before the issuer mints, `TokenProofs.Replays` inserts the proof's
   `dpop.Proof.ReplayKey`, the SHA-256 hex of its normalized `htu`, a space and its `jti`, into
-  `dpop_proofs` with its nonce's expiry (`dpop.Nonces.ExpiresAt`) plus `dpop.ReplayRecordGrace`,
-  five minutes, so a sweep by one instance's clock never removes a record while an instance whose
-  clock runs behind could still accept the proof. The nonce is judged again at that moment, by the
+  `dpop_proofs` with its nonce's expiry (`dpop.Nonces.ExpiresAt`) plus
+  `record.InstanceClockSkewAllowance`, five minutes, so a sweep by one instance's clock never
+  removes a record while an instance whose clock runs behind could still accept the proof (shared
+  with the revoked-access-token sweep, #949 decision 6). The nonce is judged again at that moment, by the
   clock then: one that expired while the grant was validated is `use_dpop_nonce`, so a request in
   flight across a sweep cannot record a spent proof as new. The primary key makes the insert atomic
   across requests and instances: a taken key is a replay, `invalid_dpop_proof` with the same Warn
@@ -194,7 +206,7 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
   `reqctx.WithDPoPProof`, which is what makes the guards behind challenge in the DPoP scheme.
 - The guard spends an accepted proof at once, into `dpop_proofs` until
   `dpop.Proof.IssuedAtWindowEnds` (`iat` plus 60 seconds, rounded up to the second) plus
-  `dpop.ReplayRecordGrace`, before any other guard, rate limiter or handler runs. A replay is
+  `record.InstanceClockSkewAllowance`, before any other guard, rate limiter or handler runs. A replay is
   `invalid_dpop_proof`, a store failure a 500. The proof stays spent whatever the request is then
   answered: a proof covers the method, URL and token but not the body (section 11.7), so a refused
   request's proof left unspent could be resent with another body. A client corrects a refused
@@ -230,11 +242,13 @@ One check decides whether an access token is one under RFC 9068 and still stands
   session decides, its generation included, and the token's own generation claim is ignored; without
   `sid`, the token's claim decides, an absent one reading as 0. Every token past its header needs the
   settings, for the issuer
-- Next, a token carrying `grant_id` is live only while its grant is: `IsRefreshTokenFamilyLive`
-  answers whether the family has no revocation record and still has a member that is not revoked,
-  in one indexed read. Every revocation that ends a grant writes the record in its transaction, for
+- Next, a token carrying `grant_id` is live only while its grant is: `GetRefreshTokenFamilyLiveness`
+  answers whether the family has no revocation record and still has a member that is not revoked
+  and, when live, whether the grant was issued by the password flow (`code_id IS NULL`) rather than
+  the authorization code flow, in one indexed read. Every revocation that ends a grant writes the record in its transaction, for
   every family it reads: a disconnect, a client made public or renamed, a session's termination,
-  authorization-code reuse containment, replay containment and `/auth/revoke`. A sweep alone misses
+  authorization-code reuse containment, replay containment, `/auth/revoke`, and turning two-factor
+  authentication on (`RevokePasswordGrants`, under `ReasonTwoFactorEnabled`, #949 decision 5). A sweep alone misses
   the child of a rotation that claimed its parent before the sweep read the rows, so the record is
   what refuses that child's access token at once. A credential change ends access tokens through
   their generation instead. A rotation revokes the parent and inserts the child in one
@@ -244,33 +258,59 @@ One check decides whether an access token is one under RFC 9068 and still stands
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
-- Last, for an access token carrying any of the six administrative scopes on `authserver`
-  (`permissions.IsAdministrativeScope`: `manage`, `admin-read`, `manage-users`, `manage-clients`,
-  `manage-settings` and `browser-sessions`), its holder must still hold each administrative
-  permission the token carries: for a user's token, its client must still be allowed to request
-  administrative scopes (`record.Client.MayRequestAdministrativeScopes`, which always admits the
-  admin console's own client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and
-  the user must hold each permission directly or through a group
-  (`GetUserPermissionIdentifiersForResource`, one indexed read across `users_permissions`,
-  `users_groups` and `groups_permissions`; refusing with `AdministrativePermissionNotHeld`); for a
-  client's own token (client credentials), the allowance switch does not apply and the client must
-  still hold each permission (`GetClientPermissionIdentifiersForResource`, one indexed read on
-  `clients_permissions`; refusing with `AdministrativePermissionNotHeld`). A token carrying no
-  administrative scope pays no extra read. Restoring the authority before the token expires makes it
-  live again if every other check still passes. Known limit: the check runs once per request, before
-  any handler or transaction runs, so requests that passed it before the authority removal commits
-  may still complete and write, including granting the permission back (#944 decisions 1 to 3 and 5)
+- Next, `flowAccessToken` checks whether the flow that issued the access token is still on for its
+  client, using the client, settings and (for a token carrying `grant_id`) the grant family read
+  already in hand, at no extra database read and with no exemption for the admin console's own
+  client (#968 decisions 1 to 4 and 6): a client's own token (no `auth_time`, client credentials)
+  is live while its client is confidential and `Client.ClientCredentialsEnabled` is true
+  (`FlowDisabled`, `FlowClientCredentials`); a user's token with no `grant_id` (implicit flow) is
+  live while `Client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled)` is true — the client's
+  own setting, or the global switch when the client follows it (`FlowDisabled`, `FlowImplicit`);
+  and a user's token carrying `grant_id` (initial or refreshed) is live while
+  `Client.IsRefreshIssuingFlowEnabled(grantFamily.IsROPC, settings.ResourceOwnerPasswordCredentialsEnabled)`
+  is true — `Client.AuthorizationCodeEnabled` for an authorization code grant (`FlowDisabled`,
+  `FlowAuthorizationCode`), or the client's own password setting or the global
+  `Settings.ResourceOwnerPasswordCredentialsEnabled` switch when following it for a password grant
+  (`FlowDisabled`, `FlowPassword`). Turning the flow back on before the token expires makes it live
+  again if every other check still passes. Known limit: `liveness.AccessToken` runs once per
+  request and reads the client then, while the settings holding the global switches are read once
+  per request before the guard runs, so a request that read the client or the settings before a
+  save committed is judged by what it read, and requests starting after the commit see the new value
+- Last, permission authority (`permissionAccessToken`, #944 decisions 1 to 3 and 5, #969 decisions
+  1 to 6): for every access token carrying any `resource:permission` scope
+  (`permissions.IsResourceScope`: custom resource permissions, the six administrative scopes on
+  `authserver`, `authserver:manage-account` and any permission an operator added to `authserver`),
+  its holder must still hold every `resource:permission` scope the token carries. For a user's
+  token, if it carries any of the six administrative scopes (`permissions.IsAdministrativeScope`:
+  `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and
+  `browser-sessions`), its client must first still be allowed to request administrative scopes
+  (`record.Client.MayRequestAdministrativeScopes`, which always admits the admin console's own
+  client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and then the user must
+  still hold every `resource:permission` scope the token carries, directly or through a group
+  (`GetUserPermissionScopes`, one indexed read across `users_permissions`, `users_groups` and
+  `groups_permissions`; refusing with `PermissionNotHeld`). For a client's own token (client
+  credentials), the allowance switch does not apply and the client must still hold every
+  `resource:permission` scope the token carries (`GetClientPermissionScopes`, one indexed read on
+  `clients_permissions`; refusing with `PermissionNotHeld`). A token carrying no
+  `resource:permission` scope (OpenID Connect scopes or `offline_access` only, or an empty scope)
+  pays no extra read. Restoring the authority before the token expires makes it live again if every
+  other check still passes. Known limit: the check runs once per request, before any handler or
+  transaction runs, so requests that passed it before the authority removal commits may still
+  complete and write, including granting the permission back
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
   admin console's browser session API (`/api/v1/sessions`), and owns
   the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
-  revoked jti, a withdrawn client administrative-scope allowance and a lost administrative
-  permission each answer "The access token is invalid." as a refusal of the token or its client
-  does, with no audit entry. `GrantRevoked` logs `grant_id` and `AccessTokenRevoked` logs `jti`,
-  while the two administrative refusals log one Warn record naming the holder's identifier
-  (`user_id` or `client_id`) and `scope` (plus `client_id` when the client's allowance was
-  withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4)
+  revoked jti, a disabled issuing flow, a withdrawn client administrative-scope allowance and a
+  lost permission each answer "The access token is invalid." as a refusal of the token or its
+  client does, with no audit entry. `GrantRevoked` logs `grant_id`, `AccessTokenRevoked` logs
+  `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
+  `client_credentials`, `implicit` or `password`), while the allowance and permission refusals
+  (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
+  identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
+  allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
+  #968 decision 5, #969 decision 6)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -287,17 +327,22 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   skips the issuer comparison and is judged as any rotated token, so its replay still contains the
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
-  issuers, keeps PKCE, which it answers before the family and session refusals, and checks the scope
-  for live tokens — including refusing a stored grant holding only `offline_access`
+  issuers, keeps PKCE, which it answers before the family and session refusals, and for live tokens
+  first refuses a password-grant token whose user has two-factor authentication enabled
+  (`isROPCToken && stored.User.OTPEnabled`, 400 `invalid_grant`, "The refresh token is invalid.",
+  revoking nothing, spending neither the refresh token nor any DPoP proof, reading nothing more,
+  and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5), then checks
+  the scope — including refusing a stored grant holding only `offline_access`
   (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`, unrevoked and unaudited) and a request
   narrowed to `offline_access` alone (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`,
-  unrevoked and audited as `token_scope_denied`, #903) (#676, #903)
+  unrevoked and audited as `token_scope_denied`, #903) (#676, #903, #949)
 - Replay first: after the shared request-syntax checks (including `scope` syntax in
   `ValidateTokenRequest`), client authentication, token expiry and ownership, and verification of
   any required key binding, a token whose own row is revoked (`liveness.RefreshTokenRevoked`), of a
-  grant nothing else has ended, is handed to the redemption's containment before any evaluation of
-  what scope the refresh would issue, the consent or the user's permissions, reading nothing more,
-  or its live successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910). A
+  grant nothing else has ended, is handed to the redemption's containment before any live-token
+  check — password-grant two-factor, what scope the refresh would issue, the consent or the user's
+  permissions — reading nothing more,
+  or its live successor survives a replay (RFC 9700 section 4.14.2; #250, #509, #903, #910, #949). A
   refusal added to the refresh grant for such a reason applies to a live token only, and its tests
   include the replay case. A refusal that ends the whole grant is the liveness check's, and leaves
   no live token of the family behind. The endpoint's last check of a DPoP proof still comes between
@@ -314,17 +359,30 @@ A client ends one of its grants by sending a token of it.
   alone); the token parser refuses a malformed or non-RS256 token before reading a key, and checks
   any other against the current key and then each stored one; the token says its type (an access token by its `at+jwt` header, a refresh token by its `typ` claim), and
   `token_type_hint` is never read
-- Liveness before ownership: an access token is judged by `liveness.AccessToken`, a refresh token
-  by `liveness.FindRefreshToken` and `liveness.RefreshToken`; an access token that is live or
-  refused only because its holder lost an administrative permission or, for a user's token, its
-  client's administrative scope allowance was withdrawn (`verdict.Revocable()`, every other check
-  having passed) is still
-  revoked under the same ownership rules so restoring the authority afterwards leaves the token
-  refused (#944 decision 10). Any other non-live token is answered 200 with nothing revoked or
-  recorded, whatever client it names. A revocable token of another client is
-  400 `invalid_grant`, "The token was issued to another client.", and `token_revocation_refused`;
-  a refresh token's owner is read to tell a disabled or deleted owner's token (invalid) from a live
-  one
+- Ownership before state: the endpoint settles whose token it is before reading anything about the
+  token's state (#949 decisions 4 and 9), so a public caller presenting a stolen token cannot learn
+  whether it still works. Still answered 200 before any ownership comparison: a token the parser
+  refuses, one that is neither an access nor a refresh token, and a refresh token with no stored
+  row. An access token's owner comes from `liveness.AccessTokenOwner`: its signed
+  `client_internal_id` claim with no database read, or, for an older token without that claim, the
+  existing identity-only checks (`client_id` lookup, creation time and, for the same second, the
+  record of deleted identifiers; 200 with no audit entry when no owner can be established). A
+  refresh token's owner comes from `liveness.RefreshTokenOwner`, which calls
+  `GetRefreshTokenOwnerClientIDByJTI` to project only the token's JTI (for exact-match verification)
+  and its owning client id (`refresh_tokens.client_id` for a password-grant token, `codes.client_id`
+  for a code-descended one) without selecting or scanning any grant state column. Another client's
+  token is always 400 `invalid_grant`, "The token was issued to another client.", whether it works
+  or not and whether or not its owner is disabled, with nothing revoked and
+  `token_revocation_refused` recorded. Once the caller is the owner, an access token is judged by
+  `liveness.AccessToken` and a refresh token by `liveness.FindRefreshToken` and
+  `liveness.RefreshToken`; an access token that is live or refused only because its issuing
+  flow is off (`FlowDisabled`, alone or together with lost permission authority), its holder lacks
+  a permission it carries (`PermissionNotHeld`), or, for a user's token, its client's
+  administrative scope allowance was withdrawn (`AdministrativeScopeNotAllowed`)
+  (`verdict.Revocable()`, every other check having passed) is still revoked so turning the flow
+  back on or restoring the authority afterwards leaves the token refused (#944 decision 10, #968
+  decision 4, #969 decision 6). Any other non-live token of the owner is answered 200 with nothing
+  revoked or recorded
 - Refusal auditing: the handler uses `ratelimit.Gate`, as rate-limit refusals do, to record at most
   one `token_revocation_refused` per verified token owner client id per minute window per instance.
   The gate is shared across access and refresh tokens and callers: changing public client
@@ -338,8 +396,10 @@ A client ends one of its grants by sending a token of it.
   on no transaction (a lookup, then an insert a concurrent revocation's row refuses as a duplicate),
   and `revoked_access_token` is written only by the call that stored it. `liveness.AccessToken` refuses a token without `grant_id` while its jti is stored, or
   when it carries none, so a second revocation answers 200 as an invalid token; a token with
-  `grant_id` never reads the table. The cleanup worker deletes a stored jti once its token has
-  expired
+  `grant_id` never reads the table. The cleanup worker deletes a stored jti once its token expired
+  more than `record.InstanceClockSkewAllowance` (five minutes) ago — the stored `expires_at` stays
+  the token's own `exp`, and the shared allowance covers instances whose clocks run behind the
+  sweeper's (#949 decision 6)
 - A fault reading the database or the keys answers 503 `temporarily_unavailable`, never 200.
   `goiabada_revocation_requests_total` counts each answer by outcome (#676)
 - Implementation: `handler_revoke.go`, `revocation/revocation.go`, `revocationmetrics`
@@ -368,8 +428,9 @@ A user, or an administrator acting for them, ends everything the user holds with
   changed something; the caller sends them after the commit. See Back-channel logout below
 - Gap: a code exchange that claimed its code before the commit and writes its first refresh token
   after it finishes, and its grant is live (#135 decision 11)
-- Not reached: implicit-flow access tokens, which belong to no grant and stand until they expire
-  or their session ends (decision 8), and a password-grant client, which can get new tokens at once
+- Not reached: implicit-flow access tokens, which belong to no grant for a disconnect to revoke
+  (decision 8; they end when their session ends, their jti is revoked, or the implicit flow is
+  turned off for their client, #968), and a password-grant client, which can get new tokens at once
   with the user's password since that grant asks for no consent
 - Implementation: `handler_api_account_connected_clients.go`, `handler_api_user_connected_clients.go`,
   `handler_api_account_consents.go`, `handler_api_user_consents.go`, `revocation/revocation.go`
@@ -428,14 +489,17 @@ An API, calling as a confidential client, asks whether a token is active.
 - Order: the client authenticates first through `clientauth.AuthenticateConfidential`, which
   refuses a public client 401 `invalid_client` whatever it sent (section 4); the token parser
   refuses a malformed or non-RS256 token before reading a key; `token_type_hint` is never read
-- An access token is active when `liveness.AccessToken` finds it live and its `aud` names a
-  resource on the caller's introspection resources (`clients_introspection_resources`, compared
-  exactly); a refresh token only to its own client, compared before `liveness.RefreshToken` runs,
-  so another client's token reads nothing of its grant, and while its issuing flow is enabled
-  (`record.Client.IsRefreshIssuingFlowEnabled`). Active means live, not that a refresh would pass:
-  the grant's consent, permission and scope-allowance re-checks run only at the token endpoint.
-  Introspection has no side effect: a rotated refresh token is answered inactive and triggers no
-  replay containment
+- An access token is active when `liveness.AccessToken` finds it live — including that its issuing
+  flow is still on for its client (#968) and the permission checks above, so an access token whose
+  holder (user or client) lacks any permission it carries is answered `{"active": false}` to every
+  caller, never narrowed (#969 decisions 1 and 2) — and its `aud` names a resource on the caller's
+  introspection resources (`clients_introspection_resources`, compared exactly); a refresh token
+  only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
+  reads nothing of its grant, and while its issuing flow is enabled
+  (`record.Client.IsRefreshIssuingFlowEnabled`). For a refresh token, active means live, not that a
+  refresh would pass: the grant's consent, permission and scope-allowance re-checks run only at the
+  token endpoint. Introspection has no side effect: a rotated refresh token is answered inactive
+  and triggers no replay containment
 - Every other token is exactly `{"active": false}`. An active access token carries the token's own
   `scope`, `client_id`, `sub`, `aud`, `iss`, `exp`, `iat`, `nbf`, `jti` and `token_type`, which is
   `DPoP` beside a `cnf` with the token's `jkt` when the token carries `cnf.jkt`
@@ -456,8 +520,6 @@ client's back-channel logout URI (#784).
     `same_device`, `session_cap`), each `Removal` carrying its `LogoutDeliveries`;
   - a sign-out at `/auth/logout`: a confirmed hint tells only the hint's client, for its part of the
     session; a hintless one ends the session in a transaction that reads every app first (decision 2);
-  - a reused code's session, in `revocation.RevokeOnAuthCodeReuse`, whose `SessionLive` argument
-    (`revocation.LiveUnder` over the settings) is the token endpoint's judgement
   - the credential sites, through `revocation.RevokeUserAuthStateTx`'s `LogoutNotice`, and the
     deletion of a user, through `revocation.UserWideDeliveries` inside the deletion's transaction,
     under `GetUserByIDForUpdate` and before `DeleteUser` cascades the sessions and grants away. Every
@@ -489,9 +551,8 @@ client's back-channel logout URI (#784).
   (`AcquireUserSessionRow`), before the deletion cascades the session's apps away. The apps and their
   clients are read with `GetCommittedUserSessionClients`, a locking read on MySQL, so a sign-in that
   added an app after the transaction's first read is still told; an ordinary read there answers
-  InnoDB's snapshot. A row already gone names nobody. A termination, both sign-outs and a reused
-  code take that session's row first and hold no users row: the subject is read before the
-  transaction. A sign-in takes each session it removes after its own writes, and after the user's
+  InnoDB's snapshot. A row already gone names nobody. A termination and both sign-outs take that
+  session's row first and hold no users row: the subject is read before the transaction. A sign-in takes each session it removes after its own writes, and after the user's
   row when it rechecks an OTP claim. A user-wide end and a credential change take the
   user's row first (the generation increment, or `GetUserByIDForUpdate` for a deletion and the
   administrator's disable), then each of the user's sessions in id order, as the
@@ -528,7 +589,7 @@ client's back-channel logout URI (#784).
   `sent_logout_token` when it finishes, and one Warn record when it was not delivered (decision 8)
 - Discovery advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`
 - Implementation: `backchannel`, `revocation/revocation.go`, `authflow/completion.go`,
-  `usersession/usersession_manager.go`, `handler_logout.go`, `handler_token.go`,
+  `usersession/usersession_manager.go`, `handler_logout.go`,
   `handler_api_account_sessions.go`, `handler_api_users_sessions.go`, `handler_api_users_crud.go`,
   `handler_api_account_password.go`, `accounthandlers/handler_reset_password.go`,
   `handler_api_account_consents.go`, `handler_api_user_consents.go`
@@ -536,7 +597,9 @@ client's back-channel logout URI (#784).
 ### Implicit Flow (Deprecated)
 Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in OAuth 2.1.**
 - Endpoint: `GET /auth/authorize` with `response_type=token|id_token|id_token token`
-- Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`
+- Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`;
+  existing implicit-flow access tokens are also refused by `liveness.AccessToken` while the
+  client's resolved implicit setting is off (#968)
 - Security risk: Tokens exposed in browser history/Referer headers
 - Implementation: `handler_auth_issue.go`, `authflow/issuance.go`, `issuance/grant_implicit.go`,
   `protocolvalidation/authorize_validator.go`
@@ -546,6 +609,9 @@ Direct username/password exchange for tokens. **Deprecated in OAuth 2.1** due to
 exposure.
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
+  (`Client.ResourceOwnerPasswordCredentialsEnabled`); existing password-grant access tokens
+  (initial or refreshed) are also refused by `liveness.AccessToken` while the client's resolved
+  password setting is off (#968)
 - Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
   step a legal document for the client (`invalid_grant`, #622; the description depends on
   `Client.HasBrowserSignIn`, telling a client with a browser sign-in to sign in to the app and one
@@ -558,13 +624,22 @@ exposure.
   refuses `offline_access` alone through `oidc.ScopeGrantsNothing` with `invalid_scope` (audited as
   `token_scope_denied`; an omitted scope still defaults to `openid`, #903)
 - A change of a client's identifier revokes the client's grants in the rename's transaction
-  (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and a
-  password grant has no code to mark, so the initial grant writes its first refresh token in a
-  transaction that first reads the client with `GetClientByIDForUpdate`, a locking read that writes
-  nothing. Either it commits first and the rename's sweep finds the token, or it reads the identifier
-  the rename gave and is refused with `ErrPasswordGrantClientRenamed`, answered `invalid_client`
-  ("Client does not exist."), nothing issued. `password_grant_rename_ordering_test.go` shows both
-  orders on every engine
+  (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and
+  turning two-factor authentication on revokes the user's live password-grant grants at every
+  client in the enrolment's transaction (`otpcredential.Establish` calling
+  `revocation.RevokePasswordGrants` under `ReasonTwoFactorEnabled`, #949 decision 5). A password
+  grant has no code to mark, so the initial grant writes its first refresh token in a transaction
+  that takes the user's row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
+  users-before-clients lock order; #949 decision 8) and then reads the client with
+  `GetClientByIDForUpdate`, both locking reads that write nothing. If an enrolment committed first
+  (including an enrolment followed by removal, which leaves `otp_enabled = false` while advancing
+  `otp_config_generation`), the grant sees `otp_enabled = true` or a changed `otp_config_generation`
+  and returns `ErrPasswordGrantTwoFactorEnabled`, answered
+  with `protocolvalidation.PasswordGrantTwoFactorRefusal()` (`400 invalid_grant`), auditing
+  `ropc_auth_failed` and charging no wrong-password budget; if a rename or deletion committed
+  first, it returns `ErrPasswordGrantClientRenamed`, answered `invalid_client` ("Client does not
+  exist."); either way nothing is issued. `password_grant_rename_ordering_test.go` and
+  `password_grant_otp_ordering_test.go` show both orders on every engine
 - Implementation: `handler_token_password.go`, `protocolvalidation/token_grant_password.go`,
   `issuance/grant_password.go`
 
@@ -980,6 +1055,17 @@ transaction as the write that changed it. `user_sessions.otp_config_generation` 
 that session last satisfied, so a session owes a level 2 re-prompt whenever the two differ. Being
 per user means one statement covers every session of that user.
 
+Establishing an authenticator (`otpcredential.Establish`, running in
+`data.RunInTransactionRetryingConflict` so a family-record conflict with an overlapping revocation
+retries cleanly) also permanently revokes every live password-grant refresh token the user holds at
+every client in the same transaction via `revocation.RevokePasswordGrants` under
+`ReasonTwoFactorEnabled`, recording their families revoked so their access tokens are refused at
+once at the auth server's own endpoints and at introspection (#949 decision 5). Browser sign-in
+tokens are untouched, no back-channel logout token is sent, families already recorded keep their
+first reason and time, and both enrolment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`)
+write `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call
+moved at least one token from live to revoked.
+
 A removal also lowers each of the user's sessions, in the same transaction and one statement
 (`LowerUserSessionsToPassword`), to what a password alone reaches: `auth_methods` becomes `pwd`,
 `level2_mandatory` becomes `level2_optional`, and `auth_time` goes back to `password_auth_time`, the
@@ -1047,7 +1133,7 @@ address with no account or an account with no password yet; a password grant ref
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
 `pwd_account`, `pwd_account_net` or `ropc_ip`, though, while `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` is on, every grant spends
 `ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
-the password it says whether another account holds the address (#683), and
+the password it mails a verification code to whatever address the user asks for, whatever the resend cooldown (#683, #947 decision 7), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
 two-factor change and new set of recovery codes, mounted ahead of `account_password` so it counts
 refused requests too. Without it nothing bounds how often one account succeeds at those changes,
@@ -1063,6 +1149,13 @@ authenticated, the signing-in user or a token's subject (OTP, account password, 
 email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by an email anyone can
 type (wrong passwords per account, 100 an hour shared by the sign-in form and the password grant,
 and reset mails and registration notices per address), since only Goiabada can count them (#503).
+Each auth server instance caps `forgot_pwd_email` and `register_email` at 100,000 distinct email
+addresses per 5-minute window (#950 decisions 3 to 5); past the cap, an address not yet counted in
+the current window gets the usual 429 and `Retry-After` and counts nothing, while an already-counted
+address keeps its own budget. A refusal at the cap counts in `goiabada_rate_limit_refusals_total`,
+logs `rate limit reached` with `reason: limiter_full`, writes `rate_limit_exceeded` with `limiter`
+and `reason: limiter_full` (and no `email_digest` or `ip`) at most once per limiter per window per
+instance, and remembers nothing per refused address. No other tier is capped.
 The switch governs only the tiers that read the client's address, those counted by an IP address and
 `pwd_account_net`, the 10 wrong passwords per 15 minutes for one email from one client block; with
 it off the password check reserves the account-wide tier alone. The price is #89's lockout: 100

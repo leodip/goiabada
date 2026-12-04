@@ -49,17 +49,31 @@ test("a code redeems once, by client_secret_basic or client_secret_post; a secon
 }) => {
   const user = await users.create();
   const { client, secret } = await browserSignInClient(page, clients);
+  const other = await browserSignInClient(page, clients);
   const signIn = await signInThroughClient(browser, { clientId: client.identifier, email: user.email, password: user.password, scope: "openid" });
   const first = { code: signIn.code, verifier: signIn.codeVerifier, redirectUri: testRedirectUri };
   const basic = { headers: { Authorization: basicAuth(client.identifier, secret) } };
+  const otherBasic = { headers: { Authorization: basicAuth(other.client.identifier, other.secret) } };
 
   expectTokenResponse(await postToken(request, redemption(first), basic));
   const second = await anotherCode(signIn.context, client.identifier);
-  expectTokenResponse(await postToken(request, { ...redemption(second), client_id: client.identifier, client_secret: secret }));
+  const secondIssued = await postToken(request, { ...redemption(second), client_id: client.identifier, client_secret: secret });
+  expectTokenResponse(secondIssued);
+  const otherCode = await anotherCode(signIn.context, other.client.identifier);
+  const otherIssued = await postToken(request, redemption(otherCode), otherBasic);
+  expectTokenResponse(otherIssued);
   await signIn.context.close();
 
-  // Last, because a replay also ends the session the code came from (the next test).
   expectTokenError(await postToken(request, redemption(first), basic), "invalid_grant");
+
+  // Replaying the first code ends only its own grant: the same client's second grant and another
+  // client's grant on the same browser session both keep refreshing.
+  expectTokenResponse(
+    await postToken(request, { grant_type: "refresh_token", refresh_token: secondIssued.body.refresh_token as string }, basic),
+  );
+  expectTokenResponse(
+    await postToken(request, { grant_type: "refresh_token", refresh_token: otherIssued.body.refresh_token as string }, otherBasic),
+  );
 });
 
 test("a code redeemed a second time revokes what its first redemption issued (section 4.1.2 SHOULD)", async ({

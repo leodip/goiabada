@@ -816,8 +816,8 @@ func TestRequireValidSession(t *testing.T) {
 	t.Run("passes through when token has no sid claim (client_credentials/ROPC)", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		armGuardClient(mockDB)
-		mockDB.On("GetClientPermissionIdentifiersForResource", mock.Anything, (*sql.Tx)(nil), int64(7), "authserver").
-			Return([]string{"manage"}, nil).Once()
+		mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(7)).
+			Return([]string{"authserver:manage"}, nil).Once()
 
 		token := issuedAccessToken(map[string]interface{}{
 			"sub":   "client123",
@@ -1707,7 +1707,13 @@ func TestRequireValidSession_ReadsTheUserUnderTheRequestsContext(t *testing.T) {
 	theRequestsContext := mock.MatchedBy(func(ctx context.Context) bool {
 		return requestid.FromContext(ctx) == requestID
 	})
-	enabledClient := &record.Client{ID: 7, ClientIdentifier: guardClientIdentifier, Enabled: true}
+	enabledClient := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         guardClientIdentifier,
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		ImplicitGrantEnabled:     &guardImplicitEnabled,
+	}
 
 	t.Run("a user token reads the subject under the request's own context", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)

@@ -18,24 +18,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An authenticator code is accepted for the previous and the current 30-second step, and a code
-// from the next step, which only a device whose clock runs ahead of the server's shows, is refused
-// with a message to check the device's time (#142). It costs the user nothing: it is not charged
-// to the otp rate tier, whose budget is 5 refusals per user per 15 minutes and always on, and it
-// does not advance the authenticator's consecutive-failure count. These cases hold that at each of
-// the three places a code is checked, by sending one more next-step code than the budget allows and
-// then the current code, which is accepted.
+// An authenticator code is accepted for the previous and the current 30-second step (#142). A code
+// from the next step is handled differently depending on whether the user already has a stored
+// authenticator (#950 decision 1):
+//   - Against a stored authenticator at sign-in: answered as a wrong code, charged to the otp rate
+//     tier (5 per user per 15 minutes, always on), and counted toward the authenticator's
+//     consecutive-failure limit, while still audited as auth_failed_otp with reason clock_ahead.
+//   - While setting up an authenticator (the setup form during sign-in, and PUT /api/v1/account/otp
+//     when enabling): refused with the clock message (and OTP_CLOCK_AHEAD on the API), spending no
+//     failed-code or failed-password budget and counting nothing against the authenticator, and
+//     audited as auth_failed_otp with reason clock_ahead.
 
-// clockAheadMessage is what the user is told about a code from the next step.
+// wrongOTPCodeMessage is what the user is told about a wrong authenticator code.
+const wrongOTPCodeMessage = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+	"If your codes keep being refused, check that your device sets its date and time automatically."
+
+// clockAheadMessage is what the user is told about a code from the next step during setup.
 const clockAheadMessage = "Your device's clock seems to be ahead. Check that its date and time are set " +
 	"automatically, then enter the code your app shows."
 
 // otpRateBudget is the otp tier's refusals per user per 15 minutes.
 const otpRateBudget = 5
 
-// assertClockAheadRefused asserts the OTP form was drawn again with the clock-ahead message, and
-// leaves the page readable for the next submission.
-func assertClockAheadRefused(t *testing.T, resp *http.Response) {
+// assertOTPRefusedWith asserts the OTP form was drawn again with wantMessage, and leaves the page
+// readable for the next submission.
+func assertOTPRefusedWith(t *testing.T, resp *http.Response, wantMessage string) {
 	t.Helper()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode,
@@ -47,7 +54,14 @@ func assertClockAheadRefused(t *testing.T, resp *http.Response) {
 
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	require.NoError(t, err)
-	assert.Equal(t, clockAheadMessage, strings.TrimSpace(doc.Find(`[role="alert"]`).Text()))
+	assert.Equal(t, wantMessage, strings.TrimSpace(doc.Find(`[role="alert"]`).Text()))
+}
+
+// assertClockAheadRefused asserts the OTP form was drawn again with the clock-ahead message, and
+// leaves the page readable for the next submission.
+func assertClockAheadRefused(t *testing.T, resp *http.Response) {
+	t.Helper()
+	assertOTPRefusedWith(t, resp, clockAheadMessage)
 }
 
 // clockAheadRefusalsFor counts the auth_failed_otp records naming userID with reason clock_ahead.
@@ -67,30 +81,32 @@ func clockAheadRefusalsFor(t *testing.T, adminToken string, userID int64) int {
 	return count
 }
 
-func TestAuthOTP_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing.T) {
+func TestAuthOTP_ANextStepCodeAtSignInIsRefusedAsAWrongCode(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 	client, redirectURI, user, password, otpSecret := createLevel2MandatoryUser(t, true)
 
 	httpClient, page, otpURL := startOTPCeremony(t, client, redirectURI, user, password, "")
-	for i := 0; i < otpRateBudget+1; i++ {
+	for i := 0; i < otpRateBudget; i++ {
 		refused := authenticateWithOTP(t, httpClient, otpURL, page, otptest.NextStepCode(t, otpSecret))
 		_ = page.Body.Close()
-		assertClockAheadRefused(t, refused)
+		assertOTPRefusedWith(t, refused, wrongOTPCodeMessage)
 		page = refused
 	}
 
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
-	assert.Zero(t, stored.OTPConsecutiveFailures, "a next-step code is not counted against the authenticator")
+	assert.Equal(t, int64(otpRateBudget), stored.OTPConsecutiveFailures,
+		"a next-step code against a stored authenticator counts toward consecutive failures")
 	assert.Zero(t, stored.LastOTPStep, "and claims no step")
-	assert.Equal(t, otpRateBudget+1, clockAheadRefusalsFor(t, adminToken, user.ID))
+	assert.Equal(t, otpRateBudget, clockAheadRefusalsFor(t, adminToken, user.ID))
 
-	// Past the budget, so this is accepted only because none of the refusals was charged.
-	resp := authenticateWithOTP(t, httpClient, otpURL, page, otptest.Code(t, otpSecret, time.Now()))
+	// The 5 refusals spent the otp tier's budget, so the next submission is refused with 429 even
+	// with a valid current code.
+	limited := authenticateWithOTP(t, httpClient, otpURL, page, otptest.Code(t, otpSecret, time.Now()))
 	_ = page.Body.Close()
-	assertRedirect(t, resp, "/auth/completed")
-	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusTooManyRequests, limited.StatusCode)
+	_ = limited.Body.Close()
 }
 
 func TestAuthOTP_ANextStepCodeOnTheSetupFormIsRefusedAsAClockRunningAhead(t *testing.T) {

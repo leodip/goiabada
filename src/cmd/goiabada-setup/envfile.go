@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -165,11 +166,12 @@ func writeEnvListenerAndTrust(sb *strings.Builder, config *Config, server, baseU
 	fmt.Fprintf(sb, "%sTRUST_PROXY_HEADERS=\"false\"\n", prefix)
 }
 
-// isHTTPSURL says whether a URL the wizard took is https, which validateURL spells in lowercase. A
-// server whose base URL is https and that trusts no proxy headers only redirects on its HTTP
-// listener (#715 decision 1).
-func isHTTPSURL(url string) bool {
-	return strings.HasPrefix(url, "https://")
+// isHTTPSURL says whether a URL the wizard took is https, matching the scheme in any case (RFC
+// 3986 section 3.1). A server whose base URL is https and that trusts no proxy headers only
+// redirects on its HTTP listener (#715 decision 1, #713 decision 10).
+func isHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https"
 }
 
 // writeEnvVariable writes one assignment, with no `export`: systemd's EnvironmentFile= reads the

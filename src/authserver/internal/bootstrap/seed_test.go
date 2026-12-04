@@ -439,8 +439,7 @@ func adminAddressOfLength(n int) string {
 }
 
 // GOIABADA_ADMIN_EMAIL may be up to 254 characters, the longest address an account holds, counted
-// after the seed trims it, and its shape is the email sender's parser's, not the account forms'
-// stricter rule: an address with no dot in its domain seeds as it always has (#632 decision 4).
+// after the seed trims it, and must satisfy the shared email rule (#632 decision 4, #713 decision 5).
 func TestRun_AdminEmailOfUpTo254CharactersSeeds(t *testing.T) {
 	address254 := adminAddressOfLength(254)
 	require.Len(t, address254, 254)
@@ -451,7 +450,6 @@ func TestRun_AdminEmailOfUpTo254CharactersSeeds(t *testing.T) {
 	}{
 		{"254 characters", address254, address254},
 		{"254 characters inside surrounding space, in capitals", "  " + strings.ToUpper(address254) + "\t", address254},
-		{"an address with no dot in its domain", "admin@localhost", "admin@localhost"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -567,7 +565,72 @@ func TestRun_RefusesAnAdminEmailThatIsNotASingleAddressInBothModes(t *testing.T)
 						"refused before the bootstrap file is staged, so not even its directory exists")
 				}
 
-				cfg.AdminEmail = "admin@localhost"
+				cfg.AdminEmail = "admin@example.com"
+				outcome, err = testRunner(db, cfg).run(context.Background())
+
+				require.NoError(t, err, "the next start, with the variable fixed, seeds")
+				assert.Equal(t, mode.outcome, outcome)
+				assertSeeded(t, db, cfg)
+			})
+		}
+	}
+}
+
+// A first start holds GOIABADA_ADMIN_EMAIL to the shared email rule in both bootstrap modes,
+// refusing addresses the account forms and the setup wizard refuse (such as admin@localhost or
+// malformed domain labels) before any write and before the bootstrap file is staged, naming the
+// variable without quoting its value (#713 decision 5).
+func TestRun_RefusesAnAdminEmailTheSharedRuleRefusesInBothModes(t *testing.T) {
+	modes := []struct {
+		name    string
+		config  func(t *testing.T) Config
+		outcome Outcome
+	}{
+		{"single-step", func(*testing.T) Config { return singleStepConfig() }, Continue},
+		{"two-step", twoStepConfig, Exit},
+	}
+	label64 := strings.Repeat("a", 64)
+	values := []struct {
+		name  string
+		email string
+		parts []string
+	}{
+		{"single-label domain", "admin@localhost", []string{"admin@localhost", "localhost"}},
+		{"leading dot in domain", "user@.example.com", []string{"user@.example.com", ".example.com"}},
+		{"leading hyphen in domain label", "user@-example.com", []string{"user@-example.com", "-example.com"}},
+		{"trailing hyphen in domain label", "user@example-.com", []string{"user@example-.com", "example-.com"}},
+		{"64-character domain label", "user@" + label64 + ".com", []string{label64}},
+		{"space in local part", "a b@example.com", []string{"a b@example.com"}},
+		{"consecutive dots in local part", "a..b@example.com", []string{"a..b@example.com"}},
+		{"numeric final label", "user@host.1", []string{"user@host.1", "host.1"}},
+		{"non-ASCII local part", "josé@example.com", []string{"josé@example.com", "josé"}},
+	}
+	for _, mode := range modes {
+		for _, value := range values {
+			t.Run(mode.name+", "+value.name, func(t *testing.T) {
+				db := newSeedDB(t)
+				cfg := mode.config(t)
+				cfg.AdminEmail = value.email
+				faults := &faultDB{runDatabase: db}
+
+				outcome, err := testRunner(faults, cfg).run(context.Background())
+
+				require.Error(t, err)
+				assert.Equal(t, Refused, outcome)
+				assert.Contains(t, err.Error(), "GOIABADA_ADMIN_EMAIL cannot be the first administrator's email address")
+				for _, part := range value.parts {
+					assert.NotContains(t, strings.ToLower(fmt.Sprintf("%+v", err)), strings.ToLower(part))
+				}
+				assert.Zero(t, faults.writes, "no write was attempted")
+				isEmpty, err := db.IsEmpty(context.Background())
+				require.NoError(t, err)
+				assert.True(t, isEmpty, "the next start sees an empty database")
+				if cfg.BootstrapEnvOutFile != "" {
+					assert.NoDirExists(t, filepath.Dir(cfg.BootstrapEnvOutFile),
+						"refused before the bootstrap file is staged, so not even its directory exists")
+				}
+
+				cfg.AdminEmail = "admin@example.com"
 				outcome, err = testRunner(db, cfg).run(context.Background())
 
 				require.NoError(t, err, "the next start, with the variable fixed, seeds")

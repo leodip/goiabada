@@ -126,15 +126,26 @@ func TestDeployPages_TheRecoveryRunsInEachDeploymentShape(t *testing.T) {
 	}
 }
 
-// recoverTurnstileUsage is the usage's line for the action that names no user.
+// recoverTurnstileUsage is the usage's line for the Turnstile action that names no user.
 var recoverTurnstileUsage = regexp.MustCompile(`(?m)^  (goiabada-authserver recover --disable-turnstile)$`)
+
+// recoverAdminConsoleURIsUsage is the usage's line for registering the admin console's addresses.
+var recoverAdminConsoleURIsUsage = regexp.MustCompile(`(?m)^  (goiabada-authserver (recover --register-admin-console-uris))$`)
 
 // recoveryCommandPrefix is what a documented recovery runs before `recover --email`, in the
 // last-administrator section's tabs: each deployment shape's way of running the auth server's binary.
 var recoveryCommandPrefix = regexp.MustCompile(`(?m)\| (.+?)recover --email `)
 
-// turnstileGuidePage is the guide that turns the Turnstile challenge on, which names the way back.
-const turnstileGuidePage = "site/src/content/docs/guides/require-a-turnstile-challenge.mdx"
+const (
+	// turnstileGuidePage is the guide that turns the Turnstile challenge on, which names the way back.
+	turnstileGuidePage = "site/src/content/docs/guides/require-a-turnstile-challenge.mdx"
+	// invalidRedirectURIPage is the troubleshooting page that points admin console refusals to the
+	// locked-out page's recovery command.
+	invalidRedirectURIPage = "site/src/content/docs/troubleshooting/invalid-redirect-uri.mdx"
+	// envVarsPage is the environment variables reference page, whose GOIABADA_ADMINCONSOLE_BASEURL
+	// row names the recovery command.
+	envVarsPage = "site/src/content/docs/reference/environment-variables.mdx"
+)
 
 // TestLockedOutPage_TheTurnstileEscapeRunsInEachDeploymentShape: the page's section on a
 // challenge that refuses every sign-in runs `recover --disable-turnstile` the way the
@@ -164,4 +175,36 @@ func TestLockedOutPage_TheTurnstileEscapeRunsInEachDeploymentShape(t *testing.T)
 	require.NoError(t, err)
 	assert.Containsf(t, string(guide), "`"+usage[1]+"`",
 		"%s: the guide names the way back as the usage spells it", turnstileGuidePage)
+}
+
+// TestLockedOutPage_TheAdminConsoleURIsRecoveryRunsInEachDeploymentShape: the page's section on a
+// refused admin console redirect URI runs `recover --register-admin-console-uris` the way the
+// last-administrator section runs recover in each deployment shape, and the pages that point to it
+// name the command as the usage spells it, so an operator locked out after changing the console URL
+// copies a command the binary accepts (#738).
+func TestLockedOutPage_TheAdminConsoleURIsRecoveryRunsInEachDeploymentShape(t *testing.T) {
+	root := filepath.Dir(guard.SourceRoot(t))
+	usage := recoverAdminConsoleURIsUsage.FindStringSubmatch(recoverUsage)
+	require.NotNilf(t, usage, "the usage spells recover --register-admin-console-uris on a line of its own")
+
+	body, err := os.ReadFile(filepath.Join(root, recoverDocsPage))
+	require.NoError(t, err)
+	tabs, found := docsreader.SectionText(string(body), "## The last administrator can't sign in")
+	require.Truef(t, found, "%s has no section headed ## The last administrator can't sign in", recoverDocsPage)
+	section, found := docsreader.SectionText(string(body), "## The admin console's redirect URI is refused")
+	require.Truef(t, found, "%s has no section headed ## The admin console's redirect URI is refused", recoverDocsPage)
+
+	prefixes := recoveryCommandPrefix.FindAllStringSubmatch(tabs, -1)
+	require.Lenf(t, prefixes, 3, "%s: the last-administrator section runs recover in three deployment shapes", recoverDocsPage)
+	for _, prefix := range prefixes {
+		assert.Containsf(t, section, prefix[1]+usage[2],
+			"%s: the admin console redirect URI section runs the flag the way the recovery runs in that shape", recoverDocsPage)
+	}
+
+	for _, page := range []string{invalidRedirectURIPage, envVarsPage} {
+		content, err := os.ReadFile(filepath.Join(root, page))
+		require.NoError(t, err)
+		assert.Containsf(t, string(content), "`"+usage[1]+"`",
+			"%s: names the recovery command as the usage spells it", page)
+	}
 }

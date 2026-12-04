@@ -9,7 +9,8 @@ import { linksIn, waitForMail } from "../../../lib/mailpit";
 import { freshTotp, nextStepTotp, totp } from "../../../lib/totp";
 
 const wrongPassword = "That password isn't right. Try again.";
-const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now.";
+const wrongCode =
+  "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. If your codes keep being refused, check that your device sets its date and time automatically.";
 const noCode = "Enter the 6-digit code from your authenticator app.";
 const clockAhead =
   "Your device's clock seems to be ahead. Check that its date and time are set automatically, then enter the code your app shows.";
@@ -304,10 +305,12 @@ test("a code used to sign in is refused at the next sign-in while still in its w
   await context.close();
 });
 
-// A code from the next 30 seconds is what a device whose clock runs ahead shows. It is refused with a
-// message to check the device's time, on the account page and at sign-in, and it costs nothing: the
-// code the app shows next turns two-factor authentication on and signs in (#142).
-test("a code from the next 30 seconds is refused with the clock message, on the account page and at sign-in", async ({ browser, users }) => {
+// A code from the next 30 seconds is what a device whose clock runs ahead shows. While setting up an
+// authenticator on the account page, it is refused with a message to check the device's time and
+// costs no failed-password budget (#142); once an authenticator is set up, sign-in refuses it with
+// the wrong-code message so it tells someone guessing nothing (#950). Either way no step is spent,
+// so the code the app shows next turns two-factor authentication on and signs in.
+test("a code from the next 30 seconds gets the clock message at setup and the wrong-code message at sign-in", async ({ browser, users }) => {
   // Three codes from three steps: the account page's, the sign-in's, and the one either waits for.
   test.setTimeout(150_000);
   const user = await users.create();
@@ -330,7 +333,7 @@ test("a code from the next 30 seconds is refused with the clock message, on the 
   await expect(page).toHaveURL(/\/auth\/otp/);
   await page.locator("#otp").fill(await nextStepTotp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
-  await expectRefusal(page, "otp-error", "otp", clockAhead);
+  await expectRefusal(page, "otp-error", "otp", wrongCode);
   await page.locator("#otp").fill(await freshTotp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
   await page.waitForURL(`${env.adminUrl}/account/profile`);

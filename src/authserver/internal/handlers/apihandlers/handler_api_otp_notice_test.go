@@ -83,6 +83,7 @@ func stubOTPEnableAnswering(database *datamocks.Database, auditLogger *handlersm
 	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+	database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpDisableTx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 	database.On("ReplaceUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID, mock.Anything).Return(nil).Once()
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(answered, nil).Once()

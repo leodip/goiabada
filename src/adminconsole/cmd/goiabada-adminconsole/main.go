@@ -13,8 +13,9 @@
 // database: everything it reads and writes goes through the auth server's admin and account APIs,
 // and its browser sessions are stored on the auth server as ciphertext under the console's own
 // session keys, which the auth server holds no key for (#266). A configuration it cannot use stops
-// it before it serves anything: a malformed number or boolean, an internal CA file that cannot be
-// read or holds no certificate, or a TZ that names no zone, with one line on stderr and exit 2;
+// it before it serves anything: a malformed number or boolean, a malformed base URL, an internal CA
+// file that cannot be read or holds no certificate, or a TZ that names no zone, with one line on
+// stderr and exit 2;
 // missing session keys, a missing client secret, a malformed trusted proxy list or a client secret
 // the auth server refuses with one record and exit 1. It waits for the auth server to issue its
 // token before it listens (#542).
@@ -100,9 +101,11 @@ func run() int {
 	// the handler cannot read has to stop the server rather than be silently
 	// replaced by a default (#320).
 	//
-	// A numeric or boolean variable that does not parse, or an internal CA file Load cannot build a
-	// pool from (#525), stops the server here, all of them named at once. It goes to stderr as one line and exits 2, which is what a bad flag already gets
-	// from flag.CommandLine, because no log handler exists yet to write it through (#434).
+	// A numeric or boolean variable that does not parse, a base URL failing the base-URL rule
+	// (#713), or an internal CA file Load cannot build a pool from (#525), stops the server here,
+	// all of them named at once. It goes to stderr as one line and exits 2, which is what a bad
+	// flag already gets from flag.CommandLine, because no log handler exists yet to write it
+	// through (#434).
 	//
 	// It is loaded once, here, and handed on: the server and every handler receive the values
 	// they use when they are built (#441).

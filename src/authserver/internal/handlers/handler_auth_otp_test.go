@@ -1324,6 +1324,9 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			Run(func(mock.Arguments) { calls = append(calls, "clear") }).Once()
 		// The rebind's clear, in the enrolment's own transaction (#489).
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
+		// Password-grant refresh tokens revoked in the same transaction (#949 decision 5).
+		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, int64(1)).
+			Return([]*record.RefreshToken(nil), nil).Run(func(mock.Arguments) { calls = append(calls, "revoke-password-grants") }).Once()
 		// The new authenticator's recovery codes, in the same transaction: the sign-in setup
 		// creates a set as the account page does (#257 decision 1).
 		var storedHashes []string
@@ -1392,7 +1395,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			assert.ElementsMatch(t, storedHashes, shownHashes)
 		}
 
-		assert.Equal(t, []string{"begin", "establish", "increment", "clear", "recovery-codes", "commit", "rotate", "save"}, calls,
+		assert.Equal(t, []string{"begin", "establish", "increment", "clear", "recovery-codes", "revoke-password-grants", "commit", "rotate", "save"}, calls,
 			"the enable write, the counter advance and the pending-enrolment clear belong inside "+
 				"one transaction, commit last. The clear is handed otpEnrolTx rather than nil: on "+
 				"a nil transaction it would commit on its own, and a rolled back enrolment would "+
@@ -2212,15 +2215,17 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 			"attempt %d should be refused by the limiter", budget+1)
 	})
 
-	// A code from the next step is what an authenticator whose clock runs ahead shows, not a
-	// guess, so neither half charges it: well past the budget, every one still reaches the
-	// handler (#142).
-	t.Run("a code from the next step spends nothing", func(t *testing.T) {
+	// Against a stored authenticator, a code from the next step fills the otp budget like any other
+	// wrong code (#950). On the setup form during sign-in, where the user holds the key, it still
+	// spends nothing (#142).
+	t.Run("a code from the next step fills the budget", func(t *testing.T) {
 		handler, _ := newHandler(t, true, true)
-		for i := 0; i < budget*2; i++ {
+		for i := 0; i < budget; i++ {
 			assert.Equal(t, http.StatusOK, post(handler, otptest.NextStepCode(t, otpSecret)),
 				"attempt %d should reach the handler", i+1)
 		}
+		assert.Equal(t, http.StatusTooManyRequests, post(handler, otptest.NextStepCode(t, otpSecret)),
+			"attempt %d should be refused by the limiter", budget+1)
 	})
 
 	t.Run("an enrollment code from the next step spends nothing", func(t *testing.T) {
@@ -2243,13 +2248,14 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 	})
 }
 
-// TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead is #142 at the sign-in prompt and
-// at the sign-in setup form. A code from the step after the server's current one is what an
-// authenticator whose clock runs ahead shows: it is refused with a message to check the device's
-// time rather than as a wrong code, audited as auth_failed_otp with reason clock_ahead, and costs
-// the user nothing. The mocks carry no claim and no count, so a step claimed or a failure counted
-// fails the case; the limiter's half is TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly.
-func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing.T) {
+// TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup covers #950 decision 1 at POST
+// /auth/otp: against a stored authenticator at sign-in, a code from the next step is answered with
+// the wrong-code message, counts toward consecutive failures, and is audited as auth_failed_otp
+// with reason clock_ahead; on the setup form during sign-in, it keeps the clock message (#142) and
+// counts nothing. The limiter's half is TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly.
+func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.T) {
+	const wrongCode = "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+		"If your codes keep being refused, check that your device sets its date and time automatically."
 	const clockAhead = "Your device's clock seems to be ahead. Check that its date and time are set " +
 		"automatically, then enter the code your app shows."
 
@@ -2257,9 +2263,10 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 		name     string
 		enrolled bool
 		template string
+		wantMsg  string
 	}{
-		{name: "at the sign-in prompt", enrolled: true, template: "/auth_otp.html"},
-		{name: "on the sign-in setup form", enrolled: false, template: "/auth_otp_enrollment.html"},
+		{name: "at the sign-in prompt", enrolled: true, template: "/auth_otp.html", wantMsg: wrongCode},
+		{name: "on the sign-in setup form", enrolled: false, template: "/auth_otp_enrollment.html", wantMsg: clockAhead},
 	} {
 		t.Run(arm.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
@@ -2287,6 +2294,10 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 			if arm.enrolled {
 				user.OTPEnabled = true
 				user.OTPSecretEncrypted = encryptOTPForTest(t, otpSecret)
+				countTx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(database, countTx)
+				database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, int64(1), int64(3)).
+					Return(false, nil).Once()
 			} else {
 				authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 			}
@@ -2310,19 +2321,21 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 
 			pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", arm.template,
 				mock.MatchedBy(func(bind map[string]interface{}) bool {
-					return bind["error"] == clockAhead && bind["ceremonyId"] == testCeremonyID
+					return bind["error"] == arm.wantMsg && bind["ceremonyId"] == testCeremonyID
 				})).Return(nil).Once()
 
 			handler.ServeHTTP(rr, req)
 
-			// Nothing claimed, nothing counted, nothing established, and no session saved.
+			// Nothing claimed, nothing established, and no session saved.
 			database.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep",
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "TryConsumeUserOTPStep",
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			if !arm.enrolled {
+				database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			}
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventOTPCodeReplayDetected, mock.Anything)
 
@@ -2331,4 +2344,151 @@ func TestHandleAuthOTPPost_ANextStepCodeIsRefusedAsAClockRunningAhead(t *testing
 			auditLogger.AssertExpectations(t)
 		})
 	}
+}
+
+// Turning two-factor authentication on during sign-in setup audits revoked_password_grants beside
+// enabled_otp (with empty logged_in_user) only when this call moved at least one password-grant
+// refresh token from live to revoked (#949 decision 5).
+func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRevoked(t *testing.T) {
+	t.Run("tokens moved from live to revoked", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := buildAuthOTPPost(authOTPPostDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			database:      database,
+			auditLogger:   auditLogger,
+		})
+
+		otpSecret := otpTestMintedSecret(t)
+		form := url.Values{}
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("otp", otptest.Code(t, otpSecret, time.Now()))
+		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		rr := httptest.NewRecorder()
+
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
+			CeremonyID:          testCeremonyID,
+			UserID:              1,
+			ClientID:            "test-client",
+			OTPKeyURL:           otpTestKeyURL(otpSecret),
+		}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil)
+		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
+			Return(true, nil)
+
+		datamocks.ExpectRunInTransaction(database, otpEnrolTx)
+		database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, int64(1), int64(0), mock.Anything).
+			Return(true, nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
+		database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
+		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
+		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, int64(1)).
+			Return([]*record.RefreshToken{
+				{ID: 21, RefreshTokenJTI: "jti-signin-1", FirstRefreshTokenJTI: "fam-signin-1", Revoked: false},
+			}, nil).Once()
+		database.On("MarkRefreshTokenAsRevoked", mock.Anything, otpEnrolTx, int64(21)).Return(true, nil).Once()
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, otpEnrolTx, "fam-signin-1", "two_factor_enabled").
+			Return(true, nil).Once()
+		database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, int64(1), mock.Anything).Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpEnrolTx, int64(1)).
+			Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()
+
+		var events []string
+		auditLogger.On("Log", mock.Anything, audit.EventEnabledOTP, map[string]interface{}{
+			"user_id": int64(1),
+		}).Return().Run(func(mock.Arguments) { events = append(events, audit.EventEnabledOTP) }).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedPasswordGrants, map[string]interface{}{
+			"user_id":                    int64(1),
+			"reason":                     "two_factor_enabled",
+			"logged_in_user":             "",
+			"revoked_refresh_token_jtis": []string{"jti-signin-1"},
+		}).Return().Run(func(mock.Arguments) { events = append(events, audit.EventRevokedPasswordGrants) }).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, map[string]interface{}{
+			"user_id": int64(1),
+		}).Return().Run(func(mock.Arguments) { events = append(events, audit.EventRecoveryCodesCreated) }).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, mock.Anything).Return().Once()
+		ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()
+
+		handler.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, []string{audit.EventEnabledOTP, audit.EventRecoveryCodesCreated, audit.EventRevokedPasswordGrants}, events)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("no live password-grant tokens moved", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := buildAuthOTPPost(authOTPPostDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			database:      database,
+			auditLogger:   auditLogger,
+		})
+
+		otpSecret := otpTestMintedSecret(t)
+		form := url.Values{}
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("otp", otptest.Code(t, otpSecret, time.Now()))
+		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		rr := httptest.NewRecorder()
+
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
+			AuthState:           ceremony.AuthStateLevel2OTP,
+			Level1AuthCompleted: true,
+			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
+			CeremonyID:          testCeremonyID,
+			UserID:              1,
+			ClientID:            "test-client",
+			OTPKeyURL:           otpTestKeyURL(otpSecret),
+		}, nil)
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil)
+		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
+			Return(true, nil)
+
+		datamocks.ExpectRunInTransaction(database, otpEnrolTx)
+		database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, int64(1), int64(0), mock.Anything).
+			Return(true, nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
+		database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
+		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
+		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, int64(1)).
+			Return([]*record.RefreshToken{
+				{ID: 22, RefreshTokenJTI: "jti-already-revoked", FirstRefreshTokenJTI: "fam-signin-2", Revoked: true},
+			}, nil).Once()
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, otpEnrolTx, "fam-signin-2", "two_factor_enabled").
+			Return(false, nil).Once()
+		database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, int64(1), mock.Anything).Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpEnrolTx, int64(1)).
+			Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventEnabledOTP, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, mock.Anything).Return().Once()
+		ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()
+
+		handler.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusSeeOther, rr.Code)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRevokedPasswordGrants, mock.Anything)
+		auditLogger.AssertExpectations(t)
+	})
 }

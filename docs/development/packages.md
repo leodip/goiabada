@@ -20,6 +20,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `api/` - The admin API wire contract: request and response DTOs, declarations only, importing no
   persistence model. The model-to-DTO mapping belongs to the auth server, in `internal/apimapping`
   (#350). One file per resource, each holding its requests beside its responses (#441)
+- `baseurl/` - The one base-URL rule (`Check`, `ErrTrailingSlash`) and secret-safe quoting check
+  (`SafeToPrint`), built on `core/rfc3986` and Go's URL parser: an absolute `http` or `https` URI
+  (scheme in any case) accepted by both, with a host, an optional path whose written form does not
+  end in `/`, and no user info, query or fragment; `ErrTrailingSlash` lets the issuer rule leave
+  out the trailing-slash refusal, and `SafeToPrint` withholds any value that carries user info, a
+  query or a fragment or cannot be parsed safely (#713). Shared by both servers' configuration
+  loads, the issuer rule and the setup wizard. A leaf importing only `core/errs`, `core/rfc3986`
+  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
+  `core/guard`'s `imports_only_lint_test.go`
 - `boundedread/` - The one rule for a capped response body: read one byte past the cap and refuse
   the overrun rather than decode a prefix. Used by the console's API executor, public-settings
   client, session backend, token client and JWKS parser; by `internal/pinnedfetch`, which the
@@ -59,6 +68,21 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `countries/` - Self-maintained ISO 3166-1 reference data: names, alpha-2 and alpha-3 codes, flag
   emoji and ITU-T E.164 calling codes, generated into `data_generated.go` from the datahub dataset.
   It replaced `github.com/biter777/countries` and deliberately depends on nothing (#272)
+- `dnslabel/` - The one RFC 1123 section 2.1 host name label rule, `Check`: 1 to 63 ASCII letters,
+  digits and hyphens, starting and ending with a letter or digit (#713 decision 7). Shared by the
+  auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check, the setup wizard's host-name checks
+  (URL hosts and the database host) and `core/emailaddress`. A leaf importing only `core/errs`
+  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
+  `core/guard`'s `imports_only_lint_test.go`
+- `emailaddress/` - The one email address format rule (`CheckFormat`: 1 to 64 ASCII local-part
+  characters from `[a-zA-Z0-9._%+-]` with no leading/trailing `.` or `..`, a domain of RFC 1123
+  labels through `core/dnslabel`, and a final label of two or more ASCII letters) and beside it the
+  254-character bound (`MaxLength`, `CheckLength`, RFC 5321 section 4.5.3.1.3) as a separate outcome
+  so callers distinguish overlong from badly formed addresses (#713 decisions 5, 6 and 11). Shared
+  by the auth server's `accountvalidation.EmailValidator`, its first-start `GOIABADA_ADMIN_EMAIL`
+  check and the setup wizard. A leaf importing only `core/errs`, `core/dnslabel` and the standard
+  library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
+  `imports_only_lint_test.go`
 - There is no `enums/` here: the six auth-server-only enumerations it held went to the domains that
   own them — `ACRLevel`, `PasswordPolicy`, `ThreeStateSetting` and `KeyState` to
   `authserver/internal/record`, forced there because `internal/data` names them and imports nothing
@@ -235,6 +259,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   verbatim or mints `<hostname>/<10 base62>-<counter>`, exactly as chi's middleware did, and writes
   no response header; `FromContext` is how the log handler, the audit log, the error pages and the
   500's `error_description` read it, and `NewContext` how a test plants one (#462)
+- `rfc3986/` - The general RFC 3986 section 4.3 `absolute-URI` grammar check, `IsAbsoluteURI`:
+  reads the raw string directly without parsing and re-rendering, checking scheme, authority
+  (userinfo, IPv6address, IPvFuture, IPv4address, reg-name, port), hier-part and query, and
+  refusing fragments, malformed percent-escapes, IPv6 zone identifiers and characters outside each
+  component's production. Moved from `authserver/internal/urlmatch` so redirect-URI and
+  back-channel logout checks share one grammar with the base-URL and issuer rules across the
+  servers and the setup wizard (#712, #713). A standard-library leaf, for `adminpassword/`'s
+  reason, held there by `AssertImportsOnly` from `core/guard`'s `imports_only_lint_test.go`
 - `routing/` - The router both servers register their routes on, built on `net/http.ServeMux`:
   `Use`, `With`, `Route`, the method verbs, `NotFound` and `Walk`, as chi's route tables used them.
   It decides once what every route follows: a group's middleware meets an unmatched path under it
@@ -370,9 +402,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   verdict and leaves the answer and the log record to the caller: the bearer guard
   `RequireValidSession`, the refresh grant, revocation and introspection, so they cannot disagree.
   `Subject` is the one reading of a token's subject, which `reqctx` answers through (#676)
-- `internal/revocation/` - The six revocation operations, their results, reason constants and audit
-  helpers, the sixth, `RevokeGrantTx`, ending one grant at its client's request at `/auth/revoke`
-  (#676). No handler package owns revocation orchestration or its transactions any more (#387)
+- `internal/revocation/` - The revocation operations, their results, reason constants and audit
+  helpers, including `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
+  session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
+  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
+  live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
+  `LogRevokedPasswordGrants`, #949 decision 5). No handler package owns revocation orchestration or
+  its transactions any more (#387)
 - `internal/revocationmetrics/` - `goiabada_revocation_requests_total`, the revocation endpoint's
   answers by outcome, a closed set (#676)
 - `internal/turnstile/` - The Cloudflare Turnstile challenge's check: `Verifier.Check` refuses an
@@ -406,7 +442,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   written by one middleware and read through a typed accessor; services take theirs as parameters,
   and the context-value guard holds every module file to them with no exemption (#433, #439)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
-  supplied code, and the seed's encryption at rest. A removal also lowers the user's sessions to
+  supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
+  live password-grant grants across every client in the same transaction via
+  `revocation.RevokePasswordGrants` (#949 decision 5), running in
+  `data.RunInTransactionRetryingConflict`. A removal also lowers the user's sessions to
   what a password alone reaches, in the same transaction and one statement (#542). `OTPClaim` is
   here too: a sign-in's claim to a one-time code stands only while the user still has the
   authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes
@@ -495,11 +534,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake
-  and delivery checks (#784), the general RFC 3986 `absolute-URI` grammar check
-  (`IsRFC3986AbsoluteURI`), the redirect-URI rule check (`CheckRedirectURIRules`), and the
-  authorization response's reserved query parameter names (`AuthorizationResponseParamNames`), shared
-  with the response builder (#712); `oidc` also holds the grant type list every grant-type reader
-  consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
+  and delivery checks (#784), the redirect-URI rule check (`CheckRedirectURIRules`, which calls
+  `core/rfc3986`), and the authorization response's reserved query parameter names
+  (`AuthorizationResponseParamNames`), shared with the response builder (#712, #713); `oidc` also
+  holds the grant type list every grant-type reader consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, etc.), one struct

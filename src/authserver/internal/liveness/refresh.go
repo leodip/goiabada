@@ -50,15 +50,23 @@ const (
 	RefreshTokenRevoked
 )
 
+// RefreshOwnerDatabase is what RefreshTokenOwner reads to settle whose refresh token it is: a
+// narrow lookup returning only the owning client's id (refresh_tokens.client_id for a password-grant
+// token, codes.client_id for one descended from an authorization code), without reading any grant
+// state columns (#949 decision 4).
+type RefreshOwnerDatabase interface {
+	GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sql.Tx, jti string) (int64, bool, error)
+}
+
 // RefreshDatabase is what the refresh token check reads: the token's row with its code, user and
 // client, the family's revocation record, and the session the grant is bound to.
 type RefreshDatabase interface {
-	CodeLoadUser(ctx context.Context, tx *sql.Tx, code *record.Code) error
 	GetRefreshTokenByJTI(ctx context.Context, tx *sql.Tx, jti string) (*record.RefreshToken, error)
+	RefreshTokenLoadCode(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
+	CodeLoadUser(ctx context.Context, tx *sql.Tx, code *record.Code) error
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
 	RefreshTokenLoadClient(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
-	RefreshTokenLoadCode(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 	RefreshTokenLoadUser(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 }
 
@@ -74,6 +82,21 @@ type StoredRefreshToken struct {
 	// User is the grant's user as loaded: the row's for the password grant, the code's otherwise.
 	User  *record.User
 	Scope string
+}
+
+// RefreshTokenOwner returns the owning client's internal id for a refresh token from a narrow
+// ownership-only query (#949 decision 4), reading no grant state (revoked, expiry, session, family,
+// user, or code state). A jti with no stored row or no owner client id is answered (0, false, nil).
+// A token without jti, which the auth server never signs, is a fault.
+//
+// Callers that compare the owner before reading grant state (such as /auth/revoke) call this first
+// and load the full grant via FindRefreshToken only when the caller is the owner.
+func RefreshTokenOwner(ctx context.Context, database RefreshOwnerDatabase, token oauth.JWTToken) (int64, bool, error) {
+	jti := token.StringClaim("jti")
+	if len(jti) == 0 {
+		return 0, false, errs.New("the refresh token is invalid because it does not contain a jti claim")
+	}
+	return database.GetRefreshTokenOwnerClientIDByJTI(ctx, nil, jti)
 }
 
 // FindRefreshToken reads the row of a refresh token whose signature and expiry the caller has

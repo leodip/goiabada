@@ -52,12 +52,13 @@ func derive(r *http.Request) (name, deviceType, os string) {
 	}
 
 	b := pickBrand(brands)
-	// UA-CH 3.7 declares Sec-CH-UA-Mobile a boolean, so the only value meaning "mobile" is
-	// "?1"; "?0", an absent header and anything that is not a boolean at all all mean the
-	// device is not a phone. The hints carry no tablet signal of any kind, so Tablet can
-	// only ever come from the User-Agent path (decision 3).
+	// UA-CH 3.7 declares Sec-CH-UA-Mobile an sf-boolean Item (RFC 9651 4.2.3), so only a
+	// whole Item whose bare item is "?1" (with optional valid parameters) means "mobile";
+	// "?0", an absent header, malformed parameters and anything that is not a boolean all
+	// mean the device is not a phone. The hints carry no tablet signal of any kind, so Tablet
+	// can only ever come from the User-Agent path (decision 3).
 	deviceType = "Desktop"
-	if fieldValue(r.Header, "Sec-CH-UA-Mobile") == "?1" {
+	if item, ok := parseItem(fieldValue(r.Header, "Sec-CH-UA-Mobile")); ok && item.isBool && item.boolVal {
 		deviceType = "Mobile"
 	}
 	return strings.TrimSpace(b.name + " " + b.major), deviceType, platform(fieldValue(r.Header, "Sec-CH-UA-Platform"))
@@ -144,19 +145,16 @@ func parseBrands(h string) ([]brand, bool) {
 	}
 }
 
-// platform reads Sec-CH-UA-Platform through the same sf-string reader, so an unquoted value,
-// an invalid escape or anything trailing the closing quote leaves the platform absent rather
-// than half read. "Unknown" is one of the values UA-CH 3.9 lists and means absent here.
-//
-// Both edges are *SP and not OWS, per RFC 9651 4.2 steps 2 and 6: an Item has no parser of
-// its own that discards OWS the way 4.2.1 does between list members, so the whole of an
-// Item field's top-level whitespace is these two sites.
+// platform reads Sec-CH-UA-Platform as a whole RFC 9651 Item whose bare item is an sf-string
+// (UA-CH 3.9), so a non-string bare item, an invalid escape, an unparsable parameter or
+// non-parameter trailing content leaves the platform absent rather than half read. "Unknown"
+// is one of the values UA-CH 3.9 lists and means absent here.
 func platform(h string) string {
-	p, next, ok := parseString(h, skipSP(h, 0))
-	if !ok || skipSP(h, next) != len(h) || p == "Unknown" {
+	item, ok := parseItem(h)
+	if !ok || !item.isString || item.str == "Unknown" {
 		return ""
 	}
-	return p
+	return item.str
 }
 
 // GREASE brands are arbitrary by design: UA-CH 8.2 requires a user agent to include "an

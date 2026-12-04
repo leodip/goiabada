@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -1232,5 +1233,122 @@ func TestVerifyPasswordHash_AnEmptyHashAuthenticatesNothing(t *testing.T) {
 	for _, password := range []string{"", " ", "password123", "\x00"} {
 		assert.False(t, passwordhash.Verify("", password),
 			"an account with no password hash must not authenticate with %q", password)
+	}
+}
+
+// GET /api/v1/admin/users/{id} answers pendingEmail while a pending change is within 24 hours of
+// its latest code, and "" when absent, undated, or lapsed (#947 decisions 4 and 5).
+func TestHandleUserGet_PendingEmail(t *testing.T) {
+	now := time.Now().UTC()
+
+	for _, tc := range []struct {
+		name         string
+		pendingEmail sql.NullString
+		issuedAt     sql.NullTime
+		want         string
+	}{
+		{
+			name:         "live pending change",
+			pendingEmail: sql.NullString{String: "new@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
+			want:         "new@example.com",
+		},
+		{
+			name:         "lapsed pending change reads empty",
+			pendingEmail: sql.NullString{String: "lapsed@example.com", Valid: true},
+			issuedAt:     sql.NullTime{Time: now.Add(-25 * time.Hour), Valid: true},
+			want:         "",
+		},
+		{
+			name:         "undated pending change reads empty",
+			pendingEmail: sql.NullString{String: "undated@example.com", Valid: true},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+		{
+			name:         "no pending change reads empty",
+			pendingEmail: sql.NullString{},
+			issuedAt:     sql.NullTime{},
+			want:         "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).
+				Return(&record.User{
+					ID:                            42,
+					Subject:                       "user-42",
+					Email:                         "current@example.com",
+					EmailVerified:                 true,
+					PendingEmail:                  tc.pendingEmail,
+					EmailVerificationCodeIssuedAt: tc.issuedAt,
+				}, nil).Once()
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/42", nil)
+			req.SetPathValue("id", "42")
+			req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject})
+
+			rr := httptest.NewRecorder()
+			HandleUserGet(database).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var body api.GetUserResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, tc.want, body.User.PendingEmail)
+		})
+	}
+}
+
+// HandleUserCreatePost checks email format before length, so an overlong address that previously
+// passed the old format check and only fails the new RFC 1123 domain-label rule must keep
+// EMAIL_TOO_LONG, while a previously malformed overlong address keeps invalid_format (#713).
+func TestHandleUserCreatePost_OverlongEmailPreservesCallerCodes(t *testing.T) {
+	originalTooLong := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com"
+	require.Len(t, originalTooLong, 255)
+	validLabelsTooLong := emailOf(255)
+	require.Len(t, validLabelsTooLong, 255)
+	overlongLeadingHyphen := "user@-" + strings.Repeat("b", 250) + ".com"
+	overlongMalformed := "user@" + strings.Repeat("b", 250) + ".1"
+
+	for _, tc := range []struct {
+		name     string
+		email    string
+		wantCode string
+	}{
+		{"over 254 characters with valid labels", validLabelsTooLong, "EMAIL_TOO_LONG"},
+		{"over 254 characters rejected only by new label length rule", originalTooLong, "EMAIL_TOO_LONG"},
+		{"over 254 characters rejected only by new leading hyphen label rule", overlongLeadingHyphen, "EMAIL_TOO_LONG"},
+		{"previously malformed overlong address", overlongMalformed, "validator.email.invalid_format"},
+		{"short address rejected by new domain label rule", "user@-example.com", "validator.email.invalid_format"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			handler := HandleUserCreatePost(
+				handlersmocks.NewPageRenderer(t),
+				database,
+				accounthandlersmocks.NewUserCreator(t),
+				accountvalidation.NewEmailValidator(database),
+				accountvalidation.NewProfileValidator(database),
+				accountvalidation.NewPasswordValidator(),
+				handlersmocks.NewAuditLogger(t),
+				accounthandlersmocks.NewEmailSender(t),
+				testDataCipher,
+				testBaseURL,
+			)
+
+			body, err := json.Marshal(map[string]any{"email": tc.email})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/create", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": adminSubject})
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, _ := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, tc.wantCode, code)
+		})
 	}
 }

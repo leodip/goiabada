@@ -12,8 +12,10 @@ const (
 	ChallengeFailed = "handler.challenge.failed"
 
 	// OTP handler — second-factor verification step.
-	// A code from the time step after the server's current one, which only an authenticator
-	// whose clock runs ahead shows: refused with this rather than as a wrong code (#142).
+	// A code from the time step after the server's current one during authenticator setup (the
+	// sign-in setup form and turning two-factor authentication on through the account API): refused
+	// with this rather than as a wrong code (#142, #950). Against a stored authenticator, a
+	// next-step code is refused as a wrong code.
 	OTPClockAhead = "handler.otp.clock_ahead"
 	// The recovery-code form's refusals (#257): no code, and a code that is wrong, of a replaced
 	// set or already used, which one message answers so the submitter cannot tell them apart.

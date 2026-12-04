@@ -64,7 +64,7 @@ Whenever email is set up and the user's address is verified, setting up an authe
 
 ## The code
 
-The code is a time-based one-time password ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)): six digits, a new one every 30 seconds. The auth server also accepts the code from the 30 seconds before, so a code that took a moment to type still works. It refuses the code from the 30 seconds after, which only a phone whose clock runs ahead shows, and doesn't count it as a wrong code. Keep the auth server's clock synchronized, since a server running slow makes every phone look ahead.
+The code is a time-based one-time password ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)): six digits, a new one every 30 seconds. The auth server also accepts the code from the 30 seconds before, so a code that took a moment to type still works. It refuses the code from the 30 seconds after. Once an authenticator is set up, that code is answered and counted like any other wrong code, so it tells someone guessing nothing. While setting up an authenticator, the page asks the user to check their device's clock instead, and the refusal spends no failed-code or failed-password budget. Keep the auth server's clock synchronized, since a server running slow makes every phone look ahead.
 
 Each code works once. Sent again, it's refused, and the [audit log](/concepts/audit-log/) records `otp_code_replay_detected`. Each user gets 5 wrong codes in 15 minutes, and then waits. See [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/).
 
@@ -105,7 +105,7 @@ A user who still has their authenticator can turn it off themselves, with their 
 ## What a code can't protect
 
 - **A silent request** (`prompt=none`) can't show the code page. When a code is due, it gets `interaction_required`. See [prompt](/concepts/prompt/#the-silent-checks).
-- **The password grant** ([ROPC](/legacy-flows/ropc/#who-cant-use-it)) can't ask for a code, so it refuses every user who has an authenticator, and everyone at a level 3 client.
+- **The password grant** ([ROPC](/legacy-flows/ropc/#who-cant-use-it)) can't ask for a code, so it refuses every user who has an authenticator, and everyone at a level 3 client. Turning two-factor authentication on also permanently revokes every password-grant refresh token the user already holds at every client, and their access tokens are refused at once at the auth server's own endpoints and at [introspection](/reference/endpoints/introspect/).
 - **The client credentials flow** has no user, so nothing asks for a code.
 
 ## Next steps
