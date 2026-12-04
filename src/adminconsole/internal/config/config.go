@@ -147,6 +147,19 @@ func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
 	})
 }
 
+// secretStringFlag writes an explicit flag value into p while reporting an empty display default
+// so flag usage printed for help or a parse error never prints a credential loaded from the
+// environment. Unlike StringVar with an empty default, registration does not overwrite *p, so a
+// preloaded value survives when the flag is not given.
+type secretStringFlag struct{ p *string }
+
+func (secretStringFlag) String() string { return "" }
+
+func (f secretStringFlag) Set(s string) error {
+	*f.p = s
+	return nil
+}
+
 // Load reads the configuration from the environment, registers a flag over each value that has
 // one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
 // ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
@@ -241,10 +254,11 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 // registerFlags registers every flag of the console's command line on fs, each writing into c and
 // defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
 // with their static safe defaults so flag usage printed before validation never leaks an
-// environment URL holding user info, a query or a fragment (#713 decision 12), and the trusted
-// proxy list's into trustedProxies, as one comma-separated value. It is the one list of them, for
-// Load and for CommandArgs, so the words CommandArgs finds are the ones Load's parse leaves (#808
-// decisions 3 and 5).
+// environment URL holding user info, a query or a fragment (#713 decision 12), the OAuth client
+// secret flag, whose display default stays empty so flag usage never prints a configured secret,
+// and the trusted proxy list's into trustedProxies, as one comma-separated value. It is the one
+// list of them, for Load and for CommandArgs, so the words CommandArgs finds are the ones Load's
+// parse leaves (#808 decisions 3 and 5).
 func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Admin console
 	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
@@ -261,7 +275,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 	fs.StringVar(&c.AdminConsole.CertFile, "adminconsole-certfile", c.AdminConsole.CertFile, "Certificate file for HTTPS (admin console)")
 	fs.StringVar(&c.AdminConsole.KeyFile, "adminconsole-keyfile", c.AdminConsole.KeyFile, "Key file for HTTPS (admin console)")
 	fs.StringVar(&c.AdminConsole.InternalCAFile, "adminconsole-internal-ca-file", c.AdminConsole.InternalCAFile, "PEM file of certificate authorities trusted on top of the system roots for the calls to the auth server (admin console)")
-	fs.StringVar(&c.AdminConsole.OAuthClientSecret, "adminconsole-oauth-client-secret", c.AdminConsole.OAuthClientSecret, "OAuth client_secret used by admin console (confidential client)")
+	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")
 	fs.BoolVar(&c.AdminConsole.MetricsEnabled, "adminconsole-metrics-enabled", c.AdminConsole.MetricsEnabled, "Serve Prometheus metrics on the admin console's metrics listener")
 	fs.StringVar(&c.AdminConsole.ListenHostMetrics, "adminconsole-listen-host-metrics", c.AdminConsole.ListenHostMetrics, "Admin console metrics host")
 	fs.IntVar(&c.AdminConsole.ListenPortMetrics, "adminconsole-listen-port-metrics", c.AdminConsole.ListenPortMetrics, "Admin console metrics port")

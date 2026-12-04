@@ -967,7 +967,8 @@ func TestLoad_ArgsAreWhatTheParseLeft(t *testing.T) {
 
 // TestRegisterDatabaseFlags_RegistersTheDatabaseFlagsOnTheConfigGiven holds the one registration
 // both parses share: exactly the db- names of authServerFlags, defaulting to and writing into the
-// struct it was handed.
+// struct it was handed, except db-password, whose display default stays empty so flag usage never
+// prints a configured password while leaving the struct's password intact until the flag is set.
 func TestRegisterDatabaseFlags_RegistersTheDatabaseFlagsOnTheConfigGiven(t *testing.T) {
 	local := DatabaseConfig{
 		Type:     "postgres",
@@ -1017,7 +1018,7 @@ func TestRegisterDatabaseFlags_RegistersTheDatabaseFlagsOnTheConfigGiven(t *test
 	wantDefaults := map[string]string{
 		"db-type":     "postgres",
 		"db-username": "u1",
-		"db-password": "p1",
+		"db-password": "",
 		"db-host":     "h1",
 		"db-port":     "15432",
 		"db-name":     "n1",
@@ -1034,8 +1035,18 @@ func TestRegisterDatabaseFlags_RegistersTheDatabaseFlagsOnTheConfigGiven(t *test
 	}
 	for name, def := range wantDefaults {
 		if got := registered[name]; got != def {
-			t.Errorf("%s defaults to %q, want the struct's own %q", name, got, def)
+			t.Errorf("%s defaults to %q, want %q", name, got, def)
 		}
+	}
+	if local.Password != "p1" {
+		t.Errorf("RegisterDatabaseFlags changed local.Password to %q, want %q", local.Password, "p1")
+	}
+
+	if err := fs.Set("db-password", "p2"); err != nil {
+		t.Fatalf("setting db-password: %v", err)
+	}
+	if local.Password != "p2" {
+		t.Errorf("db-password set to p2 left the struct at %q", local.Password)
 	}
 
 	if err := fs.Set("db-port", "1433"); err != nil {

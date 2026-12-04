@@ -417,10 +417,12 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 // registerFlags registers every flag of the server's command line on fs, each writing into c and
 // defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
 // with their static safe defaults so flag usage printed before validation never leaks an
-// environment URL holding user info, a query or a fragment (#713 decision 12), and the trusted
-// proxy list's into trustedProxies, as one comma-separated value. It is the one list of them, for
-// Load and for CommandArgs, so the command CommandArgs finds is the one Load's parse leaves (#808
-// decision 3).
+// environment URL holding user info, a query or a fragment (#713 decision 12), the credential
+// flags (adminconsole-oauth-client-secret, admin-password, and db-password via
+// RegisterDatabaseFlags), whose display defaults stay empty so flag usage never prints configured
+// secrets, and the trusted proxy list's into trustedProxies, as one comma-separated value. It is
+// the one list of them, for Load and for CommandArgs, so the command CommandArgs finds is the one
+// Load's parse leaves (#808 decision 3).
 func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Auth server
 	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
@@ -452,14 +454,14 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 	// something -- so -adminconsole-log-level and the twelve others beside it are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
 	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
-	fs.StringVar(&c.AdminConsole.OAuthClientSecret, "adminconsole-oauth-client-secret", c.AdminConsole.OAuthClientSecret, "OAuth client_secret used by admin console (confidential client)")
+	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")
 
 	// Database
 	RegisterDatabaseFlags(fs, &c.Database)
 
 	// Initial setup
 	fs.StringVar(&c.AdminEmail, "admin-email", c.AdminEmail, "Default admin email")
-	fs.StringVar(&c.AdminPassword, "admin-password", c.AdminPassword, "First administrator's password, required on first startup: at least 15 characters and at most 72 bytes")
+	fs.Var(secretStringFlag{&c.AdminPassword}, "admin-password", "First administrator's password, required on first startup: at least 15 characters and at most 72 bytes")
 	fs.StringVar(&c.AppName, "appname", c.AppName, "Default app name")
 }
 
@@ -481,16 +483,19 @@ func CommandArgs(args []string) ([]string, bool) {
 }
 
 // RegisterDatabaseFlags registers every --db-* flag on fs, each writing into c and
-// defaulting to the value c already holds.
+// defaulting to the value c already holds, except --db-password, whose display default stays
+// empty so flag usage never prints a configured password while leaving c.Password intact until
+// the flag is given.
 //
 // It is the one registration of those names. The server's parse registers them over the loaded
-// configuration, and the `migrate` subcommand registers them again on a set of its own over a copy
-// of it, so that the same flags given after `migrate` override the ones given before; a second
-// hand-written list would let the two command lines drift apart (#424).
+// configuration, and the `migrate`, `recover` and `reencrypt` subcommands register them again on a
+// set of their own over a copy of it, so that the same flags given after the subcommand override
+// the ones given before; a second hand-written list would let the two command lines drift apart
+// (#424).
 func RegisterDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) {
 	fs.StringVar(&c.Type, "db-type", c.Type, "Database type. Options: sqlite, mysql, postgres, mssql")
 	fs.StringVar(&c.Username, "db-username", c.Username, "Database username")
-	fs.StringVar(&c.Password, "db-password", c.Password, "Database password")
+	fs.Var(secretStringFlag{&c.Password}, "db-password", "Database password")
 	fs.StringVar(&c.Host, "db-host", c.Host, "Database host")
 	fs.IntVar(&c.Port, "db-port", c.Port, "Database port")
 	fs.StringVar(&c.Name, "db-name", c.Name, "Database name")
@@ -505,6 +510,19 @@ func RegisterDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) {
 	fs.StringVar(&c.TLSClientCertFile, "db-tls-client-cert-file", c.TLSClientCertFile, "PEM file of the client certificate require, verify-ca and verify-full present to the database, with --db-tls-client-key-file beside it (only for mysql, postgres)")
 	fs.StringVar(&c.TLSClientKeyFile, "db-tls-client-key-file", c.TLSClientKeyFile, "PEM file of the client certificate's private key, beside --db-tls-client-cert-file (only for mysql, postgres)")
 	fs.StringVar(&c.TLSServerName, "db-tls-server-name", c.TLSServerName, "Host name verify-full checks the database's certificate against when the address dialed is not the name certified (only for mysql, postgres, mssql)")
+}
+
+// secretStringFlag writes an explicit flag value into p while reporting an empty display default
+// so flag usage printed for help or a parse error never prints a credential loaded from the
+// environment or an earlier flag parse. Unlike StringVar with an empty default, registration does
+// not overwrite *p, so a preloaded value survives when the flag is not given.
+type secretStringFlag struct{ p *string }
+
+func (secretStringFlag) String() string { return "" }
+
+func (f secretStringFlag) Set(s string) error {
+	*f.p = s
+	return nil
 }
 
 // optionalIntFlag is a flag over an *int that stays nil until the flag is given, which is how the

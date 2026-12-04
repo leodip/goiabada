@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"io"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -228,5 +229,83 @@ func TestMigrateUsage_NamesEveryDatabaseFlag(t *testing.T) {
 	for _, name := range names {
 		named := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `([^-a-z]|$)`)
 		assert.Truef(t, named.MatchString(migrateUsage), "the migrate usage does not name --%s", name)
+	}
+}
+
+// TestMigrate_DatabasePasswordPrecedence verifies that --db-password keeps its precedence across
+// both flag registrations (config.Load and parseMigrateArgs): environment survives both
+// registrations, a flag before migrate survives the second registration, a flag after migrate
+// overrides an earlier value (including to empty), and the last override wins without mutating
+// the caller's loaded config.
+func TestMigrate_DatabasePasswordPrecedence(t *testing.T) {
+	t.Setenv("GOIABADA_DB_PASSWORD", "env-db-pass")
+
+	cases := []struct {
+		name           string
+		args           []string
+		wantLoadedPass string
+		wantFinalPass  string
+	}{
+		{
+			name:           "env survives both registrations",
+			args:           []string{"migrate", "version"},
+			wantLoadedPass: "env-db-pass",
+			wantFinalPass:  "env-db-pass",
+		},
+		{
+			name:           "flag before migrate overrides env and survives second registration",
+			args:           []string{"--db-password=before-pass", "migrate", "version"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "before-pass",
+		},
+		{
+			name:           "flag after migrate overrides env",
+			args:           []string{"migrate", "version", "--db-password=after-pass"},
+			wantLoadedPass: "env-db-pass",
+			wantFinalPass:  "after-pass",
+		},
+		{
+			name:           "flag after migrate overrides flag before migrate",
+			args:           []string{"--db-password=before-pass", "migrate", "--db-password=after-pass", "version"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "after-pass",
+		},
+		{
+			name:           "last flag after migrate wins",
+			args:           []string{"--db-password=before-pass", "migrate", "--db-password=mid-pass", "version", "--db-password=last-pass"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "last-pass",
+		},
+		{
+			name:           "explicit empty flag before migrate clears env and survives second registration",
+			args:           []string{"--db-password=", "migrate", "version"},
+			wantLoadedPass: "",
+			wantFinalPass:  "",
+		},
+		{
+			name:           "explicit empty flag after migrate clears earlier password",
+			args:           []string{"--db-password=before-pass", "migrate", "--db-password=", "version"},
+			wantLoadedPass: "before-pass",
+			wantFinalPass:  "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := flag.NewFlagSet(t.Name(), flag.ContinueOnError)
+			fs.SetOutput(io.Discard)
+			cfg, err := config.Load(fs, tc.args)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLoadedPass, cfg.Database.Password)
+
+			cmdArgs, command, err := dispatch(cfg.Args)
+			require.NoError(t, err)
+			require.Equal(t, "migrate", command)
+
+			inv, err := parseMigrateArgs(cmdArgs, cfg.Database)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFinalPass, inv.database.Password)
+			assert.Equal(t, tc.wantLoadedPass, cfg.Database.Password, "parsing migrate args must not mutate the caller's config")
+		})
 	}
 }

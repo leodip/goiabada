@@ -576,7 +576,7 @@ func TestConfigVariables_EveryRowCanFail(t *testing.T) {
 
 var (
 	envNameInSource  = regexp.MustCompile(`GOIABADA_[A-Z0-9_]+`)
-	flagNameInSource = regexp.MustCompile(`fs\.[A-Za-z0-9]+Var\([^,]+, *"([^"]+)"`)
+	flagNameInSource = regexp.MustCompile(`fs\.[A-Za-z0-9]*Var\([^,]+, *"([^"]+)"`)
 )
 
 // TestConfigSource_EveryVariableAndFlagHasARow reads config.go and compares what Load
