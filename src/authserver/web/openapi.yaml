@@ -323,8 +323,9 @@ paths:
       summary: Update user email
       description: |
         Update user email address and verification status. Clears any pending
-        verification code, and any outstanding password reset code, so a reset
-        link mailed to the previous address stops working.
+        email change and any pending verification code. When the address changes,
+        also clears any outstanding password reset code, so a reset link mailed
+        to the previous address stops working.
       operationId: updateUserEmail
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -367,8 +368,9 @@ paths:
       tags: [Users]
       summary: Generate email verification code
       description: |
-        Generate a new email verification code for a user and return it in the response.
-        Every call generates a new code, and sets the user's emailVerified flag to false.
+        Generate a new email verification code for the user's current email address and return it
+        in the response. Every call generates a new code, sets the user's `emailVerified` flag to
+        false, and discards any pending email change.
 
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
@@ -5226,23 +5228,26 @@ paths:
       tags: [Account]
       summary: Update own email
       description: |
-        Update the authenticated user's email (marks as unverified). Requires the current
-        password, checked before the address: an empty one is a 400 with error_code
-        VALIDATION_ERROR, a wrong one a 400 with error_code AUTHENTICATION_FAILED that counts
-        against the `account_password` failure limit, shared with the password, two-factor and
-        recovery-code changes and the account's deletion. Submitting the
-        address the account already has changes nothing, keeps it verified, and answers 200
-        with the user as stored. The operation is also limited to 5 requests per hour per
-        account, answered 429, whatever the address and whether or not the password was right,
-        and whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        Request a change to the authenticated user's email address. Stores the new address as
+        `pendingEmail` on the user and mails a verification code to it at once, regardless of the
+        5-minute resend cooldown, restarting both the cooldown and the 24-hour pending window.
+        The account's `email` and `emailVerified` stay unchanged, and requesting a change leaves
+        any password reset link already sent untouched; successfully confirming the change with
+        `verifyAccountEmail` moves the account to the new address and retires any outstanding reset
+        link.
 
-        A change clears any pending verification code, and any password reset link already
-        sent stops working, since it was mailed to the previous address. Verify the new
-        address with `sendAccountEmailVerification` and `verifyAccountEmail`.
+        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`. Requires the current password, checked before the address: an empty
+        one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
+        `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
+        with the password, two-factor and recovery-code changes and the account's deletion.
 
-        When SMTP is enabled and the previous address was verified, it is sent a notice that
-        the address was changed, in the user's language, after the response. The notice does
-        not name the new address, and one that cannot be sent does not fail the change.
+        Submitting the address the account already has changes nothing, leaves any pending change
+        as it is, mails nothing, and answers 200 with the user as stored. Asking does not report
+        whether another account holds the requested address; uniqueness is checked when the code
+        is submitted. The operation is also limited to 5 requests per hour per account, answered
+        429, whatever the address and whether or not the password was right, and whether or not
+        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
       operationId: updateAccountEmail
       requestBody:
         required: true
@@ -5252,7 +5257,7 @@ paths:
               $ref: '#/components/schemas/UpdateAccountEmailRequest'
       responses:
         '200':
-          description: Email updated
+          description: User returned with the resulting pending email state
           content:
             application/json:
               schema:
@@ -5267,13 +5272,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            The email address was registered to another user between the
-            duplicate check and the write. error_code is EMAIL_ALREADY_EXISTS.
-            An address already taken when the request arrives is a 400 with
-            error_code validator.email.already_registered. Or another request
-            changed the account's address or its verification after this one
-            read it: error_code is CONCURRENT_UPDATE, nothing was saved and no
-            notice was sent. Read the account again and retry.
+            Another request changed the account's email, verification state, password or
+            pending change after this one read it: error_code is
+            CONCURRENT_UPDATE, nothing was saved and no email was sent. Read
+            the account again and retry.
           content:
             application/json:
               schema:
@@ -5283,19 +5285,68 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/account/email/pending:
+    delete:
+      tags: [Account]
+      summary: Cancel pending email change
+      description: |
+        Cancel an active pending email change for the authenticated user, clearing `pendingEmail`
+        and its verification code while leaving the account's current `email` and `emailVerified`
+        unchanged. Requires no password and works whether or not SMTP is enabled.
+
+        When no pending email change is active (including one that has lapsed after 24 hours),
+        answers 200 with the user as stored and changes nothing, leaving any verification code
+        waiting for the current address in place.
+      operationId: deleteAccountPendingEmail
+      responses:
+        '200':
+          description: Pending email change cancelled, or none was pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another request changed the account's email or pending change after
+            this one read it: error_code is CONCURRENT_UPDATE, nothing was
+            cancelled. Read the account again and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/account/email/verification/send:
     post:
       tags: [Account]
       summary: Send verification email
       description: |
-        Send an email verification code to the account's address. A code lives 5 minutes, and an
-        account is sent at most one per 5 minutes, so it has at most one live code at a time.
+        Send an email verification code to the address awaiting verification: `pendingEmail` when
+        a pending email change is active (within 24 hours of its latest code), or the account's
+        current `email` while it is unverified. `emailDestination` names the address the code was
+        mailed to. When no change is pending and the current address is already verified, answers
+        200 with `emailVerified` true and sends nothing.
 
-        Inside that cooldown nothing is sent: the answer is 200 with `tooManyRequests` true and
-        `waitInSeconds` holding the seconds left. Changing or verifying the address does not reset
-        the cooldown, and of requests sent at the same moment exactly one sends a code. The
-        operation is also limited to 5 requests per hour per account, answered 429, whether or not
-        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        A code lives 5 minutes, and an account is sent at most one per 5 minutes through this
+        operation (requesting a change with `updateAccountEmail` mails a code at once and restarts
+        the cooldown). Inside that cooldown nothing is sent: the answer is 200 with
+        `tooManyRequests` true and `waitInSeconds` holding the seconds left. Confirming or
+        verifying an address does not reset the cooldown, and of requests sent at the same moment
+        at most one sends a code.
+
+        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
+        answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
+        is on.
       operationId: sendAccountEmailVerification
       responses:
         '200':
@@ -5314,9 +5365,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another request changed the account's address while the code was
-            being issued. error_code is CONCURRENT_UPDATE; nothing was sent.
-            Retry.
+            Another request changed the account's email, verification state or
+            pending change while the code was being issued. error_code is
+            CONCURRENT_UPDATE; nothing was sent. Retry.
           content:
             application/json:
               schema:
@@ -5331,9 +5382,20 @@ paths:
       tags: [Account]
       summary: Verify email
       description: |
-        Verify the account's address with the code `sendAccountEmailVerification` sent: 8
-        characters, four letters then four digits, compared without regard to case, valid for 5
-        minutes.
+        Verify the address awaiting verification with the code sent to it: 8 characters, four
+        letters then four digits, compared without regard to case, valid for 5 minutes. A code
+        proves only the address it was mailed to.
+
+        When a pending email change is active (within 24 hours of its latest code), a matching
+        code moves the account to `pendingEmail` with `emailVerified` true, clears `pendingEmail`
+        and any outstanding password reset link, and notifies the previous address when that
+        address was verified. If another account holds that address, answers 409 with error_code
+        `EMAIL_ALREADY_EXISTS` and drops the pending change.
+
+        When no pending change is active, a matching code marks the account's current unverified
+        address verified; if the current address is already verified, answers 200 with the user as
+        stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
+        `SMTP_NOT_ENABLED`.
       operationId: verifyAccountEmail
       requestBody:
         required: true
@@ -5356,6 +5418,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another account already holds the pending email address: error_code
+            is EMAIL_ALREADY_EXISTS, the account stays on its current address,
+            and the pending change is dropped.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -5529,9 +5600,9 @@ paths:
         answered 429 instead. Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
-        The code of the step after, which only a device whose clock runs ahead shows, is refused
-        with 400 (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's
-        time. Nothing is spent by it, so the next code the authenticator shows still enables.
+        During enrollment, a code that matches only the step after is refused with 400
+        (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's time.
+        It spends none of the `account_password` limit and uses up no code.
 
         This request must not carry a `secretKey`. One that does is refused with 400
         (`SECRET_KEY_NOT_ACCEPTED`) rather than having the field ignored, because a caller sending
@@ -5678,11 +5749,10 @@ paths:
         refused with 409 (`LAST_ADMINISTRATOR`).
 
         A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). With two-factor
-        authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong or already
-        used authenticator code with 400 (`INVALID_OTP_CODE`), the authenticator's next code, which
-        only a device whose clock runs ahead shows, with 400 (`OTP_CLOCK_AHEAD`), and a wrong or
-        already used recovery code with 400 (`INVALID_RECOVERY_CODE`). Both codes at once are
-        refused with 400 (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
+        authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong, already used
+        or next-step authenticator code with 400 (`INVALID_OTP_CODE`), and a wrong or already used
+        recovery code with 400 (`INVALID_RECOVERY_CODE`). Both codes at once are refused with 400
+        (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
 
         A wrong password, authenticator code or recovery code counts against the `account_password`
         rate limit, shared with the account's password, two-factor and email changes and new sets
@@ -5925,8 +5995,7 @@ paths:
 
         The client the calling token was issued to is disconnected like any other. The calling
         token is refused from then on when it belongs to one of the grants the call revoked; a token
-        from the implicit flow belongs to no grant and keeps working until it expires or its
-        session ends.
+        from the implicit flow belongs to no grant for the disconnect to revoke.
 
         Answers 404 when the client does not exist, or when the user held nothing with it to end;
         such a call changes nothing and tells nobody.
@@ -6840,6 +6909,12 @@ components:
           format: email
         emailVerified:
           type: boolean
+        pendingEmail:
+          type: string
+          description: >-
+            The email address waiting to be confirmed by a verification code before it replaces
+            `email`, or empty when no change is pending or the pending change has lapsed (more
+            than 24 hours after its latest code was issued).
         zoneInfoCountryName:
           type: string
         zoneInfo:
@@ -6909,6 +6984,7 @@ components:
         - gender
         - email
         - emailVerified
+        - pendingEmail
         - zoneInfoCountryName
         - zoneInfo
         - locale

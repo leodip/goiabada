@@ -8,6 +8,7 @@ import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
 import { auditRows } from "../../../lib/sessions";
+import { uniqueIdentifier } from "../../../lib/unique";
 
 const email = "/admin/settings/email";
 const auditLogs = "/admin/settings/audit-logs";
@@ -118,13 +119,59 @@ test("with SMTP off, the features that mail are withdrawn", async ({ page, brows
     await page.goto(`${env.adminUrl}/admin/users/new`);
     await expect(page.locator("#setPasswordTypeEmail")).toHaveCount(0);
     await expect(page.locator("#password")).toBeVisible();
-    // A user's email verification page is not offered.
+    // A user's email verification page is not offered, and their Email page shows the address with
+    // no form.
     const own = await signInToConsole(browser, user);
     await expect(own.page.locator('a[href="/account/email-verification"]')).toHaveCount(0);
     expect((await own.page.goto(`${env.adminUrl}/account/email-verification`))?.status()).toBe(404);
     await expect(own.page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await own.page.goto(`${env.adminUrl}/account/email`);
+    await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
+    await expect(own.page.getByText("This server can't send email, so only an administrator can change your email address.", { exact: true })).toBeVisible();
+    await expect(own.page.locator("#email")).toHaveCount(0);
+    await expect(own.page.getByRole("button", { name: "Change email" })).toHaveCount(0);
+    await expect(own.page.getByRole("button", { name: "Cancel change" })).toHaveCount(0);
     await own.context.close();
   });
+});
+
+test("with email turned off after a change was asked for, the Email page names it beside Cancel change and no link", async ({
+  page,
+  browser,
+  users,
+}) => {
+  const user = await users.create({ emailVerified: true });
+  const newEmail = `${uniqueIdentifier("u")}@example.com`;
+  const own = await signInToConsole(browser, user, "/account/email");
+  try {
+    await own.page.locator("#email").fill(newEmail);
+    await own.page.locator("#emailConfirmation").fill(newEmail);
+    await own.page.locator("#currentPassword").fill(user.password);
+    await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+    await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+
+    await withSettingsRestored(page, email, async () => {
+      await fillSettingsForm(page, { smtpEnabled: false });
+      await saveSettings(page);
+
+      await own.page.goto(`${env.adminUrl}/account/email`);
+      await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
+      await expect(own.page.getByText("This server can't send email, so only an administrator can change your email address.", { exact: true })).toBeVisible();
+      await expect(
+        own.page.getByText(`A change to ${newEmail} is pending, but it can't be confirmed while this server can't send email.`, { exact: true }),
+      ).toBeVisible();
+      await expect(own.page.locator('a[href="/account/email-verification"]')).toHaveCount(0);
+      await expect(own.page.locator("#email")).toHaveCount(0);
+
+      await own.page.getByRole("button", { name: "Cancel change", exact: true }).click();
+      await expect(own.page).toHaveURL(`${env.adminUrl}/account/email`);
+      await expect(own.page.getByText("Email change cancelled.", { exact: true })).toBeVisible();
+      await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toHaveCount(0);
+      await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
+    });
+  } finally {
+    await own.context.close();
+  }
 });
 
 test("a verification code sent after SMTP is turned off is refused on the page", async ({ page, browser, users }) => {

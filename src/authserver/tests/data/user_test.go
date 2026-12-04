@@ -517,6 +517,9 @@ func compareUsers(t *testing.T, expected, actual *record.User) {
 	if actual.EmailVerified != expected.EmailVerified {
 		t.Errorf("EmailVerified mismatch: expected %v, got %v", expected.EmailVerified, actual.EmailVerified)
 	}
+	if actual.PendingEmail != expected.PendingEmail {
+		t.Errorf("PendingEmail mismatch: expected %v, got %v", expected.PendingEmail, actual.PendingEmail)
+	}
 	if string(actual.EmailVerificationCodeEncrypted) != string(expected.EmailVerificationCodeEncrypted) {
 		t.Errorf("EmailVerificationCodeEncrypted mismatch")
 	}
@@ -636,6 +639,77 @@ func TestUpdateUser_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	}
 	if after.GivenName != "Changed" {
 		t.Errorf("the rest of the update must still apply, GivenName = %q", after.GivenName)
+	}
+}
+
+// TestUpdateUser_DoesNotClobberPendingEmail holds pending_email out of whole-row saves (#947
+// decision 3): CreateUser persists the column and reads return it, while UpdateUser leaves it
+// alone in both directions (neither clearing a pending address from a stale model nor writing one
+// onto a row that has none).
+func TestUpdateUser_DoesNotClobberPendingEmail(t *testing.T) {
+	ctx := context.Background()
+
+	user := createTestUser(t)
+	user.ID = 0
+	user.Subject = fake.UUID()
+	user.Username = "pend_" + fake.LetterN(8)
+	user.Email = fake.LetterN(8) + "@example.com"
+	user.PendingEmail = sql.NullString{String: "pending-" + fake.LetterN(8) + "@example.com", Valid: true}
+	if err := database.CreateUser(ctx, nil, user); err != nil {
+		t.Fatalf("Failed to create user with pending_email: %v", err)
+	}
+
+	created, err := database.GetUserByID(ctx, nil, user.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload created user: %v", err)
+	}
+	if !created.PendingEmail.Valid || created.PendingEmail.String != user.PendingEmail.String {
+		t.Fatalf("CreateUser must persist pending_email, got %+v want %+v", created.PendingEmail, user.PendingEmail)
+	}
+
+	// A stale model without pending_email must not clear the stored pending address.
+	created.PendingEmail = sql.NullString{}
+	created.GivenName = "KeptPending"
+	if updateErr := database.UpdateUser(ctx, nil, created); updateErr != nil {
+		t.Fatalf("Failed to update user: %v", updateErr)
+	}
+
+	after, err := database.GetUserByID(ctx, nil, user.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload updated user: %v", err)
+	}
+	if !after.PendingEmail.Valid || after.PendingEmail.String != user.PendingEmail.String {
+		t.Errorf("UpdateUser clobbered pending_email to %+v, want %+v (is the dont-update tag missing?)",
+			after.PendingEmail, user.PendingEmail)
+	}
+	if after.GivenName != "KeptPending" {
+		t.Errorf("the rest of the update must still apply, GivenName = %q", after.GivenName)
+	}
+
+	// And in the other direction: UpdateUser must not write pending_email onto a row with NULL.
+	plain := createTestUser(t)
+	plainLoaded, err := database.GetUserByID(ctx, nil, plain.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload plain user: %v", err)
+	}
+	if plainLoaded.PendingEmail.Valid {
+		t.Fatalf("new user without pending_email must read NULL, got %+v", plainLoaded.PendingEmail)
+	}
+	plainLoaded.PendingEmail = sql.NullString{String: "injected@example.com", Valid: true}
+	plainLoaded.GivenName = "StillNull"
+	if updateErr := database.UpdateUser(ctx, nil, plainLoaded); updateErr != nil {
+		t.Fatalf("Failed to update plain user: %v", updateErr)
+	}
+	plainAfter, err := database.GetUserByID(ctx, nil, plain.ID)
+	if err != nil {
+		t.Fatalf("Failed to reload updated plain user: %v", err)
+	}
+	if plainAfter.PendingEmail.Valid {
+		t.Errorf("UpdateUser wrote pending_email %q onto a NULL row (is it still in updateUser?)",
+			plainAfter.PendingEmail.String)
+	}
+	if plainAfter.GivenName != "StillNull" {
+		t.Errorf("the rest of the update must still apply, GivenName = %q", plainAfter.GivenName)
 	}
 }
 
@@ -814,122 +888,6 @@ func TestTrySetUserEnabled(t *testing.T) {
 
 	if _, err := database.TrySetUserEnabled(context.Background(), nil, 0, true, false); err == nil {
 		t.Error("expected an error setting enabled on user id 0")
-	}
-}
-
-// TestTrySetUserEmail pins the self-service email change's write: the address is set, the
-// verified flag, the pending verification code and any reset code are cleared (#471 decision
-// 6), and no other column moves (#404 decision 4). The verification code's issued-at is one of
-// those that do not: the resend cooldown reads it, and clearing it with the address let any
-// address be mailed a code on demand.
-func TestTrySetUserEmail(t *testing.T) {
-	user := createTestUser(t)
-	user.EmailVerified = true
-	if err := database.UpdateUser(context.Background(), nil, user); err != nil {
-		t.Fatalf("Failed to mark the test user's address verified: %v", err)
-	}
-
-	before, err := database.GetUserByID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatalf("Failed to reload user: %v", err)
-	}
-	if !before.EmailVerified || len(before.EmailVerificationCodeEncrypted) == 0 || !before.EmailVerificationCodeIssuedAt.Valid {
-		t.Fatal("the fixture must start verified and with a pending verification code, or the clears prove nothing")
-	}
-
-	newEmail := "changed_" + fake.Email()
-	changed, setErr := database.TrySetUserEmail(context.Background(), nil, user.ID, before.Email, true, newEmail)
-	if setErr != nil || !changed {
-		t.Fatalf("TrySetUserEmail: changed=%v err=%v, want true and no error", changed, setErr)
-	}
-
-	after, err := database.GetUserByID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatalf("Failed to reload user: %v", err)
-	}
-
-	if after.Email != newEmail {
-		t.Errorf("Email = %q, want %q", after.Email, newEmail)
-	}
-	if after.EmailVerified {
-		t.Error("the verified flag must be cleared: the new address has not been verified")
-	}
-	if len(after.EmailVerificationCodeEncrypted) != 0 {
-		t.Error("a pending verification code must be cleared: it was issued for the previous address")
-	}
-	if !after.EmailVerificationCodeIssuedAt.Valid ||
-		!after.EmailVerificationCodeIssuedAt.Time.Equal(before.EmailVerificationCodeIssuedAt.Time) {
-		t.Error("the verification code's issued-at must survive the change: the resend cooldown reads it")
-	}
-
-	// Every other column is as it was, but the reset code: it was mailed to the previous address,
-	// so the change clears it too (#471 decision 6).
-	expected := *before
-	expected.Email = newEmail
-	expected.EmailVerified = false
-	expected.EmailVerificationCodeEncrypted = nil
-	expected.ForgotPasswordCodeEncrypted = nil
-	expected.ForgotPasswordCodeIssuedAt = sql.NullTime{}
-	compareUsers(t, &expected, after)
-
-	if _, err := database.TrySetUserEmail(context.Background(), nil, 0, "a@example.com", true, "x@example.com"); err == nil {
-		t.Error("expected an error setting the email of user id 0")
-	}
-	if _, err := database.TrySetUserEmail(context.Background(), nil, user.ID, newEmail, false, newEmail); err == nil {
-		t.Error("expected an error moving an email to the address it already has")
-	}
-}
-
-// TestTrySetUserEmail_AConcurrentDisableAndPasswordChangeSurvive is the hazard the narrow write
-// exists for. The email change loads the user at the start of the request; an administrator
-// disables the account and a password change lands before the change saves. The full-row
-// UpdateUser of the request-start snapshot wrote enabled and password_hash back as they were
-// loaded, re-enabling the account and putting the old password back after the revocation had
-// run (#404 decision 4, the hazard #106 removed from the credential writes).
-func TestTrySetUserEmail_AConcurrentDisableAndPasswordChangeSurvive(t *testing.T) {
-	user := createTestUser(t)
-	user.Enabled = true
-	user.PasswordHash = "hash-at-request-start"
-	if err := database.UpdateUser(context.Background(), nil, user); err != nil {
-		t.Fatalf("Failed to seed the test user: %v", err)
-	}
-
-	// The email change's request-start read.
-	snapshot, err := database.GetUserByID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatalf("Failed to load the request-start snapshot: %v", err)
-	}
-
-	// What lands underneath it.
-	disabled, err := database.TrySetUserEnabled(context.Background(), nil, user.ID, true, false)
-	if err != nil || !disabled {
-		t.Fatalf("the concurrent disable must take effect: disabled=%v err=%v", disabled, err)
-	}
-	if setPasswordErr := database.SetUserPasswordHash(context.Background(), nil, user.ID, "hash-set-meanwhile"); setPasswordErr != nil {
-		t.Fatalf("the concurrent password change failed: %v", setPasswordErr)
-	}
-
-	newEmail := "changed_" + fake.Email()
-	// Neither the disable nor the password change touches the address or its verified flag, so
-	// the conditional write still matches: those are not what it guards against.
-	changed, setEmailErr := database.TrySetUserEmail(context.Background(), nil, snapshot.ID, snapshot.Email, snapshot.EmailVerified, newEmail)
-	if setEmailErr != nil || !changed {
-		t.Fatalf("TrySetUserEmail: changed=%v err=%v, want true and no error", changed, setEmailErr)
-	}
-
-	after, err := database.GetUserByID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatalf("Failed to reload user: %v", err)
-	}
-	if after.Email != newEmail {
-		t.Errorf("Email = %q, want %q", after.Email, newEmail)
-	}
-	if after.Enabled {
-		t.Error("the email change re-enabled an account an administrator disabled under it")
-	}
-	if after.PasswordHash != "hash-set-meanwhile" {
-		t.Errorf("PasswordHash = %q, want the concurrent change's %q: the email change put the old password back",
-			after.PasswordHash, "hash-set-meanwhile")
 	}
 }
 
@@ -1699,6 +1657,81 @@ func TestTryConsumeForgotPasswordCode(t *testing.T) {
 	}
 }
 
+// TestTryConsumeForgotPasswordCode_ClearsPendingEmailChange pins #947 decision 14: a completed
+// password reset removes any pending email change in the same write that sets the password, while
+// SetUserPasswordHash (account password change or admin password set) leaves a pending change alone.
+func TestTryConsumeForgotPasswordCode_ClearsPendingEmailChange(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("completed password reset removes pending_email and its code", func(t *testing.T) {
+		user, hash := createUserWithResetCode(t)
+		defer func() { _ = database.DeleteUser(ctx, nil, user.ID) }()
+		user.EmailVerified = true
+		if err := database.UpdateUser(ctx, nil, user); err != nil {
+			t.Fatalf("seed verified: %v", err)
+		}
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, true,
+			user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted, "pending_reset_"+fake.Email(), []byte("pending-code"),
+			time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+
+		claimed, err := database.TryConsumeForgotPasswordCode(ctx, nil, user.ID, hash, "reset-password-hash")
+		if err != nil || !claimed {
+			t.Fatalf("TryConsumeForgotPasswordCode: claimed=%v err=%v, want true", claimed, err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, user.ID)
+		if err != nil {
+			t.Fatalf("reload after reset: %v", err)
+		}
+		if after.Email != user.Email {
+			t.Errorf("Email = %q, want %q", after.Email, user.Email)
+		}
+		if !after.EmailVerified {
+			t.Error("EmailVerified = false, want true")
+		}
+		if after.PendingEmail.Valid {
+			t.Errorf("PendingEmail = %v, want NULL after completed password reset", after.PendingEmail)
+		}
+		if len(after.EmailVerificationCodeEncrypted) != 0 || after.EmailVerificationCodeIssuedAt.Valid {
+			t.Error("verification code and issued-at must be cleared by completed password reset")
+		}
+	})
+
+	t.Run("SetUserPasswordHash leaves a pending email change alone", func(t *testing.T) {
+		user := createTestUser(t)
+		defer func() { _ = database.DeleteUser(ctx, nil, user.ID) }()
+		pending := "keep_pending_" + fake.Email()
+		code := []byte("keep-pending-code")
+		issued := time.Now().UTC().Truncate(time.Microsecond)
+		stored, _, err := database.TryStorePendingEmailChange(ctx, nil, user.ID, user.Email, user.EmailVerified,
+			user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted, pending, code, issued)
+		if err != nil || !stored {
+			t.Fatalf("seed pending: stored=%v err=%v", stored, err)
+		}
+
+		if err = database.SetUserPasswordHash(ctx, nil, user.ID, "changed-password-hash"); err != nil {
+			t.Fatalf("SetUserPasswordHash failed: %v", err)
+		}
+
+		after, err := database.GetUserByID(ctx, nil, user.ID)
+		if err != nil {
+			t.Fatalf("reload after password hash change: %v", err)
+		}
+		if !after.PendingEmail.Valid || after.PendingEmail.String != pending {
+			t.Errorf("PendingEmail = %v, want %q (SetUserPasswordHash must leave pending change alone)", after.PendingEmail, pending)
+		}
+		if string(after.EmailVerificationCodeEncrypted) != string(code) {
+			t.Error("EmailVerificationCodeEncrypted was altered by SetUserPasswordHash")
+		}
+		if !after.EmailVerificationCodeIssuedAt.Valid || !after.EmailVerificationCodeIssuedAt.Time.Equal(issued) {
+			t.Errorf("EmailVerificationCodeIssuedAt = %v, want %v", after.EmailVerificationCodeIssuedAt, issued)
+		}
+	})
+}
+
 // TestTryConsumeForgotPasswordCode_EnlistsInTransactionAndFailsClosed is case 20, and it
 // is the property the sequential table above cannot reach.
 //
@@ -1967,8 +2000,8 @@ func TestTryStoreForgotPasswordCode(t *testing.T) {
 			},
 		},
 		{
-			// TrySetUserEmail clears the verified flag, which is the route by which an address
-			// stops being verified; it is the email change landing under the request.
+			// An administrator's email edit or code generation can clear the verified flag under
+			// the forgot-password request.
 			name: "an address no longer verified",
 			mutate: func(t *testing.T, user *record.User) string {
 				fresh, err := database.GetUserByID(context.Background(), nil, user.ID)
@@ -1992,17 +2025,10 @@ func TestTryStoreForgotPasswordCode(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Failed to reload user: %v", err)
 				}
-				changed, err := database.TrySetUserEmail(context.Background(), nil, user.ID, current.Email, current.EmailVerified, "moved_"+fake.Email())
-				if err != nil || !changed {
-					t.Fatalf("TrySetUserEmail: changed=%v err=%v, want true and no error", changed, err)
-				}
-				fresh, err := database.GetUserByID(context.Background(), nil, user.ID)
-				if err != nil {
-					t.Fatalf("Failed to reload user: %v", err)
-				}
-				fresh.EmailVerified = true
-				if updateErr := database.UpdateUser(context.Background(), nil, fresh); updateErr != nil {
-					t.Fatalf("Failed to verify the new address: %v", updateErr)
+				current.Email = "moved_" + fake.Email()
+				current.EmailVerified = true
+				if err = database.SetUserEmail(context.Background(), nil, current); err != nil {
+					t.Fatalf("SetUserEmail: %v", err)
 				}
 				return looked
 			},

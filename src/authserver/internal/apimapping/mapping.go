@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/pem"
 	"strconv"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
@@ -19,6 +20,13 @@ import (
 )
 
 func ToUserResponse(user *record.User) *api.UserResponse {
+	return ToUserResponseAt(user, time.Now().UTC())
+}
+
+// ToUserResponseAt maps user as seen at now, evaluating whether any pending email change is still
+// live against now so callers with an explicit timestamp (such as userexport.Build and boundary
+// tests) share the same mapping (#947 decisions 4 and 5).
+func ToUserResponseAt(user *record.User, now time.Time) *api.UserResponse {
 	if user == nil {
 		return nil
 	}
@@ -36,6 +44,7 @@ func ToUserResponse(user *record.User) *api.UserResponse {
 		Gender:                        user.Gender,
 		Email:                         user.Email,
 		EmailVerified:                 user.EmailVerified,
+		PendingEmail:                  user.ActivePendingEmail(now),
 		ZoneInfoCountryName:           user.ZoneInfoCountryName,
 		ZoneInfo:                      user.ZoneInfo,
 		Locale:                        user.Locale,
@@ -72,9 +81,10 @@ func ToUserResponses(users []record.User) []api.UserResponse {
 		return nil
 	}
 
+	now := time.Now().UTC()
 	responses := make([]api.UserResponse, len(users))
 	for i, user := range users {
-		resp := ToUserResponse(&user)
+		resp := ToUserResponseAt(&user, now)
 		if resp != nil {
 			responses[i] = *resp
 		}

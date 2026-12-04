@@ -428,12 +428,16 @@ func TestVerifyStored(t *testing.T) {
 		assert.Equal(t, now.Unix()/otp.StepSeconds, result.Step)
 	})
 
-	// Only an authenticator whose clock runs ahead of the server's shows the next step's code, so
-	// it is no guess: nothing is claimed, since the step is not accepted, and the count that
-	// disables the authenticator does not move (#142). The mock has no expectation, so any write
-	// fails the case.
-	t.Run("a code from the next step is refused as a clock running ahead, claiming and counting nothing", func(t *testing.T) {
+	// Against a stored authenticator, a code from the next step is refused as a wrong code (#950):
+	// nothing is claimed, since no step was accepted, it advances the consecutive-failure count
+	// like any other wrong code, and OutcomeClockAhead is kept so the caller writes auth_failed_otp
+	// with reason clock_ahead.
+	t.Run("a code from the next step claims nothing and advances the consecutive-failure count", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		database.EXPECT().
+			IncrementUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID, otpReadGeneration).
+			Return(false, nil).Once()
 
 		result, err := VerifyStored(context.Background(), database, testDataCipher, enrolledUser(t),
 			codeFor(t, otpSeed, clockAheadNow.Add(otp.StepSeconds*time.Second)), clockAheadNow)
@@ -442,10 +446,10 @@ func TestVerifyStored(t *testing.T) {
 		assert.Equal(t, OutcomeClockAhead, result.Outcome)
 		assert.Zero(t, result.Step, "no step was accepted, so none is named")
 		assert.False(t, result.Disabled)
+		assert.Nil(t, result.Current)
 		database.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep",
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
-			mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("a failing claim is an error rather than a refusal", func(t *testing.T) {

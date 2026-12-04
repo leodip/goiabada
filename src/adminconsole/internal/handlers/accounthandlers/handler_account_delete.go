@@ -26,7 +26,6 @@ type accountDeleteAPI interface {
 var accountDeleteErrorFields = map[string]string{
 	"AUTHENTICATION_FAILED": "password",
 	"INVALID_OTP_CODE":      "otp",
-	"OTP_CLOCK_AHEAD":       "otp",
 	"OTP_CODE_REQUIRED":     "otp",
 	"INVALID_RECOVERY_CODE": "recoveryCode",
 }
@@ -41,7 +40,6 @@ func isHandledAccountDeleteError(code string) bool {
 	switch code {
 	case "AUTHENTICATION_FAILED",
 		"INVALID_OTP_CODE",
-		"OTP_CLOCK_AHEAD",
 		"OTP_CODE_REQUIRED",
 		"INVALID_RECOVERY_CODE",
 		"VALIDATION_ERROR",

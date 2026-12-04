@@ -1,4 +1,6 @@
 import { choose, expectFieldRefusal, userUrl } from "../../../lib/admin-console";
+import { signInToConsole } from "../../../lib/console-user";
+import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
@@ -57,6 +59,47 @@ test("another user's email is refused", async ({ page, users }) => {
   await page.locator('input[name="email"]').fill(first.email);
   await page.locator("#btnSave").click();
   await expectFieldRefusal(page, "email", "Apologies, but this email address is already registered.");
+});
+
+test("the Email tab shows a user's pending email change read-only and saving discards it", async ({
+  page,
+  browser,
+  users,
+}) => {
+  const user = await users.create({ emailVerified: true });
+  const pendingEmail = `${uniqueIdentifier("u")}@example.com`;
+  const own = await signInToConsole(browser, user, "/account/email");
+  try {
+    await own.page.locator("#email").fill(pendingEmail);
+    await own.page.locator("#emailConfirmation").fill(pendingEmail);
+    await own.page.locator("#currentPassword").fill(user.password);
+    await own.page.getByRole("button", { name: "Change email", exact: true }).click();
+    await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+
+    await page.goto(userUrl(user.id, "email"));
+    await expect(page.locator('input[name="email"]')).toHaveValue(user.email);
+    const pendingNotice = `A change to ${pendingEmail} is pending. Saving this form discards it.`;
+    await expect(page.locator(".notice-note")).toHaveText(pendingNotice);
+    await expect(page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Email verification", exact: true })).toHaveCount(0);
+
+    // A refused save leaves the pending change in place and its notice visible above the form.
+    await page.locator('input[name="email"]').fill("not-an-email");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "email", "Please enter a valid email address.");
+    await expect(page.locator(".notice-note")).toHaveText(pendingNotice);
+
+    // Saving the form discards the pending change and clears the notice.
+    await page.locator('input[name="email"]').fill(user.email);
+    await page.locator("#btnSave").click();
+    await expect(page.getByText(saved)).toBeVisible();
+    await expect(page.locator(".notice-note")).toHaveCount(0);
+
+    await own.page.goto(`${env.adminUrl}/account/email`);
+    await expect(own.page.locator(".notice-note")).toHaveCount(0);
+  } finally {
+    await own.context.close();
+  }
 });
 
 test("a phone number is saved and reaches the phone claims", async ({ page, request, clients, users }) => {

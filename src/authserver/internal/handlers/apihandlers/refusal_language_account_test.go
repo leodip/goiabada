@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
@@ -84,13 +86,13 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	smtpOn := &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}
 	smtpOff := &record.Settings{}
 
-	email := func(body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
-		return serveAccount(http.MethodPut, "/api/v1/account/email", body, smtpOn, expect,
+	email := func(settings *record.Settings, body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
+		return serveAccount(http.MethodPut, "/api/v1/account/email", body, settings, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-				return HandleAccountEmailPut(database, accountvalidation.NewEmailValidator(database),
-					auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}))
+				return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
+					accounthandlersmocks.NewEmailSender(t), auditLogger, unlimitedCredentials{}, testDataCipher, testAdminConsoleBaseURL)
 			})
 	}
 	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
@@ -115,7 +117,15 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-				return HandleAccountEmailVerificationPost(database, auditLogger, unlimitedCredentials{}, testDataCipher)
+				return HandleAccountEmailVerificationPost(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}))
+			})
+	}
+	cancelPending := func(expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
+		return serveAccount(http.MethodDelete, "/api/v1/account/email/pending", nil, smtpOn, expect,
+			func(t *testing.T, database *datamocks.Database) http.Handler {
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+				return HandleAccountEmailPendingDelete(database, auditLogger)
 			})
 	}
 	pendingCode := func(t *testing.T) *record.User {
@@ -126,8 +136,16 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 
 	assertRefusalLanguages(t, []refusalCase{
 		{
+			name:       "an email change with SMTP off",
+			serve:      email(smtpOff, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password}, nil),
+			status:     http.StatusBadRequest,
+			code:       "SMTP_NOT_ENABLED",
+			english:    "SMTP is not enabled",
+			portuguese: "O SMTP não está habilitado",
+		},
+		{
 			name:       "an email change with no current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
+			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "Current password is required.",
@@ -135,7 +153,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name:       "an email change with a wrong current password",
-			serve:      email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "wrong"}, callerIs(accountRefusalUser(t, password))),
+			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "wrong"}, callerIs(accountRefusalUser(t, password))),
 			status:     http.StatusBadRequest,
 			code:       "AUTHENTICATION_FAILED",
 			english:    "That password isn't right. Try again.",
@@ -143,12 +161,14 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 		{
 			name: "an email change losing to a concurrent change",
-			serve: email(api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
+			serve: email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
 				func(database *datamocks.Database) {
-					callerIs(accountRefusalUser(t, password))(database)
-					database.On("GetUserByEmail", mock.Anything, mock.Anything, "new@example.com").Return(nil, nil).Once()
-					database.On("TrySetUserEmail", mock.Anything, (*sql.Tx)(nil), int64(42), "old@example.com", false, "new@example.com").
-						Return(false, nil).Once()
+					user := accountRefusalUser(t, password)
+					callerIs(user)(database)
+					database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(42),
+						"old@example.com", false, user.PasswordHash, sql.NullString{}, []byte(nil), "new@example.com",
+						mock.Anything, mock.Anything).
+						Return(false, time.Time{}, nil).Once()
 				}),
 			status:     http.StatusConflict,
 			code:       "CONCURRENT_UPDATE",
@@ -231,12 +251,76 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				replaced.EmailVerificationCodeEncrypted = anotherCode
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(replaced, nil).Once()
 				database.On("TryVerifyUserEmail", mock.Anything, (*sql.Tx)(nil), int64(7), "someone@example.com", mock.Anything).
-					Return(false, nil).Once()
+					Return(false, time.Time{}, nil).Once()
 			}),
 			status:     http.StatusBadRequest,
 			code:       "INVALID_OR_EXPIRED_VERIFICATION_CODE",
 			english:    "That code isn't right, or it has expired. Send a new one if you need to.",
 			portuguese: "Esse código não está correto, ou expirou. Envie um novo, se precisar.",
+		},
+		{
+			name: "a pending email change confirmation whose address another account took",
+			serve: verify(smtpOn, verificationCode, func(database *datamocks.Database) {
+				sealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "taken@example.com"))
+				require.NoError(t, err)
+				user := &record.User{
+					ID:                             7,
+					Subject:                        accountRefusalSubject,
+					Enabled:                        true,
+					Email:                          "old@example.com",
+					EmailVerified:                  true,
+					PendingEmail:                   sql.NullString{String: "taken@example.com", Valid: true},
+					EmailVerificationCodeEncrypted: sealed,
+					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+				}
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(user, nil).Once()
+				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"old@example.com", true, "taken@example.com", sealed).Return(false, time.Time{}, data.ErrUniqueViolation).Once()
+				database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"taken@example.com", sealed).Return(true, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "EMAIL_ALREADY_EXISTS",
+			english:    "This email address is already registered",
+			portuguese: "Este endereço de e-mail já está cadastrado",
+		},
+		{
+			name: "a pending email cancel losing to a newer pending change",
+			serve: cancelPending(func(database *datamocks.Database) {
+				sealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "first@example.com"))
+				require.NoError(t, err)
+				otherSealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode("WXYZ5678", "second@example.com"))
+				require.NoError(t, err)
+				now := time.Now().UTC()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).
+					Return(&record.User{
+						ID:                             7,
+						Subject:                        accountRefusalSubject,
+						Enabled:                        true,
+						Email:                          "old@example.com",
+						EmailVerified:                  true,
+						PendingEmail:                   sql.NullString{String: "first@example.com", Valid: true},
+						EmailVerificationCodeEncrypted: sealed,
+						EmailVerificationCodeIssuedAt:  sql.NullTime{Time: now, Valid: true},
+					}, nil).Once()
+				database.On("TryCancelPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+					"old@example.com", "first@example.com", sealed, mock.AnythingOfType("time.Time")).Return(false, time.Time{}, nil).Once()
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).
+					Return(&record.User{
+						ID:                             7,
+						Subject:                        accountRefusalSubject,
+						Enabled:                        true,
+						Email:                          "old@example.com",
+						EmailVerified:                  true,
+						PendingEmail:                   sql.NullString{String: "second@example.com", Valid: true},
+						EmailVerificationCodeEncrypted: otherSealed,
+						EmailVerificationCodeIssuedAt:  sql.NullTime{Time: now, Valid: true},
+					}, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "CONCURRENT_UPDATE",
+			english:    "The account was changed by another request after it was loaded. Nothing was saved: reload it and make the change again.",
+			portuguese: "A conta foi alterada por outra requisição depois de ser carregada. Nada foi salvo: recarregue-a e faça a alteração novamente.",
 		},
 	})
 }
@@ -376,10 +460,12 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
 				return put(map[string]interface{}{"enabled": true, "password": password, "otpCode": wrongButWellFormedCode(t)}, enrolling)(t, acceptLanguage)
 			},
-			status:     http.StatusBadRequest,
-			code:       "INVALID_OTP_CODE",
-			english:    "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now.",
-			portuguese: "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora.",
+			status: http.StatusBadRequest,
+			code:   "INVALID_OTP_CODE",
+			english: "That code isn't right. Codes change every 30 seconds, so enter the one your app shows now. " +
+				"If your codes keep being refused, check that your device sets its date and time automatically.",
+			portuguese: "Esse código não está correto. Os códigos mudam a cada 30 segundos, então digite o que o aplicativo mostra agora. " +
+				"Se os seus códigos continuarem sendo recusados, verifique se o seu dispositivo define a data e a hora automaticamente.",
 		},
 		{
 			name:       "a disable with OTP not enabled",

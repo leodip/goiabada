@@ -87,8 +87,8 @@ func writeInternalServerErrorWithCode(w http.ResponseWriter, r *http.Request, er
 // the read and the write; the data layer tags the refusal on every engine, so matching the
 // sentinel is enough. Subject is the table's only other unique key, and no caller here writes one
 // another row could hold: a create mints a fresh UUID and an email change keeps the row's own.
-// Serves user creation and both email PUTs, the last two of which answered this race 500 until
-// #425 (#414 item 1).
+// Serves user creation, the administrator's email PUT, and self-service pending email change
+// confirmation (#414 item 1, #425, #947 decision 6).
 func writeEmailTakenOrInternalServerError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, data.ErrUniqueViolation) {
 		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.EmailAlreadyExists, nil), "EMAIL_ALREADY_EXISTS", http.StatusConflict)

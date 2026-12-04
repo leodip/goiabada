@@ -237,46 +237,91 @@ type Database interface {
 	SetUserProfile(ctx context.Context, tx *sql.Tx, user *record.User, withPageLanguage bool) error
 	SetUserAddress(ctx context.Context, tx *sql.Tx, user *record.User) error
 	SetUserPhone(ctx context.Context, tx *sql.Tx, user *record.User) error
-	// TrySetUserEmail moves a user's address from fromEmail to toEmail, clears the verified
-	// flag, any pending verification code and any outstanding reset code in the same
-	// statement, and writes no other column; the verification code's issued-at stays, because
-	// the resend cooldown reads it. It matches only while the row still carries fromEmail with
-	// fromVerified, and reports whether it did, so of two concurrent changes from one read
-	// exactly one is made and only that one notifies the previous address. Narrow rather than a
-	// full-row update, so the self-service email change cannot undo a concurrent admin disable,
-	// password change or OTP change. A taken address is ErrUniqueViolation, as on UpdateUser
-	// (#404). The reset code goes because it belongs to the address it was mailed to (#471).
-	TrySetUserEmail(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string, fromVerified bool, toEmail string) (bool, error)
+	// TryStorePendingEmailChange stores a pending self-service email change, its sealed
+	// verification code ciphertext and issued-at timestamp, only while the account still holds
+	// fromEmail, fromVerified, fromPasswordHash, fromPendingEmail and fromCodeEncrypted, and
+	// reports whether it did along with the persisted updated_at timestamp. Matching
+	// fromPasswordHash prevents a request that verified a pre-reset password from storing a
+	// pending change after a password reset completed (#947 decisions 1 and 14). Narrow rather
+	// than writing back the loaded user row, and conditional so of concurrent requests from one
+	// read exactly one takes effect; there is no cooldown in the predicate because asking mails a
+	// code at once and restarts the cooldown (#947 decisions 3, 7 and 13). Leaves email,
+	// email_verified and any outstanding reset code untouched.
+	TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+		fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
+		pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error)
 	// SetUserEmail writes the administrator's email change: the address and verified flag from
-	// user, a cleared verification code and issued-at, a reset code cleared when the row held
-	// another address, and updated_at, and no other column; it sets user.UpdatedAt to what it stored. Unconditional, so the last
-	// change wins; narrow rather than a full-row update, so it cannot undo a concurrent disable,
-	// password change or OTP change. A taken address is ErrUniqueViolation (#471).
+	// user, a cleared pending email change, verification code and issued-at, a reset code cleared
+	// when the row held another address, and updated_at, and no other column; it sets
+	// user.UpdatedAt to what it stored. Unconditional, so the last change wins; narrow rather
+	// than a full-row update, so it cannot undo a concurrent disable, password change or OTP
+	// change. A taken address is ErrUniqueViolation (#471, #947 decision 3).
 	SetUserEmail(ctx context.Context, tx *sql.Tx, user *record.User) error
 	// TryIssueEmailVerificationCode stores the code the administrator generates, encrypted,
-	// issued at issuedAt, and unverifies the address, only while the account still holds email,
-	// the address the request read and reports, and reports whether it did (#471).
+	// issued at issuedAt, unverifies the address, and removes any pending email change, only
+	// while the account still holds email, the address the request read and reports, and reports
+	// whether it did (#471, #947 decision 3).
 	TryIssueEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time) (bool, error)
 	// TryStoreEmailVerificationCode stores a verification code, encrypted, issued at
-	// issuedAt, only while the account still holds email, unverified, and no code was
-	// issued after issuedNotAfter, and reports whether it did. It is the resend cooldown
-	// as one conditional write: of concurrent sends exactly one claims the code and mails
-	// it, where a read then a write let every one of them pass the check (#404).
+	// issuedAt, only while the account still holds email, unverified, no code was
+	// issued after issuedNotAfter, and no live pending email change to a different address is
+	// active (removing any lapsed or equal-address pending_email in the same write so the fresh
+	// date never revives it), and reports whether it did. It is the resend cooldown as one
+	// conditional write: of concurrent sends exactly one claims the code and mails it, where a
+	// read then a write let every one of them pass the check (#404, #947 decisions 3, 4 and 13).
 	TryStoreEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
-	// TryVerifyUserEmail marks a user's address verified and clears the code, only while
-	// the account still holds email, unverified, with codeEncrypted still the pending code,
-	// which is the ciphertext the caller compared; the issued-at stays for the resend
-	// cooldown. It reports whether it did. Narrow rather than writing back the row the
-	// request loaded, which could undo a concurrent admin disable or email change (#404).
-	TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, error)
+	// TryStorePendingEmailVerificationCode stores a freshly issued sealed verification code
+	// and issued-at timestamp for an active pending email change, only while the account still
+	// holds email with pendingEmail, its latest code has not lapsed
+	// (email_verification_code_issued_at >= PendingEmailChangeLapsedBefore(issuedAt)), and no
+	// code was issued after issuedNotAfter, and reports whether it did (#947 decisions 3, 4,
+	// 5 and 13).
+	TryStorePendingEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string,
+		pendingEmail string, codeEncrypted []byte, issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
+	// TryVerifyUserEmail marks a user's address verified, clears the code and retires any
+	// redundant pending_email equal to email, only while the account still holds email,
+	// unverified, with codeEncrypted still the pending code, which is the ciphertext the caller
+	// compared; the issued-at stays for the resend cooldown. It reports whether it did along with
+	// the persisted updated_at timestamp. Narrow rather than writing back the row the request
+	// loaded, which could undo a concurrent admin disable or email change (#404, #947).
+	TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte) (bool, time.Time, error)
+	// TryConfirmPendingEmailChange moves a user from fromEmail to pendingEmail, marks the new
+	// address verified, clears pending_email, the verification code and any outstanding reset
+	// code in the same statement, and writes no other column; the verification code's
+	// issued-at stays for the resend cooldown. It matches only while the row still holds
+	// fromEmail, fromVerified, pendingEmail and codeEncrypted, and reports whether it did along
+	// with the persisted updated_at timestamp. A taken address arrives as ErrUniqueViolation
+	// (#947 decisions 1, 3, 5, 6, 8 and 13).
+	TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
+		fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error)
+	// TryDropPendingEmailChange clears pending_email and the verification code, only while the
+	// row still holds pendingEmail and codeEncrypted, leaving email, email_verified,
+	// email_verification_code_issued_at and any outstanding reset code untouched, and reports
+	// whether it did. Used when confirming a pending change loses to ErrUniqueViolation so a
+	// change asked for in between stays (#947 decision 6).
+	TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
+		codeEncrypted []byte) (bool, error)
+	// TryCancelPendingEmailChange clears pending_email and the verification code, only while the
+	// row still holds email, pendingEmail, codeEncrypted (or NULL when empty), and a live
+	// issued-at timestamp (email_verification_code_issued_at >= lapsedBefore), leaving email,
+	// email_verified, email_verification_code_issued_at and any outstanding reset code untouched,
+	// and reports whether it did along with the persisted updated_at timestamp (#947 decisions 3,
+	// 4, 5 and 9).
+	TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, email string,
+		pendingEmail string, codeEncrypted []byte, lapsedBefore time.Time) (bool, time.Time, error)
+	// ClearLapsedPendingEmailChanges clears pending_email and email_verification_code_encrypted
+	// on every user row that holds a pending email change whose latest code was issued before
+	// lapsedBefore or has no issued-at timestamp. A pending change issued exactly at lapsedBefore
+	// is kept, matching record.User.ActivePendingEmail (#947 decisions 3 and 4).
+	ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error
 	// TryConsumeForgotPasswordCode writes a password hash, claims the outstanding reset
-	// code and marks the address verified, since redeeming a link sent to it proves it, in
-	// one conditional UPDATE, reporting whether this call is the one that made the
-	// transition. Compare-and-set for the same reason MarkCodeAsUsed is: a
-	// read-then-unconditional-write lets two concurrent requests both believe they
-	// completed the reset.
+	// code, marks the address verified, since redeeming a link sent to it proves it, and clears
+	// any pending email change and verification code in one conditional UPDATE, reporting whether
+	// this call is the one that made the transition (#112, #404, #947 decision 14). Compare-and-set
+	// for the same reason MarkCodeAsUsed is: a read-then-unconditional-write lets two concurrent
+	// requests both believe they completed the reset.
 	//
 	// Separate from SetUserPasswordHash rather than a fourth parameter on it, because
 	// its other two callers (admin user create, account password change) hold no
@@ -616,10 +661,10 @@ type Database interface {
 	// has written. It is what the last-administrator guard counts, under AcquireManagePermissionRow,
 	// before and after a write that can remove a holder of authserver:manage (#402 decision 10).
 	CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error)
-	// GetUserPermissionIdentifiersForResource returns the distinct permission identifiers userID
-	// holds on resourceIdentifier, directly or through any of their groups, in one indexed read.
-	// Read on tx, it sees what the transaction itself has written (#944 decision 1).
-	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
+	// GetUserPermissionScopes returns the distinct permission scopes (resource:permission) userID
+	// holds across all resources, directly or through any of their groups, in one indexed read.
+	// Read on tx, it sees what the transaction itself has written (#969 decision 5).
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
 	UpdateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
@@ -667,10 +712,10 @@ type Database interface {
 	GetClientPermissionByClientIDAndPermissionID(ctx context.Context, tx *sql.Tx, clientID, permissionID int64) (*record.ClientPermission, error)
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
-	// GetClientPermissionIdentifiersForResource returns the distinct permission identifiers
-	// clientID holds on resourceIdentifier, in one indexed read. Read on tx, it sees what the
-	// transaction itself has written (#944 decision 1).
-	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
+	// GetClientPermissionScopes returns the distinct permission scopes (resource:permission)
+	// clientID holds across all resources, in one indexed read. Read on tx, it sees what the
+	// transaction itself has written (#969 decision 5).
+	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and
 	// resource, removed with either side (#676 decisions 5 and 14). A second row of one pair is a
@@ -998,9 +1043,11 @@ type Database interface {
 	RecordRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string, reason string) (bool, error)
 	// IsRefreshTokenFamilyRevoked reports whether a rotation family has a revocation record.
 	IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
-	// IsRefreshTokenFamilyLive reports whether a rotation family stands for a live grant: it has no
-	// revocation record and still has a member that is not revoked (#676 decision 1).
-	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
+	// GetRefreshTokenFamilyLiveness reports whether a rotation family stands for a live grant
+	// (it has no revocation record and still has a member that is not revoked) and, when live,
+	// whether the grant was issued by the password flow (whose members carry no code_id) rather
+	// than the authorization code flow (#676 decision 1, #968 decision 1).
+	GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)
 	// DeleteOrphanedRefreshTokenFamilyRevocations removes the records of families that have no
 	// refresh token left, which is when a record has nothing left to refuse.
 	DeleteOrphanedRefreshTokenFamilyRevocations(ctx context.Context, tx *sql.Tx) error

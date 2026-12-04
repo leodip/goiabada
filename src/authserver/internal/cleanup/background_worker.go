@@ -60,7 +60,7 @@ const (
 )
 
 // backgroundWorkerDatabase is what the cleanup worker needs: the claim that makes one instance
-// the sweeper, and the thirteen deletes it sweeps with.
+// the sweeper, and the fourteen sweeps it runs.
 type backgroundWorkerDatabase interface {
 	DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error
@@ -75,6 +75,7 @@ type backgroundWorkerDatabase interface {
 	DeleteCodesWithoutRefreshTokens(ctx context.Context, tx *sql.Tx, createdBefore time.Time) error
 	DeleteDeadPreRegistrations(ctx context.Context, tx *sql.Tx, deadBefore time.Time) error
 	DeleteUnattachedBrandAssets(ctx context.Context, tx *sql.Tx, createdBefore time.Time) (int, error)
+	ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	TryClaimCleanupRun(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error)
 }
@@ -443,6 +444,22 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		stepFailed = true
 	} else {
 		slog.InfoContext(ctx, "deleted unattached brand assets", "deleted", deleted)
+	}
+
+	if cancelled(ctx) {
+		return false, stepFailed
+	}
+
+	// Before the settings read, as the pre-registration sweep is, since it needs nothing from
+	// settings. The cutoff is the one definition of a lapsed pending email change, the one
+	// every reader judges by, so this never clears a pending change that is still live (#947
+	// decision 4).
+	err = w.database.ClearLapsedPendingEmailChanges(ctx, nil, record.PendingEmailChangeLapsedBefore(time.Now().UTC()))
+	if err != nil {
+		slog.ErrorContext(ctx, "unable to clear lapsed pending email changes", "error", err)
+		stepFailed = true
+	} else {
+		slog.InfoContext(ctx, "cleared lapsed pending email changes")
 	}
 
 	if cancelled(ctx) {

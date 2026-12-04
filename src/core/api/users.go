@@ -5,20 +5,23 @@ import (
 )
 
 type UserResponse struct {
-	ID                            int64      `json:"id"`
-	CreatedAt                     *time.Time `json:"createdAt"`
-	UpdatedAt                     *time.Time `json:"updatedAt"`
-	Enabled                       bool       `json:"enabled"`
-	Subject                       string     `json:"subject"`
-	Username                      string     `json:"username"`
-	GivenName                     string     `json:"givenName"`
-	MiddleName                    string     `json:"middleName"`
-	FamilyName                    string     `json:"familyName"`
-	Nickname                      string     `json:"nickname"`
-	Website                       string     `json:"website"`
-	Gender                        string     `json:"gender"`
-	Email                         string     `json:"email"`
-	EmailVerified                 bool       `json:"emailVerified"`
+	ID            int64      `json:"id"`
+	CreatedAt     *time.Time `json:"createdAt"`
+	UpdatedAt     *time.Time `json:"updatedAt"`
+	Enabled       bool       `json:"enabled"`
+	Subject       string     `json:"subject"`
+	Username      string     `json:"username"`
+	GivenName     string     `json:"givenName"`
+	MiddleName    string     `json:"middleName"`
+	FamilyName    string     `json:"familyName"`
+	Nickname      string     `json:"nickname"`
+	Website       string     `json:"website"`
+	Gender        string     `json:"gender"`
+	Email         string     `json:"email"`
+	EmailVerified bool       `json:"emailVerified"`
+	// PendingEmail is the address waiting for a verification code to confirm a self-service email
+	// change, or "" when no change is pending or the change has lapsed (#947 decisions 4 and 5).
+	PendingEmail                  string     `json:"pendingEmail"`
 	ZoneInfoCountryName           string     `json:"zoneInfoCountryName"`
 	ZoneInfo                      string     `json:"zoneInfo"`
 	Locale                        string     `json:"locale"`

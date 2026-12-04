@@ -30,6 +30,17 @@ func scanPermission(row rowScanner, permission *record.Permission) error {
 	)
 }
 
+// scanPermissionScope reads one (resource_identifier, permission_identifier) row into its
+// "resource:permission" scope string.
+func scanPermissionScope(row rowScanner, scope *string) error {
+	var resourceIdentifier, permissionIdentifier string
+	if err := row.Scan(&resourceIdentifier, &permissionIdentifier); err != nil {
+		return err
+	}
+	*scope = resourceIdentifier + ":" + permissionIdentifier
+	return nil
+}
+
 var insertPermission = statement{
 	sqlite:   "INSERT INTO permissions (created_at, updated_at, permission_identifier, description, resource_id) VALUES (?, ?, ?, ?, ?)",
 	mysql:    "INSERT INTO permissions (created_at, updated_at, permission_identifier, description, resource_id) VALUES (?, ?, ?, ?, ?)",

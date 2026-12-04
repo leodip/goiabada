@@ -463,9 +463,9 @@ func TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNew
 			recorded, err := database.IsRefreshTokenFamilyRevoked(context.Background(), nil, f.firstJTI())
 			require.NoError(t, err)
 			assert.True(t, recorded, "the revocation recorded the family although one of its members was mid-rotation")
-			live, err := database.IsRefreshTokenFamilyLive(context.Background(), nil, f.firstJTI())
+			family, err := database.GetRefreshTokenFamilyLiveness(context.Background(), nil, f.firstJTI())
 			require.NoError(t, err)
-			assert.False(t, live, "the grant is dead")
+			assert.False(t, family.Live, "the grant is dead")
 
 			if result.err == nil {
 				token, err := signingkeys.NewTokenParser(database).DecodeAndValidateTokenString(

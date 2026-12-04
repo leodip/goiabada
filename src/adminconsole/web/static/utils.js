@@ -1037,12 +1037,13 @@ function confirmChanges(form, save) {
 }
 
 // setUpSaveConfirmations makes each form posted by the browser, method="post", that is marked
-// data-confirm-dialog ask through confirmChanges before it is sent. A save with nothing to ask
-// about is sent as it is; one the dialog asks about is sent again from its answer, since a browser
-// ignores requestSubmit while the submit event it would fire is still being handled. The answer
-// lets that one submission through, and a form once sent is sent no more, so a second click while
-// the first is under way sends nothing, where it sent a second save nobody was asked about; both
-// start over when the browser shows the page again from its cache, as on Back. A form a script
+// data-confirm-dialog ask through confirmChanges before it is sent, and marks it ready with
+// form-guard.js once wired so early submissions are held until then (#995). A save with nothing to
+// ask about is sent as it is; one the dialog asks about is sent again from its answer, since a
+// browser ignores requestSubmit while the submit event it would fire is still being handled. The
+// answer lets that one submission through, and a form once sent is sent no more, so a second click
+// while the first is under way sends nothing, where it sent a second save nobody was asked about;
+// both start over when the browser shows the page again from its cache, as on Back. A form a script
 // saves calls confirmChanges itself.
 function setUpSaveConfirmations() {
   document.querySelectorAll("form[method=post][data-confirm-dialog]").forEach(function (form) {
@@ -1069,6 +1070,9 @@ function setUpSaveConfirmations() {
         form.requestSubmit(submitter);
       });
     });
+    if (typeof markFormReady === "function") {
+      markFormReady(form);
+    }
   });
 }
 

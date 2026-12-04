@@ -72,7 +72,7 @@ Everything is in the auth server's database, plus the servers' logs. The admin c
 About each user:
 
 - their profile: names, username, nickname, website, gender, birthdate, time zone, locale and page language;
-- their email address and phone number, each with whether it's verified, and their address;
+- their email address and phone number, each with whether it's verified, any pending email address waiting to be confirmed, and their address;
 - their password, as a hash, their recovery codes, as digests, and their authenticator's secret, encrypted;
 - their picture;
 - their attributes, groups and permissions;
@@ -119,6 +119,7 @@ Behind each cookie that names a session is a **browser-session row**, encrypted 
 | Browser-session rows | 30 minutes for a sign-in in progress. Once signed in, until the session's idle timeout or maximum lifetime. Each is deleted within 5 minutes of expiring |
 | Pending sign-out requests | Deleted as soon as the redirected `GET /auth/logout` consumes the one-time handle. Unused rows stop being usable after 5 minutes and are deleted by the cleanup that runs every 5 minutes. See [Logout](/reference/endpoints/logout/#the-request) |
 | Pending registrations | Until the account is activated. One that can no longer be activated goes at the 12-hourly cleanup |
+| Pending email changes | Until the change is confirmed, cancelled or replaced, or discarded by an administrator's email change, an administrator-generated verification code or a completed password reset. One whose latest verification code is older than 24 hours lapses and is cleared at the 12-hourly cleanup |
 | Audit events | The retention under **Admin**, **Audit logging**, where `0` keeps them forever. See [Retention](/concepts/audit-log/#retention) |
 | Logs | Whatever you decide where you collect them |
 | Backups | Until your backups expire |

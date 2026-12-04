@@ -1,12 +1,13 @@
 // Package liveness decides whether a token the auth server issued is still live: whether the
-// client, the user, the session, the authentication generation, the grant and, for an
-// administrative token, the holder's administrative permissions (and, for a user's token, the
-// client's allowance) still hold, and, for an access token, whether it is one at all under RFC 9068
-// and, without a grant, whether its jti was revoked. It reads the stored state and returns a
-// verdict; what to answer and what to log are the caller's. The bearer guard in front of /userinfo,
-// the admin and account APIs and the browser session API calls AccessToken, the refresh grant calls
-// RefreshToken, and revocation and introspection call the same checks, so they can never disagree
-// about a token (#676 decisions 1 and 7, #944 decisions 1 to 3).
+// client, the user, the session, the authentication generation, the grant and the issuing flow
+// still hold, and, for an access token, whether it is one at all under RFC 9068, whether its jti
+// was revoked when it carries no grant, and whether every permission scope it carries (plus, for
+// an administrative user token, the client's allowance) still holds. It reads the stored state and
+// returns a verdict; what to answer and what to log are the caller's. The bearer guard in front of
+// /userinfo, the admin and account APIs and the browser session API calls AccessToken, the refresh
+// grant calls RefreshToken, and revocation and introspection call the same checks, so they can
+// never disagree about a token (#676 decisions 1 and 7, #944 decisions 1 to 3, #968 decisions 1
+// to 6, #969 decisions 1 to 6).
 package liveness
 
 import (
@@ -17,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +26,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -81,40 +80,54 @@ const (
 	// AccessTokenRevoked is a token without grant_id whose jti is stored as revoked, or that carries
 	// no jti, which the auth server never signs (#676 decision 1).
 	AccessTokenRevoked
+	// FlowDisabled is an access token whose issuing flow is currently turned off for its client
+	// (#968 decisions 1 to 4 and 6).
+	FlowDisabled
 	// AdministrativeScopeNotAllowed is a user's token carrying an administrative scope whose client
 	// may no longer request administrative scopes (#944 decision 3).
 	AdministrativeScopeNotAllowed
-	// AdministrativePermissionNotHeld is a token carrying an administrative scope whose holder no
-	// longer holds that permission (#944 decision 1).
-	AdministrativePermissionNotHeld
+	// PermissionNotHeld is a token carrying a permission scope whose holder no longer holds that
+	// permission (#944 decision 1, #969 decisions 1 to 4).
+	PermissionNotHeld
+)
+
+const (
+	// FlowAuthorizationCode names the authorization code flow on a FlowDisabled verdict.
+	FlowAuthorizationCode = "authorization_code"
+	// FlowClientCredentials names the client credentials flow on a FlowDisabled verdict.
+	FlowClientCredentials = "client_credentials"
+	// FlowImplicit names the implicit flow on a FlowDisabled verdict.
+	FlowImplicit = "implicit"
+	// FlowPassword names the password (ROPC) flow on a FlowDisabled verdict.
+	FlowPassword = "password"
 )
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
 // the session its sid names, the grant its grant_id names, for a token without one whether its jti
-// is stored as revoked, and for an administrative token which permissions the user or client holds
-// on the authserver resource.
+// is stored as revoked, and which permission scopes the user or client holds across all resources.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
-	IsRefreshTokenFamilyLive(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)
+	GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
-	GetUserPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, userID int64, resourceIdentifier string) ([]string, error)
-	GetClientPermissionIdentifiersForResource(ctx context.Context, tx *sql.Tx, clientID int64, resourceIdentifier string) ([]string, error)
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
+	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 }
 
 // Verdict is the check's answer, with what it read on the way so a caller can log it: the client,
 // once the token's client_id resolved to one; the user, once the subject resolved to one; the
 // session identifier, once the check reached the token's session; the session, once it was found;
-// and Scope, the administrative scope refused by AdministrativeScopeNotAllowed or
-// AdministrativePermissionNotHeld.
+// Flow, the issuing flow refused by FlowDisabled; and Scope, the scope refused by
+// AdministrativeScopeNotAllowed or PermissionNotHeld.
 type Verdict struct {
 	Refusal           Refusal
 	Client            *record.Client
 	User              *record.User
 	SessionIdentifier string
 	Session           *record.UserSession
+	Flow              string
 	Scope             string
 }
 
@@ -124,14 +137,17 @@ func (v Verdict) Live() bool {
 }
 
 // Revocable reports whether an explicit revocation at /auth/revoke should be carried out for a
-// token with this verdict (#944 decision 10). A live token is revocable, and so is one refused
-// only because its holder lost an administrative permission or its client's allowance was switched
-// off: every other check has already passed, so restoring the authority before expiry would
-// otherwise make the token live again.
+// token with this verdict (#944 decision 10, #968 decision 4, #969 decision 6). A live token is
+// revocable, and so is one refused only because its issuing flow is off (alone or together with
+// lost permission authority), its holder lacks a permission it carries, or its client's
+// administrative scope allowance was switched off: every other check has already passed, so
+// turning the flow back on or restoring the authority before expiry would otherwise make the token
+// live again.
 func (v Verdict) Revocable() bool {
 	return v.Refusal == Live ||
+		v.Refusal == FlowDisabled ||
 		v.Refusal == AdministrativeScopeNotAllowed ||
-		v.Refusal == AdministrativePermissionNotHeld
+		v.Refusal == PermissionNotHeld
 }
 
 // Subject is the one reading of an access token's subject: trimmed, and false when nothing is left.
@@ -163,18 +179,28 @@ func Subject(token oauth.JWTToken) (string, bool) {
 // token carrying grant_id is live only while its grant is, and a token without one only while its
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
-// Last, for a token carrying any of the six administrative scopes on the authserver resource, its
-// holder must still hold each of those permissions: for a user's token, its client must still be
-// allowed to request administrative scopes and the user must hold each permission directly or
-// through a group; for a client's own token (client credentials), the client must still hold each
-// permission, never judged by the allowance switch (#944 decisions 1 to 3). See
-// administrativeAccessToken.
+// Next, its issuing flow (#968 decisions 1 to 4 and 6): a client's own token (no auth_time) is
+// live only while its client's client credentials flow is on; a user's token without grant_id
+// only while the implicit flow is on for its client by the resolved setting (the client's own, or
+// the global setting when the client follows it); and a user's token with grant_id only while the
+// flow of its grant — read in the single grant query above — is on for its client (authorization
+// code by Client.AuthorizationCodeEnabled, or password by the resolved password setting). The
+// admin console's own client has no exemption. See flowAccessToken.
+//
+// Last, permission authority (#944 decisions 1 to 3, #969 decisions 1 to 6): for every access
+// token carrying any resource:permission scope, its holder — the user, directly or through a
+// group, or for a client's own token (client credentials) the client — must still hold every
+// resource:permission scope the token carries. For a user's token carrying any of the six
+// administrative scopes, its client must first still be allowed to request administrative scopes;
+// a client's own token is never judged by that switch. OpenID Connect scopes and offline_access
+// are not permissions and cost no read. See permissionAccessToken.
 //
 // A token with no `auth_time` claim is a client's, from the client credentials grant: it has no
 // user to check anything about, and is live once its client is, its jti is not stored as revoked,
-// and the client still holds any administrative permissions the token carries. `auth_time`, not
-// `sid`, is the "this is a user token" discriminator. sid is conditional: password-grant and
-// offline tokens have none, so keying on it would let exactly those tokens past every check below.
+// its client's client credentials flow is on, and the client still holds every permission scope
+// the token carries. `auth_time`, not `sid`, is the "this is a user token" discriminator. sid is
+// conditional: password-grant and offline tokens have none, so keying on it would let exactly
+// those tokens past every check below.
 //
 // A user's token is checked for four things, and which apply depends on the token:
 //
@@ -256,11 +282,16 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	verdict, err = grantAccessToken(ctx, database, token, verdict)
+	var grantFamily record.RefreshTokenFamilyLiveness
+	verdict, grantFamily, err = grantAccessToken(ctx, database, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	return administrativeAccessToken(ctx, database, token, verdict)
+	verdict = flowAccessToken(token, settings, grantFamily, verdict)
+	if !verdict.Live() {
+		return verdict, nil
+	}
+	return permissionAccessToken(ctx, database, token, verdict)
 }
 
 // tokenClientRow reads the client row an access token names in client_internal_id (#710 decision 9):
@@ -379,25 +410,26 @@ func issuedToClient(ctx context.Context, database Database, token oauth.JWTToken
 // A token without grant_id, a client's or one from the implicit flow, has no grant to check, and is
 // judged by its own jti instead: see revokedAccessToken. One whose grant_id is present but empty or
 // not a string is one the auth server never signs, and is refused without a read.
-func grantAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+func grantAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, record.RefreshTokenFamilyLiveness, error) {
 	if _, hasGrant := token.Claims["grant_id"]; !hasGrant {
-		return revokedAccessToken(ctx, database, token, verdict)
+		revokedVerdict, err := revokedAccessToken(ctx, database, token, verdict)
+		return revokedVerdict, record.RefreshTokenFamilyLiveness{}, err
 	}
 	grantID := token.StringClaim("grant_id")
 	if grantID == "" {
 		verdict.Refusal = GrantRevoked
-		return verdict, nil
+		return verdict, record.RefreshTokenFamilyLiveness{}, nil
 	}
 
-	live, err := database.IsRefreshTokenFamilyLive(ctx, nil, grantID)
+	family, err := database.GetRefreshTokenFamilyLiveness(ctx, nil, grantID)
 	if err != nil {
 		verdict.Refusal = 0
-		return verdict, errs.Wrap(err, "failed to look up the grant for bearer token validation")
+		return verdict, record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "failed to look up the grant for bearer token validation")
 	}
-	if !live {
+	if !family.Live {
 		verdict.Refusal = GrantRevoked
 	}
-	return verdict, nil
+	return verdict, family, nil
 }
 
 // revokedAccessToken checks a token without grant_id by its jti, whose verdict so far is passed in
@@ -426,22 +458,64 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 	return verdict, nil
 }
 
-// administrativeAccessToken is AccessToken's last check, of administrative authority (#944
-// decisions 1 to 3). Running it after every other check guarantees that a token dead for another
-// reason never pays the extra read, and that a token refused only here is still revocable
-// (decision 10).
+// flowAccessToken checks whether the flow that issued the token is still on for its client (#968
+// decisions 1 to 4 and 6). It runs after the token, client, user, session, generation and grant/jti
+// checks and before the permission check, at no extra database read: a token refused for an earlier
+// reason keeps that refusal and is not revocable, whereas a token refused here pays no permission
+// read and remains revocable at /auth/revoke. The admin console's own client has no exemption.
 //
-// A token carrying none of the six administrative scopes on the authserver resource is untouched
-// and costs no read. For a user's token carrying any of them, its client must still be allowed to
-// request administrative scopes (record.Client.MayRequestAdministrativeScopes, which always admits
-// the admin console's own client and costs no read), and the user must still hold every
-// administrative scope the token carries, directly or through a group, read in one query. For a
-// client's own token (client credentials, verdict.User == nil) carrying any of them, the allowance
-// switch does not apply, and the client must still hold every administrative scope the token
-// carries, read in one query.
-func administrativeAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
-	adminScopes := administrativeScopes(token)
-	if len(adminScopes) == 0 {
+// A token without auth_time (verdict.User == nil) is a client's own token from the client
+// credentials flow, live only while its client is confidential and ClientCredentialsEnabled is
+// true. A user's token without grant_id is from the implicit flow, live only while the client's
+// resolved implicit setting (client override or global setting) is on. A user's token with
+// grant_id is judged by the flow grantAccessToken's single grant read reported: authorization code
+// by Client.AuthorizationCodeEnabled, or password by the client's resolved password setting.
+func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamily record.RefreshTokenFamilyLiveness, verdict Verdict) Verdict {
+	if verdict.User == nil {
+		if verdict.Client.IsPublic || !verdict.Client.ClientCredentialsEnabled {
+			verdict.Refusal = FlowDisabled
+			verdict.Flow = FlowClientCredentials
+		}
+		return verdict
+	}
+	if _, hasGrant := token.Claims["grant_id"]; !hasGrant {
+		if !verdict.Client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled) {
+			verdict.Refusal = FlowDisabled
+			verdict.Flow = FlowImplicit
+		}
+		return verdict
+	}
+	if !verdict.Client.IsRefreshIssuingFlowEnabled(grantFamily.IsROPC, settings.ResourceOwnerPasswordCredentialsEnabled) {
+		verdict.Refusal = FlowDisabled
+		if grantFamily.IsROPC {
+			verdict.Flow = FlowPassword
+		} else {
+			verdict.Flow = FlowAuthorizationCode
+		}
+	}
+	return verdict
+}
+
+// permissionAccessToken is AccessToken's last check, of permission authority (#944 decisions 1 to
+// 3, #969 decisions 1 to 6). Running it after every other check guarantees that a token dead for
+// another reason never pays the extra read, and that a token refused only here is still revocable.
+//
+// Every resource:permission scope the token carries is checked: custom resource permissions,
+// authserver:manage-account, operator-added authserver permissions, and the six administrative
+// scopes. OpenID Connect claim scopes and offline_access are not permissions and cost no read.
+//
+// For a user's token (verdict.User != nil), if it carries any of the six administrative scopes,
+// its client must first still be allowed to request administrative scopes
+// (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
+// client and costs no read). Then one query (GetUserPermissionScopes) reads every permission
+// scope the user holds directly or through a group.
+//
+// For a client's own token (client credentials, verdict.User == nil), the allowance switch does
+// not apply, and one query (GetClientPermissionScopes) reads every permission scope the client
+// holds. In both cases every permission scope the token carries must appear in the held set.
+func permissionAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+	required := permissionScopes(token)
+	if len(required) == 0 {
 		return verdict, nil
 	}
 
@@ -451,31 +525,34 @@ func administrativeAccessToken(ctx context.Context, database Database, token oau
 	)
 	if verdict.User != nil {
 		if !verdict.Client.MayRequestAdministrativeScopes() {
-			verdict.Refusal = AdministrativeScopeNotAllowed
-			verdict.Scope = adminScopes[0]
-			return verdict, nil
+			for _, scope := range required {
+				if permissions.IsAdministrativeScope(scope) {
+					verdict.Refusal = AdministrativeScopeNotAllowed
+					verdict.Scope = scope
+					return verdict, nil
+				}
+			}
 		}
-		held, err = database.GetUserPermissionIdentifiersForResource(ctx, nil, verdict.User.ID, builtin.AuthServerResourceIdentifier)
+		held, err = database.GetUserPermissionScopes(ctx, nil, verdict.User.ID)
 		if err != nil {
 			verdict.Refusal = 0
-			return verdict, errs.Wrap(err, "failed to look up the user's administrative permissions for bearer token validation")
+			return verdict, errs.Wrap(err, "failed to look up the user's permissions for bearer token validation")
 		}
 	} else {
-		held, err = database.GetClientPermissionIdentifiersForResource(ctx, nil, verdict.Client.ID, builtin.AuthServerResourceIdentifier)
+		held, err = database.GetClientPermissionScopes(ctx, nil, verdict.Client.ID)
 		if err != nil {
 			verdict.Refusal = 0
-			return verdict, errs.Wrap(err, "failed to look up the client's administrative permissions for bearer token validation")
+			return verdict, errs.Wrap(err, "failed to look up the client's permissions for bearer token validation")
 		}
 	}
 
 	heldSet := make(map[string]bool, len(held))
-	for _, identifier := range held {
-		heldSet[identifier] = true
+	for _, scope := range held {
+		heldSet[scope] = true
 	}
-	for _, scope := range adminScopes {
-		_, permissionIdentifier, _ := strings.Cut(scope, ":")
-		if !heldSet[permissionIdentifier] {
-			verdict.Refusal = AdministrativePermissionNotHeld
+	for _, scope := range required {
+		if !heldSet[scope] {
+			verdict.Refusal = PermissionNotHeld
 			verdict.Scope = scope
 			return verdict, nil
 		}
@@ -483,14 +560,26 @@ func administrativeAccessToken(ctx context.Context, database Database, token oau
 	return verdict, nil
 }
 
-// administrativeScopes returns the administrative scopes the token carries, in the order the scope
-// claim names them, deduplicated. A token carrying none returns nil.
-func administrativeScopes(token oauth.JWTToken) []string {
-	var scopes []string
+// permissionScopes returns every resource:permission scope the token carries, in the order the
+// scope claim names them, deduplicated. OpenID Connect claim scopes and offline_access are not
+// permissions and are not returned. A token carrying none returns nil.
+func permissionScopes(token oauth.JWTToken) []string {
+	var (
+		scopes []string
+		seen   map[string]struct{}
+	)
 	for _, s := range oidc.SplitScope(token.StringClaim("scope")) {
-		if permissions.IsAdministrativeScope(s) && !slices.Contains(scopes, s) {
-			scopes = append(scopes, s)
+		if !permissions.IsResourceScope(s) {
+			continue
 		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		scopes = append(scopes, s)
 	}
 	return scopes
 }
