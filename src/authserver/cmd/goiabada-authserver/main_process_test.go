@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -437,83 +436,24 @@ func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
 	runCtx, cancel := context.WithTimeout(ctx, mainProcessBound)
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, os.Args[0])
-	cmd.Env = []string{
-		runMainMarker + "=1",
-		"GOIABADA_DB_TYPE=sqlite",
+	child := startMainChild(t, runCtx, []string{
 		"GOIABADA_DB_DSN=file:" + path,
 		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
-		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("ef", 32),
-		"GOIABADA_ADMIN_EMAIL=admin@example.com",
-		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
-		"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("ab", 64),
-		"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY=" + strings.Repeat("cd", 32),
 		"GOIABADA_AUTHSERVER_BASEURL=" + baseURL,
 		"GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS=true",
-		"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=127.0.0.1",
 		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(port),
-		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
-	}
-	stderrPipe, err := cmd.StderrPipe()
-	require.NoError(t, err)
-	require.NoError(t, cmd.Start())
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
 	})
 
-	listening := make(chan struct{})
-	recordsDone := make(chan []map[string]any, 1)
-	go func() {
-		var records []map[string]any
-		announced := false
-		scanner := bufio.NewScanner(stderrPipe)
-		scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		for scanner.Scan() {
-			var record map[string]any
-			if json.Unmarshal(scanner.Bytes(), &record) != nil {
-				record = map[string]any{"msg": "(not a record) " + scanner.Text()}
-			}
-			records = append(records, record)
-			if !announced && record["msg"] == "starting the http listener" {
-				announced = true
-				close(listening)
-			}
-		}
-		if !announced {
-			close(listening)
-		}
-		recordsDone <- records
-	}()
-
-	<-listening
-
 	discoveryURL := fmt.Sprintf("http://127.0.0.1:%d/.well-known/openid-configuration", port)
-	client := &http.Client{Timeout: 2 * time.Second}
-	var servedIssuer string
-	require.Eventually(t, func() bool {
-		resp, reqErr := client.Get(discoveryURL)
-		if reqErr != nil {
-			return false
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			return false
-		}
-		var doc map[string]any
-		if json.NewDecoder(resp.Body).Decode(&doc) != nil {
-			return false
-		}
-		servedIssuer, _ = doc["issuer"].(string)
-		return true
-	}, 5*time.Second, 25*time.Millisecond, "auth server serves discovery with the stored issuer")
-	assert.Equal(t, storedIssuer, servedIssuer)
+	status, _, body := getWhenUp(t, runCtx, discoveryURL)
+	require.Equal(t, http.StatusOK, status, body)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &doc))
+	assert.Equal(t, storedIssuer, doc["issuer"])
 
-	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
-	waitErr := cmd.Wait()
-	records := <-recordsDone
-	require.NoError(t, waitErr, "clean stop exits 0\n%s", dump(records))
+	require.NoError(t, child.cmd.Process.Signal(syscall.SIGTERM))
+	code, records := child.wait(t, runCtx)
+	require.Equalf(t, 0, code, "clean stop exits 0\n%s", dump(records))
 
 	var warnings []map[string]any
 	for _, record := range records {
