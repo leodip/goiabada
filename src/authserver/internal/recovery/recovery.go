@@ -3,7 +3,9 @@
 // forgotten and SMTP is not configured, or every holder of authserver:manage has left. Bootstrap
 // seeds only an empty database, and editing the users rows by hand bypasses the authentication
 // generation and writes no audit record (#498). It also turns the Turnstile challenge off, the way
-// back from a challenge that refuses every sign-in, the administrators' included (#642 decision 11).
+// back from a challenge that refuses every sign-in, the administrators' included (#642 decision
+// 11), and registers the configured admin console's redirect URI and sign-out redirect URI on
+// admin-console-client when missing, the way back from a changed console URL (#738).
 //
 // The command's authority is the database credentials it is run with, which is what makes it
 // trustworthy: whoever holds them already controls the instance. Run refuses an unknown or
@@ -37,14 +39,20 @@ import (
 const Actor = "goiabada-authserver recover"
 
 // Database is what Run reads and writes: the revocation sweep's and the OTP removal's ports, and
-// the reads and writes of the user, the manage permission and the settings beside them.
+// the reads and writes of the user, the manage permission, the settings and the admin console
+// client beside them.
 type Database interface {
 	revocation.Database
 	otpcredential.Database
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error
 	AcquireUserRow(ctx context.Context, tx *sql.Tx, userID int64) error
+	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error
+	CreateRedirectURI(ctx context.Context, tx *sql.Tx, redirectURI *record.RedirectURI) error
 	CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error
+	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
@@ -66,10 +74,31 @@ type Request struct {
 	Password    string // a new password for the user, empty when none is asked
 	GrantManage bool   // grant authserver:manage
 	RemoveOTP   bool   // remove the user's OTP authenticator
-	// DisableTurnstile turns the Turnstile challenge off, keeping its keys. It is the one action
-	// that names no user: asked alone, with no Email, no user is read or written and nobody's
-	// sessions end.
+	// DisableTurnstile turns the Turnstile challenge off, keeping its keys. It is one of the
+	// actions that name no user: asked alone, with no Email, no user is read or written and
+	// nobody's sessions end.
 	DisableTurnstile bool
+	// RegisterAdminConsoleURIs adds the configured console's callback and bare URL to
+	// admin-console-client when missing. It names no user, ends no sessions, and removes nothing.
+	RegisterAdminConsoleURIs bool
+	// AdminConsoleBaseURL is the configured console URL (GOIABADA_ADMINCONSOLE_BASEURL or
+	// --adminconsole-baseurl), checked and registered when RegisterAdminConsoleURIs is true.
+	AdminConsoleBaseURL string
+}
+
+// AdminConsoleURIsOutcome is what RegisterAdminConsoleURIs did on admin-console-client.
+// Zero when RegisterAdminConsoleURIs was not asked.
+type AdminConsoleURIsOutcome struct {
+	ClientID                   int64
+	BaseURL                    string
+	RedirectURI                string
+	PostLogoutRedirectURI      string
+	RedirectURIAdded           bool
+	PostLogoutRedirectURIAdded bool
+	OtherRedirectURICount      int
+	OtherPostLogoutURICount    int
+	TotalRedirectURICount      int
+	TotalPostLogoutURICount    int
 }
 
 // Outcome is what a committed recovery did: each action's result as the committing attempt
@@ -82,6 +111,7 @@ type Outcome struct {
 	OTPRemoved        bool // false when no authenticator was enrolled
 	ManageGranted     bool // false when the user already held it
 	TurnstileDisabled bool // false when the challenge was already off
+	AdminConsoleURIs  AdminConsoleURIsOutcome
 	// Revocation is the sweep's result. Its LogoutDeliveries are the logout tokens a user-wide end
 	// sends (#784 decisions 3 and 11), which the caller delivers now that the recovery committed.
 	Revocation revocation.UserAuthStateResult
@@ -105,6 +135,15 @@ func refused(format string, a ...any) error {
 // Run applies req to the user it names. On any error nothing is written and no audit event is
 // recorded; a *RefusedError among them is a refusal rather than a failure.
 func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Request) (Outcome, error) {
+	// Whenever --register-admin-console-uris is given, hold both derived addresses to the Admin
+	// API's new-address rules up front, also when both are already stored and before any other
+	// action writes anything (#738 decision 12).
+	if req.RegisterAdminConsoleURIs {
+		if err := checkAdminConsoleBaseURL(req.AdminConsoleBaseURL); err != nil {
+			return Outcome{}, err
+		}
+	}
+
 	if strings.TrimSpace(req.Email) == "" {
 		return runWithoutUser(ctx, database, auditLogger, req)
 	}
@@ -212,9 +251,11 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			Live: revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)}
 	}
 	var turnstile turnstileChange
+	var consoleURIs adminConsoleURIsChange
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
+		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
 
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
 			return acquireErr
@@ -272,18 +313,29 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			if grantsErr != nil {
 				return grantsErr
 			}
+			alreadyHeld := false
 			for _, grant := range grants {
 				if grant.PermissionID == managePermissionID {
-					return nil
+					alreadyHeld = true
+					break
 				}
 			}
-			if writeErr := database.CreateUserPermission(ctx, tx, &record.UserPermission{
-				UserID:       current.ID,
-				PermissionID: managePermissionID,
-			}); writeErr != nil {
-				return writeErr
+			if !alreadyHeld {
+				if writeErr := database.CreateUserPermission(ctx, tx, &record.UserPermission{
+					UserID:       current.ID,
+					PermissionID: managePermissionID,
+				}); writeErr != nil {
+					return writeErr
+				}
+				outcome.ManageGranted = true
 			}
-			outcome.ManageGranted = true
+		}
+		if req.RegisterAdminConsoleURIs {
+			var consoleErr error
+			if consoleURIs, consoleErr = registerAdminConsoleURIs(ctx, database, tx, req.AdminConsoleBaseURL); consoleErr != nil {
+				return consoleErr
+			}
+			outcome.AdminConsoleURIs = consoleURIs.outcome
 		}
 		return nil
 	})
@@ -328,6 +380,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		})
 	}
 	logTurnstileChange(ctx, auditLogger, turnstile)
+	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	revocation.LogRevokedUserAuthStateByCommand(ctx, auditLogger, user.ID, revocation.ReasonRecoveryCommand,
 		Actor, result)
 
@@ -358,25 +411,42 @@ func managePermission(ctx context.Context, database Database) (int64, error) {
 		builtin.AuthServerResourceIdentifier, builtin.ManagePermissionIdentifier)
 }
 
-// runWithoutUser is a recovery that names no user, which only turning the Turnstile challenge off
-// is: an instance-wide switch, so no user is read and nobody's sessions end for it (#642 decision
-// 11). It is its own transaction, through the same write the console's Turnstile page saves with.
+// runWithoutUser is a recovery that names no user: turning the Turnstile challenge off (#642
+// decision 11), registering the admin console's addresses on admin-console-client (#738), or both
+// together. No user is read and nobody's sessions end; everything asked runs in one transaction.
 func runWithoutUser(ctx context.Context, database Database, auditLogger AuditLogger, req Request) (Outcome, error) {
-	if !req.DisableTurnstile {
-		return Outcome{}, refused("nothing to do: no user is named and the Turnstile challenge is " +
-			"not asked to be turned off")
+	if !req.DisableTurnstile && !req.RegisterAdminConsoleURIs {
+		return Outcome{}, refused("nothing to do: no user is named and neither --disable-turnstile " +
+			"nor --register-admin-console-uris was asked")
 	}
-	var change turnstileChange
+	var turnstile turnstileChange
+	var consoleURIs adminConsoleURIsChange
 	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		var turnstileErr error
-		change, turnstileErr = disableTurnstile(ctx, database, tx)
-		return turnstileErr
+		turnstile = turnstileChange{}
+		consoleURIs = adminConsoleURIsChange{}
+		if req.DisableTurnstile {
+			var turnstileErr error
+			if turnstile, turnstileErr = disableTurnstile(ctx, database, tx); turnstileErr != nil {
+				return turnstileErr
+			}
+		}
+		if req.RegisterAdminConsoleURIs {
+			var consoleErr error
+			if consoleURIs, consoleErr = registerAdminConsoleURIs(ctx, database, tx, req.AdminConsoleBaseURL); consoleErr != nil {
+				return consoleErr
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Outcome{}, err
 	}
-	logTurnstileChange(ctx, auditLogger, change)
-	return Outcome{TurnstileDisabled: change.done}, nil
+	logTurnstileChange(ctx, auditLogger, turnstile)
+	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
+	return Outcome{
+		TurnstileDisabled: turnstile.done,
+		AdminConsoleURIs:  consoleURIs.outcome,
+	}, nil
 }
 
 // turnstileChange is what disableTurnstile did: whether it turned the challenge off, and the

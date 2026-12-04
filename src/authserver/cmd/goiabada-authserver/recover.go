@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recovery"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -33,6 +34,7 @@ import (
 const recoverUsage = `usage:
   goiabada-authserver recover --email <address> [flags]
   goiabada-authserver recover --disable-turnstile
+  goiabada-authserver recover --register-admin-console-uris
 
 --email names the user to recover by their stored address. Each action for the user is its own
 flag, applied only as asked, and at least one is required with --email:
@@ -51,12 +53,16 @@ up to about a minute when an app does not answer; an app that was not told leave
 as it is. An unknown or disabled user is refused, and so is a database whose schema is not the one
 this binary carries.
 
-One action names no user, and needs no --email:
-  --disable-turnstile    turn the Turnstile challenge off, keeping its site key and secret key
+Two actions name no user, and need no --email:
+  --disable-turnstile            turn the Turnstile challenge off, keeping its site key and secret key
+  --register-admin-console-uris  add the configured admin console's redirect URI and sign-out redirect
+                                 URI to admin-console-client when missing
 
-Given alone, it touches no user and ends no sessions. Given with --email and a user action, both
-are done in one transaction, or neither is.
+Given alone or together, they touch no user and end no sessions. Given with --email and a user
+action, everything asked for is done in one transaction, or nothing is.
 
+recover works from the configuration it is run with. --register-admin-console-uris reads the
+console URL from GOIABADA_ADMINCONSOLE_BASEURL or --adminconsole-baseurl (given before recover).
 Connection details come from the GOIABADA_DB_* environment variables or the --db-* flags
 (--db-type, --db-username, --db-password, --db-host, --db-port, --db-name, --db-dsn, --db-create,
 the pool's --db-max-open-conns, --db-max-idle-conns, --db-conn-max-lifetime and
@@ -191,14 +197,16 @@ func runRecoverCommand(inv recoverInvocation, open recoverDatabaseOpener, dataKe
 
 // recoverInvocation is what parseRecoverArgs made of the arguments after `recover`.
 type recoverInvocation struct {
-	email            string                // the stored address of the user to recover, required
-	password         string                // a new password for the user, empty when not asked
-	passwordStdin    bool                  // read the new password from stdin into password
-	grantManage      bool                  // grant authserver:manage
-	removeOTP        bool                  // remove the user's OTP authenticator
-	disableTurnstile bool                  // turn the Turnstile challenge off, which names no user
-	database         config.DatabaseConfig // base, with every --db-* flag given after `recover` applied
-	help             bool                  // -h or --help was given
+	email                    string                // the stored address of the user to recover, required for user actions
+	password                 string                // a new password for the user, empty when not asked
+	passwordStdin            bool                  // read the new password from stdin into password
+	grantManage              bool                  // grant authserver:manage
+	removeOTP                bool                  // remove the user's OTP authenticator
+	disableTurnstile         bool                  // turn the Turnstile challenge off, which names no user
+	registerAdminConsoleURIs bool                  // add the configured console's addresses to admin-console-client
+	adminConsoleBaseURL      string                // configured console URL read from env or --adminconsole-baseurl
+	database                 config.DatabaseConfig // base, with every --db-* flag given after `recover` applied
+	help                     bool                  // -h or --help was given
 }
 
 // parseRecoverArgs reads the arguments after `recover`: the --db-* flags anywhere among them and
@@ -210,8 +218,9 @@ type recoverInvocation struct {
 // which would leave an undefined flag and a malformed value indistinguishable (#424).
 //
 // Every refusal of how the command was typed is made here, before anything is opened: help is
-// answered before the email is required, as `migrate --help` is, and a run with no action, or
-// with an empty --password, is refused here rather than after the database is opened.
+// answered before an action or a user action's email is required, as `migrate --help` is, and a
+// run with no action, or with an empty --password, is refused here rather than after the database
+// is opened.
 func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocation, error) {
 	fs := flag.NewFlagSet("recover", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -224,10 +233,11 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	fs.BoolVar(&inv.grantManage, "grant-manage", false, "grant authserver:manage")
 	fs.BoolVar(&inv.removeOTP, "remove-otp", false, "remove the user's OTP authenticator")
 	fs.BoolVar(&inv.disableTurnstile, "disable-turnstile", false, "turn the Turnstile challenge off")
+	fs.BoolVar(&inv.registerAdminConsoleURIs, "register-admin-console-uris", false, "add the configured admin console's redirect URI and sign-out redirect URI to admin-console-client")
 
 	positionals, help, err := walkFlagTokens(fs, "recover",
 		"only the --db-* flags and --email, --password, --password-stdin, --grant-manage, "+
-			"--remove-otp and --disable-turnstile can follow recover", args)
+			"--remove-otp, --disable-turnstile and --register-admin-console-uris can follow recover", args)
 	if err != nil {
 		return recoverInvocation{}, err
 	}
@@ -258,7 +268,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	})
 	if emailGiven && strings.TrimSpace(inv.email) == "" {
 		return recoverInvocation{}, errs.New("--email is empty: give the stored address of the " +
-			"user to recover, or leave the flag out when the run only turns off the Turnstile challenge")
+			"user to recover, or leave the flag out when no user action is asked")
 	}
 	if passwordGiven && inv.passwordStdin {
 		return recoverInvocation{}, errs.New("--password and --password-stdin both give the new " +
@@ -271,20 +281,23 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 
 	// One action at least: a recovery that does nothing is a typo wearing the command's
 	// authority, and the usage says what the flags are. A user named needs an action for that
-	// user: --disable-turnstile beside --email alone would end the user's sessions to flip an
-	// instance-wide switch, which is why that flag needs no --email (#642 decision 11).
+	// user: --disable-turnstile or --register-admin-console-uris beside --email alone would end
+	// the user's sessions for an instance-wide change, which is why neither needs --email (#642
+	// decision 11, #738 decision 3).
 	userAction := inv.grantManage || passwordGiven || inv.passwordStdin || inv.removeOTP
+	nonUserAction := inv.disableTurnstile || inv.registerAdminConsoleURIs
 	switch {
-	case !emailGiven && !userAction && !inv.disableTurnstile:
-		return recoverInvocation{}, errs.New("nothing to do: give --disable-turnstile, or --email " +
-			"with at least one of --grant-manage, --password-stdin, --password or --remove-otp")
+	case !emailGiven && !userAction && !nonUserAction:
+		return recoverInvocation{}, errs.New("nothing to do: give --disable-turnstile, " +
+			"--register-admin-console-uris, or --email with at least one of --grant-manage, " +
+			"--password-stdin, --password or --remove-otp")
 	case !emailGiven && userAction:
 		return recoverInvocation{}, errs.New("--email is required: it names the user to recover " +
 			"by their stored address")
 	case emailGiven && !userAction:
 		return recoverInvocation{}, errs.New("nothing to do for the user --email names: give at " +
 			"least one of --grant-manage, --password-stdin, --password or --remove-otp, or leave " +
-			"--email out when the run only turns off the Turnstile challenge")
+			"--email out when the run only asks for --disable-turnstile or --register-admin-console-uris")
 	}
 	return inv, nil
 }
@@ -320,11 +333,13 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 	}
 
 	outcome, err := recovery.Run(ctx, database, auditLogger, recovery.Request{
-		Email:            inv.email,
-		Password:         inv.password,
-		GrantManage:      inv.grantManage,
-		RemoveOTP:        inv.removeOTP,
-		DisableTurnstile: inv.disableTurnstile,
+		Email:                    inv.email,
+		Password:                 inv.password,
+		GrantManage:              inv.grantManage,
+		RemoveOTP:                inv.removeOTP,
+		DisableTurnstile:         inv.disableTurnstile,
+		RegisterAdminConsoleURIs: inv.registerAdminConsoleURIs,
+		AdminConsoleBaseURL:      inv.adminConsoleBaseURL,
 	})
 	var refusal *recovery.RefusedError
 	if errors.As(err, &refusal) {
@@ -340,8 +355,11 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 		if outcome.TurnstileDisabled {
 			outf(stdout, "turnstile challenge turned off; its site key and secret key are kept\n")
 		} else {
-			outf(stdout, "the turnstile challenge was already off, so nothing was changed\n")
+			outf(stdout, "the turnstile challenge was already off, so the turnstile setting was not changed\n")
 		}
+	}
+	if inv.registerAdminConsoleURIs {
+		printAdminConsoleURIsOutcome(stdout, outcome.AdminConsoleURIs)
 	}
 	if inv.email == "" {
 		return migrateExitOK
@@ -448,6 +466,50 @@ func countedApps(n int) string {
 		return "1 app"
 	}
 	return fmt.Sprintf("%d apps", n)
+}
+
+// countedOtherAddresses answers "1 other address" or "n other addresses".
+func countedOtherAddresses(n int) string {
+	if n == 1 {
+		return "1 other address"
+	}
+	return fmt.Sprintf("%d other addresses", n)
+}
+
+// printAdminConsoleURIsOutcome prints what --register-admin-console-uris did: the console URL it
+// read, each address added and the list it went on, how many other addresses each list still
+// holds, and whether either list now holds more than the 60 addresses a save accepts (#738
+// decisions 1 and 5).
+func printAdminConsoleURIsOutcome(stdout io.Writer, u recovery.AdminConsoleURIsOutcome) {
+	if !u.RedirectURIAdded && !u.PostLogoutRedirectURIAdded {
+		outf(stdout, "%s already has both addresses for %s, so neither redirect URI list was changed\n",
+			builtin.AdminConsoleClientIdentifier, u.BaseURL)
+	} else {
+		outf(stdout, "registered admin console addresses for %s on %s\n",
+			u.BaseURL, builtin.AdminConsoleClientIdentifier)
+	}
+	if u.RedirectURIAdded {
+		outf(stdout, "  redirect URIs: added %s (%s kept)\n",
+			u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
+	} else {
+		outf(stdout, "  redirect URIs: %s was already registered (%s kept)\n",
+			u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
+	}
+	if u.PostLogoutRedirectURIAdded {
+		outf(stdout, "  sign-out redirect URIs: added %s (%s kept)\n",
+			u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
+	} else {
+		outf(stdout, "  sign-out redirect URIs: %s was already registered (%s kept)\n",
+			u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
+	}
+	if u.TotalRedirectURICount > record.RedirectURIsMaxPerClient {
+		outf(stdout, "  note: redirect URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",
+			u.TotalRedirectURICount, record.RedirectURIsMaxPerClient)
+	}
+	if u.TotalPostLogoutURICount > record.RedirectURIsMaxPerClient {
+		outf(stdout, "  note: sign-out redirect URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",
+			u.TotalPostLogoutURICount, record.RedirectURIsMaxPerClient)
+	}
 }
 
 // commandAuditLogger records what the command's deliveries write naming the command as the actor,

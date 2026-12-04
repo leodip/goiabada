@@ -47,20 +47,9 @@ At the token endpoint, send the same `redirect_uri` you sent in the authorizatio
 
 ### When it's the admin console that's refused
 
-The admin console signs in as the client `admin-console-client`, with the redirect URI `GOIABADA_ADMINCONSOLE_BASEURL` followed by `/auth/callback`, and signs out to the bare base URL, its sign-out redirect URI. The auth server registers both on its first start, from its own `GOIABADA_ADMINCONSOLE_BASEURL`. It never updates them. So when you change the admin console's URL after the first start, or the database was created for another deployment, the admin console's own sign-in stops on "Invalid redirect_uri parameter".
+The admin console signs in as the client `admin-console-client`, with the redirect URI `GOIABADA_ADMINCONSOLE_BASEURL` followed by `/auth/callback`, and signs out to the bare base URL, its sign-out redirect URI. The auth server registers both on its first start, from its own `GOIABADA_ADMINCONSOLE_BASEURL`. It never updates them. If the new callback isn't already registered on `admin-console-client` (for instance after changing the admin console's URL without adding the new addresses first, or pointing at a database created for another deployment), the callback is refused and the admin console's own sign-in stops on "Invalid redirect_uri parameter".
 
-Fix it in one of these ways:
-
-- **Call the Admin API** with a client of your own allowed `authserver:manage`: [`PUT /api/v1/admin/clients/{id}/redirect-uris`](/reference/api/admin/operations/updateclientredirecturis/) for the callback, and [`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`](/reference/api/admin/operations/updateclientpostlogoutredirecturis/) for the bare URL. The admin console's client is an [administrator](/reference/api/administrators/), so a token with only `authserver:manage-clients` is refused.
-- **Add the two addresses in the database,** when you have no such client: the callback as a redirect URI, and the bare URL as a sign-out redirect URI. Replace `https://admin.example.com` with the admin console's URL. This works on SQLite, MySQL, PostgreSQL and SQL Server:
-
-  ```sql
-  INSERT INTO redirect_uris (created_at, client_id, uri)
-  SELECT CURRENT_TIMESTAMP, id, 'https://admin.example.com/auth/callback' FROM clients WHERE client_identifier = 'admin-console-client';
-  INSERT INTO post_logout_redirect_uris (created_at, client_id, uri)
-  SELECT CURRENT_TIMESTAMP, id, 'https://admin.example.com' FROM clients WHERE client_identifier = 'admin-console-client';
-  ```
-- **Start from an empty database,** when the one you have holds nothing worth keeping.
+Run `goiabada-authserver recover --register-admin-console-uris` where the auth server runs to add both addresses: see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-redirect-uri-is-refused).
 
 ## How redirect URIs are checked
 
