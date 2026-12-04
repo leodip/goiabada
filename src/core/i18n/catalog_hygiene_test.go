@@ -1551,11 +1551,11 @@ func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
 	}
 }
 
-// TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace holds the five French entries that
-// end in a colon to the typography rule active.fr.toml states at the top of the file: French puts
-// a U+00A0 NO-BREAK SPACE before ":", so a line that wraps cannot orphan the colon onto the next
-// line (#1006). The sweep fails an ASCII space before any trailing colon, so an entry that copies
-// the English spacing is caught here rather than by a French reader.
+// TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace pins the five keys fixed in #1006
+// and requires every colon-terminated entry in active.fr.toml to end with a U+00A0 NO-BREAK SPACE
+// before ":", matching the typography rule active.fr.toml states at the top of the file so a line
+// that wraps cannot orphan the colon onto the next line. Any trailing bare colon, ASCII space, or
+// other space before ":" is caught here rather than by a French reader.
 func TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace(t *testing.T) {
 	const noBreakColon = "\u00a0:"
 	keys := []string{
@@ -1575,8 +1575,10 @@ func TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace(t *testing.T) 
 			"active.fr.toml: %s = %q should end with a no-break space and a colon", key, got)
 	}
 	for key, got := range m {
-		assert.Falsef(t, strings.HasSuffix(got, " :"),
-			"active.fr.toml: %s = %q should not put an ASCII space before the colon", key, got)
+		if strings.HasSuffix(got, ":") {
+			assert.Truef(t, strings.HasSuffix(got, noBreakColon),
+				"active.fr.toml: %s = %q should end with a no-break space and a colon", key, got)
+		}
 	}
 }
 
