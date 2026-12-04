@@ -74,6 +74,37 @@ Both answer `GET` and `HEAD` with the same document, and `Cache-Control: public,
 
 Keep the issuer the address clients reach the auth server at. A client refuses the discovery document when its `issuer` isn't exactly the URL it fetched the document under, as RFC 8414 section 3.3 and OpenID Connect Discovery 1.0 section 4.3 require. An issuer naming another host breaks discovery at both addresses.
 
+### An issuer with a path
+
+To use an issuer with a path, such as `https://auth.example.com/tenant`, keep `GOIABADA_AUTHSERVER_BASEURL` at the root of the host (`https://auth.example.com`) and set **Issuer** to `https://auth.example.com/tenant` under **Admin**, **General** in the admin console.
+
+Clients build two discovery addresses from an issuer with a path, after dropping any trailing `/` from it:
+
+- `/.well-known/oauth-authorization-server/<path>` (RFC 8414 section 3.1).
+- `/<path>/.well-known/openid-configuration` (OpenID Connect Discovery 1.0 section 4.1).
+
+The auth server serves discovery at the two root addresses above, not under the issuer's path. In your reverse proxy, forward both derived addresses to those root addresses. With [Nginx](/deploy/reverse-proxy/), add these two `location` blocks inside the auth server's `server` block:
+
+```nginx
+location = /.well-known/oauth-authorization-server/tenant {
+    proxy_pass http://127.0.0.1:9090/.well-known/oauth-authorization-server;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location = /tenant/.well-known/openid-configuration {
+    proxy_pass http://127.0.0.1:9090/.well-known/openid-configuration;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Replace `/tenant` with your issuer's path (without any trailing `/`), and `http://127.0.0.1:9090` with the address Nginx reaches the auth server at. Both derived addresses then answer the discovery document with `issuer` set to `https://auth.example.com/tenant`, while each endpoint URL in the document stays at the root of the host.
+
 ## The discovery document
 
 The auth server describes what it implements, which no setting changes but two: the issuer, and whether `registration_endpoint` is there. Every grant and response type is listed even while the implicit flow or the password grant is off, as OpenID Connect Discovery 1.0 and RFC 8414 define these fields: a client that isn't allowed one is refused at the endpoint.

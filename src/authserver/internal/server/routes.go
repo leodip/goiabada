@@ -143,8 +143,11 @@ func (s *Server) initRoutes(branches appBranches) {
 	pages.With(linkedSignInPageClient, rateLimiter.LimitResetPwd).Post(emaillinks.ResetPasswordPath, accounthandlers.HandleResetPasswordPost(httpHelper, s.sessionStore, ceremonyStore, s.database, passwordValidator, auditLogger, baseURL, adminConsoleBaseURL, notifier, logoutTokens))
 	// One discovery document at both well-known addresses, OIDC Discovery 1.0's and RFC 8414's, so
 	// the two cannot disagree: RFC 8414 section 3 allows more than one address and section 3.2 fields
-	// beyond its own. RFC 8414 section 3.1's path-suffixed form has no route; a reverse proxy serving
-	// an issuer with a path routes it here, as it strips the path for every other endpoint (#576).
+	// beyond its own. Neither path-derived address for an issuer with a path
+	// (/.well-known/oauth-authorization-server/<path> under RFC 8414 section 3.1, and
+	// /<path>/.well-known/openid-configuration under OIDC Discovery 1.0 section 4.1) has a route
+	// here; a reverse proxy maps both to these two root addresses while GOIABADA_AUTHSERVER_BASEURL
+	// and every endpoint stay at the root of the host (#576, #713 decision 1).
 	discovery := handlers.HandleWellKnownOIDCConfigGet(httpHelper, baseURL)
 	getAndHead(protocol, "/.well-known/openid-configuration", discovery)
 	getAndHead(protocol, "/.well-known/oauth-authorization-server", discovery)
