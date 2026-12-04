@@ -109,4 +109,7 @@
       },
     });
   });
+  if (typeof markFormReady === "function") {
+    markFormReady(sendForm);
+  }
 })();

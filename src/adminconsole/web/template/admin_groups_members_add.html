@@ -14,7 +14,7 @@
   <div class="panel-body stacked">
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_groups.members_add.page_title_prefix" }}</h2>
     <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
-    <form id="userSearchForm" role="search" novalidate data-search-url="/admin/groups/{{ .groupId }}/members/search" data-add-url="/admin/groups/{{ .groupId }}/members/add?userId={userId}" data-member-key="AddedToGroup" data-max-rows="10"
+    <form id="userSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/groups/{{ .groupId }}/members/search" data-add-url="/admin/groups/{{ .groupId }}/members/add?userId={userId}" data-member-key="AddedToGroup" data-max-rows="10"
       data-add-label="{{ T $.ctx "adminconsole.admin_groups.members_add.add_button" }}" data-member-label="{{ T $.ctx "adminconsole.admin_groups.members_add.in_group_label" }}" data-added="{{ T $.ctx "adminconsole.admin_groups.members_add.added" }}"
       data-subject-label="{{ T $.ctx "adminconsole.admin_groups.members_add.col_subject" }}" data-prompt="{{ T $.ctx "adminconsole.admin_groups.members_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_groups.members_add.no_users_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_groups.members_add.results_truncated" "max" 10 }}">
       <div class="field max-w-xl">

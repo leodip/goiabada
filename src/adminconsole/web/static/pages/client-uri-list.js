@@ -166,3 +166,6 @@ listForm.addEventListener("submit", function (event) {
   event.preventDefault();
   confirmChanges(listForm, save);
 });
+if (typeof markFormReady === "function") {
+  markFormReady(listForm);
+}
