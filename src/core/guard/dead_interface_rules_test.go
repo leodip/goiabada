@@ -389,8 +389,35 @@ type Dead interface{ B() }
 `)
 	makeLoadable(t, root)
 
-	_, _, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/testdata"})
+	dead, files, err := findDeadInterfaces(root, []string{"mod/handlers", "mod/testdata"})
 	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Empty(t, deadNames(dead))
+}
+
+// TestNoDeadInterfaces_RequestingAParentOfTestdataStaysASkip pins the parent-directory form of the
+// skip rule: requesting mod walks mod/handlers and skips mod/testdata on descent, so Go files under
+// mod/testdata are neither refused nor read (#898).
+func TestNoDeadInterfaces_RequestingAParentOfTestdataStaysASkip(t *testing.T) {
+	root := t.TempDir()
+
+	writeFixture(t, root, "mod/go.mod", "module example.com/mod\n\ngo 1.24\n")
+	writeFixture(t, root, "mod/handlers/interfaces.go", `package handlers
+
+type Live interface{ A() }
+
+func use(x Live) { _ = x }
+`)
+	writeFixture(t, root, "mod/testdata/probe/probe.go", `package probe
+
+type Dead interface{ B() }
+`)
+	makeLoadable(t, root)
+
+	dead, files, err := findDeadInterfaces(root, []string{"mod"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	assert.Empty(t, deadNames(dead))
 }
 
 // TestNoDeadInterfaces_ADirectoryPrefixedWithTestdataIsNotRefused pins exact matching on the name

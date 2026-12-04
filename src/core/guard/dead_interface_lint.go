@@ -231,9 +231,6 @@ func dirsByModule(root string, dirs []string) ([]string, map[string]map[string]b
 	return order, byModule, nil
 }
 
-// skippedDir names the directories no Go package this repository builds can live under. They are
-// skipped rather than parsed because a vendored tree would otherwise be searched for references,
-// and a reference from vendored code is not a consumer of anything this repository declares.
 // wildcardSkipped returns the first name in dir's path below modRoot that ./... run there
 // skips, or "" when there is none: one that begins with _ or ., or one named testdata.
 func wildcardSkipped(modRoot, dir string) string {
@@ -252,6 +249,9 @@ func wildcardSkipped(modRoot, dir string) string {
 	return ""
 }
 
+// skippedDir names the directories no Go package this repository builds can live under. They are
+// skipped rather than parsed because a vendored tree would otherwise be searched for references,
+// and a reference from vendored code is not a consumer of anything this repository declares.
 func skippedDir(name string) bool {
 	return name == "vendor" || name == "node_modules" || name == ".git" || name == "testdata"
 }
