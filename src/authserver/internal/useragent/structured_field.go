@@ -1,15 +1,56 @@
 package useragent
 
 // The RFC 9651 structured-field grammar the Client Hints are read with: the bare items, the
-// parameters and the whitespace rules parseBrands and platform build on. Every reader here
-// answers false for anything the grammar does not produce, because a hint that does not parse
-// is ignored in favour of the User-Agent (RFC 8942 2.2) rather than half read into a label.
+// parameters, the whole-Item reader (parseItem) and the whitespace rules parseBrands,
+// platform and the mobile check build on. Every reader here answers false for anything the
+// grammar does not produce, because a hint that does not parse is ignored in favour of the
+// User-Agent (RFC 8942 2.2) rather than half read into a label.
 
 import (
 	"encoding/base64"
 	"strings"
 	"unicode/utf8"
 )
+
+// bareItem holds the value of an RFC 9651 3.3 bare item when its type is one this package
+// reads (String for Sec-CH-UA's v parameter and Sec-CH-UA-Platform, Boolean for
+// Sec-CH-UA-Mobile). The other six bare-item forms validate cleanly and leave both flags false.
+type bareItem struct {
+	str      string
+	isString bool
+	boolVal  bool
+	isBool   bool
+}
+
+// parseItem reads one whole RFC 9651 4.2.3 Item field: leading *SP (4.2 step 2), a bare
+// item, any ";" parameters (3.1.2) validated through parseParam, and trailing *SP (4.2 step 6)
+// reaching the end of the field.
+//
+// Both edges are *SP and not OWS, per RFC 9651 4.2 steps 2 and 6: an Item has no parser of
+// its own that discards OWS the way 4.2.1 does between list members, so the whole of an Item
+// field's top-level whitespace is these two sites.
+//
+// UA-CH 3.7 and 3.9 define Sec-CH-UA-Mobile and Sec-CH-UA-Platform as bare Boolean and String
+// Items, but 4.2.3 parses the whole Item, so a sender may attach parameters the definition
+// does not name and the Item is still valid (#717). Any malformed parameter or non-parameter
+// trailing content fails the parse so the hint is ignored rather than half read (RFC 8942 2.2).
+func parseItem(h string) (bareItem, bool) {
+	item, i, ok := parseBareItem(h, skipSP(h, 0))
+	if !ok {
+		return bareItem{}, false
+	}
+	for i < len(h) && h[i] == ';' {
+		_, _, _, next, ok := parseParam(h, i+1)
+		if !ok {
+			return bareItem{}, false
+		}
+		i = next
+	}
+	if skipSP(h, i) != len(h) {
+		return bareItem{}, false
+	}
+	return item, true
+}
 
 // parseString reads one RFC 9651 3.3.3 sf-string at s[i], returning its unescaped value and
 // the index just past its closing quote. Three ways it refuses, each of them that section
@@ -71,15 +112,15 @@ func parseParam(h string, i int) (key, value string, isString bool, next int, ok
 	if i == len(h) || h[i] != '=' {
 		return key, "", false, i, true
 	}
-	value, isString, next, ok = parseBareItem(h, i+1)
+	item, next, ok := parseBareItem(h, i+1)
 	if !ok {
 		return "", "", false, 0, false
 	}
-	return key, value, isString, next, true
+	return key, item.str, item.isString, next, true
 }
 
-// parseBareItem reads one RFC 9651 3.3 bare item, answering the index just past it, whether it
-// was a String, and its value when it was one.
+// parseBareItem reads one RFC 9651 3.3 bare item, answering the index just past it and its
+// value when it was a String or Boolean.
 //
 // RFC 9651 rather than RFC 8941, which it obsoletes: UA-CH 3.1, 3.7 and 3.9 now define all
 // three hints against 9651, and 4.2.3.1 there dispatches on eight leading characters rather
@@ -88,55 +129,56 @@ func parseParam(h string, i int) (key, value string, isString bool, next int, ok
 // valid current field would have been answered with a label derived from a header Chromium
 // freezes -- the exact outcome decision 2 of #281 exists to avoid.
 //
-// The other seven forms are recognised rather than read, and answer no value at all. The one
+// The other six forms are recognised rather than read, and answer no value at all. The one
 // parameter this package looks at is v, which UA-CH 4.1.4 defines as a string, so no other
-// type can be a version; and a header carrying a well-formed integer or token parameter on any
-// key is still a valid structured field, which RFC 8942 2.2 asks be honoured rather than
-// refused for spelling a value in a form this package does not read. Answering nothing for
-// them is what keeps those two facts from colliding: before this, every form answered its
-// source span and "v=@1659578233" was displayed as the version "@1659578233".
+// type can be a version (parseParam only forwards String values); and a header carrying a
+// well-formed integer or token parameter on any key is still a valid structured field, which
+// RFC 8942 2.2 asks be honoured rather than refused for spelling a value in a form this
+// package does not read. Answering nothing for them is what keeps those two facts from
+// colliding: before this, every form answered its source span and "v=@1659578233" was
+// displayed as the version "@1659578233".
 //
 // It also settles the Display String, which is the form where answering a value is genuinely
 // unsafe: 4.2.10 rejects anything outside VCHAR and SP in the *encoded* text but places no
 // limit on what the pct-encoded octets decode to, so %"%00" is a valid field whose value is a
 // NUL byte, and PostgreSQL refuses a text value carrying U+0000 outright. A form that answers
 // no value cannot put one in a label or in a column.
-func parseBareItem(s string, i int) (value string, isString bool, next int, ok bool) {
+func parseBareItem(s string, i int) (bareItem, int, bool) {
 	if i >= len(s) {
-		return "", false, 0, false
+		return bareItem{}, 0, false
 	}
 	switch c := s[i]; {
 	case c == '"':
 		v, next, ok := parseString(s, i)
 		if !ok {
-			return "", false, 0, false
+			return bareItem{}, 0, false
 		}
-		return v, true, next, true
+		return bareItem{str: v, isString: true}, next, true
 	case c == '?':
 		// sf-boolean = "?" ( "0" / "1" ).
 		if i+1 < len(s) && (s[i+1] == '0' || s[i+1] == '1') {
-			return "", false, i + 2, true
+			return bareItem{boolVal: s[i+1] == '1', isBool: true}, i + 2, true
 		}
-		return "", false, 0, false
+		return bareItem{}, 0, false
 	case c == ':':
 		next, ok := parseByteSequence(s, i)
-		return "", false, next, ok
+		return bareItem{}, next, ok
 	case c == '@':
 		next, ok := parseDate(s, i)
-		return "", false, next, ok
+		return bareItem{}, next, ok
 	case c == '%':
 		next, ok := parseDisplayString(s, i)
-		return "", false, next, ok
+		return bareItem{}, next, ok
 	case c == '-' || isDigit(c):
 		_, next, ok := parseNumber(s, i)
-		return "", false, next, ok
+		return bareItem{}, next, ok
 	// sf-token = ( ALPHA / "*" ) *( tchar / ":" / "/" ).
 	case c == '*' || isAlpha(c):
 		for i++; i < len(s) && (isTokenChar(s[i]) || s[i] == ':' || s[i] == '/'); i++ {
 		}
-		return "", false, i, true
+		return bareItem{}, i, true
 	}
-	return "", false, 0, false
+	return bareItem{}, 0, false
 }
 
 // parseDate reads an RFC 9651 3.3.7 sf-date, "@" followed by an sf-integer. 4.2.9 step 4
