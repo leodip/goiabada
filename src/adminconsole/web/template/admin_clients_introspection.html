@@ -19,7 +19,7 @@
 {{ else }}
 {{/* The resources are drawn as stored; introspection-resources.js edits them in the page and saves
      the list whole, with the list as drawn, so the server refuses a save from an outdated page (#428). */}}
-<form class="panel" id="introspectionListForm" novalidate data-save-url="/admin/clients/{{ .client.ClientID }}/introspection" data-list-key="resourceIds" data-expected-key="expectedResourceIds"
+<form class="panel" id="introspectionListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/introspection" data-list-key="resourceIds" data-expected-key="expectedResourceIds"
   data-unchosen="{{ T $.ctx "adminconsole.admin_clients.introspection.error_select_resource" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_clients.introspection.error_already_in_list" }}"
   data-added="{{ T $.ctx "adminconsole.admin_clients.introspection.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_clients.introspection.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_clients.introspection.remove_label" }}"
   data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>

@@ -57,9 +57,9 @@ type EmailSender interface {
 
 // EmailValidator is the address check alone, which the settings email endpoints and user creation
 // call. The two richer validations this package performs each have one caller, so each is a
-// per-file port beside it: accountEmailValidator in handler_api_account_email.go and
-// usersEmailValidator in handler_api_users_email.go, both naming ValidateEmailChange. Naming it
-// here would widen this port past its callers.
+// per-file port beside it: accountEmailValidator in handler_api_account_email.go (naming
+// ValidateEmail) and usersEmailValidator in handler_api_users_email.go (naming
+// ValidateEmailChange). Naming either here would widen this port past its callers.
 type EmailValidator interface {
 	ValidateEmailAddress(emailAddress string) error
 }

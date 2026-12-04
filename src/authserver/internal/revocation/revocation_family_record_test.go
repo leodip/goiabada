@@ -285,16 +285,14 @@ func TestRevokeOnAuthCodeReuse_RecordsEveryFamilyItSweeps(t *testing.T) {
 			{ID: 3, RefreshTokenJTI: "b-1", FirstRefreshTokenJTI: "fam-b", Revoked: true},
 		}
 		datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).Return(tokens, nil).Once()
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).Return(tokens, nil).Once()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-a", ReasonAuthCodeReuse).
 			Return(true, nil).Once()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-b", ReasonAuthCodeReuse).
 			Return(true, nil).Once()
 		db.On("UpdateRefreshToken", mock.Anything, revokeTx, tokens[1]).Return(nil).Once()
-		db.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, reuseSid).Return(nil, nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"a-2"}, result.RevokedRefreshTokenJTIs)
@@ -306,13 +304,12 @@ func TestRevokeOnAuthCodeReuse_RecordsEveryFamilyItSweeps(t *testing.T) {
 		boom := errs.New("connection refused")
 		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
 		datamocks.ExpectRunInTransaction(db, revokeTx)
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Once()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 			Return([]*record.RefreshToken{token}, nil).Once()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
 			Return(false, boom).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.ErrorIs(t, err, boom)
 		assert.Equal(t, AuthCodeReuseResult{}, result)
@@ -325,17 +322,15 @@ func TestRevokeOnAuthCodeReuse_RecordsEveryFamilyItSweeps(t *testing.T) {
 		first := datamocks.ExpectRunInTransaction(db, revokeTx)
 		second := datamocks.ExpectRunInTransaction(db, revokeTx)
 		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}
-		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, reuseSid).Return(true, nil).Twice()
-		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, reuseSid).
+		db.On("GetRefreshTokensByCodeID", mock.Anything, revokeTx, int64(42)).
 			Return([]*record.RefreshToken{token}, nil).Twice()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
 			Return(false, lostTheKey).Once()
 		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-1", ReasonAuthCodeReuse).
 			Return(false, nil).Once()
 		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).Return(nil).Once()
-		db.On("GetUserSessionBySessionIdentifier", mock.Anything, revokeTx, reuseSid).Return(nil, nil).Once()
 
-		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid}, nil)
+		result, err := RevokeOnAuthCodeReuseTx(context.Background(), db, &record.Code{ID: 42, SessionIdentifier: reuseSid})
 
 		require.NoError(t, err)
 		require.ErrorIs(t, first.BodyErr, data.ErrUniqueViolation)

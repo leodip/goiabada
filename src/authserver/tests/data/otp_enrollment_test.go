@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -31,9 +32,14 @@ import (
 // being false, so this is not a convenience.
 func createEnrollableUser(t *testing.T) *record.User {
 	t.Helper()
-	user := createTestUser(t)
+	return createEnrollableUserOn(t, database)
+}
+
+func createEnrollableUserOn(t *testing.T, db data.Database) *record.User {
+	t.Helper()
+	user := createTestUserOn(t, db)
 	user.OTPEnabled = false
-	require.NoError(t, database.UpdateUser(context.Background(), nil, user), "UpdateUser to clear otp_enabled")
+	require.NoError(t, db.UpdateUser(context.Background(), nil, user), "UpdateUser to clear otp_enabled")
 	return user
 }
 
@@ -277,7 +283,7 @@ func TestOTPCredentialEstablish_ClearsThePendingEnrollment(t *testing.T) {
 	// including the clear must roll back with it.
 	broken := reloadUser(t, user.ID)
 	broken.ID = 0
-	_, _, _, _, err = otpcredential.Establish(context.Background(), database, dataCipher, broken, enrolledSeed)
+	_, err = otpcredential.Establish(context.Background(), database, dataCipher, broken, enrolledSeed)
 	require.Error(t, err, "Establish must fail on a user with id 0")
 
 	assert.Equal(t, ciphertext, reloadUser(t, user.ID).OTPEnrollmentSecretEncrypted,
@@ -286,15 +292,15 @@ func TestOTPCredentialEstablish_ClearsThePendingEnrollment(t *testing.T) {
 
 	enrolling := reloadUser(t, user.ID)
 	assert.Equal(t, 0, unusedRecoveryCodes(t, user.ID), "the failed enable stored no recovery codes")
-	generation, codes, _, established, err := otpcredential.Establish(context.Background(), database, dataCipher, enrolling, enrolledSeed)
+	established, err := otpcredential.Establish(context.Background(), database, dataCipher, enrolling, enrolledSeed)
 	require.NoError(t, err, "Establish")
-	require.True(t, established, "Establish from a fresh read must land")
-	assert.EqualValues(t, 1, generation, "the counter advance still happens")
+	require.True(t, established.Established, "Establish from a fresh read must land")
+	assert.EqualValues(t, 1, established.Generation, "the counter advance still happens")
 
 	// The authenticator came with its set of recovery codes, stored by their hashes (#257).
-	require.Len(t, codes, 10)
+	require.Len(t, established.RecoveryCodes, 10)
 	assert.Equal(t, 10, unusedRecoveryCodes(t, user.ID))
-	assert.True(t, useRecoveryCode(t, user.ID, otpcredential.HashRecoveryCode(strings.ToUpper(codes[0]))),
+	assert.True(t, useRecoveryCode(t, user.ID, otpcredential.HashRecoveryCode(strings.ToUpper(established.RecoveryCodes[0]))),
 		"a code shown is a code stored, however it is typed")
 
 	after := reloadUser(t, user.ID)

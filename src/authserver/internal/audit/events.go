@@ -101,8 +101,8 @@ const (
 	// EventAuthCodeReuseDetected is logged when an authorization code is replayed
 	// at the token endpoint by an authenticated requester (correct client_id,
 	// redirect_uri, client_secret/PKCE). Per RFC 6749 Section 4.1.2 the server
-	// then revokes refresh tokens issued from that code and terminates the
-	// associated user session.
+	// revokes the grant descended from that code alone and leaves the user
+	// session and other grants untouched (#949 decision 1).
 	EventAuthCodeReuseDetected = "auth_code_reuse_detected"
 	// EventRefreshTokenReplayDetected records an authenticated presentation of an
 	// already-revoked refresh token that caused at least one live member of the
@@ -120,10 +120,11 @@ const (
 	EventRefreshTokenReplayDetected = "refresh_token_replay_detected"
 	// EventOTPCodeReplayDetected records a TOTP code that validated against the user's
 	// secret but whose time step could not be claimed, which per RFC 6238 Section 5.2
-	// means the code had already been used. Emitted alongside EventAuthFailedOTP rather
-	// than instead of it: a replayed code is a far stronger signal than a mistyped one,
-	// usually a real-time phishing proxy, and it deserves to be alertable on its own
-	// (#111 decision 5).
+	// means the code had already been used. At browser sign-in (including enrollment) it is
+	// emitted alongside EventAuthFailedOTP rather than instead of it, whereas Account API
+	// enablement and account deletion emit no EventAuthFailedOTP for a replay: a replayed
+	// code is a far stronger signal than a mistyped one, usually a real-time phishing proxy,
+	// and it deserves to be alertable on its own (#111 decision 5).
 	//
 	// It does NOT assert malicious intent, and it is not proof of replay. The claim is a
 	// compare-and-set, so a false return only says no row transitioned, which is either
@@ -138,16 +139,19 @@ const (
 	EventOTPCodeReplayDetected = "otp_code_replay_detected"
 	// EventOTPAuthenticatorDisabled records the refused code that brought a user's
 	// consecutive failed attempts against their authenticator to
-	// record.OTPConsecutiveFailureLimit, disabling it until a new one is set up (NIST SP
-	// 800-63B section 3.2.2, #489). Emitted once per disable, beside that attempt's
-	// EventAuthFailedOTP: the count's statement reports the one call that reached the
-	// limit, and the codes refused after it move nothing and raise nothing more.
+	// record.OTPConsecutiveFailureLimit (at sign-in or account deletion), disabling it until
+	// a new one is set up (NIST SP 800-63B section 3.2.2, #489). Emitted once per disable:
+	// the count's statement reports the one call that reached the limit, and the codes
+	// refused after it move nothing and raise nothing more. At sign-in (and for a next-step
+	// code at account deletion) it accompanies EventAuthFailedOTP; an ordinary wrong code or
+	// replay at account deletion writes no EventAuthFailedOTP.
 	//
 	// It is the evidence that someone holds the user's password or one of their sessions,
-	// since the code form sits behind the password or a step-up from a session, and the reason the user's correct codes are refused from then on, which
-	// the submitter is never told (#489 decision 2).
+	// since the code form sits behind the password or a step-up from a session, and the
+	// reason the user's correct codes are refused from then on, which the submitter is never
+	// told (#489 decision 2).
 	//
-	// Payload: user_id.
+	// Payload: user_id, plus logged_in_user when the account API raised it.
 	EventOTPAuthenticatorDisabled = "otp_authenticator_disabled"
 	// EventRateLimitExceeded records that a rate limiter refused a request. It exists
 	// because a rejected request never reaches the handler, so a sustained guessing run
@@ -168,6 +172,10 @@ const (
 	// forgot-password form or named by the password grant, never the address itself (#522
 	// decision 10), with the client block beside it on the password tiers; the user id for
 	// the OTP tier; the caller for the account API's tiers; and the client block for IP tiers.
+	// When a capped per-email limiter (forgot_pwd_email or register_email) refuses an
+	// uncounted address at its 100,000-entry per-window cap, it writes limiter and reason
+	// limiter_full with no email_digest or ip, at most once per limiter per window on each
+	// instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
 	EventCreatedUser              = "created_user"
@@ -192,7 +200,12 @@ const (
 	// (a handover, a same-device sweep); logged_in_user; and reason, one of the DeletedUserSession
 	// values below. Every row carries all four whatever site wrote it (#564 decision 7, #780
 	// decision 5).
-	EventDeletedUserSession         = "deleted_user_session"
+	EventDeletedUserSession = "deleted_user_session"
+	// EventUpdatedRedirectURIs records a successful save of a client's redirect URIs through
+	// PUT /api/v1/admin/clients/{id}/redirect-uris (with client_id and logged_in_user, emitted
+	// even when the saved list is unchanged), or an addition of the admin console's callback by
+	// `recover --register-admin-console-uris` (with client_id and command, emitted only when the
+	// address was missing, #738 decision 6).
 	EventUpdatedRedirectURIs        = "updated_redirect_uris"
 	EventUpdatedClientPermissions   = "updated_client_permissions"
 	EventDeletedClient              = "deleted_client"
@@ -266,6 +279,8 @@ const (
 	EventUpdatedUserDetails           = "updated_user_details"
 	EventUpdatedUserProfile           = "updated_user_profile"
 	EventUpdatedOwnProfile            = "updated_own_profile"
+	EventRequestedOwnEmailChange      = "requested_own_email_change"
+	EventCancelledOwnEmailChange      = "cancelled_own_email_change"
 	EventUpdatedOwnEmail              = "updated_own_email"
 	EventUpdatedOwnPhone              = "updated_own_phone"
 	EventUpdatedOwnAddress            = "updated_own_address"
@@ -416,6 +431,20 @@ const (
 	// Its payload carries user_id, client_id, revoked_code_count and revoked_refresh_token_jtis,
 	// plus logged_in_user.
 	EventDisconnectedClient = "disconnected_client"
+	// EventRevokedPasswordGrants records that turning two-factor authentication on revoked every
+	// live password-grant refresh token the user held at every client and recorded their rotation
+	// families revoked under two_factor_enabled, so their access tokens are refused at once at the
+	// auth server's own endpoints and at introspection (#949 decision 5). Emitted AFTER the
+	// enrolment's transaction commits, beside enabled_otp, from both entry points (the Account API
+	// and the sign-in setup step), and ONLY when this call moved at least one token from live to
+	// revoked: a user with no live password-grant token, or holding only families already revoked
+	// earlier, gets no entry. Browser sign-in grants are untouched and no back-channel logout
+	// token is sent.
+	//
+	// Its payload carries user_id, reason (two_factor_enabled), logged_in_user (the caller's
+	// subject on the Account API, empty on the sign-in setup step) and revoked_refresh_token_jtis,
+	// the tokens this call moved from live to revoked.
+	EventRevokedPasswordGrants = "revoked_password_grants"
 	// EventRevokedSignOutGrants records that a sign-out with a confirmed id_token_hint revoked the
 	// departing client's session-bound grants from the session it signed out of (#135 decision 9):
 	// it marked that client's codes from the session not yet redeemed revoked, revoked the
@@ -471,12 +500,13 @@ const (
 	// side; and logged_in_user.
 	EventUpdatedClientIntrospectionResources = "updated_client_introspection_resources"
 	// EventTokenRevocationRefused records that a client sent the revocation endpoint another
-	// client's live token and was refused with invalid_grant, RFC 7009 section 2.1's check that the
-	// token was issued to the client making the request (#676 decision 8). Nothing was revoked.
+	// client's token and was refused with invalid_grant, RFC 7009 section 2.1's check that the
+	// token was issued to the client making the request (#676 decision 8, #949 decision 4). Nothing
+	// was revoked.
 	//
 	// An audit event where a refused client authentication is only a log record, because the token's
-	// owner is proven by its signature or its row, and a live token reached the wrong client. The
-	// calling client is proven only when it is confidential: a public caller names itself by
+	// owner is proven by its signature or its row, and that client's token reached another client.
+	// The calling client is proven only when it is confidential: a public caller names itself by
 	// client_id alone.
 	//
 	// The endpoint records at most one per token-owning client per minute window per instance,
@@ -681,11 +711,12 @@ const (
 	// Payload: client_id and client_identifier, the client whose secret was read, and logged_in_user.
 	EventViewedClientSecret = "viewed_client_secret"
 
-	// EventUpdatedPostLogoutRedirectURIs records an administrator's save of a client's sign-out
-	// redirect URIs through PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris, written once
-	// the save has committed, as the redirect URI save's event is (#147 decision 5).
-	//
-	// Payload: client_id, the client saved, and logged_in_user.
+	// EventUpdatedPostLogoutRedirectURIs records a successful save of a client's sign-out
+	// redirect URIs through PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris (with
+	// client_id and logged_in_user, emitted even when the saved list is unchanged, #147 decision
+	// 5), or an addition of the admin console's sign-out address by
+	// `recover --register-admin-console-uris` (with client_id and command, emitted only when the
+	// address was missing, #738 decision 6).
 	EventUpdatedPostLogoutRedirectURIs = "updated_post_logout_redirect_uris"
 
 	// EventUpdatedClientBackchannelLogout records an administrator's save of a client's
@@ -747,15 +778,26 @@ const (
 	DeletedUserSessionEndedByAdministrator = "ended_by_administrator"
 )
 
-// The reason field of EventAuthFailedOTP, written only on a refusal that is not a wrong or a
-// replayed code, so an operator can tell a device's clock from someone guessing. Stored data like
-// the event names: a consumer filters on these strings, so a value here cannot change.
+// The reason field of EventAuthFailedOTP, written when the submitted code matched the step after
+// the accepted window (and no accepted step). Stored data like the event names: a consumer filters
+// on these strings, so a value here cannot change.
 const (
-	// AuthFailedOTPClockAhead is an authenticator code from the time step after the server's
-	// current one, which only an authenticator whose clock runs ahead shows. It is refused with a
-	// message to check the device's time, and neither charged to the otp rate tier nor counted
-	// against the authenticator (#142).
+	// AuthFailedOTPClockAhead records that a refused authenticator code matched the time step
+	// after the server's current one, which a fast clock produces and one guess in a million lands
+	// on (#142, #950). Against a stored authenticator (sign-in and account deletion), it is
+	// answered, charged and counted as any wrong code; while setting up an authenticator, it is
+	// answered with the clock message and spends no failure budget.
 	AuthFailedOTPClockAhead = "clock_ahead"
+)
+
+// The reason field of EventRateLimitExceeded, written when a capped per-email limiter refuses an
+// uncounted address because its current window is full. Stored data like the event names: a
+// consumer filters on these strings, so a value here cannot change.
+const (
+	// RateLimitExceededLimiterFull records that a capped per-email limiter (forgot_pwd_email or
+	// register_email) already holds its per-window entry cap (100,000 distinct addresses) and
+	// refused a request for an address not yet counted in the current window (#950 decision 5).
+	RateLimitExceededLimiterFull = "limiter_full"
 )
 
 // EventTypes returns the canonical list of audit event names, which the admin console's
@@ -788,6 +830,7 @@ var auditEventTypes = []string{
 	EventAuthSuccessPwd,
 	EventAuthSuccessRecoveryCode,
 	EventBumpedUserSession,
+	EventCancelledOwnEmailChange,
 	EventChangedPassword,
 	EventCreatedAuthCode,
 	EventCreatedBrand,
@@ -839,6 +882,7 @@ var auditEventTypes = []string{
 	EventRedemptionRefusedRedirectURI,
 	EventReencryptedStoredSecrets,
 	EventRefreshTokenReplayDetected,
+	EventRequestedOwnEmailChange,
 	EventRequestedPasswordReset,
 	EventRequestedRegistration,
 	EventResetEmailTemplate,
@@ -848,6 +892,7 @@ var auditEventTypes = []string{
 	EventRevokedClientGrants,
 	EventRevokedGrant,
 	EventRevokedKey,
+	EventRevokedPasswordGrants,
 	EventRevokedSignOutGrants,
 	EventRevokedUserAuthState,
 	EventROPCAuthFailed,

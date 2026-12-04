@@ -378,6 +378,20 @@ func (d *recoveryWriteRefuser) UpdateSettings(ctx context.Context, tx *sql.Tx, s
 	return d.Database.UpdateSettings(ctx, tx, settings)
 }
 
+func (d *recoveryWriteRefuser) CreateRedirectURI(ctx context.Context, tx *sql.Tx, redirectURI *record.RedirectURI) error {
+	if d.refuse("CreateRedirectURI", tx) {
+		return d.failure
+	}
+	return d.Database.CreateRedirectURI(ctx, tx, redirectURI)
+}
+
+func (d *recoveryWriteRefuser) CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error {
+	if d.refuse("CreatePostLogoutRedirectURI", tx) {
+		return d.failure
+	}
+	return d.Database.CreatePostLogoutRedirectURI(ctx, tx, postLogoutRedirectURI)
+}
+
 // A call failing inside the transaction rolls back everything the recovery wrote before it, the
 // sweep included, and records nothing: asked for all three actions, a grant whose read or write
 // fails leaves the password set and the authenticator removed before it uncommitted, and a password

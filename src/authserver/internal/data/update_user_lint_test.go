@@ -139,7 +139,7 @@ func assertNoWholeRowUserSave(r guard.Reporter, root string, exempt map[string]s
 	if len(unlisted) > 0 {
 		r.Errorf("%d production UpdateUser call(s):\n\t%s\n\n"+
 			"Save a user through a narrow write that names only the columns the save changes, "+
-			"such as SetUserPasswordHash, TrySetUserEmail or TrySetUserEnabled, adding one to the "+
+			"such as SetUserPasswordHash, TryConfirmPendingEmailChange or TrySetUserEnabled, adding one to the "+
 			"Database interface when none covers those columns; a save that depends on what the "+
 			"request read is a compare-and-set that reports whether it matched. UpdateUser writes "+
 			"back every column of the row as the request read it, so it silently undoes whatever "+

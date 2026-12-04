@@ -18,7 +18,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resourceIdentifier }}:{{ .selectedPermissionIdentifier }}</bdi></dd>
     </dl>
     <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
-    <form id="userSearchForm" role="search" novalidate data-search-url="/admin/resources/{{ .resourceId }}/users-with-permission/search/{{ .selectedPermission }}" data-add-url="/admin/resources/{{ .resourceId }}/users-with-permission/add/{userId}/{{ .selectedPermission }}" data-member-key="HasPermission" data-max-rows="10"
+    <form id="userSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/resources/{{ .resourceId }}/users-with-permission/search/{{ .selectedPermission }}" data-add-url="/admin/resources/{{ .resourceId }}/users-with-permission/add/{userId}/{{ .selectedPermission }}" data-member-key="HasPermission" data-max-rows="10"
       data-add-label="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.grant_button" }}" data-member-label="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.has_permission_label" }}" data-added="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.granted" }}"
       data-subject-label="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.col_subject" }}" data-prompt="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.no_users_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.results_truncated" "max" 10 }}">
       <div class="field max-w-xl">

@@ -81,7 +81,8 @@ func (n *Nonces) Accepts(nonce string, now time.Time) bool {
 
 // ExpiresAt returns the last moment Accepts takes nonce, NonceLifetime after it was minted, for a
 // nonce minted under the current or previous key (#42 decision 8, #893). Callers recording a proof
-// in the replay store add ReplayRecordGrace to this instant. It reports false for any other value.
+// in the replay store add record.InstanceClockSkewAllowance to this instant. It reports false for
+// any other value.
 func (n *Nonces) ExpiresAt(nonce string) (time.Time, bool) {
 	minted, ok := n.minted(nonce)
 	if !ok {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -14,7 +15,10 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -330,4 +334,282 @@ func TestSelfRegister_WithVerificationAnswersBeforeTheMailIsSent(t *testing.T) {
 	preRegistration, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
 	require.NoError(t, err)
 	assert.NotNil(t, preRegistration, "the pending registration is written before the send")
+}
+
+// TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt is the end-to-end
+// scenario of #947: another account asks for a self-service email change to the owner's address,
+// leaving it pending. The real owner registers with verification required, receives their
+// activation link (not unverified_address), activates and gets the account. Submitting the
+// pending change's code afterwards is refused 409 EMAIL_ALREADY_EXISTS and drops the pending
+// change.
+func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t *testing.T) {
+	useMailpitSMTP(t)
+	requireDatabaseAuditLogs(t)
+	setRegSettings(t, true, true, true)
+
+	// Another user asks to move their account to the owner's address.
+	attackerToken, attacker := accountEmailUserWithPassword(t)
+	attackerOriginalEmail := attacker.Email
+	ownerEmail := registerAddress()
+
+	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", attackerToken,
+		api.UpdateAccountEmailRequest{Email: ownerEmail, CurrentPassword: accountEmailPassword})
+	_ = askResp.Body.Close()
+	require.Equal(t, http.StatusOK, askResp.StatusCode)
+
+	pendingCode := latestEmailedVerificationCode(t, ownerEmail, 1)
+
+	// The real owner registers, receives their activation link, and activates their account.
+	ownerBrowser, cleanURL := registerAndFollowLink(t, ownerEmail)
+	continuationID := loadActivationForm(t, ownerBrowser, cleanURL, ownerEmail)
+	activateResp := postActivation(t, ownerBrowser, cleanURL, "0wner!Password12345", "0wner!Password12345", continuationID)
+	activateBody := bodyString(t, activateResp)
+	_ = activateResp.Body.Close()
+	require.Equal(t, http.StatusOK, activateResp.StatusCode, activateBody)
+
+	records := awaitRequestedRegistrationRecords(t, ownerEmail, 1)
+	require.Len(t, records, 1)
+	assert.Equal(t, "link_issued", records[0]["outcome"], "a pending address on another account must not block registration")
+
+	ownerUser, err := database.GetUserByEmail(context.Background(), nil, ownerEmail)
+	require.NoError(t, err)
+	require.NotNil(t, ownerUser)
+	assert.True(t, ownerUser.EmailVerified)
+	assert.NotEqual(t, attacker.ID, ownerUser.ID)
+
+	// Confirming the pending change afterwards is refused 409 EMAIL_ALREADY_EXISTS and drops it.
+	confirmResp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+"/api/v1/account/email/verification", attackerToken,
+		api.VerifyAccountEmailRequest{VerificationCode: pendingCode})
+	defer func() { _ = confirmResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, confirmResp.StatusCode)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(confirmResp.Body).Decode(&errResp))
+	assert.Equal(t, "EMAIL_ALREADY_EXISTS", errResp.ErrorCode)
+
+	attackerAfter, err := database.GetUserByID(context.Background(), nil, attacker.ID)
+	require.NoError(t, err)
+	assert.Equal(t, attackerOriginalEmail, attackerAfter.Email)
+	assert.False(t, attackerAfter.PendingEmail.Valid, "the refused pending change must be dropped")
+	assert.Nil(t, attackerAfter.EmailVerificationCodeEncrypted)
+}
+
+// TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress pins decisions 1, 5 and
+// 14 end to end while a pending email change is live:
+//   - fresh sign-in uses the current address (not the pending address);
+//   - fresh email-scoped ID token, access token and /userinfo claims report the current address
+//     and its verification flag, with no pendingEmail or pending_email claim;
+//   - password recovery requested during the pending state sends the reset email only for an
+//     account whose current verified address matches (even when another account holds that same
+//     address pending), and redeeming it resets only that owner's account.
+func TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress(t *testing.T) {
+	useMailpitSMTP(t)
+	requireDatabaseAuditLogs(t)
+	ctx := context.Background()
+
+	// Create a confidential OIDC client whose access tokens also carry OIDC claims, so we can
+	// verify email claims in the ID token, the access token and /userinfo from a fresh sign-in.
+	clientSecret := fake.LetterN(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+	client := &record.Client{
+		ClientIdentifier:                        "pending-claims-" + strings.ToLower(fake.LetterN(8)),
+		ClientSecretEncrypted:                   clientSecretEncrypted,
+		Enabled:                                 true,
+		IsPublic:                                false,
+		AuthorizationCodeEnabled:                true,
+		ConsentRequired:                         false,
+		DefaultACRLevel:                         record.ACRLevel1,
+		IncludeOpenIDConnectClaimsInAccessToken: "on",
+		IncludeOpenIDConnectClaimsInIDToken:     "on",
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, client))
+	redirectURI := "https://pending-claims.example.com/callback"
+	require.NoError(t, database.CreateRedirectURI(ctx, nil, &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      redirectURI,
+	}))
+
+	signInForEmailTokens := func(t *testing.T, loginEmail string, password string) (map[string]interface{}, map[string]interface{}, map[string]interface{}) {
+		t.Helper()
+		state := fake.LetterN(16)
+		browser := createHTTPClient(t)
+		resp, getErr := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
+			"client_id":             {client.ClientIdentifier},
+			"redirect_uri":          {redirectURI},
+			"response_type":         {"code"},
+			"code_challenge_method": {"S256"},
+			"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+			"state":                 {state},
+			"nonce":                 {fake.LetterN(16)},
+			"scope":                 {"openid email"},
+		}.Encode())
+		require.NoError(t, getErr)
+		location := assertRedirect(t, resp, "/auth/level1")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+		location = assertRedirect(t, resp, "/auth/pwd")
+		_ = resp.Body.Close()
+		pwdPage := loadPage(t, browser, location)
+		resp = authenticateWithPassword(t, browser, location, pwdPage, loginEmail, password)
+		_ = pwdPage.Body.Close()
+		location = assertRedirect(t, resp, "/auth/level1completed")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+		for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+			location = resp.Header.Get("Location")
+			_ = resp.Body.Close()
+			resp = loadPage(t, browser, location)
+		}
+		location = assertRedirect(t, resp, "/auth/completed")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+		location = assertRedirect(t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+		defer func() { _ = resp.Body.Close() }()
+		code, returnedState := getCodeAndStateFromURL(t, resp)
+		require.Equal(t, state, returnedState)
+
+		tokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"code":          {code},
+			"redirect_uri":  {redirectURI},
+			"code_verifier": {testCodeVerifier},
+		})
+		idTokenStr, ok := tokens["id_token"].(string)
+		require.True(t, ok, "id_token missing: %v", tokens)
+		accessTokenStr, ok := tokens["access_token"].(string)
+		require.True(t, ok, "access_token missing: %v", tokens)
+
+		uiResp := userinfoGet(t, accessTokenStr)
+		defer func() { _ = uiResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, uiResp.StatusCode)
+		var uiClaims map[string]interface{}
+		require.NoError(t, json.NewDecoder(uiResp.Body).Decode(&uiClaims))
+
+		return decodeJWTPayload(t, idTokenStr), decodeJWTPayload(t, accessTokenStr), uiClaims
+	}
+
+	assertEmailClaims := func(t *testing.T, label string, claims map[string]interface{}, wantEmail string, wantVerified bool) {
+		t.Helper()
+		assert.Equal(t, wantEmail, claims["email"], "%s: email claim must be the current address", label)
+		assert.Equal(t, wantVerified, claims["email_verified"], "%s: email_verified claim must match current state", label)
+		_, hasCamel := claims["pendingEmail"]
+		_, hasSnake := claims["pending_email"]
+		assert.False(t, hasCamel, "%s: pendingEmail must never appear as a claim", label)
+		assert.False(t, hasSnake, "%s: pending_email must never appear as a claim", label)
+	}
+
+	// Account 1: verified current address with a distinct pending change.
+	ownerToken, ownerRaw := accountEmailUserWithPassword(t)
+	owner, err := database.GetUserByID(ctx, nil, ownerRaw.ID)
+	require.NoError(t, err)
+	ownerCurrentEmail := plusAddress()
+	owner.Email = ownerCurrentEmail
+	owner.EmailVerified = true
+	owner.Enabled = true
+	require.NoError(t, database.UpdateUser(ctx, nil, owner))
+
+	ownerPendingEmail := plusAddress()
+	askOwnerResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", ownerToken,
+		api.UpdateAccountEmailRequest{Email: ownerPendingEmail, CurrentPassword: accountEmailPassword})
+	_ = askOwnerResp.Body.Close()
+	require.Equal(t, http.StatusOK, askOwnerResp.StatusCode)
+	_ = latestEmailedVerificationCode(t, ownerPendingEmail, 1)
+
+	// Account 2: unverified current address holding Account 1's current address as pending!
+	competitorToken, competitorRaw := accountEmailUserWithPassword(t)
+	competitor, err := database.GetUserByID(ctx, nil, competitorRaw.ID)
+	require.NoError(t, err)
+	competitorCurrentEmail := plusAddress()
+	competitor.Email = competitorCurrentEmail
+	competitor.EmailVerified = false
+	competitor.Enabled = true
+	require.NoError(t, database.UpdateUser(ctx, nil, competitor))
+
+	askCompetitorResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", competitorToken,
+		api.UpdateAccountEmailRequest{Email: ownerCurrentEmail, CurrentPassword: accountEmailPassword})
+	_ = askCompetitorResp.Body.Close()
+	require.Equal(t, http.StatusOK, askCompetitorResp.StatusCode)
+	_ = latestEmailedVerificationCode(t, ownerCurrentEmail, 1)
+
+	// Sign-in with the pending address must not authenticate the account.
+	{
+		browser := createHTTPClient(t)
+		resp, getErr := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
+			"client_id":             {client.ClientIdentifier},
+			"redirect_uri":          {redirectURI},
+			"response_type":         {"code"},
+			"code_challenge_method": {"S256"},
+			"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+			"state":                 {fake.LetterN(16)},
+			"nonce":                 {fake.LetterN(16)},
+			"scope":                 {"openid email"},
+		}.Encode())
+		require.NoError(t, getErr)
+		location := assertRedirect(t, resp, "/auth/level1")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+		location = assertRedirect(t, resp, "/auth/pwd")
+		_ = resp.Body.Close()
+		pwdPage := loadPage(t, browser, location)
+		resp = authenticateWithPassword(t, browser, location, pwdPage, ownerPendingEmail, accountEmailPassword)
+		_ = pwdPage.Body.Close()
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "signing in with a pending address must be refused on the password page")
+	}
+
+	// Fresh sign-in with Account 1's current address (verified=true) while pending change is live.
+	idClaims, atClaims, uiClaims := signInForEmailTokens(t, ownerCurrentEmail, accountEmailPassword)
+	assertEmailClaims(t, "verified account id_token", idClaims, ownerCurrentEmail, true)
+	assertEmailClaims(t, "verified account access_token", atClaims, ownerCurrentEmail, true)
+	assertEmailClaims(t, "verified account userinfo", uiClaims, ownerCurrentEmail, true)
+
+	// Fresh sign-in with Account 2's current address (verified=false) while pending change is live.
+	idClaims2, atClaims2, uiClaims2 := signInForEmailTokens(t, competitorCurrentEmail, accountEmailPassword)
+	assertEmailClaims(t, "unverified account id_token", idClaims2, competitorCurrentEmail, false)
+	assertEmailClaims(t, "unverified account access_token", atClaims2, competitorCurrentEmail, false)
+	assertEmailClaims(t, "unverified account userinfo", uiClaims2, competitorCurrentEmail, false)
+
+	// Request password recovery for ownerPendingEmail (only pending on Account 1, not any current
+	// address): wait for the after-response handler work to record its terminal outcome, then check
+	// that no password-reset email was sent (only the 1 verification email from the PUT exists).
+	requestPasswordReset(t, createHTTPClient(t), ownerPendingEmail)
+	pendingResetRecords := awaitRequestedPasswordResetRecords(t, ownerPendingEmail)
+	require.Len(t, pendingResetRecords, 1, "the after-response lookup for the pending-only address must finish once")
+	assert.Equal(t, "unknown_address", pendingResetRecords[0]["outcome"])
+	assert.Empty(t, emailedResetLinks(t, ownerPendingEmail), "requesting recovery for a pending-only address must not send a reset link")
+	pendingMsgs := sentTo(t, ownerPendingEmail)
+	require.Len(t, pendingMsgs, 1, "requesting recovery for a pending-only address must not send a reset email")
+	assert.Contains(t, pendingMsgs[0].Subject, "Email verification")
+
+	// Request password recovery for ownerCurrentEmail (Account 1's current verified address AND
+	// Account 2's pending address): Mailpit receives a reset link that belongs to Account 1.
+	requestPasswordReset(t, createHTTPClient(t), ownerCurrentEmail)
+	resetLink := latestResetLink(t, ownerCurrentEmail)
+
+	resetBrowser := createHTTPClient(t)
+	cleanResetURL := followResetLink(t, resetBrowser, resetLink)
+	resetContinuation := loadResetForm(t, resetBrowser, cleanResetURL)
+	newOwnerPassword := "R3covered!OwnerPass123"
+	resetResp := postCleanReset(t, resetBrowser, cleanResetURL, newOwnerPassword, resetContinuation)
+	resetBody := bodyString(t, resetResp)
+	_ = resetResp.Body.Close()
+	require.Equal(t, http.StatusOK, resetResp.StatusCode, resetBody)
+
+	assert.True(t, passwordhash.Verify(passwordHashOf(t, owner.ID), newOwnerPassword),
+		"the reset link must reset the account whose current verified address was requested")
+	assert.True(t, passwordhash.Verify(passwordHashOf(t, competitor.ID), accountEmailPassword),
+		"an account that merely held the address pending must not be reset")
+
+	ownerAfter, err := database.GetUserByID(ctx, nil, owner.ID)
+	require.NoError(t, err)
+	assert.False(t, ownerAfter.PendingEmail.Valid, "completing recovery discards the owner's pending change")
+
+	competitorAfter, err := database.GetUserByID(ctx, nil, competitor.ID)
+	require.NoError(t, err)
+	assert.True(t, competitorAfter.PendingEmail.Valid, "another account's pending change is unaffected")
+	assert.Equal(t, ownerCurrentEmail, competitorAfter.PendingEmail.String)
 }

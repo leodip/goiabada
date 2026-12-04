@@ -22,16 +22,61 @@ import (
 // through HandleAPIErrorWithCallback, which sends a 400 and a 409 back to the form and the rest
 // where they always went.
 type userEmailAPIClient struct {
+	user      *api.UserResponse
 	updateErr error
 }
 
 func (c *userEmailAPIClient) GetUserByID(_ context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
+	if c.user != nil {
+		return c.user, nil
+	}
 	return &api.UserResponse{ID: userID, Email: "before@example.com"}, nil
 }
 
 func (c *userEmailAPIClient) UpdateUserEmail(_ context.Context, accessToken string, userID int64,
 	request *api.UpdateUserEmailRequest) (*api.UserResponse, error) {
 	return nil, c.updateErr
+}
+
+// The Email tab binds the user's pending email address so the template can show it read-only above
+// the form while a self-service change is pending (#947 decision 11).
+func TestHandleEmailGet_BindsPendingEmail(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		pendingEmail string
+	}{
+		{"with a pending change", "pending@example.com"},
+		{"with no pending change", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_email.html").Once()
+
+			user := &api.UserResponse{
+				ID:            42,
+				Email:         "before@example.com",
+				EmailVerified: true,
+				PendingEmail:  tc.pendingEmail,
+			}
+
+			HandleEmailGet(httpHelper, newFlashTestStore(), &userEmailAPIClient{user: user}).
+				ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodGet,
+					"/admin/users/42/email?page=2&query=bob", handlertest.WithAccessToken(),
+					handlertest.WithPathValue("userId", "42")))
+
+			httpHelper.AssertExpectations(t)
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, user, bind["user"])
+			assert.Equal(t, "before@example.com", bind["email"])
+			assert.Equal(t, true, bind["emailVerified"])
+			pending, ok := bind["pendingEmail"]
+			assert.True(t, ok, "pendingEmail should be bound")
+			assert.Equal(t, tc.pendingEmail, pending)
+			assert.Equal(t, "2", bind["page"])
+			assert.Equal(t, "bob", bind["query"])
+		})
+	}
 }
 
 func TestHandleEmailPost_AnswersAFailedWrite(t *testing.T) {
@@ -81,8 +126,10 @@ func TestHandleEmailPost_AnswersAFailedWrite(t *testing.T) {
 				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_email.html").Once()
 			}
 
+			stored := &api.UserResponse{ID: 42, Email: "before@example.com", PendingEmail: "pending@example.com"}
+
 			// The session store is nil: every row fails before the success path reaches it.
-			HandleEmailPost(httpHelper, nil, &userEmailAPIClient{updateErr: testCase.err}, consoleBaseURL).
+			HandleEmailPost(httpHelper, nil, &userEmailAPIClient{user: stored, updateErr: testCase.err}, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodPost,
 					"/admin/users/42/email?page=2&query=bob", handlertest.WithAccessToken(),
 					handlertest.WithPathValue("userId", "42"),
@@ -95,11 +142,13 @@ func TestHandleEmailPost_AnswersAFailedWrite(t *testing.T) {
 				return
 			}
 
-			// The form comes back as the administrator submitted it, with the API's sentence.
+			// The form comes back as the administrator submitted it, with the API's sentence and
+			// the user's still-pending address.
 			bind := handlertest.Bind(t, httpHelper)
 			assert.Equal(t, testCase.wantMessage, bind["error"])
 			assert.Equal(t, "taken@example.com", bind["email"])
 			assert.Equal(t, true, bind["emailVerified"])
+			assert.Equal(t, "pending@example.com", bind["pendingEmail"])
 			assert.Equal(t, "2", bind["page"])
 			assert.Equal(t, "bob", bind["query"])
 		})

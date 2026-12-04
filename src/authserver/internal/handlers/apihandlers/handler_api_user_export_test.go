@@ -317,7 +317,7 @@ const exportFixtureDocument = `{
 		"id": 42, "createdAt": "2025-01-02T03:04:05Z", "updatedAt": null, "enabled": true,
 		"subject": "7b0f2c4e-9d61-4a8e-b2c3-5f1e0a9d8c7b", "username": "", "givenName": "Ana",
 		"middleName": "", "familyName": "Silva", "nickname": "", "website": "", "gender": "",
-		"email": "ana.silva@example.com", "emailVerified": true, "zoneInfoCountryName": "",
+		"email": "ana.silva@example.com", "emailVerified": true, "pendingEmail": "", "zoneInfoCountryName": "",
 		"zoneInfo": "", "locale": "", "pageLanguage": "", "birthDate": null,
 		"phoneNumberCountryUniqueId": "", "phoneNumberCountryCallingCode": "", "phoneNumber": "",
 		"phoneNumberVerified": false, "addressLine1": "", "addressLine2": "", "addressLocality": "",

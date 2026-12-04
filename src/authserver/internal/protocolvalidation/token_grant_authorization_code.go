@@ -63,7 +63,7 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 	// code set to detect reuse. We can only act on a reuse hit after the
 	// request authenticates against the used code (client_id + redirect_uri
 	// + client_secret/PKCE); otherwise an attacker could force-revoke a
-	// victim's session by replaying observed codes with wrong credentials.
+	// victim's grant by replaying observed codes with wrong credentials.
 	wasReused := false
 	if codeEntity == nil {
 		codeEntity, err = val.database.GetCodeByCodeHash(ctx, nil, codeHash, true)
@@ -179,10 +179,10 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 	// invalid." for one whose password had changed: the wording was generic, but which of the two
 	// came back was the signal. A check added above authentication reopens that.
 	//
-	// All of it also sits below the wasReused return, so #77's containment cascade is not
+	// All of it also sits below the wasReused return, so a replay response is not
 	// pre-empted by a refusal that happens to apply to the used code as well. Reuse is the
-	// stronger signal and already revokes everything these would have refused, and the reuse
-	// error carries the code entity that drives revocation.RevokeOnAuthCodeReuseTx.
+	// stronger signal and revokes the grant descended from the code, and the reuse error
+	// carries the code entity that drives revocation.RevokeOnAuthCodeReuseTx.
 
 	// A disabled user's code is refused with the flat wording the generation check below gives,
 	// never with one naming the account (#137). UserDisabledError is what still tells the handler

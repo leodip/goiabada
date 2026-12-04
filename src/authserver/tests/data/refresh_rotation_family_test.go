@@ -409,10 +409,9 @@ func TestRefreshRotation_AClientMadePublicBetweenTheClaimAndTheInsertLeavesAChil
 
 // A session's termination, or the response to a reused authorization code, while a rotation of an
 // offline grant of that session holds its claim. Either sweep read the family before the child
-// existed, so the child can be left live after both commit; the revoked code refuses it at the
-// refresh grant, but the access token the rotation minted names only its grant, and the access-token
-// check reads the family. Each records every family it read, so that token is refused at once
-// (#676 decision 1), and an offline grant is the shape whose token has no session to end it.
+// existed, so the child can be left live after both commit; recording every family it read refuses
+// both the refresh token and the access token the rotation minted at once (#676 decision 1, #949
+// decision 1), and an offline grant is the shape whose token has no session to end it.
 func TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNewAccessToken(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 
@@ -425,7 +424,7 @@ func TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNew
 			return err
 		}},
 		{"the response to a reused code", func(ctx context.Context, db data.Database, f *family, _ *record.UserSession) error {
-			_, err := revocation.RevokeOnAuthCodeReuseTx(ctx, db, f.code, nil)
+			_, err := revocation.RevokeOnAuthCodeReuseTx(ctx, db, f.code)
 			return err
 		}},
 	}
@@ -463,9 +462,9 @@ func TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNew
 			recorded, err := database.IsRefreshTokenFamilyRevoked(context.Background(), nil, f.firstJTI())
 			require.NoError(t, err)
 			assert.True(t, recorded, "the revocation recorded the family although one of its members was mid-rotation")
-			live, err := database.IsRefreshTokenFamilyLive(context.Background(), nil, f.firstJTI())
+			family, err := database.GetRefreshTokenFamilyLiveness(context.Background(), nil, f.firstJTI())
 			require.NoError(t, err)
-			assert.False(t, live, "the grant is dead")
+			assert.False(t, family.Live, "the grant is dead")
 
 			if result.err == nil {
 				token, err := signingkeys.NewTokenParser(database).DecodeAndValidateTokenString(

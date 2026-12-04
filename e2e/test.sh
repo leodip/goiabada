@@ -41,6 +41,8 @@ require_vps
 # Off already, unless a run was killed while the system test of the safe mode switch had it on.
 "$E2E_DIR/infra/safe-mode.sh" off
 turnstile_off
+# Registered already, unless a run was killed while the redirect-URI recovery test had removed it.
+"$E2E_DIR/infra/register-admin-console-uris.sh" || exit 1
 
 # Mailpit's API listens on the VPS's loopback only; the tests read the mail through this tunnel, on a
 # free local port, kept open for the run (opened again on the same port if it drops) and closed when

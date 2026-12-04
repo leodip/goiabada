@@ -13,10 +13,12 @@ import "database/sql"
 // the two bounds is admitted and then refused by three engines as a 500 (#428).
 const RedirectURIMaxBytes = 2048
 
-// RedirectURIsMaxPerClient is how many redirect URIs one client may hold, the same number at dynamic
-// client registration and at the admin API, because it is a property of the data rather than of the
-// door. It bounds what an anonymous registration can make the server store, and an administrator's
-// client spanning several environments does not meet it (#428).
+// RedirectURIsMaxPerClient is how many redirect URIs or sign-out redirect URIs a registration or a
+// save accepts per list, the same number at dynamic client registration and at the admin API. It
+// bounds what an anonymous registration can make the server store, and an administrator's client
+// spanning several environments does not meet it (#428). The server reads lists of any length, and
+// `recover --register-admin-console-uris` still adds a missing address to a list already at or past
+// this bound so it never leaves an operator locked out (#738 decision 5).
 const RedirectURIsMaxPerClient = 60
 
 type RedirectURI struct {

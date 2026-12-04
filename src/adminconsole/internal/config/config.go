@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
@@ -122,6 +123,43 @@ type Config struct {
 	AuthServer   AuthServerConfig
 }
 
+const (
+	defaultAuthServerBaseURL   = "http://localhost:9090"
+	defaultAdminConsoleBaseURL = "http://localhost:9091"
+)
+
+type baseURLFlags struct {
+	adminConsoleBaseURL       string
+	authServerBaseURL         string
+	authServerInternalBaseURL string
+}
+
+func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "adminconsole-baseurl":
+			c.AdminConsole.BaseURL = u.adminConsoleBaseURL
+		case "authserver-baseurl":
+			c.AuthServer.BaseURL = u.authServerBaseURL
+		case "authserver-internalbaseurl":
+			c.AuthServer.InternalBaseURL = u.authServerInternalBaseURL
+		}
+	})
+}
+
+// secretStringFlag writes an explicit flag value into p while reporting an empty display default
+// so flag usage printed for help or a parse error never prints a credential loaded from the
+// environment. Unlike StringVar with an empty default, registration does not overwrite *p, so a
+// preloaded value survives when the flag is not given.
+type secretStringFlag struct{ p *string }
+
+func (secretStringFlag) String() string { return "" }
+
+func (f secretStringFlag) Set(s string) error {
+	*f.p = s
+	return nil
+}
+
 // Load reads the configuration from the environment, registers a flag over each value that has
 // one on fs, and parses args. Each caller passes its own set: main flag.CommandLine, whose
 // ExitOnError keeps the usage text and exit 2 for a bad flag, and a test a ContinueOnError set of
@@ -130,14 +168,17 @@ type Config struct {
 // configuration at request time (#441).
 //
 // It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, and the internal CA file when it cannot be read
-// or holds no certificate (#525). A flag given for the same setting does not
-// rescue the variable: the value the operator wrote is wrong whichever of the two wins (#434).
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_ADMINCONSOLE_BASEURL, GOIABADA_AUTHSERVER_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule (#713), and the internal CA
+// file when it cannot be read or holds no certificate (#525). A flag given for the same setting
+// does not rescue a malformed numeric or boolean variable: the value the operator wrote is wrong
+// whichever of the two wins (#434).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	c := &Config{
 		AdminConsole: AdminConsoleConfig{
-			BaseURL:                          getEnv("GOIABADA_ADMINCONSOLE_BASEURL", "http://localhost:9091"),
+			BaseURL:                          getEnv("GOIABADA_ADMINCONSOLE_BASEURL", defaultAdminConsoleBaseURL),
 			ListenHostHTTPS:                  getEnv("GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS", DefaultListenHost),
 			ListenPortHTTPS:                  getEnvAsInt("GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTPS", DefaultListenPortHTTPS, &malformed),
 			ListenHostHTTP:                   getEnv("GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP", DefaultListenHost),
@@ -163,17 +204,26 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	}
 
 	var adminConsoleTrustedProxies string
-	registerFlags(fs, c, &adminConsoleTrustedProxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, c, &adminConsoleTrustedProxies, &baseURLs)
 
 	// Under flag.CommandLine, built with ExitOnError, a bad flag has already exited by here; a set
 	// built with ContinueOnError answers it, flag.ErrHelp for -h included.
 	if err := fs.Parse(args); err != nil {
 		return nil, errs.WithStack(err)
 	}
+	baseURLs.applyVisited(fs, c)
 
 	// Re-derive slice-valued config after flag parsing so a command-line flag
 	// (comma-separated) overrides the environment value.
 	c.AdminConsole.TrustedProxies = splitCSV(adminConsoleTrustedProxies)
+
+	// The three base URLs are held to core/baseurl's rule on the value the parse left, whichever
+	// side supplied it: a trailing slash doubles slashes on requests and callbacks, and a query,
+	// fragment or user info cannot be part of a base URL (#713). An empty internal base URL stays
+	// the default meaning the public URL.
+	checkBaseURL("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL, &malformed)
+	checkAuthServerBaseURLs(&c.AuthServer, &malformed)
 
 	// After the parse, because the flag can name the file too.
 	readInternalRoots(&c.AdminConsole, &malformed)
@@ -202,17 +252,21 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 }
 
 // registerFlags registers every flag of the console's command line on fs, each writing into c and
-// defaulting to the value c already holds, and the trusted proxy list's into trustedProxies, as
-// one comma-separated value. It is the one list of them, for Load and for CommandArgs, so the
-// words CommandArgs finds are the ones Load's parse leaves (#808 decisions 3 and 5).
-func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
+// defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
+// with their static safe defaults so flag usage printed before validation never leaks an
+// environment URL holding user info, a query or a fragment (#713 decision 12), the OAuth client
+// secret flag, whose display default stays empty so flag usage never prints a configured secret,
+// and the trusted proxy list's into trustedProxies, as one comma-separated value. It is the one
+// list of them, for Load and for CommandArgs, so the words CommandArgs finds are the ones Load's
+// parse leaves (#808 decisions 3 and 5).
+func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs *baseURLFlags) {
 	// Admin console
-	fs.StringVar(&c.AdminConsole.BaseURL, "adminconsole-baseurl", c.AdminConsole.BaseURL, "Goiabada admin console base URL")
+	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
 	fs.StringVar(&c.AdminConsole.ListenHostHTTPS, "adminconsole-listen-host-https", c.AdminConsole.ListenHostHTTPS, "Admin console https host")
 	fs.IntVar(&c.AdminConsole.ListenPortHTTPS, "adminconsole-listen-port-https", c.AdminConsole.ListenPortHTTPS, "Admin console https port")
 	fs.StringVar(&c.AdminConsole.ListenHostHTTP, "adminconsole-listen-host-http", c.AdminConsole.ListenHostHTTP, "Admin console http host")
 	fs.IntVar(&c.AdminConsole.ListenPortHTTP, "adminconsole-listen-port-http", c.AdminConsole.ListenPortHTTP, "Admin console http port")
-	fs.BoolVar(&c.AdminConsole.TrustProxyHeaders, "adminconsole-trust-proxy-headers", c.AdminConsole.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Admin console? (X-Forwarded-For, or X-Real-IP when it has no address)")
+	fs.BoolVar(&c.AdminConsole.TrustProxyHeaders, "adminconsole-trust-proxy-headers", c.AdminConsole.TrustProxyHeaders, "Trust HTTP headers from reverse proxy in Admin console? (X-Forwarded-For, or X-Real-IP when it has no entry)")
 	*trustedProxies = strings.Join(c.AdminConsole.TrustedProxies, ",")
 	fs.StringVar(trustedProxies, "adminconsole-trusted-proxies", *trustedProxies, "Comma-separated list of trusted reverse-proxy IPs/CIDRs used to resolve the real client IP from X-Forwarded-For (admin console)")
 	fs.BoolVar(&c.AdminConsole.LogHTTPRequests, "adminconsole-log-http-requests", c.AdminConsole.LogHTTPRequests, "Log HTTP requests for admin console")
@@ -221,7 +275,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	fs.StringVar(&c.AdminConsole.CertFile, "adminconsole-certfile", c.AdminConsole.CertFile, "Certificate file for HTTPS (admin console)")
 	fs.StringVar(&c.AdminConsole.KeyFile, "adminconsole-keyfile", c.AdminConsole.KeyFile, "Key file for HTTPS (admin console)")
 	fs.StringVar(&c.AdminConsole.InternalCAFile, "adminconsole-internal-ca-file", c.AdminConsole.InternalCAFile, "PEM file of certificate authorities trusted on top of the system roots for the calls to the auth server (admin console)")
-	fs.StringVar(&c.AdminConsole.OAuthClientSecret, "adminconsole-oauth-client-secret", c.AdminConsole.OAuthClientSecret, "OAuth client_secret used by admin console (confidential client)")
+	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")
 	fs.BoolVar(&c.AdminConsole.MetricsEnabled, "adminconsole-metrics-enabled", c.AdminConsole.MetricsEnabled, "Serve Prometheus metrics on the admin console's metrics listener")
 	fs.StringVar(&c.AdminConsole.ListenHostMetrics, "adminconsole-listen-host-metrics", c.AdminConsole.ListenHostMetrics, "Admin console metrics host")
 	fs.IntVar(&c.AdminConsole.ListenPortMetrics, "adminconsole-listen-port-metrics", c.AdminConsole.ListenPortMetrics, "Admin console metrics port")
@@ -230,8 +284,8 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string) {
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
 	// something -- so -db-type, -admin-email and the twenty-six others beside them are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
-	fs.StringVar(&c.AuthServer.BaseURL, "authserver-baseurl", c.AuthServer.BaseURL, "Goiabada auth server base URL")
-	fs.StringVar(&c.AuthServer.InternalBaseURL, "authserver-internalbaseurl", c.AuthServer.InternalBaseURL, "Goiabada auth server internal base URL")
+	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
+	fs.StringVar(&baseURLs.authServerInternalBaseURL, "authserver-internalbaseurl", "", "Goiabada auth server internal base URL")
 }
 
 // CommandArgs answers what the console's flag parse leaves of args, without reading the
@@ -243,7 +297,8 @@ func CommandArgs(args []string) ([]string, bool) {
 	fs := flag.NewFlagSet("goiabada-adminconsole", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var proxies string
-	registerFlags(fs, &Config{}, &proxies)
+	var baseURLs baseURLFlags
+	registerFlags(fs, &Config{}, &proxies, &baseURLs)
 	if err := fs.Parse(args); err != nil {
 		return nil, false
 	}
@@ -254,7 +309,7 @@ func CommandArgs(args []string) ([]string, bool) {
 // LoadAuthServerCheck alike.
 func authServerFromEnv() AuthServerConfig {
 	return AuthServerConfig{
-		BaseURL:         getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090"),
+		BaseURL:         getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL),
 		InternalBaseURL: getEnv("GOIABADA_AUTHSERVER_INTERNALBASEURL", ""),
 	}
 }
@@ -262,16 +317,44 @@ func authServerFromEnv() AuthServerConfig {
 // LoadAuthServerCheck reads what the check-authserver command needs, from the environment alone
 // and by Load's own rules: the auth server's two URLs, and the internal CA file read into the pool
 // the console's calls verify the auth server against, nil while the file is unset. Nothing else is
-// read, so a setting the check does not use cannot fail it, and it needs no session key or client
-// secret. A CA file it cannot build a pool from is refused with Load's own line (#808 decision 6).
+// read, so a setting the check does not use — including a malformed GOIABADA_ADMINCONSOLE_BASEURL —
+// cannot fail it, and it needs no session key or client secret. A malformed auth server URL or a CA
+// file it cannot build a pool from is refused with Load's own line (#808 decision 6, #713).
 func LoadAuthServerCheck() (AuthServerConfig, *x509.CertPool, error) {
 	var malformed malformedValues
+	authServer := authServerFromEnv()
+	checkAuthServerBaseURLs(&authServer, &malformed)
 	console := AdminConsoleConfig{InternalCAFile: getEnv("GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE", "")}
 	readInternalRoots(&console, &malformed)
 	if err := malformed.err(); err != nil {
 		return AuthServerConfig{}, nil, err
 	}
-	return authServerFromEnv(), console.InternalRoots, nil
+	return authServer, console.InternalRoots, nil
+}
+
+// checkAuthServerBaseURLs holds GOIABADA_AUTHSERVER_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL to core/baseurl's rule, shared by Load and
+// LoadAuthServerCheck (#713).
+func checkAuthServerBaseURLs(c *AuthServerConfig, malformed *malformedValues) {
+	checkBaseURL("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.BaseURL, malformed)
+	if c.InternalBaseURL != "" {
+		checkBaseURL("GOIABADA_AUTHSERVER_INTERNALBASEURL", "--authserver-internalbaseurl", c.InternalBaseURL, malformed)
+	}
+}
+
+// checkBaseURL records a malformed base URL on the configuration refusal line, quoting value only
+// when baseurl.SafeToPrint answers true so credentials in user info, a query, a fragment or an
+// unparseable value are never printed (#713 decision 12).
+func checkBaseURL(envVar, flagName, value string, malformed *malformedValues) {
+	err := baseurl.Check(value)
+	if err == nil {
+		return
+	}
+	if baseurl.SafeToPrint(value) {
+		malformed.addLine(envVar + " (" + flagName + ") is " + strconv.Quote(value) + ": " + err.Error())
+		return
+	}
+	malformed.addLine(envVar + " (" + flagName + "): " + err.Error())
 }
 
 func getEnv(key string, defaultVal string) string {
@@ -281,9 +364,9 @@ func getEnv(key string, defaultVal string) string {
 	return strings.TrimSpace(defaultVal)
 }
 
-// malformedValues collects every numeric or boolean variable Load could not parse, and the internal
-// CA file when it cannot build a pool from it (#525), so one refusal names them all rather than
-// costing the operator a restart per typo (#434).
+// malformedValues collects every numeric or boolean variable Load could not parse, every base URL
+// failing core/baseurl's rule (#713), and the internal CA file when it cannot build a pool from it
+// (#525), so one refusal names them all rather than costing the operator a restart per typo (#434).
 type malformedValues []string
 
 func (m *malformedValues) add(key, value, want string) {

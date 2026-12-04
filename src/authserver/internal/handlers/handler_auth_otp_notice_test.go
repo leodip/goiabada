@@ -103,6 +103,7 @@ func stubSignInEnrolment(database *datamocks.Database, auditLogger *handlersmock
 	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, user.ID).Return(int64(1), nil).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, user.ID).Return(nil).Once()
 	database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, user.ID).Return(nil).Once()
+	database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
 	database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, user.ID, mock.Anything).Return(nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpEnrolTx, user.ID).Return(user, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventEnabledOTP, mock.Anything).Return().Once()

@@ -110,7 +110,7 @@ var resolveClientIPCases = []resolveClientIPCase{
 		want:              "2001:db8::abcd",
 	},
 	{
-		name:              "malformed / empty XFF segments are skipped, no panic",
+		name:              "empty XFF segments are ignored, no panic",
 		remoteAddr:        "10.0.0.5:5000",
 		xff:               " , , 203.0.113.9 , ",
 		trustProxyHeaders: true,
@@ -138,13 +138,13 @@ var resolveClientIPCases = []resolveClientIPCase{
 		trustProxyHeaders: false,
 		want:              "203.0.113.9",
 	},
-	// An entry that does not parse as an IP is dropped, not carried through: the
-	// header is caller-controlled and the resolved value becomes a rate-limit
-	// bucket, an audit field and a session record (#219). Dropping an entry is not
-	// rejecting the header, so the rows below say which entries survive rather than
-	// assuming the peer always wins.
+	// An entry that does not parse as an IP ends the walk rather than being
+	// skipped or carried through: the header is caller-controlled and an
+	// unreadable entry is an unidentified hop, so everything to its left is
+	// unverified (RFC 7239 §8.1). The resolved value becomes a rate-limit
+	// bucket, an audit field and a session record (#219, #950).
 	{
-		name:              "non-IP XFF entry alone is dropped -> peer",
+		name:              "non-IP XFF entry alone ends walk -> peer",
 		remoteAddr:        "10.0.0.5:5000",
 		xff:               "<script>",
 		trustProxyHeaders: true,
@@ -168,7 +168,7 @@ var resolveClientIPCases = []resolveClientIPCase{
 		want:              "10.0.0.5",
 	},
 	{
-		name:              "non-IP entry dropped, surviving untrusted entry is the client",
+		name:              "non-IP entry on left is never reached when untrusted client sits to its right",
 		remoteAddr:        "10.0.0.5:5000",
 		xff:               "<script>, 203.0.113.9",
 		trustProxyHeaders: true,
@@ -176,7 +176,7 @@ var resolveClientIPCases = []resolveClientIPCase{
 		want:              "203.0.113.9",
 	},
 	{
-		name:              "non-IP entry dropped, surviving entry is trusted -> walk runs out there",
+		name:              "non-IP entry past trusted entry ends walk -> last listed proxy",
 		remoteAddr:        "10.0.0.5:5000",
 		xff:               "<script>, 10.0.0.6",
 		trustProxyHeaders: true,
@@ -184,14 +184,385 @@ var resolveClientIPCases = []resolveClientIPCase{
 		want:              "10.0.0.6",
 	},
 	{
-		// Alone, so the drop is what decides the answer: with a real client to its
-		// right the walk would stop there and the row would pass either way.
-		name:              "IPv6 address with a zone is not a reachable client -> dropped",
+		// Alone, so the parse check is what decides the answer: with a real client
+		// to its right the walk would stop there and the row would pass either way.
+		name:              "IPv6 address with a zone is not a reachable client -> ends walk at peer",
 		remoteAddr:        "10.0.0.5:5000",
 		xff:               "fe80::1%eth0",
 		trustProxyHeaders: true,
 		trusted:           []string{lbRange},
 		want:              "10.0.0.5",
+	},
+	// Unparseable entries stop the walk without consulting anything to their left
+	// or falling back to X-Real-IP; empty entries are still ignored (RFC 9110
+	// §5.6.1.2) and X-Real-IP is read only when X-Forwarded-For has no non-empty
+	// entry (#950).
+	{
+		name:              "unparseable entry on the right ends walk (one hop) -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, unknown",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "unparseable entry on the right ends walk (listed proxy) -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, unknown",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "zoned IPv6 on the right ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, fe80::1%eth0",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "unparseable entry in the middle past a listed proxy -> last listed proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, unknown, 10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.6",
+	},
+	{
+		name:              "unparseable entry in the middle past two listed proxies -> last listed proxy passed",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, unknown, 198.51.100.7, 10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange, cdnRange},
+		want:              "198.51.100.7",
+	},
+	{
+		name:              "unparseable entry alone with X-Real-IP set (one hop) -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown",
+		xRealIP:           "198.51.100.77",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "unparseable entry alone with X-Real-IP set (listed proxy) -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown",
+		xRealIP:           "198.51.100.77",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "only empty XFF entries with X-Real-IP set -> X-Real-IP",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               " , , ",
+		xRealIP:           "203.0.113.9",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "203.0.113.9",
+	},
+	{
+		name:              "empty XFF entries between and after addresses are ignored",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "203.0.113.9, , 10.0.0.6, ",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "203.0.113.9",
+	},
+	{
+		name:              "empty entry to the right of an unparseable entry is ignored -> walk stops at peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, unknown, ",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF entry with port resolves to bare IP",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "6.6.6.6, 203.0.113.9:12345",
+		trustProxyHeaders: true,
+		want:              "203.0.113.9",
+	},
+	{
+		name:              "bare port without IP on the right ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "203.0.113.9, :8080",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	// A header entry must be a complete IP or IP with a valid numeric port (without a
+	// zone), and only HTTP optional whitespace (SP / HTAB, RFC 9110 §5.6.3) is trimmed
+	// when separating empty elements from unreadable hops (#950).
+	{
+		name:              "XFF out-of-range port ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, 203.0.113.9:99999",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF non-numeric port ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, 203.0.113.9:abc",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF empty port ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, 203.0.113.9:",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF bracketed IPv6 with out-of-range port past listed proxy -> last listed proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, [2001:db8::1]:99999, 10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.6",
+	},
+	{
+		name:              "XFF bracketed IPv4 with port ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, [203.0.113.9]:443",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF zoned IPv6 with port ends walk -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, [fe80::1%eth0]:443",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "X-Real-IP out-of-range port is refused -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "203.0.113.9:99999",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "X-Real-IP non-numeric port is refused -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "203.0.113.9:abc",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "X-Real-IP empty port is refused -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "203.0.113.9:",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF vertical tab element is not empty OWS and blocks X-Real-IP fallback -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "\v",
+		xRealIP:           "198.51.100.77",
+		trustProxyHeaders: true,
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF NBSP element is not empty OWS and blocks X-Real-IP fallback -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "\u00a0",
+		xRealIP:           "198.51.100.77",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF non-HTTP whitespace past listed proxy ends walk -> last listed proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "198.51.100.77, \v, 10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.6",
+	},
+	{
+		name:              "X-Real-IP with non-HTTP whitespace is refused -> peer",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "\v203.0.113.9",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.5",
+	},
+	{
+		name:              "XFF HTAB and SP OWS around entries and empty elements are trimmed",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "\t203.0.113.9\t, \t ",
+		trustProxyHeaders: true,
+		want:              "203.0.113.9",
+	},
+	{
+		name:              "XFF only HTAB and SP empty elements falls back to OWS-trimmed X-Real-IP with port",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               " \t , \t ",
+		xRealIP:           "\t203.0.113.9:443\t",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "203.0.113.9",
+	},
+	// Header-derived client addresses are returned in canonical text (RFC 5952
+	// §4 for IPv6, with IPv4-mapped IPv6 unmapped to IPv4), matching the
+	// connection's own address and the rate limiter (#717, #950).
+	{
+		name:              "XFF uppercase IPv6 -> canonical lowercase",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:DB8::ABCD",
+		trustProxyHeaders: true,
+		want:              "2001:db8::abcd",
+	},
+	{
+		name:              "XFF zero-padded IPv6 -> canonical without leading zeros",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0db8::0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF uncompressed uppercase zero-padded IPv6 -> canonical compressed",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0DB8:0000:0000:0000:0000:0000:0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF single zero field shortened with :: -> expanded per RFC 5952 §4.2.2",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:db8::1:1:1:1:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8:0:1:1:1:1:1",
+	},
+	{
+		name:              "XFF equal zero runs -> leftmost compressed per RFC 5952 §4.2.3",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:db8:0:0:1:0:0:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1:0:0:1",
+	},
+	{
+		name:              "XFF IPv4-mapped IPv6 -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "::ffff:192.0.2.1",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF IPv4-mapped IPv6 in uppercase hex -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "::FFFF:c000:0201",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF bracketed uncompressed IPv6 with port -> canonical bare IPv6",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "[2001:0DB8:0000:0000:0000:0000:0000:0001]:443",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF bracketed IPv4-mapped IPv6 with port -> unmapped bare IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "[::ffff:192.0.2.1]:443",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "XFF non-canonical IPv6 client past IPv4-mapped listed proxy -> canonical client",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "2001:0DB8::0001, ::ffff:10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "XFF walk stops at non-canonical IPv4-mapped listed proxy -> unmapped proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown, ::ffff:10.0.0.6",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange},
+		want:              "10.0.0.6",
+	},
+	{
+		name:              "XFF walk stops at non-canonical IPv6 listed proxy -> canonical proxy",
+		remoteAddr:        "10.0.0.5:5000",
+		xff:               "unknown, 2001:0DB8:0000:0000:0000:0000:0000:0007",
+		trustProxyHeaders: true,
+		trusted:           []string{lbRange, "2001:db8::/32"},
+		want:              "2001:db8::7",
+	},
+	{
+		name:              "X-Real-IP uppercase IPv6 -> canonical lowercase",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:DB8::ABCD",
+		trustProxyHeaders: true,
+		want:              "2001:db8::abcd",
+	},
+	{
+		name:              "X-Real-IP zero-padded IPv6 -> canonical without leading zeros",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:0db8::0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP uncompressed uppercase zero-padded IPv6 -> canonical compressed",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:0DB8:0000:0000:0000:0000:0000:0001",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP single zero field shortened with :: -> expanded per RFC 5952 §4.2.2",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:db8::1:1:1:1:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8:0:1:1:1:1:1",
+	},
+	{
+		name:              "X-Real-IP equal zero runs -> leftmost compressed per RFC 5952 §4.2.3",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "2001:db8:0:0:1:0:0:1",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1:0:0:1",
+	},
+	{
+		name:              "X-Real-IP IPv4-mapped IPv6 -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "::ffff:192.0.2.1",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "X-Real-IP IPv4-mapped IPv6 in uppercase hex -> unmapped IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "::FFFF:c000:0201",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
+	},
+	{
+		name:              "X-Real-IP bracketed uncompressed IPv6 with port -> canonical bare IPv6",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "[2001:0DB8:0000:0000:0000:0000:0000:0001]:443",
+		trustProxyHeaders: true,
+		want:              "2001:db8::1",
+	},
+	{
+		name:              "X-Real-IP bracketed IPv4-mapped IPv6 with port -> unmapped bare IPv4",
+		remoteAddr:        "10.0.0.5:5000",
+		xRealIP:           "[::ffff:192.0.2.1]:443",
+		trustProxyHeaders: true,
+		want:              "192.0.2.1",
 	},
 }
 
@@ -377,6 +748,24 @@ func TestRealIP_ReadsEveryXForwardedForLine(t *testing.T) {
 			[]string{"203.0.113.9", "198.51.100.7", "10.0.0.6"}, nil)
 		assert.Equal(t, "203.0.113.9", got)
 	})
+}
+
+// Every row of the resolution table holds through the RealIP middleware seam,
+// including X-Real-IP rows that the split-header test below skips.
+func TestRealIP_ResolvesResolutionTable(t *testing.T) {
+	for _, tt := range resolveClientIPCases {
+		t.Run(tt.name, func(t *testing.T) {
+			var xffLines, xRealIPLines []string
+			if tt.xff != "" {
+				xffLines = []string{tt.xff}
+			}
+			if tt.xRealIP != "" {
+				xRealIPLines = []string{tt.xRealIP}
+			}
+			got := serveRealIP(t, tt.trustProxyHeaders, tt.trusted, tt.remoteAddr, xffLines, xRealIPLines)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // A value split over several field lines resolves exactly as it does on one line (RFC 9110

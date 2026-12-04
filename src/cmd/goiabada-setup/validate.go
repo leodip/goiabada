@@ -7,6 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/leodip/goiabada/core/baseurl"
+	"github.com/leodip/goiabada/core/dnslabel"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hostport"
 )
@@ -24,34 +27,22 @@ func checkWritable(value string) error {
 	return nil
 }
 
+// validateURL parses the URL first and holds it to core/baseurl's rule (refusing user info,
+// queries, fragments, trailing slashes and non-URIs, and matching the scheme in any case),
+// accepts an IP literal (bracketed IPv6 included) and checks any other host label by label, and
+// holds any port to 1..65535 written without leading zeros (#713 decision 10, #686 section 3).
 func validateURL(urlStr string) error {
-	if urlStr == "" {
-		return errs.Errorf("URL cannot be empty")
-	}
-	if !strings.HasPrefix(urlStr, "http://") && !strings.HasPrefix(urlStr, "https://") {
-		return errs.Errorf("URL must start with http:// or https://")
-	}
-	hostname := strings.TrimPrefix(urlStr, "https://")
-	hostname = strings.TrimPrefix(hostname, "http://")
-	if idx := strings.Index(hostname, ":"); idx != -1 {
-		hostname = hostname[:idx]
-	}
-	if idx := strings.Index(hostname, "/"); idx != -1 {
-		hostname = hostname[:idx]
-	}
-	if err := validateHostname(hostname); err != nil {
+	if err := baseurl.Check(urlStr); err != nil {
 		return err
 	}
-	// hostOf reads the host with url.Parse, and these two refusals make it the host validated
-	// above: https://auth.example.com:x@evil.com/ passed as auth.example.com while every URL
-	// parser reads evil.com, and https://auth.example.com:abc carried a port nothing can dial
-	// (#430).
 	u, err := url.Parse(urlStr)
 	if err != nil {
-		return errs.New("URL cannot be parsed")
+		return errs.New("it is not a valid http or https URL")
 	}
-	if u.User != nil {
-		return errs.New("URL cannot carry a user name or password")
+	if host := u.Hostname(); net.ParseIP(host) == nil {
+		if err := validateHostname(host); err != nil {
+			return err
+		}
 	}
 	// A port is one a client can dial, written as a plain number: url.Parse takes any digits, and
 	// 02000 reached a Kubernetes manifest as YAML's octal 1024 (#686 section 3).
@@ -63,9 +54,6 @@ func validateURL(urlStr string) error {
 	return nil
 }
 
-// hostOf is the host of a URL validateURL accepted, without its port, path or trailing slash:
-// what a Kubernetes host and a certificate name, and so the default admin URL too, are about.
-// Trimming the scheme alone put https://auth.example.com/ and :8443 into the Ingress (#430).
 // clusterInternalHost reports whether host has the shape of a name only a Kubernetes cluster's DNS
 // answers: a Service's short name, which has no dot, a name ending in .svc, or one under the default
 // cluster domain, cluster.local, such as postgres.db.svc.cluster.local. It's a reading of the name,
@@ -80,6 +68,9 @@ func clusterInternalHost(host string) bool {
 	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".svc") || strings.HasSuffix(h, ".cluster.local")
 }
 
+// hostOf is the host of a URL validateURL accepted, without its port or path: what a Kubernetes
+// host and a certificate name, and so the default admin URL too, are about. Trimming the scheme
+// alone put paths and :8443 into the Ingress (#430).
 func hostOf(urlStr string) string {
 	u, err := url.Parse(urlStr)
 	if err != nil {
@@ -134,13 +125,18 @@ func defaultAdminURL(authServerURL string, keepPort bool) (string, bool) {
 }
 
 // defaultAdminEmailFor is the admin email offered for an auth server URL, admin@ plus the auth
-// host's parent, and "" when it has none.
+// host's parent, and "" when it has no parent or when that derived address does not pass the
+// shared email rule (for example, a host whose final label is punycode or one letter) (#713).
 func defaultAdminEmailFor(authServerURL string) string {
 	parent, ok := parentDomain(hostOf(authServerURL))
 	if !ok {
 		return ""
 	}
-	return "admin@" + parent
+	candidate := "admin@" + parent
+	if validateEmail(candidate) != nil {
+		return ""
+	}
+	return candidate
 }
 
 // siteOf is what the domain-mismatch warning compares for a URL: its host's parent, or the host
@@ -156,26 +152,20 @@ func siteOf(urlStr string) string {
 // validateListenerHostname holds a Kubernetes host to what a Gateway listener's hostname may be,
 // a precise Hostname of Gateway API v1.6.1 (apis/v1/shared_types.go): "the RFC 1123 definition of
 // a hostname" except that "IPs are not allowed", every label "lower case alphanumeric characters
-// or '-'", starting and ending with an alphanumeric, at most 253 characters. The API server
-// refuses any other, so the manifest would not apply (#430).
+// or '-'", starting and ending with an alphanumeric, at most 253 characters. The shared RFC 1123
+// hostname and label checks come from validateHostname (core/dnslabel); this adds only the
+// Kubernetes-specific IP refusal and lowercase restriction. The API server refuses any other, so
+// the manifest would not apply (#430, #713).
 func validateListenerHostname(host string) error {
 	if net.ParseIP(host) != nil {
 		return errs.Errorf("%s is an IP address, and a Kubernetes host must be a domain name", host)
 	}
-	if len(host) > 253 {
-		return errs.Errorf("host %s is too long for Kubernetes (max 253 characters)", host)
+	if err := validateHostname(host); err != nil {
+		return errs.Wrapf(err, "host %s is not a valid Kubernetes host", host)
 	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 {
-			return errs.Errorf("host %s has a label of %d characters, and Kubernetes needs 1 to 63", host, len(label))
-		}
-		for _, c := range label {
-			if !isASCIILowerAlphaNum(c) && c != '-' {
-				return errs.Errorf("host %s has '%c', and a Kubernetes host is lowercase a-z, 0-9 and '-'", host, c)
-			}
-		}
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return errs.Errorf("host %s has a label starting or ending with '-'", host)
+	for _, c := range host {
+		if c >= 'A' && c <= 'Z' {
+			return errs.Errorf("host %s has '%c', and a Kubernetes host is lowercase a-z, 0-9 and '-'", host, c)
 		}
 	}
 	return nil
@@ -201,6 +191,9 @@ func validateDatabaseHost(host string) error {
 	return validateHostname(host)
 }
 
+// validateHostname checks a host name label by label under RFC 1123 section 2.1 (core/dnslabel):
+// at most 253 characters, no empty label, each label 1 to 63 ASCII letters, digits and hyphens
+// starting and ending with a letter or digit (#713 decision 7).
 func validateHostname(hostname string) error {
 	if hostname == "" {
 		return errs.Errorf("hostname cannot be empty")
@@ -208,42 +201,22 @@ func validateHostname(hostname string) error {
 	if len(hostname) > 253 {
 		return errs.Errorf("hostname too long (max 253 characters)")
 	}
-	for i, c := range hostname {
-		if !isASCIIAlphaNum(c) && c != '-' && c != '.' {
-			return errs.Errorf("invalid character '%c' at position %d (only a-z, 0-9, '-', '.' allowed)", c, i)
+	for _, label := range strings.Split(hostname, ".") {
+		if err := dnslabel.Check(label); err != nil {
+			return err
 		}
-	}
-	if hostname[0] == '-' || hostname[0] == '.' {
-		return errs.Errorf("hostname cannot start with '%c'", hostname[0])
-	}
-	if hostname[len(hostname)-1] == '-' || hostname[len(hostname)-1] == '.' {
-		return errs.Errorf("hostname cannot end with '%c'", hostname[len(hostname)-1])
 	}
 	return nil
 }
 
+// validateEmail holds an admin email to the shared email format rule and its 254-character bound
+// (core/emailaddress), so the wizard writes no address the first start or the account forms refuse
+// (#713 decision 11).
 func validateEmail(email string) error {
-	if email == "" {
-		return errs.Errorf("email cannot be empty")
+	if err := emailaddress.CheckFormat(email); err != nil {
+		return err
 	}
-	atIndex := strings.Index(email, "@")
-	if atIndex == -1 {
-		return errs.Errorf("email must contain '@'")
-	}
-	if atIndex == 0 {
-		return errs.Errorf("email must have text before '@'")
-	}
-	if atIndex == len(email)-1 {
-		return errs.Errorf("email must have text after '@'")
-	}
-	if strings.Count(email, "@") > 1 {
-		return errs.Errorf("email must contain only one '@'")
-	}
-	domain := email[atIndex+1:]
-	if !strings.Contains(domain, ".") {
-		return errs.Errorf("email domain must contain '.'")
-	}
-	return nil
+	return emailaddress.CheckLength(email)
 }
 
 func validatePort(port string) error {

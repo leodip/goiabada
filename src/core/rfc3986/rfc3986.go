@@ -1,8 +1,16 @@
-package urlmatch
+// Package rfc3986 holds the strict, position-aware RFC 3986 section 4.3 absolute-URI grammar
+// check, IsAbsoluteURI. The auth server's redirect-URI and back-channel logout checks call it,
+// and the base-URL and issuer rules share it so every URI check applies one grammar (#713).
+//
+// It is a package of its own, importing nothing beyond the standard library, for
+// core/adminpassword's reason: the setup wizard reaches it through the base-URL rule and links
+// whatever this package imports. core/guard's imports_only_lint_test.go holds it to that, from
+// there and not from a test here, for the reason core/adminpassword's doc gives (#500).
+package rfc3986
 
 import "strings"
 
-// IsRFC3986AbsoluteURI reports whether raw matches RFC 3986 section 4.3's absolute-URI grammar:
+// IsAbsoluteURI reports whether raw matches RFC 3986 section 4.3's absolute-URI grammar:
 //
 //	absolute-URI = scheme ":" hier-part [ "?" query ]
 //
@@ -14,28 +22,29 @@ import "strings"
 // refused.
 //
 // This is the general RFC 3986 grammar check and nothing narrower: it accepts IPvFuture literals
-// such as "https://[v1.x]/cb", userinfo, empty hosts, and arbitrary numeric ports, because the
-// grammar allows them. Redirect-URI callers pair it with IsAbsoluteRedirectURI and
-// CheckRedirectURIRules to enforce the OAuth2/HTTP rules.
-func IsRFC3986AbsoluteURI(raw string) bool {
+// such as "https://[v1.x]/cb", percent-encoded reg-names such as "https://%61uth.example",
+// userinfo, empty hosts, and arbitrary numeric ports, because the grammar allows them. Callers
+// needing narrower rules (such as OAuth2/HTTP redirect-URI rules or base-URL rules) apply them
+// beside or on top of this check.
+func IsAbsoluteURI(raw string) bool {
 	scheme, rest, hasColon := strings.Cut(raw, ":")
-	if !hasColon || !isValidRFC3986Scheme(scheme) {
+	if !hasColon || !isValidScheme(scheme) {
 		return false
 	}
 	hierPart, query, hasQuery := strings.Cut(rest, "?")
-	if !isValidRFC3986HierPart(hierPart) {
+	if !isValidHierPart(hierPart) {
 		return false
 	}
-	if hasQuery && !isValidRFC3986Query(query) {
+	if hasQuery && !isValidQuery(query) {
 		return false
 	}
 	return true
 }
 
-// isValidRFC3986Scheme matches:
+// isValidScheme matches:
 //
 //	scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
-func isValidRFC3986Scheme(s string) bool {
+func isValidScheme(s string) bool {
 	if s == "" || !isASCIIAlpha(s[0]) {
 		return false
 	}
@@ -48,13 +57,13 @@ func isValidRFC3986Scheme(s string) bool {
 	return true
 }
 
-// isValidRFC3986HierPart matches:
+// isValidHierPart matches:
 //
 //	hier-part = "//" authority path-abempty
 //	          / path-absolute
 //	          / path-rootless
 //	          / path-empty
-func isValidRFC3986HierPart(s string) bool {
+func isValidHierPart(s string) bool {
 	if strings.HasPrefix(s, "//") {
 		rest := s[2:]
 		authority := rest
@@ -63,32 +72,32 @@ func isValidRFC3986HierPart(s string) bool {
 			authority = rest[:slash]
 			path = rest[slash:]
 		}
-		return isValidRFC3986Authority(authority) && isValidRFC3986PathChars(path)
+		return isValidAuthority(authority) && isValidPathChars(path)
 	}
 	// Without a leading "//", s is either empty (path-empty), "/" or "/" followed by a non-slash
 	// byte (path-absolute), or starts with a non-slash byte (path-rootless). Checking every unit
 	// against pchar / "/" therefore matches the three non-authority productions exactly.
-	return isValidRFC3986PathChars(s)
+	return isValidPathChars(s)
 }
 
-// isValidRFC3986Authority matches:
+// isValidAuthority matches:
 //
 //	authority = [ userinfo "@" ] host [ ":" port ]
-func isValidRFC3986Authority(s string) bool {
+func isValidAuthority(s string) bool {
 	hostPort := s
 	if at := strings.IndexByte(s, '@'); at >= 0 {
-		if !isValidRFC3986Userinfo(s[:at]) {
+		if !isValidUserinfo(s[:at]) {
 			return false
 		}
 		hostPort = s[at+1:]
 	}
-	return isValidRFC3986HostPort(hostPort)
+	return isValidHostPort(hostPort)
 }
 
-// isValidRFC3986Userinfo matches:
+// isValidUserinfo matches:
 //
 //	userinfo = *( unreserved / pct-encoded / sub-delims / ":" )
-func isValidRFC3986Userinfo(s string) bool {
+func isValidUserinfo(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '%' {
@@ -105,18 +114,18 @@ func isValidRFC3986Userinfo(s string) bool {
 	return true
 }
 
-// isValidRFC3986HostPort matches:
+// isValidHostPort matches:
 //
 //	host [ ":" port ]
 //	host = IP-literal / IPv4address / reg-name
 //	port = *DIGIT
-func isValidRFC3986HostPort(s string) bool {
+func isValidHostPort(s string) bool {
 	if strings.HasPrefix(s, "[") {
 		closeIdx := strings.IndexByte(s, ']')
 		if closeIdx < 0 {
 			return false
 		}
-		if !isValidRFC3986IPLiteral(s[1:closeIdx]) {
+		if !isValidIPLiteral(s[1:closeIdx]) {
 			return false
 		}
 		rest := s[closeIdx+1:]
@@ -135,29 +144,29 @@ func isValidRFC3986HostPort(s string) bool {
 	}
 	// Every valid IPv4address is also a valid reg-name (RFC 3986 section 3.2.2 disambiguates them
 	// semantically by first-match-wins without narrowing the syntax of reg-name).
-	return isValidRFC3986RegName(host)
+	return isValidRegName(host)
 }
 
-// isValidRFC3986IPLiteral matches the interior of:
+// isValidIPLiteral matches the interior of:
 //
 //	IP-literal = "[" ( IPv6address / IPvFuture ) "]"
-func isValidRFC3986IPLiteral(s string) bool {
+func isValidIPLiteral(s string) bool {
 	if s == "" {
 		return false
 	}
 	if s[0] == 'v' || s[0] == 'V' {
-		return isValidRFC3986IPvFuture(s)
+		return isValidIPvFuture(s)
 	}
-	return isValidRFC3986IPv6Address(s)
+	return isValidIPv6Address(s)
 }
 
-// isValidRFC3986IPvFuture matches:
+// isValidIPvFuture matches:
 //
 //	IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
 //
 // ABNF string literals are case-insensitive (RFC 3986 section 3.2.2 explicitly notes "v" is
 // case-insensitive).
-func isValidRFC3986IPvFuture(s string) bool {
+func isValidIPvFuture(s string) bool {
 	if len(s) < 4 || (s[0] != 'v' && s[0] != 'V') {
 		return false
 	}
@@ -179,11 +188,11 @@ func isValidRFC3986IPvFuture(s string) bool {
 	return true
 }
 
-// isValidRFC3986IPv6Address matches RFC 3986 section 3.2.2's IPv6address production:
+// isValidIPv6Address matches RFC 3986 section 3.2.2's IPv6address production:
 // 8 16-bit groups (where the trailing two may be an IPv4address), or at most one "::" compressing
 // one or more 16-bit zero groups (so the explicit groups sum to at most 7). Zone identifiers are
 // not part of RFC 3986 (RFC 9844) and are refused.
-func isValidRFC3986IPv6Address(s string) bool {
+func isValidIPv6Address(s string) bool {
 	if s == "" {
 		return false
 	}
@@ -233,7 +242,7 @@ func countIPv6RightGroups(s string) (int, bool) {
 	groups := 0
 	for i, p := range parts {
 		if i == len(parts)-1 && strings.ContainsRune(p, '.') {
-			if !isValidRFC3986IPv4Address(p) {
+			if !isValidIPv4Address(p) {
 				return 0, false
 			}
 			groups += 2
@@ -260,10 +269,10 @@ func isValidH16(s string) bool {
 	return true
 }
 
-// isValidRFC3986IPv4Address matches:
+// isValidIPv4Address matches:
 //
 //	IPv4address = dec-octet "." dec-octet "." dec-octet "." dec-octet
-func isValidRFC3986IPv4Address(s string) bool {
+func isValidIPv4Address(s string) bool {
 	parts := strings.Split(s, ".")
 	if len(parts) != 4 {
 		return false
@@ -302,10 +311,10 @@ func isValidDecOctet(s string) bool {
 	}
 }
 
-// isValidRFC3986RegName matches:
+// isValidRegName matches:
 //
 //	reg-name = *( unreserved / pct-encoded / sub-delims )
-func isValidRFC3986RegName(s string) bool {
+func isValidRegName(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '%' {
@@ -322,8 +331,8 @@ func isValidRFC3986RegName(s string) bool {
 	return true
 }
 
-// isValidRFC3986PathChars matches *( pchar / "/" ).
-func isValidRFC3986PathChars(s string) bool {
+// isValidPathChars matches *( pchar / "/" ).
+func isValidPathChars(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '%' {
@@ -340,10 +349,10 @@ func isValidRFC3986PathChars(s string) bool {
 	return true
 }
 
-// isValidRFC3986Query matches:
+// isValidQuery matches:
 //
 //	query = *( pchar / "/" / "?" )
-func isValidRFC3986Query(s string) bool {
+func isValidQuery(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '%' {
@@ -362,6 +371,15 @@ func isValidRFC3986Query(s string) bool {
 
 func isValidPctEncoded(s string, i int) bool {
 	return i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2])
+}
+
+func isDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isASCIIDigit(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func isASCIIAlpha(c byte) bool {

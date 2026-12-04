@@ -103,6 +103,7 @@ const exportedUserDocument = `{
 		"gender": "female",
 		"email": "ana.silva@example.com",
 		"emailVerified": true,
+		"pendingEmail": "",
 		"zoneInfoCountryName": "Brazil",
 		"zoneInfo": "America/Sao_Paulo",
 		"locale": "pt-BR",
@@ -141,6 +142,54 @@ func TestBuild_TheWrapperTheIdentifiersAndTheUser(t *testing.T) {
 	encoded, err := json.Marshal(document)
 	require.NoError(t, err)
 	assert.JSONEq(t, exportedUserDocument, string(encoded))
+}
+
+// The user projection inside the export carries pendingEmail while the change is live at
+// exportedAt (up to 24 hours from its latest code), and "" once it has lapsed or has no date
+// (#947 decisions 3, 4 and 5).
+func TestBuild_IncludesLivePendingEmailAndOmitsLapsed(t *testing.T) {
+	exportedAt := time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name     string
+		issuedAt sql.NullTime
+		want     string
+	}{
+		{
+			name:     "live at exact 24-hour boundary",
+			issuedAt: sql.NullTime{Time: exportedAt.Add(-24 * time.Hour), Valid: true},
+			want:     "ana.new@example.com",
+		},
+		{
+			name:     "lapsed past 24 hours",
+			issuedAt: sql.NullTime{Time: exportedAt.Add(-24*time.Hour - time.Second), Valid: true},
+			want:     "",
+		},
+		{
+			name:     "no issued-at date",
+			issuedAt: sql.NullTime{},
+			want:     "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := exportedUser()
+			u.PendingEmail = sql.NullString{String: "ana.new@example.com", Valid: true}
+			u.EmailVerificationCodeIssuedAt = tc.issuedAt
+
+			document, err := Build(u, Parts{}, "https://auth.example.com", exportedAt)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, document.User.PendingEmail)
+
+			encoded, err := json.Marshal(document)
+			require.NoError(t, err)
+			var parsed struct {
+				User map[string]any `json:"user"`
+			}
+			require.NoError(t, json.Unmarshal(encoded, &parsed))
+			assert.Equal(t, tc.want, parsed.User["pendingEmail"])
+		})
+	}
 }
 
 // exportedAt is an instant: one taken in another zone is written in UTC, as the file name's date

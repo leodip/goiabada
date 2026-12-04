@@ -323,12 +323,22 @@ func routesTestAccessToken(claims jwt.MapClaims) oauth.JWTToken {
 	return oauth.JWTToken{Header: map[string]interface{}{"alg": "RS256", "typ": "at+jwt"}, Claims: all}
 }
 
-// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled, and
-// routesTestAccessJTI not revoked, which it reads of a token without grant_id (#676).
+// armRoutesTestAPIClient has the session guard find routesTestAPIClientID, enabled with its
+// grant-less flows on, routesTestAccessJTI not revoked, which it reads of a token without
+// grant_id (#676, #968), and authserver:manage-account held by the test user (#969).
 func armRoutesTestAPIClient(database *datamocks.Database) {
+	implicitOn := true
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{ID: 3, ClientIdentifier: routesTestAPIClientID, Enabled: true}, nil).Maybe()
+		Return(&record.Client{
+			ID:                       3,
+			ClientIdentifier:         routesTestAPIClientID,
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+			ImplicitGrantEnabled:     &implicitOn,
+		}, nil).Maybe()
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).
+		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier}, nil).Maybe()
 }
 
 // otpCeremonyCookie mints the session cookie a user part way through the OTP step carries:
@@ -441,7 +451,7 @@ func reachesHandler(s *Server, r *http.Request) bool {
 // path and fail for a reason that has nothing to do with what it asserts. A sweep of this
 // secret finds 000000 at 2028-04-13T15:03:30Z. Confirmed against MatchStep, which is the
 // window the handler itself verifies in, and refused by it outright rather than as a code from
-// the next step, which the handler answers without charging the limiter (#219, #142).
+// the next step (#219, #142).
 func routesTestWrongOTPCode(t *testing.T) string {
 	t.Helper()
 
@@ -694,8 +704,9 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
-		// Past the password the change says whether an address is taken, so every request
-		// counts, not only a wrong password. An empty password is refused before it is checked
+		// Past the password the change mails a verification code to whatever address the caller
+		// asks for, whatever the resend cooldown, so every request counts, not only a wrong
+		// password (#683, #947 decision 7). An empty password is refused before it is checked
 		// and spends nothing on the shared bucket, which keeps the case about this tier: the
 		// password route still reaches its handler once the email change's budget is gone.
 		server := newRoutesTestServer(t)

@@ -36,7 +36,8 @@ RFC 6238 implementation of its own, importing nothing from `otp`, so the verifie
 an answer it did not compute. A secret or key URL in the server's own shape comes from the
 production generator, `otp.KeyGenerator.GenerateKeyURL` and then `otp.SecretFromKeyURL`; `otptest`'s
 `NewSecret` is for a test that only needs a random one (#646). The server accepts the previous and
-the current step's code and refuses the next step's as a clock running ahead (#142): `NextStepCode`
+the current step's code and refuses the next step's — as a wrong code against a stored
+authenticator (#950) and with the clock message during setup (#142): `NextStepCode`
 is that refused code, and `PreviousStepCode` the oldest accepted one, which a test spends to leave
 the current step's code unspent for a second sign-in. Both wait out the last two seconds of a step,
 so the step cannot turn before the server checks the code.

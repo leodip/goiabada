@@ -14,6 +14,7 @@ Find your case first:
 - **The only administrator can't sign in**, because they forgot their password, lost their authenticator, or their authenticator refuses every code: [the last administrator can't sign in](#the-last-administrator-cant-sign-in).
 - **The sign-in form refuses everyone since the Turnstile challenge was turned on**: [the Turnstile challenge refuses every sign-in](#the-turnstile-challenge-refuses-every-sign-in).
 - **The sign-in page or the admin console can't be read or used since a brand changed**: [a brand made the pages unusable](#a-brand-made-the-pages-unusable).
+- **The admin console's sign-in stops on "Invalid redirect_uri parameter"**: [the admin console's redirect URI is refused](#the-admin-consoles-redirect-uri-is-refused).
 
 ## The admin console's client secret changed
 
@@ -133,16 +134,17 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 ### Recover the user with the auth server
 
-When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. Whatever they ask, it ends all of the user's sessions and revokes their refresh tokens, and the [audit log](/concepts/audit-log/) records the recovery with the command as the actor.
+When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
 
 | Flag | What it does |
 |---|---|
-| `--email <address>` | Names the user to recover, by their stored address. Required. |
+| `--email <address>` | Names the user to recover, by their stored address. Required for the four user actions below; naming a user ends all of their sessions and revokes their refresh tokens. |
 | `--grant-manage` | Grants the `authserver:manage` permission |
 | `--password-stdin` | Sets a new password, read from the first line of the command's input. It must meet your [password policy](/concepts/password-policy/). |
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |
 | `--remove-otp` | Turns off the user's two-factor authentication and removes their authenticator |
-| `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs no `--email`, and given alone it ends no sessions. |
+| `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
+| `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
 
 One run can combine several flags. Type the new password at the first line, where nothing you type is shown. The second line hands it to the command's input, and since `printf` is built into the shell, the password never appears in a command line:
 
@@ -211,6 +213,36 @@ The forms stop asking for the challenge at the next request, on every replica. S
 ## A brand made the pages unusable
 
 A brand's custom CSS, custom palette or uploaded font can leave the sign-in page and the admin console's pages unreadable, or with controls you can't reach. Open any admin console address with `?goiabada_safe_mode=true` at the end, such as `https://admin.example.com/admin/settings/branding?goiabada_safe_mode=true`, sign in, and fix the brand. See [Safe mode](/guides/customize-the-pages-and-emails/#safe-mode).
+
+## The admin console's redirect URI is refused
+
+The auth server registers the admin console's addresses on `admin-console-client` only on its first start, from `GOIABADA_ADMINCONSOLE_BASEURL`. If the admin console's current callback isn't registered on `admin-console-client` (for example after changing the console's URL without adding the new addresses first, or pointing a deployment at a database seeded for another URL), the missing callback is refused and signing in stops on "Invalid redirect_uri parameter".
+
+Register the addresses for the configured URL with the auth server's `recover` command, where the auth server runs:
+
+<Tabs>
+  <TabItem label="Docker Compose">
+    ```bash
+    docker compose run --rm -T goiabada-authserver recover --register-admin-console-uris
+    ```
+  </TabItem>
+  <TabItem label="Native binaries">
+    ```bash
+    sudo -u goiabada sh -c 'cd /var/lib/goiabada && set -a && . /etc/goiabada/goiabada.env && set +a && exec /opt/goiabada/goiabada-authserver recover --register-admin-console-uris'
+    ```
+  </TabItem>
+  <TabItem label="Kubernetes">
+    ```bash
+    kubectl exec -i -n goiabada deployment/goiabada-authserver -- /app/goiabada-authserver recover --register-admin-console-uris
+    ```
+  </TabItem>
+</Tabs>
+
+The command reads the admin console's URL from the configuration it runs with. When missing, it adds that URL followed by `/auth/callback` to `admin-console-client`'s redirect URIs and the bare URL to its sign-out redirect URIs. It leaves existing entries in place, and without `--email` it ends no sessions.
+
+Each command above reads `GOIABADA_ADMINCONSOLE_BASEURL` from the auth server's environment. If you pass the console URL to the auth server with `--adminconsole-baseurl` instead, put `--adminconsole-baseurl <url>` before `recover`.
+
+Once you're back in, open **Admin**, **Clients**, `admin-console-client`, and review its **Redirect URIs** and **Sign-out redirect URIs** tabs to remove any addresses that are no longer in use.
 
 ## Next steps
 

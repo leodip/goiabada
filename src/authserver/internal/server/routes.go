@@ -143,8 +143,11 @@ func (s *Server) initRoutes(branches appBranches) {
 	pages.With(linkedSignInPageClient, rateLimiter.LimitResetPwd).Post(emaillinks.ResetPasswordPath, accounthandlers.HandleResetPasswordPost(httpHelper, s.sessionStore, ceremonyStore, s.database, passwordValidator, auditLogger, baseURL, adminConsoleBaseURL, notifier, logoutTokens))
 	// One discovery document at both well-known addresses, OIDC Discovery 1.0's and RFC 8414's, so
 	// the two cannot disagree: RFC 8414 section 3 allows more than one address and section 3.2 fields
-	// beyond its own. RFC 8414 section 3.1's path-suffixed form has no route; a reverse proxy serving
-	// an issuer with a path routes it here, as it strips the path for every other endpoint (#576).
+	// beyond its own. Neither path-derived address for an issuer with a path
+	// (/.well-known/oauth-authorization-server/<path> under RFC 8414 section 3.1, and
+	// /<path>/.well-known/openid-configuration under OIDC Discovery 1.0 section 4.1) has a route
+	// here; a reverse proxy maps both to these two root addresses while GOIABADA_AUTHSERVER_BASEURL
+	// and every endpoint stay at the root of the host (#576, #713 decision 1).
 	discovery := handlers.HandleWellKnownOIDCConfigGet(httpHelper, baseURL)
 	getAndHead(protocol, "/.well-known/openid-configuration", discovery)
 	getAndHead(protocol, "/.well-known/oauth-authorization-server", discovery)
@@ -243,7 +246,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	// group its path is under, whose chain runs before the 405, as it did when the route was its
 	// own (#435). TokenDPoPNonce heads the route, so an answer the limiter writes to a DPoP request
 	// carries its nonce too (#42 decision 7).
-	token.With(handlers.TokenDPoPNonce(s.tokenProofs), rateLimiter.LimitROPC).Post("/auth/token", handlers.HandleTokenPost(httpHelper, s.database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, tokenMetrics, logoutTokens, s.tokenProofs))
+	token.With(handlers.TokenDPoPNonce(s.tokenProofs), rateLimiter.LimitROPC).Post("/auth/token", handlers.HandleTokenPost(httpHelper, s.database, tokenIssuer, tokenValidator, auditLogger, rateLimiter, tokenMetrics, s.tokenProofs))
 	// Token revocation (RFC 7009, #676), outside the /auth group for the reason the token endpoint
 	// is, on a branch of its own that answers a fault 503. No rate limit: the client authenticates
 	// before anything else, as at the token endpoint's grants that have none (decision 10).
@@ -548,18 +551,22 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.Get("/profile", apihandlers.HandleAccountProfileGet(s.database))
 		r.Put("/profile", apihandlers.HandleAccountProfilePut(s.database, profileValidator, auditLogger))
 		// The email change verifies the account password too, so it spends the same bucket as
-		// the password and OTP changes below (#404). Past the password it says whether the address
-		// is taken, so every change counts on the account first, and a request that tier refuses
-		// never reaches the password check.
+		// the password and OTP changes below (#404). Past the password it mails a verification code
+		// to whatever address the user asks for at once, whatever the resend cooldown, so every
+		// change counts on the account first, and a request that tier refuses never reaches the
+		// password check (#683, #947 decision 7).
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
-			apihandlers.HandleAccountEmailPut(s.database, emailValidator, auditLogger, rateLimiter, notifier))
+			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+		// Cancelling a pending email change asks for no password, mails nothing and works even
+		// while email is off (#947 decisions 5 and 16).
+		r.Delete("/email/pending", apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
 		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",
 			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
 		// The verification check counts failures only, in a bucket of its own.
 		r.With(rateLimiter.LimitEmailVerification).Post("/email/verification",
-			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher))
+			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
 		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
 		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
 		// One limiter over these PUTs and the email change above, which is what makes the
@@ -650,10 +657,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		// log, which records the digest rather than the handle (#266).
 		r.Use(apiBearer.JWTAuthorizationHeaderToContext())
 		// The same token lifecycle as the admin API: a token with the pre-#676 header, from
-		// another issuer, of a disabled or deleted client, or revoked by its jti at
-		// /auth/revoke is refused here too, rather than holding the console's sessions
-		// until it expires. The console fetches a fresh token on a 401, so only a client
-		// that can no longer get one stays out.
+		// another issuer, of a disabled or deleted client, revoked by its jti at /auth/revoke,
+		// whose client credentials flow is off (#968), or whose client lost browser-sessions
+		// (#944) is refused here too, rather than holding the console's sessions until it expires.
+		// The console fetches a fresh token on a 401, so only a client that can no longer get one
+		// stays out.
 		r.Use(apiBearer.RequireValidSession(s.database))
 		// One narrow permission of its own, deliberately not one of the manage-* admin
 		// API scopes: holding the admin console's client secret must not be a way to

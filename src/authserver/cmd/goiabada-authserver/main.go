@@ -39,6 +39,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/server"
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/healthcheck"
@@ -128,6 +129,7 @@ func run() int {
 		if recovery, ok = readRecoverCommand(commandArgs, cfg.Database, os.Stdin, os.Stderr); !ok {
 			return migrateExitUsage
 		}
+		recovery.adminConsoleBaseURL = cfg.AdminConsole.BaseURL
 	}
 	var reencryption reencryptInvocation
 	if command == "reencrypt" {
@@ -322,6 +324,7 @@ func run() int {
 		logStoredIssuer(settings.Issuer, cfg.AuthServer.BaseURL)
 	}
 	logInvalidEmailTemplates(startupCtx, database)
+	logUnregisteredAdminConsoleURIs(startupCtx, database, cfg.AdminConsole.BaseURL)
 
 	// Validate and decode the session keys for normal operation, after the bootstrap check,
 	// which mints them on a fresh install. previousKeys is nil unless an operator is rotating
@@ -479,7 +482,7 @@ func logConfiguration(cfg *config.Config) {
 	slog.Info("using configuration",
 		"auth_server_base_url", cfg.AuthServer.BaseURL,
 		"auth_server_internal_base_url", cfg.AuthServer.InternalBaseURL,
-		"admin_console_base_url", cfg.AdminConsole.BaseURL,
+		"admin_console_base_url", redactURLWithAt(cfg.AdminConsole.BaseURL),
 		"debug_api_requests", cfg.AuthServer.DebugAPIRequests,
 		"rate_limiter_enabled", cfg.AuthServer.RateLimiterEnabled)
 }
@@ -597,15 +600,28 @@ func newTokenNonces(current sessionstore.KeyPair, previous *sessionstore.KeyPair
 // iss, until the operator changes it: changing it makes every relying party that checks iss reject
 // tokens until reconfigured and signs every administrator out of the admin console, so the operator
 // picks the moment (#576 decision 4). The record is a Warn, as the plain-HTTP one is, since the
-// server runs as it did and somebody should still change a setting.
+// server runs as it did and somebody should still change a setting. An issuer that may carry a
+// secret (user info, a query, a fragment, or an unparseable value) is omitted from the log record
+// (RFC 3986 section 3.2.1, #713 decision 12).
 func logStoredIssuer(issuer, baseURL string) {
 	if oidc.IssuerIsAcceptable(issuer, baseURL) {
 		return
 	}
-	slog.Warn("the stored issuer is neither an https URL nor the auth server's base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
-		"issuer", issuer,
-		"auth_server_base_url", baseURL,
-		"remedy", "in the admin console's general settings, change the issuer to an https URL with no query, fragment or user info, or to the base URL, once the relying parties that check iss can be reconfigured with it")
+	const remedy = "in the admin console's general settings, change the issuer to an https URL with no query, fragment or user info, or to the base URL, once the relying parties that check iss can be reconfigured with it"
+	switch {
+	case baseurl.SafeToPrint(issuer) && baseurl.SafeToPrint(baseURL):
+		slog.Warn("the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
+			"issuer", issuer,
+			"auth_server_base_url", baseURL,
+			"remedy", remedy)
+	case baseurl.SafeToPrint(baseURL):
+		slog.Warn("the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
+			"auth_server_base_url", baseURL,
+			"remedy", remedy)
+	default:
+		slog.Warn("the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
+			"remedy", remedy)
+	}
 }
 
 // logBrandSafeMode writes the record a start carries while the brand safe mode switch is on, and

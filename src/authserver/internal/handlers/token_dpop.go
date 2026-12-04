@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/dpop"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/logging"
 	"github.com/leodip/goiabada/core/oauth"
@@ -106,8 +107,9 @@ func (p TokenProofs) checkTokenProof(r *http.Request, values []string, clientIde
 }
 
 // recordTokenProof records an accepted proof in the replay store until its nonce expires, the last
-// moment the token endpoint could accept it again (#42 decisions 8 and 9), and dpop.ReplayRecordGrace
-// beyond, for the instances whose clocks run behind the one that sweeps. It runs once the grant has
+// moment the token endpoint could accept it again (#42 decisions 8 and 9), and
+// record.InstanceClockSkewAllowance beyond, for the instances whose clocks run behind the one that
+// sweeps (#949 decision 6). It runs once the grant has
 // validated, just before anything is minted, so only a request that would otherwise succeed spends
 // its proof. The nonce is judged again first, at the clock of this moment: a request still being
 // validated when its nonce expired is refused use_dpop_nonce, as it would be were it sent now, and
@@ -127,7 +129,7 @@ func (p TokenProofs) recordTokenProof(r *http.Request, proof *dpop.Proof, client
 			"grant_type", requestedGrantType(r).String())
 		return oauth.NewErrorDetailWithHTTPStatus("use_dpop_nonce", useDPoPNonceDescription, http.StatusBadRequest)
 	}
-	recorded, err := p.Replays.RecordDPoPProof(r.Context(), nil, proof.ReplayKey(), expiresAt.Add(dpop.ReplayRecordGrace))
+	recorded, err := p.Replays.RecordDPoPProof(r.Context(), nil, proof.ReplayKey(), expiresAt.Add(record.InstanceClockSkewAllowance))
 	if err != nil {
 		return errs.Wrap(err, "unable to record the DPoP proof in the replay store")
 	}

@@ -8,9 +8,11 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,16 +121,17 @@ func TestRender_AccountEmail_TheRefusedFieldIsMarked(t *testing.T) {
 	}{
 		{"a blank current password", url.Values{"email": {"new@example.com"}, "emailConfirmation": {"new@example.com"}},
 			validationError("Informe sua senha atual."), "currentPassword"},
-		{"an address taken at the write", url.Values{"email": {"taken@example.com"}, "emailConfirmation": {"taken@example.com"},
+		{"a malformed email address", url.Values{"email": {"not-an-email"}, "emailConfirmation": {"not-an-email"},
 			"currentPassword": {"the-password"}},
-			&apiclient.APIError{Code: "EMAIL_ALREADY_EXISTS", Message: "Este e-mail já está em uso.", StatusCode: http.StatusConflict},
+			&apiclient.APIError{Code: i18n.ErrCodeEmailInvalidFormat, Message: "Informe um endereço de e-mail válido.", StatusCode: http.StatusBadRequest},
 			"email"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := serveRefusal(t,
-				accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
+				accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()),
 					&refusingEmailAPI{refusal: tc.refusal}, "https://console.example"),
-				"/account/email", tc.form)
+				"/account/email", tc.form,
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 
 			assertMarked(t, out, tc.marked, "email", "emailConfirmation", "currentPassword")
 		})

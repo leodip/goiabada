@@ -1,15 +1,15 @@
 // Package urlmatch holds dependency-free helpers for comparing and checking redirect URIs,
-// back-channel logout URIs, RFC 3986 absolute URIs, and canonical browser origins.
+// back-channel logout URIs, and canonical browser origins.
 //
-// It owns the general RFC 3986 absolute-URI grammar check (IsRFC3986AbsoluteURI), the
-// redirect-URI intake rules distinguishing redirect URIs from sign-out redirect URIs
+// It owns the redirect-URI intake rules distinguishing redirect URIs from sign-out redirect URIs
 // (CheckRedirectURIRules), the five authorization-response query parameter names shared with
 // the response builder (AuthorizationResponseParamNames, #712), and the back-channel logout
 // URI rule every intake and delivery checks (CheckBackchannelLogoutURI, #784).
 //
 // Matching stays flow-agnostic: callers decide which flow receives loopback port flexibility,
 // which is scoped to the authorization code flow (#41). Which hosts are loopback is
-// core/loopback's answer, shared with the redirect-URI intakes (#590).
+// core/loopback's answer, shared with the redirect-URI intakes (#590). The general RFC 3986
+// section 4.3 absolute-URI grammar check is core/rfc3986's answer (rfc3986.IsAbsoluteURI, #713).
 package urlmatch
 
 import (
@@ -77,11 +77,11 @@ import (
 //	x:[      a gen-delim that pchar excludes outside an authority
 //	x:你好    non-ASCII, which RFC 3986 requires to be percent-encoded
 //
-// IsRFC3986AbsoluteURI is the strict, position-aware RFC 3986 section 4.3 grammar validator
+// rfc3986.IsAbsoluteURI is the strict, position-aware RFC 3986 section 4.3 grammar validator
 // (and CheckRedirectURIRules adds the userinfo and reserved-query-parameter intake rules). This
 // predicate deliberately stays narrower because sign-in, sign-out and response emission apply it
 // to stored rows that must keep working even when they violate the stricter grammar (#712).
-// Callers needing true grammar conformance call IsRFC3986AbsoluteURI; callers needing "is this
+// Callers needing true grammar conformance call rfc3986.IsAbsoluteURI; callers needing "is this
 // scheme-relative, relative, fragment-bearing, or a hostless http/https URI" are served here.
 //
 // Two things this rejects that a scheme-only test does not. A scheme-relative value such as

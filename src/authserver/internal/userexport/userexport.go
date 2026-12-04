@@ -106,7 +106,7 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 			// lowercase and trimmed, which is the form the digest is taken of.
 			EmailDigest: hashutil.HashString(user.Email),
 		},
-		User:          *apimapping.ToUserResponse(user),
+		User:          *apimapping.ToUserResponseAt(user, exportedAt),
 		Attributes:    attributes,
 		Groups:        groups,
 		Permissions:   inIDOrder(parts.Permissions, permissionID),
