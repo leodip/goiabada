@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -388,6 +393,151 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 	assert.Contains(t, warnings[0]["msg"], "stored issuer")
 	assert.Contains(t, warnings[0]["remedy"], "https URL")
 	assert.Contains(t, warnings[0]["remedy"], "base URL")
+}
+
+// A valid configured base URL with a stored issuer holding a query starts, serves that stored
+// issuer in its discovery document, and logs the stored-issuer Warn once with a message that is
+// true of an issuer with a query (#713).
+func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "issuer-query.db")
+	const (
+		baseURL      = "https://auth.example.com"
+		storedIssuer = "https://auth.example.com?tenant=a"
+		wantMsg      = "the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed"
+	)
+
+	seedEnv := []string{
+		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("ef", 32),
+		"GOIABADA_ADMIN_EMAIL=admin@example.com",
+		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
+		"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("ab", 64),
+		"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY=" + strings.Repeat("cd", 32),
+		"GOIABADA_AUTHSERVER_BASEURL=" + baseURL,
+		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0",
+		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
+	}
+	code, stderr := runMainProcessWith(t, path, seedEnv)
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	require.Contains(t, stderr, "database seeded")
+
+	ctx := context.Background()
+	db, err := sqlitedb.New(ctx, "file:"+path, false)
+	require.NoError(t, err)
+	settings, err := db.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settings)
+	settings.Issuer = storedIssuer
+	require.NoError(t, db.UpdateSettings(ctx, nil, settings))
+	require.NoError(t, db.DB.Close())
+
+	port := freePort(t)
+	runCtx, cancel := context.WithTimeout(ctx, mainProcessBound)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, os.Args[0])
+	cmd.Env = []string{
+		runMainMarker + "=1",
+		"GOIABADA_DB_TYPE=sqlite",
+		"GOIABADA_DB_DSN=file:" + path,
+		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("ef", 32),
+		"GOIABADA_ADMIN_EMAIL=admin@example.com",
+		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
+		"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("ab", 64),
+		"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY=" + strings.Repeat("cd", 32),
+		"GOIABADA_AUTHSERVER_BASEURL=" + baseURL,
+		"GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS=true",
+		"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=127.0.0.1",
+		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(port),
+		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	})
+
+	listening := make(chan struct{})
+	recordsDone := make(chan []map[string]any, 1)
+	go func() {
+		var records []map[string]any
+		announced := false
+		scanner := bufio.NewScanner(stderrPipe)
+		scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
+		for scanner.Scan() {
+			var record map[string]any
+			if json.Unmarshal(scanner.Bytes(), &record) != nil {
+				record = map[string]any{"msg": "(not a record) " + scanner.Text()}
+			}
+			records = append(records, record)
+			if !announced && record["msg"] == "starting the http listener" {
+				announced = true
+				close(listening)
+			}
+		}
+		if !announced {
+			close(listening)
+		}
+		recordsDone <- records
+	}()
+
+	<-listening
+
+	discoveryURL := fmt.Sprintf("http://127.0.0.1:%d/.well-known/openid-configuration", port)
+	client := &http.Client{Timeout: 2 * time.Second}
+	var servedIssuer string
+	require.Eventually(t, func() bool {
+		resp, reqErr := client.Get(discoveryURL)
+		if reqErr != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return false
+		}
+		var doc map[string]any
+		if json.NewDecoder(resp.Body).Decode(&doc) != nil {
+			return false
+		}
+		servedIssuer, _ = doc["issuer"].(string)
+		return true
+	}, 5*time.Second, 25*time.Millisecond, "auth server serves discovery with the stored issuer")
+	assert.Equal(t, storedIssuer, servedIssuer)
+
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	waitErr := cmd.Wait()
+	records := <-recordsDone
+	require.NoError(t, waitErr, "clean stop exits 0\n%s", dump(records))
+
+	var warnings []map[string]any
+	for _, record := range records {
+		if record["issuer"] == storedIssuer {
+			warnings = append(warnings, record)
+		}
+	}
+	require.Len(t, warnings, 1, "expected exactly one stored-issuer warning\n%s", dump(records))
+	assert.Equal(t, "WARN", warnings[0]["level"])
+	assert.Equal(t, baseURL, warnings[0]["auth_server_base_url"])
+	assert.Equal(t, wantMsg, warnings[0]["msg"])
+}
+
+// A base URL with a query is refused at configuration load before any database is opened (#713).
+func TestMain_RefusesABaseURLWithAQueryBeforeOpeningAnything(t *testing.T) {
+	decoy := filepath.Join(t.TempDir(), "d.db")
+
+	code, stderr := runMainProcessWith(t, decoy, []string{
+		"GOIABADA_AUTHSERVER_BASEURL=https://auth.example.com?tenant=a",
+		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+	})
+
+	require.Equal(t, migrateExitUsage, code, "stderr: %s", stderr)
+	assert.Equal(t, "malformed configuration: GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl): "+
+		`it has a query, remove the "?" and everything after it`+"\n", stderr)
+	assert.NoFileExists(t, decoy)
 }
 
 // TestMain_RefusesATimeZoneItCannotLoadBeforeOpeningAnything is decisions 10 and 14 of #331 at

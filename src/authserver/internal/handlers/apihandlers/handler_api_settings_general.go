@@ -47,7 +47,7 @@ type settingsGeneralDatabase interface {
 }
 
 // HandleSettingsGeneralPut - PUT /api/v1/admin/settings/general. baseURL is the auth server's
-// configured base URL, the one issuer the rule accepts whatever its scheme.
+// configured base URL, the one http issuer the rule accepts alongside https issuers.
 func HandleSettingsGeneralPut(
 	database settingsGeneralDatabase,
 	auditLogger AuditLogger,
@@ -73,24 +73,25 @@ func HandleSettingsGeneralPut(
 			return
 		}
 
-		// Validation: Issuer. Only the issuer rule is limited to an issuer that differs from the stored
-		// one: a stored issuer the rule refuses stands until the operator changes it, because changing
-		// it makes every relying party that checks iss reject tokens until reconfigured, so the
-		// operator picks the moment, and the other general settings still save around it (#576
-		// decision 4). The length limit and the angle-bracket refusal hold every save, as before it.
+		// Validation: Issuer. The length limit and angle-bracket refusal (#275) hold every save,
+		// an unchanged issuer included, and run before the issuer rule so values already refused by
+		// them (such as https://example.org/<b> or a >60-unit non-ASCII issuer) keep their existing
+		// error codes instead of the stricter RFC 3986 grammar answering first (#713). Only the
+		// issuer rule is limited to an issuer that differs from the stored one: a stored issuer the
+		// rule refuses stands until the operator changes it, because changing it makes every relying
+		// party that checks iss reject tokens until reconfigured, so the operator picks the moment,
+		// and the other general settings still save around it (#576 decision 4).
 		issuer := strings.TrimSpace(req.Issuer)
-		if issuer != currentSettings.Issuer && !oidc.IssuerIsAcceptable(issuer, baseURL) {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerURIInvalid, nil))
-			return
-		}
 		if issuerlength.Check(issuer) != nil {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerTooLong, map[string]any{"max": issuerlength.Max}))
 			return
 		}
-		// The rule accepts "<" in a path or a host, and the issuer is copied into the iss claim of
-		// every token this server signs (#275).
 		if err = accountvalidation.ValidateNoAngleBrackets(issuer, i18n.ErrCodeSettingsIssuerAngleBrackets); err != nil {
 			writeValidationError(w, r, err)
+			return
+		}
+		if issuer != currentSettings.Issuer && !oidc.IssuerIsAcceptable(issuer, baseURL) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralIssuerURIInvalid, nil))
 			return
 		}
 

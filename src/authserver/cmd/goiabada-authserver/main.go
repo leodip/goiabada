@@ -602,7 +602,7 @@ func logStoredIssuer(issuer, baseURL string) {
 	if oidc.IssuerIsAcceptable(issuer, baseURL) {
 		return
 	}
-	slog.Warn("the stored issuer is neither an https URL nor the auth server's base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
+	slog.Warn("the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed",
 		"issuer", issuer,
 		"auth_server_base_url", baseURL,
 		"remedy", "in the admin console's general settings, change the issuer to an https URL with no query, fragment or user info, or to the base URL, once the relying parties that check iss can be reconfigured with it")

@@ -151,11 +151,25 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 	_ = json.NewDecoder(resp1.Body).Decode(&err1)
 	assert.Equal(t, "App name is too long. The maximum length is 30 characters.", err1.ErrorDescription)
 
-	// The issuer is an https URL with no query, fragment or user info, or the base URL (#576
-	// decision 3): a URL with no host, a plain name, an identifier with a space and an http URL
-	// other than the base URL are each refused with the sentence stating the rule.
+	// The issuer is an RFC 3986 and Go-parseable https URL with no query, fragment or user info, or
+	// the base URL (#576 decision 3, #713 decisions 3 and 13): a URL with no host, a plain name, an
+	// identifier with a space, an http URL other than the base URL, a query, fragment or user info,
+	// and non-URI values are each refused with the sentence stating the rule.
 	const issuerRule = "Invalid issuer. Enter an https URL with no query, fragment or user info, or the auth server's base URL."
-	for _, issuer := range []string{"http://", "https://", "goiabada", "invalid issuer", "http://auth.example.org", "https://example.org?tenant=a"} {
+	for _, issuer := range []string{
+		"http://",
+		"https://",
+		"goiabada",
+		"invalid issuer",
+		"http://auth.example.org",
+		"https://example.org?tenant=a",
+		"https://example.org#frag",
+		"https://user@example.org",
+		"https://issuer.example/[x]",
+		"https://auth.example.com/café",
+		"https://%61uth.example",
+		"https://[v1.x]",
+	} {
 		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsGeneralRequest{
 			AppName:                "App",
 			Issuer:                 issuer,
@@ -197,8 +211,28 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "Invalid password policy", err7.ErrorDescription)
 }
 
-// PUT: the base URL is the one issuer the rule accepts whatever its scheme, since discovery is
-// fetched under it and a new install seeds it, http on a deployment with no TLS (#576 decision 3).
+// PUT: an https issuer ending in a trailing slash stays accepted (#713 decision 2).
+func TestAPISettingsGeneralPut_AnHTTPSIssuerWithTrailingSlashIsAccepted(t *testing.T) {
+	restoreSettings(t)
+	accessToken, _ := createAdminClientWithToken(t)
+	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
+
+	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsGeneralRequest{
+		AppName:                "App",
+		Issuer:                 "https://login.example.com/",
+		PasswordPolicy:         "low",
+		AccountDeletionEnabled: accountDeletionOf(true),
+	})
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	stored, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "https://login.example.com/", stored.Issuer)
+}
+
+// PUT: the base URL is the one http issuer the rule accepts, since discovery is fetched under it
+// and a new install seeds it, http on a deployment with no TLS (#576 decision 3, #713 decision 3).
 func TestAPISettingsGeneralPut_TheBaseURLIsAnAcceptedIssuer(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.Issuer = "https://before.example.org" })
 	accessToken, _ := createAdminClientWithToken(t)
@@ -436,9 +470,9 @@ func TestAPISettingsGeneral_UnauthorizedAndScope(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp4.StatusCode)
 }
 
-// TestAPISettingsGeneralPut_AngleBracketsRejected covers the two checks this endpoint carries. The
-// issuer rule accepts "<" in an https URL's path or host, so an issuer holding markup would reach
-// the iss claim of every token without the issuer's own check (#275).
+// TestAPISettingsGeneralPut_AngleBracketsRejected covers the two angle-bracket checks this endpoint
+// carries (#275). The issuer check runs before the stricter URI grammar so https://example.org/<b>
+// keeps answering validator.settings.issuer_angle_brackets (#713).
 func TestAPISettingsGeneralPut_AngleBracketsRejected(t *testing.T) {
 	before := restoreSettings(t)
 	accessToken, _ := createAdminClientWithToken(t)

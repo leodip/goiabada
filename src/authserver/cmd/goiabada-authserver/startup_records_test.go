@@ -124,21 +124,41 @@ func TestLogConfiguration_NamesTheRateLimiterSwitch(t *testing.T) {
 
 // A stored issuer the issuer rule refuses goes on being served, in tokens, in discovery and in
 // iss, until the operator changes it, so the start says so once, as a Warn naming the stored value
-// and what to change it to (#576 decision 4). It is not an Error: nothing is broken that was not
-// before, and the auth server runs as it did.
+// and what to change it to (#576 decision 4, #713). It is not an Error: nothing is broken that was
+// not before, and the auth server runs as it did.
 func TestLogStoredIssuer_AnIssuerTheRuleRefusesIsReportedOnce(t *testing.T) {
-	for _, stored := range []string{"goiabada", "http://auth.example.com", "https://auth.example.com?tenant=a", "https://:443"} {
-		t.Run(stored, func(t *testing.T) {
+	const wantMsg = "the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed"
+
+	cases := []struct {
+		name, stored, baseURL string
+	}{
+		{"plain name", "goiabada", "https://auth.example.com"},
+		{"http URL other than base URL", "http://auth.example.com", "https://auth.example.com"},
+		// Upgrade case: base URL lost its trailing slash, so a stored http issuer ending in "/"
+		// no longer equals the base URL and is now reported (#713).
+		{"http issuer ending in a trailing slash after base URL dropped its slash", "http://localhost:9090/", "http://localhost:9090"},
+		{"https URL with a query", "https://auth.example.com?tenant=a", "https://auth.example.com"},
+		{"https URL with a fragment", "https://auth.example.com#frag", "https://auth.example.com"},
+		{"https URL with user info", "https://user@auth.example.com", "https://auth.example.com"},
+		{"missing host", "https://:443", "https://auth.example.com"},
+		{"non-URI brackets in path", "https://issuer.example/[x]", "https://auth.example.com"},
+		{"raw non-ASCII path", "https://auth.example.com/café", "https://auth.example.com"},
+		{"percent-encoded reg-name host", "https://%61uth.example", "https://auth.example.com"},
+		{"IPvFuture literal", "https://[v1.x]", "https://auth.example.com"},
+		{"issuer equal to base URL with a query", "http://localhost:9090?tenant=a", "http://localhost:9090?tenant=a"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
 
-			logStoredIssuer(stored, "https://auth.example.com")
+			logStoredIssuer(c.stored, c.baseURL)
 
 			records := logs.Records()
 			require.Len(t, records, 1)
 			assert.Equal(t, slog.LevelWarn, records[0].Level)
-			assert.Contains(t, records[0].Message, "issuer")
-			assert.Equal(t, stored, records[0].Attrs["issuer"])
-			assert.Equal(t, "https://auth.example.com", records[0].Attrs["auth_server_base_url"])
+			assert.Equal(t, wantMsg, records[0].Message)
+			assert.Equal(t, c.stored, records[0].Attrs["issuer"])
+			assert.Equal(t, c.baseURL, records[0].Attrs["auth_server_base_url"])
 			assert.Contains(t, records[0].Attrs["remedy"], "https URL",
 				"the record says what the issuer may be changed to")
 			assert.Contains(t, records[0].Attrs["remedy"], "base URL")
@@ -146,15 +166,20 @@ func TestLogStoredIssuer_AnIssuerTheRuleRefusesIsReportedOnce(t *testing.T) {
 	}
 }
 
-// An issuer the rule accepts, an https URL or the base URL in whatever scheme, starts with no
+// An issuer the rule accepts — a valid https URL with no query, fragment or user info (including
+// one ending in a trailing slash), or exactly the valid base URL in http or https — starts with no
 // record about it, so a deployment that needs no change hears nothing.
 func TestLogStoredIssuer_AnIssuerTheRuleAcceptsIsNotReported(t *testing.T) {
-	for _, c := range []struct{ issuer, baseURL string }{
-		{"https://auth.example.com", "https://auth.example.com"},
-		{"https://id.example.org/tenant-a", "https://auth.example.com"},
-		{"http://localhost:9090", "http://localhost:9090"},
+	for _, c := range []struct{ name, issuer, baseURL string }{
+		{"https base URL", "https://auth.example.com", "https://auth.example.com"},
+		{"https with path", "https://id.example.org/tenant-a", "https://auth.example.com"},
+		// Upgrade case: base URL lost its trailing slash, and a stored https issuer ending in "/"
+		// stays valid and is not reported (#713 decision 2).
+		{"https ending in a trailing slash after base URL dropped its slash", "https://auth.example.com/", "https://auth.example.com"},
+		{"https path ending in a trailing slash", "https://auth.example.com/tenant/", "https://auth.example.com"},
+		{"http equal to base URL", "http://localhost:9090", "http://localhost:9090"},
 	} {
-		t.Run(c.issuer, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
 
 			logStoredIssuer(c.issuer, c.baseURL)
