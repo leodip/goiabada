@@ -25,6 +25,19 @@ func TestAdminPassword_ImportsNothingButErrsTheBlocklistAndTheStandardLibrary(t 
 		"with the caller that renders it, not in the rule both callers share (#500).")
 }
 
+// TestBaseURL_ImportsNothingButErrsRFC3986AndTheStandardLibrary holds core/baseurl to being a
+// leaf, for core/adminpassword's reason: the setup wizard calls the shared base-URL rule on the
+// URLs it writes, and links whatever this package imports (#713).
+func TestBaseURL_ImportsNothingButErrsRFC3986AndTheStandardLibrary(t *testing.T) {
+	AssertImportsOnly(t, "core/baseurl", map[string]string{
+		"github.com/leodip/goiabada/core/errs":    "the error constructor pattern 7 requires",
+		"github.com/leodip/goiabada/core/rfc3986": "the shared RFC 3986 absolute-URI grammar check, a standard-library leaf (#713)",
+	}, "The setup wizard links whatever this package imports. The base-URL rule needs only the "+
+		"RFC 3986 grammar check, core/errs and the standard library; a refusal message that needs "+
+		"localizing, or anything else that needs a dependency, belongs with the caller that "+
+		"renders it (#713).")
+}
+
 // TestDocsReader_ImportsNothingButErrsAndTheStandardLibrary holds core/docsreader to being a leaf.
 // The setup wizard's docs tests read the site through it, and go mod tidy reads the tests of every
 // package a module imports, so whatever this package reaches lands in the wizard's go.sum. A test

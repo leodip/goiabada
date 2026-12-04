@@ -20,6 +20,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `api/` - The admin API wire contract: request and response DTOs, declarations only, importing no
   persistence model. The model-to-DTO mapping belongs to the auth server, in `internal/apimapping`
   (#350). One file per resource, each holding its requests beside its responses (#441)
+- `baseurl/` - The one base-URL rule (`Check`, `ErrTrailingSlash`) and secret-safe quoting check
+  (`SafeToPrint`), built on `core/rfc3986` and Go's URL parser: an absolute `http` or `https` URI
+  (scheme in any case) accepted by both, with a host, an optional path whose written form does not
+  end in `/`, and no user info, query or fragment; `ErrTrailingSlash` lets the issuer rule leave
+  out the trailing-slash refusal, and `SafeToPrint` withholds any value that carries user info, a
+  query or a fragment or cannot be parsed safely (#713). Shared by both servers' configuration
+  loads, the issuer rule and the setup wizard. A leaf importing only `core/errs`, `core/rfc3986`
+  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
+  `core/guard`'s `imports_only_lint_test.go`
 - `boundedread/` - The one rule for a capped response body: read one byte past the cap and refuse
   the overrun rather than decode a prefix. Used by the console's API executor, public-settings
   client, session backend, token client and JWKS parser; by `internal/pinnedfetch`, which the

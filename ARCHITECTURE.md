@@ -95,6 +95,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 |---|---|---|
 | `core/adminpassword` | kernel | — |
 | `core/api` | kernel | — |
+| `core/baseurl` | kernel | — |
 | `core/boundedread` | kernel | — |
 | `core/brandkit` | kernel | — |
 | `core/buildinfo` | kernel | — |
@@ -235,6 +236,12 @@ Notes on rows that are not self-evident:
   redirect-URI and back-channel logout checks and for the shared base-URL and issuer rules the two
   servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `core/guard`'s
   `imports_only_lint_test.go` holds it to the standard library.
+- `core/baseurl` is kernel for `core/adminpassword`'s reason: it holds the shared base-URL rule
+  (`Check`, `ErrTrailingSlash`) and secret-safe quoting predicate (`SafeToPrint`), built on
+  `core/rfc3986` and Go's URL parser, once for both servers' configuration loads, the auth server's
+  issuer rule and the setup wizard's URL checks, so they cannot disagree on which base URLs are
+  accepted or when a refused value may be printed (#713). `core/guard`'s
+  `imports_only_lint_test.go` holds it to `core/errs`, `core/rfc3986` and the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It

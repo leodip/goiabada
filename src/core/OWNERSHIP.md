@@ -319,6 +319,9 @@ command itself and fails on a tree it changed.
 | `core/api` | `UserWithPermissionResponse` | both-apps | — |
 | `core/api` | `VerifyAccountEmailRequest` | both-apps | — |
 | `core/api` | `WebOriginResponse` | reachable | — |
+| `core/baseurl` | `Check` | contract | The shared base-URL rule applied by both servers' configuration loads, the auth server's issuer rule and the setup wizard's URL checks so they cannot disagree on which base URLs are accepted (#713 decisions 9 and 13). Only the auth server calls it in production until the admin console and setup wizard adopt it. |
+| `core/baseurl` | `ErrTrailingSlash` | contract | Sentinel error returned (wrapped) by `Check` when a base URL is refused solely for a trailing slash on its written path, so the issuer rule can keep accepting a trailing slash while still refusing every other component (#713 decisions 2 and 9). |
+| `core/baseurl` | `SafeToPrint` | contract | Reports whether a refused base URL is safe to quote on a configuration error line without leaking credentials from user info, a query, a fragment or an unparseable value (#713 decision 12). Only the auth server calls it in production until the admin console adopts it. |
 | `core/boundedread` | `ErrResponseTooLarge` | own-package | — |
 | `core/boundedread` | `Read` | kernel | — |
 | `core/brandkit` | `Background` | own-package | — |
@@ -875,7 +878,7 @@ command itself and fails on a tree it changed.
 | `core/requestid` | `Header` | own-package | — |
 | `core/requestid` | `Middleware` | both-apps | — |
 | `core/requestid` | `NewContext` | own-package | — |
-| `core/rfc3986` | `IsAbsoluteURI` | contract | The general RFC 3986 section 4.3 `absolute-URI` grammar check, shared by the auth server's redirect-URI and back-channel logout checks and the base-URL and issuer rules across both servers and the setup wizard (#713 decision 3). Only the auth server calls it in production until the shared base-URL rule lands in `core`. |
+| `core/rfc3986` | `IsAbsoluteURI` | kernel | — |
 | `core/routing` | `New` | both-apps | — |
 | `core/routing` | `RouteName` | kernel | — |
 | `core/routing` | `Router` | kernel | — |

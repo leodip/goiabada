@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
 	"github.com/leodip/goiabada/core/issuerlength"
@@ -221,12 +222,15 @@ type Config struct {
 // its own, which is also what lets it load twice in one process (#320).
 //
 // It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, a base URL longer than the issuer allows, or,
-// for a server start, an admin console URL that is plain http off loopback.
-// A flag given for the same setting does not rescue the variable, because the value the operator
-// wrote is wrong whichever of the two wins, and a setting only the server reads is refused before
-// `migrate` as well, as its flag already is (#434). The admin console URL is the exception: a
-// start refuses it, `migrate` and `recover` do not, since neither reads it (#590).
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_AUTHSERVER_BASEURL, GOIABADA_ADMINCONSOLE_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule, a base URL longer than the
+// issuer allows, or, for a server start, an admin console URL that is plain http off loopback.
+// A flag given for the same setting does not rescue a malformed numeric or boolean variable,
+// because the value the operator wrote is wrong whichever of the two wins, and a setting only the
+// server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
+// is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
+// it, `migrate` and `recover` do not, since neither reads it (#590).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", "http://localhost:9090")
@@ -310,6 +314,18 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// own parse, which reads the file of the configuration it runs with: a --db-* flag after the
 	// subcommand can change the engine, the mode or the file they are checked against (#498).
 	checkDatabaseFlags(fs, &c.Database, &malformed)
+
+	// The three base URLs are held to core/baseurl's rule on the value the parse left, whichever
+	// side supplied it, and before `migrate`, `recover` and `reencrypt` as well: a trailing slash
+	// doubles slashes on advertised endpoints, and a query, fragment or user info would otherwise
+	// surface only after opening the database (#713). An empty internal base URL stays the default
+	// meaning the public URL.
+	checkBaseURL("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.AuthServer.BaseURL, &malformed)
+	if c.AuthServer.InternalBaseURL != "" {
+		checkBaseURL("GOIABADA_AUTHSERVER_INTERNALBASEURL", "--authserver-internalbaseurl", c.AuthServer.InternalBaseURL, &malformed)
+	}
+	checkBaseURL("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL, &malformed)
+
 	if len(c.Args) == 0 || (c.Args[0] != "migrate" && c.Args[0] != "recover") {
 		checkDatabaseTLS(&c.Database, &malformed)
 
@@ -320,8 +336,8 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 		// give the order of the move. `migrate` and `recover` read no console URL, and `recover`
 		// is the way back into a locked instance, so neither waits on it (#590).
 		if loopback.IsPlainHTTPOff(c.AdminConsole.BaseURL) {
-			malformed.addLine("GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl) is " + strconv.Quote(c.AdminConsole.BaseURL) +
-				", plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
+			malformed.addLine(baseURLSettingPrefix("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL) +
+				"plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
 				"nothing was changed. Move the console to https in this order: on the release that ran before this one, " +
 				"add the console's https URL, and that URL followed by /auth/callback, on the Redirect URIs tab of " +
 				"admin-console-client; serve the console over https and set GOIABADA_ADMINCONSOLE_BASEURL to that URL " +
@@ -334,8 +350,8 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// the limit, the stored one included, so a base URL past it would leave an installation whose
 	// General settings can never be saved (#615).
 	if issuerlength.Check(c.AuthServer.BaseURL) != nil {
-		malformed.addLine("GOIABADA_AUTHSERVER_BASEURL (--authserver-baseurl) is " + strconv.Quote(c.AuthServer.BaseURL) +
-			", longer than the issuer allows: at most " + strconv.Itoa(issuerlength.Max) + " characters")
+		malformed.addLine(baseURLSettingPrefix("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.AuthServer.BaseURL) +
+			"longer than the issuer allows: at most " + strconv.Itoa(issuerlength.Max) + " characters")
 	}
 
 	// The EHLO name is held to RFC 5321 on the value the parse left, whichever side supplied it, and
@@ -781,6 +797,32 @@ func cannotBeRead(err error) string {
 }
 
 const smtpEHLONameSetting = "GOIABADA_AUTHSERVER_SMTP_EHLO_NAME (--authserver-smtp-ehlo-name) is "
+
+// checkBaseURL records a malformed base URL on the configuration refusal line, quoting value only
+// when baseurl.SafeToPrint answers true so credentials in user info, a query, a fragment or an
+// unparseable value are never printed (#713 decision 12).
+func checkBaseURL(envVar, flagName, value string, malformed *malformedValues) {
+	err := baseurl.Check(value)
+	if err == nil {
+		return
+	}
+	if baseurl.SafeToPrint(value) {
+		malformed.addLine(envVar + " (" + flagName + ") is " + strconv.Quote(value) + ": " + err.Error())
+		return
+	}
+	malformed.addLine(envVar + " (" + flagName + "): " + err.Error())
+}
+
+// baseURLSettingPrefix begins a configuration refusal about a base URL setting, quoting value
+// only when baseurl.SafeToPrint answers true so a second refusal about the same value (too long
+// or plain http) cannot print what checkBaseURL withheld (#713 decision 12).
+func baseURLSettingPrefix(envVar, flagName, value string) string {
+	prefix := envVar + " (" + flagName + ") is "
+	if baseurl.SafeToPrint(value) {
+		return prefix + strconv.Quote(value) + ", "
+	}
+	return prefix
+}
 
 // checkSMTPEHLOName records a malformed EHLO name. Empty is the default and accepted. The rest is
 // RFC 5321's: a Domain (section 4.1.2) under RFC 1123 section 2.1's label rules, or an address
