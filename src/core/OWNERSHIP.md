@@ -319,9 +319,9 @@ command itself and fails on a tree it changed.
 | `core/api` | `UserWithPermissionResponse` | both-apps | — |
 | `core/api` | `VerifyAccountEmailRequest` | both-apps | — |
 | `core/api` | `WebOriginResponse` | reachable | — |
-| `core/baseurl` | `Check` | contract | The shared base-URL rule applied by both servers' configuration loads, the auth server's issuer rule and the setup wizard's URL checks so they cannot disagree on which base URLs are accepted (#713 decisions 9 and 13). Only the auth server calls it in production until the admin console and setup wizard adopt it. |
-| `core/baseurl` | `ErrTrailingSlash` | contract | Sentinel error returned (wrapped) by `Check` when a base URL is refused solely for a trailing slash on its written path, so the issuer rule can keep accepting a trailing slash while still refusing every other component (#713 decisions 2 and 9). |
-| `core/baseurl` | `SafeToPrint` | contract | Reports whether a refused base URL is safe to quote on a configuration error line without leaking credentials from user info, a query, a fragment or an unparseable value (#713 decision 12). Only the auth server calls it in production until the admin console adopts it. |
+| `core/baseurl` | `Check` | both-apps | — |
+| `core/baseurl` | `ErrTrailingSlash` | own-package | Sentinel error returned (wrapped) by `Check` when a base URL is refused solely for a trailing slash on its written path, so the issuer rule can keep accepting a trailing slash while still refusing every other component (#713 decisions 2 and 9). |
+| `core/baseurl` | `SafeToPrint` | both-apps | — |
 | `core/boundedread` | `ErrResponseTooLarge` | own-package | — |
 | `core/boundedread` | `Read` | kernel | — |
 | `core/brandkit` | `Background` | own-package | — |

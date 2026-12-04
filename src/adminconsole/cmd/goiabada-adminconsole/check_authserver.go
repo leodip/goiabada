@@ -24,9 +24,9 @@ func checkAuthServerRefused() error {
 // that client's 10-second bound, its bounded read and decoding, its refusal of redirects and its
 // certificate verification against the system roots and the internal CA file. Settings fetched
 // and decoded print one line on stdout naming the URL and exit 0; anything else prints the
-// client's error, the one the console logs, on stderr and exits 1. An argument, or an internal CA
-// file it cannot use, is exit 2, as a malformed setting is at the console's start (#808
-// decision 6).
+// client's error, the one the console logs, on stderr and exits 1. An argument, a malformed auth
+// server URL, or an internal CA file it cannot use, is exit 2, as a malformed setting is at the
+// console's start (#808 decision 6, #713).
 func checkAuthServer(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		_, _ = fmt.Fprintln(stderr, checkAuthServerRefused())

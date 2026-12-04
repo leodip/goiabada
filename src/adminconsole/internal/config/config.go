@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/core/baseurl"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
@@ -130,9 +131,12 @@ type Config struct {
 // configuration at request time (#441).
 //
 // It answers a whole configuration or an error: the parse's, or one naming every numeric or
-// boolean variable that is set and does not parse, and the internal CA file when it cannot be read
-// or holds no certificate (#525). A flag given for the same setting does not
-// rescue the variable: the value the operator wrote is wrong whichever of the two wins (#434).
+// boolean variable that is set and does not parse, any of the three base URLs
+// (GOIABADA_ADMINCONSOLE_BASEURL, GOIABADA_AUTHSERVER_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL) that fails the base-URL rule (#713), and the internal CA
+// file when it cannot be read or holds no certificate (#525). A flag given for the same setting
+// does not rescue a malformed numeric or boolean variable: the value the operator wrote is wrong
+// whichever of the two wins (#434).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	c := &Config{
@@ -174,6 +178,13 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// Re-derive slice-valued config after flag parsing so a command-line flag
 	// (comma-separated) overrides the environment value.
 	c.AdminConsole.TrustedProxies = splitCSV(adminConsoleTrustedProxies)
+
+	// The three base URLs are held to core/baseurl's rule on the value the parse left, whichever
+	// side supplied it: a trailing slash doubles slashes on requests and callbacks, and a query,
+	// fragment or user info cannot be part of a base URL (#713). An empty internal base URL stays
+	// the default meaning the public URL.
+	checkBaseURL("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL, &malformed)
+	checkAuthServerBaseURLs(&c.AuthServer, &malformed)
 
 	// After the parse, because the flag can name the file too.
 	readInternalRoots(&c.AdminConsole, &malformed)
@@ -262,16 +273,44 @@ func authServerFromEnv() AuthServerConfig {
 // LoadAuthServerCheck reads what the check-authserver command needs, from the environment alone
 // and by Load's own rules: the auth server's two URLs, and the internal CA file read into the pool
 // the console's calls verify the auth server against, nil while the file is unset. Nothing else is
-// read, so a setting the check does not use cannot fail it, and it needs no session key or client
-// secret. A CA file it cannot build a pool from is refused with Load's own line (#808 decision 6).
+// read, so a setting the check does not use — including a malformed GOIABADA_ADMINCONSOLE_BASEURL —
+// cannot fail it, and it needs no session key or client secret. A malformed auth server URL or a CA
+// file it cannot build a pool from is refused with Load's own line (#808 decision 6, #713).
 func LoadAuthServerCheck() (AuthServerConfig, *x509.CertPool, error) {
 	var malformed malformedValues
+	authServer := authServerFromEnv()
+	checkAuthServerBaseURLs(&authServer, &malformed)
 	console := AdminConsoleConfig{InternalCAFile: getEnv("GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE", "")}
 	readInternalRoots(&console, &malformed)
 	if err := malformed.err(); err != nil {
 		return AuthServerConfig{}, nil, err
 	}
-	return authServerFromEnv(), console.InternalRoots, nil
+	return authServer, console.InternalRoots, nil
+}
+
+// checkAuthServerBaseURLs holds GOIABADA_AUTHSERVER_BASEURL and a non-empty
+// GOIABADA_AUTHSERVER_INTERNALBASEURL to core/baseurl's rule, shared by Load and
+// LoadAuthServerCheck (#713).
+func checkAuthServerBaseURLs(c *AuthServerConfig, malformed *malformedValues) {
+	checkBaseURL("GOIABADA_AUTHSERVER_BASEURL", "--authserver-baseurl", c.BaseURL, malformed)
+	if c.InternalBaseURL != "" {
+		checkBaseURL("GOIABADA_AUTHSERVER_INTERNALBASEURL", "--authserver-internalbaseurl", c.InternalBaseURL, malformed)
+	}
+}
+
+// checkBaseURL records a malformed base URL on the configuration refusal line, quoting value only
+// when baseurl.SafeToPrint answers true so credentials in user info, a query, a fragment or an
+// unparseable value are never printed (#713 decision 12).
+func checkBaseURL(envVar, flagName, value string, malformed *malformedValues) {
+	err := baseurl.Check(value)
+	if err == nil {
+		return
+	}
+	if baseurl.SafeToPrint(value) {
+		malformed.addLine(envVar + " (" + flagName + ") is " + strconv.Quote(value) + ": " + err.Error())
+		return
+	}
+	malformed.addLine(envVar + " (" + flagName + "): " + err.Error())
 }
 
 func getEnv(key string, defaultVal string) string {
@@ -281,9 +320,9 @@ func getEnv(key string, defaultVal string) string {
 	return strings.TrimSpace(defaultVal)
 }
 
-// malformedValues collects every numeric or boolean variable Load could not parse, and the internal
-// CA file when it cannot build a pool from it (#525), so one refusal names them all rather than
-// costing the operator a restart per typo (#434).
+// malformedValues collects every numeric or boolean variable Load could not parse, every base URL
+// failing core/baseurl's rule (#713), and the internal CA file when it cannot build a pool from it
+// (#525), so one refusal names them all rather than costing the operator a restart per typo (#434).
 type malformedValues []string
 
 func (m *malformedValues) add(key, value, want string) {
