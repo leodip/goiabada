@@ -47,7 +47,7 @@ At the token endpoint, send the same `redirect_uri` you sent in the authorizatio
 
 ### When it's the admin console that's refused
 
-The admin console signs in as the client `admin-console-client`, with the redirect URI `GOIABADA_ADMINCONSOLE_BASEURL` followed by `/auth/callback`, and signs out to the bare base URL, its sign-out redirect URI. The auth server registers both on its first start, from its own `GOIABADA_ADMINCONSOLE_BASEURL`. It never updates them. So when you change the admin console's URL after the first start, or the database was created for another deployment, the admin console's own sign-in stops on "Invalid redirect_uri parameter".
+The admin console signs in as the client `admin-console-client`, with the redirect URI `GOIABADA_ADMINCONSOLE_BASEURL` followed by `/auth/callback`, and signs out to the bare base URL, its sign-out redirect URI. The auth server registers both on its first start, from its own `GOIABADA_ADMINCONSOLE_BASEURL`. It never updates them. If the new callback isn't already registered on `admin-console-client` (for instance after changing the admin console's URL without adding the new addresses first, or pointing at a database created for another deployment), the callback is refused and the admin console's own sign-in stops on "Invalid redirect_uri parameter".
 
 Run `goiabada-authserver recover --register-admin-console-uris` where the auth server runs to add both addresses: see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-redirect-uri-is-refused).
 

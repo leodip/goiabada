@@ -55,7 +55,7 @@ func checkAdminConsoleURI(displayURL, uri string, list urlmatch.RedirectURIList)
 
 	trimmed := strings.TrimSpace(uri)
 	if trimmed == "" {
-		return refused("%s is empty: it must be an absolute URI", adminConsoleURLSetting)
+		return refuseWithRule("is empty: it must be an absolute URI")
 	}
 	if uri != trimmed {
 		return refuseWithRule("has leading or trailing white space, which is not permitted")

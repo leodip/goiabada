@@ -207,11 +207,11 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 		assert.Contains(t, stdout, "sign-out redirect URIs: added https://admin.example.com (2 other addresses kept)")
 	})
 
-	t.Run("both addresses already there names URL and writes nothing", func(t *testing.T) {
+	t.Run("both addresses already there names URL, counts retained entries and writes nothing", func(t *testing.T) {
 		db, _ := newRecoverDatabase(t)
 		seedRecoverAdminConsoleClient(t, db,
-			[]string{"https://admin.example.com/auth/callback"},
-			[]string{"https://admin.example.com"},
+			[]string{"https://old.example.com/auth/callback", "https://admin.example.com/auth/callback"},
+			[]string{"https://old-1.example.com", "https://old-2.example.com", "https://admin.example.com"},
 		)
 		recorder := &recoverAuditRecorder{}
 
@@ -222,8 +222,11 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 
 		require.Equal(t, migrateExitOK, code, stderr)
 		assert.Contains(t, stdout, "https://admin.example.com")
-		assert.Contains(t, stdout, "already")
-		assert.Contains(t, stdout, "nothing was changed")
+		assert.Contains(t, stdout, "already has both addresses")
+		assert.Contains(t, stdout, "neither redirect URI list was changed")
+		assert.NotContains(t, stdout, "nothing was changed")
+		assert.Contains(t, stdout, "redirect URIs: https://admin.example.com/auth/callback was already registered (1 other address kept)")
+		assert.Contains(t, stdout, "sign-out redirect URIs: https://admin.example.com was already registered (2 other addresses kept)")
 		assert.Empty(t, recorder.events)
 	})
 
@@ -259,6 +262,8 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 			{"fragment on path", "https://admin.example.com/#frag", "absolute URI"},
 			{"cannot be parsed", "https://admin.example.com#frag", "not a valid URI"},
 			{"reserved query param", "https://admin.example.com?code=1", "reserved"},
+			{"whitespace-only value", "   ", `"   "`},
+			{"empty value", "", `""`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				db, _ := newRecoverDatabase(t)
@@ -440,6 +445,29 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 		assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_BASEURL")
 		assert.Contains(t, stderr, "http://admin.example.com")
 	})
+
+	t.Run("whitespace-only flag value exits 1 and repeats the quoted spaces", func(t *testing.T) {
+		dir := t.TempDir()
+		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
+		db, _ := newRecoverDatabaseAt(t, target)
+		console := seedRecoverAdminConsoleClient(t, db, nil, nil)
+
+		code, stdout, stderr := runMainProcessOutput(t, decoy, nil,
+			"--adminconsole-baseurl=   ",
+			"recover", "--db-dsn=file:"+target, "--register-admin-console-uris",
+		)
+
+		assert.Equal(t, migrateExitError, code)
+		assert.Empty(t, stdout)
+		assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_BASEURL")
+		assert.Contains(t, stderr, `"   "`)
+		assert.Contains(t, stderr, "is empty")
+
+		require.NoError(t, db.ClientLoadRedirectURIs(context.Background(), nil, console))
+		require.NoError(t, db.ClientLoadPostLogoutRedirectURIs(context.Background(), nil, console))
+		assert.Empty(t, console.RedirectURIs)
+		assert.Empty(t, console.PostLogoutRedirectURIs)
+	})
 }
 
 func TestRecover_RegisterAdminConsoleURIs_WithDisableTurnstileAndUserAction(t *testing.T) {
@@ -462,4 +490,52 @@ func TestRecover_RegisterAdminConsoleURIs_WithDisableTurnstileAndUserAction(t *t
 	assert.Contains(t, stdout, "recovered admin@example.com")
 	assert.Contains(t, stdout, "redirect URIs: added https://admin.example.com/auth/callback")
 	assert.Contains(t, stdout, "sign-out redirect URIs: added https://admin.example.com")
+}
+
+func TestRecover_RegisterAdminConsoleURIs_CombinedNoChangeScoping(t *testing.T) {
+	t.Run("turnstile turned off while both console addresses are already present reports both counts and scopes no-change to URI lists", func(t *testing.T) {
+		db, _ := newRecoverDatabase(t)
+		turnTurnstileOn(t, db)
+		seedRecoverAdminConsoleClient(t, db,
+			[]string{"https://old.example.com/auth/callback", "https://admin.example.com/auth/callback"},
+			[]string{"https://old-1.example.com", "https://old-2.example.com", "https://admin.example.com"},
+		)
+		recorder := &recoverAuditRecorder{}
+
+		code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{
+			disableTurnstile:         true,
+			registerAdminConsoleURIs: true,
+			adminConsoleBaseURL:      "https://admin.example.com",
+		})
+
+		require.Equal(t, migrateExitOK, code, stderr)
+		assert.Contains(t, stdout, "turnstile challenge turned off")
+		assert.Contains(t, stdout, "neither redirect URI list was changed")
+		assert.NotContains(t, stdout, "nothing was changed")
+		assert.Contains(t, stdout, "redirect URIs: https://admin.example.com/auth/callback was already registered (1 other address kept)")
+		assert.Contains(t, stdout, "sign-out redirect URIs: https://admin.example.com was already registered (2 other addresses kept)")
+		assert.Equal(t, []string{audit.EventUpdatedTurnstileSettings}, recorder.events)
+	})
+
+	t.Run("console addresses added while turnstile is already off scopes no-change to turnstile setting", func(t *testing.T) {
+		db, _ := newRecoverDatabase(t)
+		seedRecoverAdminConsoleClient(t, db,
+			[]string{"https://old.example.com/auth/callback"},
+			[]string{"https://old-1.example.com", "https://old-2.example.com"},
+		)
+		recorder := &recoverAuditRecorder{}
+
+		code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{
+			disableTurnstile:         true,
+			registerAdminConsoleURIs: true,
+			adminConsoleBaseURL:      "https://admin.example.com",
+		})
+
+		require.Equal(t, migrateExitOK, code, stderr)
+		assert.Contains(t, stdout, "the turnstile challenge was already off, so the turnstile setting was not changed")
+		assert.NotContains(t, stdout, "nothing was changed")
+		assert.Contains(t, stdout, "redirect URIs: added https://admin.example.com/auth/callback (1 other address kept)")
+		assert.Contains(t, stdout, "sign-out redirect URIs: added https://admin.example.com (2 other addresses kept)")
+		assert.Equal(t, []string{audit.EventUpdatedRedirectURIs, audit.EventUpdatedPostLogoutRedirectURIs}, recorder.events)
+	})
 }

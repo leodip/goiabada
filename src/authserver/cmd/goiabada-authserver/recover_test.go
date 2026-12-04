@@ -916,7 +916,8 @@ func TestRecover_DisableTurnstileAlreadyOffWritesNothing(t *testing.T) {
 	code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{disableTurnstile: true})
 
 	require.Equal(t, migrateExitOK, code, stderr)
-	assert.Contains(t, stdout, "turnstile challenge was already off, so nothing was changed")
+	assert.Contains(t, stdout, "turnstile challenge was already off, so the turnstile setting was not changed")
+	assert.NotContains(t, stdout, "nothing was changed")
 	assert.Empty(t, recorder.events)
 }
 

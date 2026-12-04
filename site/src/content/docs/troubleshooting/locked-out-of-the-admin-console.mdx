@@ -134,7 +134,7 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 ### Recover the user with the auth server
 
-When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions and revokes their refresh tokens, and the [audit log](/concepts/audit-log/) records each change with the command as the actor.
+When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
 
 | Flag | What it does |
 |---|---|
@@ -216,7 +216,7 @@ A brand's custom CSS, custom palette or uploaded font can leave the sign-in page
 
 ## The admin console's redirect URI is refused
 
-The auth server registers the admin console's addresses on `admin-console-client` only on its first start, from `GOIABADA_ADMINCONSOLE_BASEURL`. When you change the admin console's URL later, or point a deployment at a database seeded for another URL, signing in to the admin console stops on "Invalid redirect_uri parameter".
+The auth server registers the admin console's addresses on `admin-console-client` only on its first start, from `GOIABADA_ADMINCONSOLE_BASEURL`. If the admin console's current callback isn't registered on `admin-console-client` (for example after changing the console's URL without adding the new addresses first, or pointing a deployment at a database seeded for another URL), the missing callback is refused and signing in stops on "Invalid redirect_uri parameter".
 
 Register the addresses for the configured URL with the auth server's `recover` command, where the auth server runs:
 

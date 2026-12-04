@@ -481,7 +481,7 @@ func logConfiguration(cfg *config.Config) {
 	slog.Info("using configuration",
 		"auth_server_base_url", cfg.AuthServer.BaseURL,
 		"auth_server_internal_base_url", cfg.AuthServer.InternalBaseURL,
-		"admin_console_base_url", cfg.AdminConsole.BaseURL,
+		"admin_console_base_url", redactURLWithAt(cfg.AdminConsole.BaseURL),
 		"debug_api_requests", cfg.AuthServer.DebugAPIRequests,
 		"rate_limiter_enabled", cfg.AuthServer.RateLimiterEnabled)
 }

@@ -197,7 +197,7 @@ func runRecoverCommand(inv recoverInvocation, open recoverDatabaseOpener, dataKe
 
 // recoverInvocation is what parseRecoverArgs made of the arguments after `recover`.
 type recoverInvocation struct {
-	email                    string                // the stored address of the user to recover, required
+	email                    string                // the stored address of the user to recover, required for user actions
 	password                 string                // a new password for the user, empty when not asked
 	passwordStdin            bool                  // read the new password from stdin into password
 	grantManage              bool                  // grant authserver:manage
@@ -218,8 +218,9 @@ type recoverInvocation struct {
 // which would leave an undefined flag and a malformed value indistinguishable (#424).
 //
 // Every refusal of how the command was typed is made here, before anything is opened: help is
-// answered before the email is required, as `migrate --help` is, and a run with no action, or
-// with an empty --password, is refused here rather than after the database is opened.
+// answered before an action or a user action's email is required, as `migrate --help` is, and a
+// run with no action, or with an empty --password, is refused here rather than after the database
+// is opened.
 func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocation, error) {
 	fs := flag.NewFlagSet("recover", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -354,7 +355,7 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 		if outcome.TurnstileDisabled {
 			outf(stdout, "turnstile challenge turned off; its site key and secret key are kept\n")
 		} else {
-			outf(stdout, "the turnstile challenge was already off, so nothing was changed\n")
+			outf(stdout, "the turnstile challenge was already off, so the turnstile setting was not changed\n")
 		}
 	}
 	if inv.registerAdminConsoleURIs {
@@ -481,25 +482,25 @@ func countedOtherAddresses(n int) string {
 // decisions 1 and 5).
 func printAdminConsoleURIsOutcome(stdout io.Writer, u recovery.AdminConsoleURIsOutcome) {
 	if !u.RedirectURIAdded && !u.PostLogoutRedirectURIAdded {
-		outf(stdout, "%s already has both addresses for %s, so nothing was changed\n",
+		outf(stdout, "%s already has both addresses for %s, so neither redirect URI list was changed\n",
 			builtin.AdminConsoleClientIdentifier, u.BaseURL)
 	} else {
 		outf(stdout, "registered admin console addresses for %s on %s\n",
 			u.BaseURL, builtin.AdminConsoleClientIdentifier)
-		if u.RedirectURIAdded {
-			outf(stdout, "  redirect URIs: added %s (%s kept)\n",
-				u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
-		} else {
-			outf(stdout, "  redirect URIs: %s was already registered (%s kept)\n",
-				u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
-		}
-		if u.PostLogoutRedirectURIAdded {
-			outf(stdout, "  sign-out redirect URIs: added %s (%s kept)\n",
-				u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
-		} else {
-			outf(stdout, "  sign-out redirect URIs: %s was already registered (%s kept)\n",
-				u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
-		}
+	}
+	if u.RedirectURIAdded {
+		outf(stdout, "  redirect URIs: added %s (%s kept)\n",
+			u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
+	} else {
+		outf(stdout, "  redirect URIs: %s was already registered (%s kept)\n",
+			u.RedirectURI, countedOtherAddresses(u.OtherRedirectURICount))
+	}
+	if u.PostLogoutRedirectURIAdded {
+		outf(stdout, "  sign-out redirect URIs: added %s (%s kept)\n",
+			u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
+	} else {
+		outf(stdout, "  sign-out redirect URIs: %s was already registered (%s kept)\n",
+			u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
 	}
 	if u.TotalRedirectURICount > record.RedirectURIsMaxPerClient {
 		outf(stdout, "  note: redirect URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",

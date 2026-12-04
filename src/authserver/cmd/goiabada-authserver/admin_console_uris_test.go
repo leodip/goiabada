@@ -222,3 +222,58 @@ func TestLogUnregisteredAdminConsoleURIs_AFailedReadIsReported(t *testing.T) {
 		})
 	}
 }
+
+// A misconfigured console URL carrying user info (or any "@" in its raw text, RFC 3986 section
+// 3.2.1) must not write credentials to the startup warning while still reporting the client,
+// missing lists and remedy.
+func TestLogUnregisteredAdminConsoleURIs_RedactsConsoleURLContainingAt(t *testing.T) {
+	const placeholderSecret = "placeholder-console-secret"
+	cases := []struct {
+		name    string
+		baseURL string
+	}{
+		{
+			name:    "https URL with userinfo password",
+			baseURL: "https://admin:" + placeholderSecret + "@admin.example.com",
+		},
+		{
+			name:    "unparseable URL with userinfo password",
+			baseURL: "https://admin:" + placeholderSecret + "@bad host:notaport/\x7f",
+		},
+		{
+			name:    "at-sign in path",
+			baseURL: "https://admin.example.com/user@tenant",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			stub := &adminConsoleClientStub{
+				client: &record.Client{ID: 1, ClientIdentifier: "admin-console-client"},
+				redirectURIs: []record.RedirectURI{
+					{ClientID: 1, URI: "https://old.example.com/auth/callback"},
+				},
+				postLogoutURIs: []record.PostLogoutRedirectURI{
+					{ClientID: 1, URI: "https://old.example.com"},
+				},
+			}
+
+			logUnregisteredAdminConsoleURIs(context.Background(), stub, tc.baseURL)
+
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelWarn, records[0].Level)
+			assert.Equal(t, "admin-console-client", records[0].Attrs["client_identifier"])
+			assert.Equal(t, "[redacted]", records[0].Attrs["admin_console_base_url"])
+			assert.Equal(t, []string{"redirect URIs", "sign-out redirect URIs"}, records[0].Attrs["missing_lists"])
+			remedy, _ := records[0].Attrs["remedy"].(string)
+			assert.Contains(t, remedy, "goiabada-authserver recover --register-admin-console-uris")
+
+			text := logs.Text()
+			assert.NotContains(t, text, placeholderSecret)
+			assert.NotContains(t, text, "admin.example.com")
+			assert.NotContains(t, text, "@")
+		})
+	}
+}

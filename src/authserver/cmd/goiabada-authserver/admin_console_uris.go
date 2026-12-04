@@ -4,11 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recovery"
 	"github.com/leodip/goiabada/core/builtin"
 )
+
+// redactURLWithAt returns "[redacted]" when raw contains "@" anywhere, so a misconfigured URL
+// carrying user info (RFC 3986 section 3.2.1) never writes credentials to startup logs; otherwise
+// it returns raw unchanged.
+func redactURLWithAt(raw string) string {
+	if strings.Contains(raw, "@") {
+		return "[redacted]"
+	}
+	return raw
+}
 
 // adminConsoleClientReader is what the start reads admin-console-client and its registered
 // addresses from. data.Database satisfies it.
@@ -69,7 +80,7 @@ func logUnregisteredAdminConsoleURIs(ctx context.Context, reader adminConsoleCli
 
 	slog.WarnContext(ctx, "the admin console client is missing a registered address for the configured admin console URL",
 		"client_identifier", builtin.AdminConsoleClientIdentifier,
-		"admin_console_base_url", adminConsoleBaseURL,
+		"admin_console_base_url", redactURLWithAt(adminConsoleBaseURL),
 		"missing_lists", missingLists,
 		"remedy", "run goiabada-authserver recover --register-admin-console-uris once, with this server's configuration")
 }

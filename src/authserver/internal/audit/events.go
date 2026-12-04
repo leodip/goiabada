@@ -201,9 +201,11 @@ const (
 	// values below. Every row carries all four whatever site wrote it (#564 decision 7, #780
 	// decision 5).
 	EventDeletedUserSession = "deleted_user_session"
-	// EventUpdatedRedirectURIs records a committed change to a client's redirect URIs through
-	// PUT /api/v1/admin/clients/{id}/redirect-uris (with client_id and logged_in_user) or
-	// `recover --register-admin-console-uris` (with client_id and command, #738 decision 6).
+	// EventUpdatedRedirectURIs records a successful save of a client's redirect URIs through
+	// PUT /api/v1/admin/clients/{id}/redirect-uris (with client_id and logged_in_user, emitted
+	// even when the saved list is unchanged), or an addition of the admin console's callback by
+	// `recover --register-admin-console-uris` (with client_id and command, emitted only when the
+	// address was missing, #738 decision 6).
 	EventUpdatedRedirectURIs        = "updated_redirect_uris"
 	EventUpdatedClientPermissions   = "updated_client_permissions"
 	EventDeletedClient              = "deleted_client"
@@ -695,10 +697,12 @@ const (
 	// Payload: client_id and client_identifier, the client whose secret was read, and logged_in_user.
 	EventViewedClientSecret = "viewed_client_secret"
 
-	// EventUpdatedPostLogoutRedirectURIs records a committed change to a client's sign-out
+	// EventUpdatedPostLogoutRedirectURIs records a successful save of a client's sign-out
 	// redirect URIs through PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris (with
-	// client_id and logged_in_user, #147 decision 5) or `recover --register-admin-console-uris`
-	// (with client_id and command, #738 decision 6).
+	// client_id and logged_in_user, emitted even when the saved list is unchanged, #147 decision
+	// 5), or an addition of the admin console's sign-out address by
+	// `recover --register-admin-console-uris` (with client_id and command, emitted only when the
+	// address was missing, #738 decision 6).
 	EventUpdatedPostLogoutRedirectURIs = "updated_post_logout_redirect_uris"
 
 	// EventUpdatedClientBackchannelLogout records an administrator's save of a client's

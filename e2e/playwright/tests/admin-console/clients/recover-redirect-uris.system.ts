@@ -31,8 +31,8 @@ test("removing the console's callback address stops sign-in, and recover --regis
   page,
   browser,
 }) => {
-  // Allow for the recovery run and a restore in finally if a step fails before it.
-  test.setTimeout(2 * scriptTimeout + 60_000);
+  // Allow for the recovery run and restoring through the console in finally if a step fails.
+  test.setTimeout(scriptTimeout + 90_000);
 
   const consoleClient = await clientIdFromList(page, "admin-console-client");
   const callbackUri = `${env.adminUrl}/auth/callback`;
@@ -44,7 +44,7 @@ test("removing the console's callback address stops sign-in, and recover --regis
   await table.getByRole("button", { name: `Remove ${callbackUri}`, exact: true }).click();
   await expect(table.locator(`tr[data-value="${callbackUri}"]`)).toHaveCount(0);
 
-  let restored = false;
+  let verifiedRestored = false;
   try {
     await page.locator("#btnSave").click();
     await confirmDialog(page, "This is the admin console's own client: a wrong change can stop administrators");
@@ -67,7 +67,6 @@ test("removing the console's callback address stops sign-in, and recover --regis
 
       // Run `recover --register-admin-console-uris` in the deployment.
       const { stdout } = await run(registerAdminConsoleUrisScript, [], { timeout: scriptTimeout });
-      restored = true;
       expect(stdout).toContain(`registered admin console addresses for ${env.adminUrl} on admin-console-client`);
       expect(stdout).toContain(`redirect URIs: added ${callbackUri}`);
       expect(stdout).toContain(`sign-out redirect URIs: ${env.adminUrl} was already registered`);
@@ -90,9 +89,20 @@ test("removing the console's callback address stops sign-in, and recover --regis
     await page.goto(clientUrl(consoleClient, "redirect-uris"));
     await expect(page).toHaveURL(clientUrl(consoleClient, "redirect-uris"));
     await expect(table.locator(`tr[data-value="${callbackUri}"]`)).toHaveCount(1);
+    verifiedRestored = true;
   } finally {
-    if (!restored) {
-      await run(registerAdminConsoleUrisScript, [], { timeout: scriptTimeout });
+    if (!verifiedRestored) {
+      await page.goto(clientUrl(consoleClient, "redirect-uris"));
+      await expect(page).toHaveURL(clientUrl(consoleClient, "redirect-uris"));
+      if ((await table.locator(`tr[data-value="${callbackUri}"]`).count()) === 0) {
+        await page.locator("#redirectURI").fill(callbackUri);
+        await page.locator("#addURIBtn").click();
+        await page.locator("#btnSave").click();
+        await confirmDialog(page, "This is the admin console's own client: a wrong change can stop administrators");
+        await expect(page.getByText("Redirect URIs saved.")).toBeVisible();
+        await page.reload();
+      }
+      await expect(table.locator(`tr[data-value="${callbackUri}"]`)).toHaveCount(1);
     }
   }
 });
