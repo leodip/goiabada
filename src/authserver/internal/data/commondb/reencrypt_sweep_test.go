@@ -5,11 +5,13 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -338,4 +340,54 @@ func TestReencryptStoredSecrets_NamesEachUnreadableValueAsItReachesIt(t *testing
 	assert.Equal(t, 1, batchesReadAtEach[99], "the first batch's values are all named before the second is read")
 	assert.Equal(t, 2, batchesReadAtEach[100])
 	assert.Empty(t, script.execArgs, "nothing unreadable is written")
+}
+
+// The sweep re-encrypts the columns aesProtectedColumns names, and the signing keys after them. A
+// migration that adds an encrypted column without naming it there leaves that column under the
+// previous key, and removing the previous key after the sweep, as an operator is told to, loses
+// every value in it. SQLite's committed golden, regenerated with every migration, holds the list to
+// the schema: every *_encrypted column is on it, every listed column exists, the signing keys'
+// column exists, and the legacy data-key column, which holds no ciphertext, is not on it (#897).
+func TestAESProtectedColumns_NameEveryEncryptedColumnOfTheSchema(t *testing.T) {
+	path, err := schemadump.GoldenPath(data.SQLite)
+	require.NoError(t, err)
+	committed, err := os.ReadFile(path)
+	require.NoErrorf(t, err, "read %s", path)
+	golden, err := schemadump.Parse(committed)
+	require.NoErrorf(t, err, "parse %s", path)
+
+	listed := map[string]bool{}
+	for _, c := range aesProtectedColumns {
+		listed[c.table+"."+c.column] = true
+		table, found := golden.Schema.Table(c.table)
+		if !assert.Truef(t, found, "aesProtectedColumns names %s.%s, but the schema has no table %s",
+			c.table, c.column, c.table) {
+			continue
+		}
+		_, found = table.Column(c.column)
+		assert.Truef(t, found, "aesProtectedColumns names %s.%s, but the schema has no such column",
+			c.table, c.column)
+	}
+
+	encrypted := 0
+	for _, entry := range golden.Schema {
+		for _, column := range entry.Table.Columns {
+			if !strings.HasSuffix(column.Name, "_encrypted") {
+				continue
+			}
+			encrypted++
+			assert.Truef(t, listed[entry.Name+"."+column.Name],
+				"%s.%s is not on aesProtectedColumns, so the re-encryption sweep would leave it under the previous key",
+				entry.Name, column.Name)
+		}
+	}
+	assert.NotZero(t, encrypted, "the golden names no *_encrypted column: the suffix this test reads has changed")
+
+	keyPairs, found := golden.Schema.Table("key_pairs")
+	require.True(t, found, "the sweep re-encrypts key_pairs.private_key_pem after the listed columns")
+	_, found = keyPairs.Column("private_key_pem")
+	assert.True(t, found, "the sweep re-encrypts key_pairs.private_key_pem after the listed columns")
+
+	assert.False(t, listed["settings.aes_encryption_key"],
+		"settings.aes_encryption_key holds raw key bytes, which the sweep would report unreadable")
 }
