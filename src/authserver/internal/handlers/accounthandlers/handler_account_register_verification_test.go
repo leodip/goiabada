@@ -3,6 +3,7 @@ package accounthandlers
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -480,6 +482,8 @@ func TestHandleRegisterPost_WithVerificationAVerifiedEnabledAccountIsSentTheNoti
 // A malformed address, or one over 254 characters, redraws the form at once, as it always has, and
 // is recorded as invalid_address with the digest of the address as submitted, lowercased and
 // trimmed. It looks nothing up and leaves nothing for after the response (#207 decisions 8 and 11).
+// A domain label the validator refuses is refused after the length check, so an overlong address
+// keeps its length message (#713), but it is refused all the same.
 func TestHandleRegisterPost_WithVerificationAnInvalidAddressIsRecordedAndRedrawn(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -494,6 +498,11 @@ func TestHandleRegisterPost_WithVerificationAnInvalidAddressIsRecordedAndRedrawn
 		{name: "a malformed address", submitted: " Not-An-Address ", normalized: "not-an-address",
 			validator: i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil),
 			wantError: "Please enter a valid email address.", wantDigest: notAnAddressDigest},
+		{name: "a domain label starting with a hyphen", submitted: "user@-example.com", normalized: "user@-example.com",
+			validator: errors.Join(i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil), emailaddress.ErrDomainLabel),
+			wantError: "Please enter a valid email address.",
+			// The digest of "user@-example.com".
+			wantDigest: "d7d8c44da8231129fe10485201c3f130163c7542a874c3555e61e3188c195065"},
 		{name: "an address over 254 characters",
 			submitted:  registerAddressOfLength(255),
 			normalized: registerAddressOfLength(255),

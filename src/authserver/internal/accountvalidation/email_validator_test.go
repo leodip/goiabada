@@ -140,6 +140,8 @@ func TestValidateEmail(t *testing.T) {
 			{"malformed", "not-an-address", i18n.ErrCodeEmailInvalidFormat},
 			{"local part over 64", strings.Repeat("a", 65) + "@example.com", i18n.ErrCodeEmailInvalidFormat},
 			{"previously malformed overlong address", overlongMalformed, i18n.ErrCodeEmailInvalidFormat},
+			// Refused after the length check, so it is refused only once the length passes.
+			{"a domain label starting with a hyphen", "user@-example.com", i18n.ErrCodeEmailInvalidFormat},
 			{"over 254 characters with valid labels", tooLong, i18n.ErrCodeEmailTooLong},
 			{"over 254 characters rejected only by new label length rule", originalTooLong, i18n.ErrCodeEmailTooLong},
 			{"over 254 characters rejected only by new leading hyphen label rule", overlongLeadingHyphen, i18n.ErrCodeEmailTooLong},
