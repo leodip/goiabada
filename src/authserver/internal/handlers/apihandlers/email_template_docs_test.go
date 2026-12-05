@@ -11,7 +11,8 @@ package apihandlers
 // going red. The glossary names the term, and the pages that once sent a reader to the guide's
 // "Email bodies" section, or said an email template could load an image, must not again.
 //
-// It reads files, the built-in email definitions and the English catalog, and nothing else.
+// It reads files, the built-in email definitions, the English catalog and the published OpenAPI
+// document, and nothing else.
 
 import (
 	"path/filepath"
@@ -22,8 +23,12 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/docsreader"
 	"github.com/leodip/goiabada/core/guard"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -291,4 +296,35 @@ func placeholderColumn(t *testing.T, root, heading, column string) []string {
 		cells[i] = row[0]
 	}
 	return cells
+}
+
+// The OpenAPI document lists the built-in languages in three enums: the language path parameter
+// and the language of each entry the list and the read answer. Each is emailtemplate.Languages, in
+// its order, so the next language added to the emails is not refused by a client generated from the
+// document, whose list answer would carry a language its enum does not hold.
+func TestEmailTemplateDocs_TheOpenAPILanguageEnumsAreTheBuiltInLanguages(t *testing.T) {
+	type enumSchema struct {
+		Enum []string `yaml:"enum"`
+	}
+	var doc struct {
+		Components struct {
+			Parameters map[string]struct {
+				Schema enumSchema `yaml:"schema"`
+			} `yaml:"parameters"`
+			Schemas map[string]struct {
+				Properties map[string]enumSchema `yaml:"properties"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	require.NoError(t, yaml.Unmarshal(web.OpenAPISpec(), &doc))
+
+	param, ok := doc.Components.Parameters["EmailTemplateLanguageParam"]
+	require.True(t, ok, "%s declares no EmailTemplateLanguageParam", openAPISpecPath)
+	assert.Equal(t, emailtemplate.Languages, param.Schema.Enum, "EmailTemplateLanguageParam's enum")
+
+	for _, schema := range []string{"EmailTemplateLanguageStatusResponse", "EmailTemplateLanguageResponse"} {
+		language, ok := doc.Components.Schemas[schema].Properties["language"]
+		require.True(t, ok, "%s gives %s no language", openAPISpecPath, schema)
+		assert.Equal(t, emailtemplate.Languages, language.Enum, "%s's language enum", schema)
+	}
 }
