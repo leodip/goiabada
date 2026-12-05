@@ -1238,7 +1238,7 @@ func TestHandleAccountEmailVerificationSendPost_PendingEmailChange(t *testing.T)
 // self-service email change (#947 decisions 1, 3, 5, 6, 8, 9 and 13):
 //   - right code moves to the new address verified, clears pendingEmail, audits updated_own_email
 //     and verified_email, and notifies the previous address (only when verified);
-//   - wrong, expired, or mismatched-address code spends the failure budget and writes nothing;
+//   - an expired or mismatched-address code spends the failure budget and writes nothing;
 //   - unique violation drops exactly that change via TryDropPendingEmailChange and answers 409
 //     EMAIL_ALREADY_EXISTS (or 500 when the drop fails), spending no budget and sending no notice;
 //   - lost write rereads to judge the move to pendingEmail: a verified current address whose change
@@ -1302,6 +1302,29 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, &countingCredentials{}, notifier, verificationCode)
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		assert.Empty(t, jobs.jobs, "an unverified previous address must not be emailed")
+	})
+
+	t.Run("an expired sealed code is refused and spends failure budget", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		notifier := &recordingAccountNotifier{}
+
+		user := pendingChangeUser(t, true, testDataCipher)
+		user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: time.Now().UTC().Add(-6 * time.Minute), Valid: true}
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventFailedEmailVerificationCode, mock.Anything).Return().Once()
+		credentials := &countingCredentials{}
+
+		rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, credentials, notifier, verificationCode)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, "INVALID_OR_EXPIRED_VERIFICATION_CODE", body["error_code"])
+		assert.Equal(t, 1, credentials.failures)
+		assert.Empty(t, notifier.sent)
+		database.AssertNotCalled(t, "TryConfirmPendingEmailChange", mock.Anything, mock.Anything,
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("code sealed for a different pending address is refused and spends failure budget", func(t *testing.T) {
