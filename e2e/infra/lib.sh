@@ -8,14 +8,20 @@ STATE_DIR="$E2E_DIR/.state"
 
 # e2e/.env holds what differs per machine; anything already in the environment wins over it, so a
 # CI job can set the same names as secrets. e2e/.lane, which e2e/lane.sh writes when it points this
-# checkout at a lane on this computer, is read first, so its names win over e2e/.env's.
-for settings in "$E2E_DIR/.lane" "$E2E_DIR/.env"; do
-  [[ -f "$settings" ]] || continue
+# checkout at a lane on this computer, wins over both: a shell that exports E2E_VPS_HOST for the VPS
+# must not send a lane checkout's build there.
+if [[ -f "$E2E_DIR/.lane" ]]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    export "$key=$value"
+  done < "$E2E_DIR/.lane"
+fi
+if [[ -f "$E2E_DIR/.env" ]]; then
   while IFS='=' read -r key value; do
     [[ -z "$key" || "$key" == \#* ]] && continue
     [[ -z "${!key:-}" ]] && export "$key=$value"
-  done < "$settings"
-done
+  done < "$E2E_DIR/.env"
+fi
 
 E2E_VPS_HOST="${E2E_VPS_HOST:-}"
 E2E_VPS_USER="${E2E_VPS_USER:-root}"

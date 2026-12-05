@@ -33,8 +33,8 @@ hosts() { echo "auth.lane$1.$DOMAIN admin.lane$1.$DOMAIN webtest1.lane$1.$DOMAIN
 container() { echo "goiabada-lane-$1"; }
 lane_dir() { echo "$HOME_DIR/lane-$1"; }
 
-# The certificate authority, made once for this computer. Its name constraint lets it sign names under
-# goiabada.test only, so trusting it trusts nothing else.
+# The certificate authority, made once for this computer. Its name constraints let it sign names under
+# goiabada.test only, and no IP address, so trusting it trusts nothing else.
 ensure_ca() {
   [[ -f "$CA_DIR/ca.crt" && -f "$CA_DIR/ca.key" ]] && return
   step "Making this computer's certificate authority for the lanes"
@@ -44,7 +44,7 @@ ensure_ca() {
     -subj "/CN=Goiabada e2e lanes on $(hostname)" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -addext "nameConstraints=critical,permitted;DNS:$DOMAIN" 2>/dev/null
+    -addext "nameConstraints=critical,permitted;DNS:$DOMAIN,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0" 2>/dev/null
   echo "$CA_DIR/ca.crt"
 }
 
@@ -52,7 +52,8 @@ ensure_ca() {
 # reads enterprise policies from the file PLAYWRIGHT_FIREFOX_POLICIES_JSON names, at startup, and this
 # one has it trust the lanes' authority (e2e/.lane sets the variable).
 ensure_firefox_policy() {
-  printf '{"policies": {"Certificates": {"Install": ["%s"]}}}\n' "$CA_DIR/ca.crt" >"$HOME_DIR/firefox-policies.json"
+  python3 -c 'import json, sys; print(json.dumps({"policies": {"Certificates": {"Install": [sys.argv[1]]}}}))' \
+    "$CA_DIR/ca.crt" >"$HOME_DIR/firefox-policies.json"
 }
 
 # Diffie-Hellman parameters for nginx, as certbot leaves them on the VPS; made once.
@@ -82,6 +83,19 @@ ensure_certificate() { # n
   rm -f "$live/request.csr"
   cp "$live/cert.pem" "$live/fullchain.pem"
   echo "$sans, until $(openssl x509 -in "$live/cert.pem" -noout -enddate | cut -d= -f2)"
+  RENEWED=true
+}
+
+# A running lane copied its certificate when it started: a new one reaches its nginx only when copied
+# in again. A lane that starts later copies it by itself.
+apply_certificate() { # n
+  local n="$1"
+  [[ "${RENEWED:-false}" == true ]] || return 0
+  [[ "$(docker inspect -f '{{.State.Running}}' "$(container "$n")" 2>/dev/null)" == true ]] || return 0
+  ssh -o BatchMode=yes -o ConnectTimeout=10 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts" "root@$(address "$n")" \
+    'rm -rf /etc/letsencrypt && cp -r /lane/letsencrypt /etc/letsencrypt && nginx -s reload' ||
+    die "lane $n runs, and its new certificate did not reach its nginx"
+  echo "lane $n's nginx serves the new certificate"
 }
 
 # What the lane mounts at /lane: the authority's certificate, the certificate and nginx's TLS settings
@@ -199,6 +213,7 @@ case "$cmd" in
     ensure_certificate "$n"
     prepare_lane_dir "$n"
     start_lane "$n"
+    apply_certificate "$n"
     point_checkout "$n"
     check_names "$n"
     printf '\n%sLane %s is up%s, and this checkout uses it (e2e/.lane). Next: e2e/reset.sh --source\n' "$GREEN" "$n" "$RESET"
@@ -232,6 +247,7 @@ case "$cmd" in
     (($# > 0)) || die "name the lanes, as in: e2e/lane.sh trust 1 2 3"
     for n in "$@"; do lane_number "$n"; done
     ensure_ca >/dev/null
+    ca="$(printf '%q' "$CA_DIR/ca.crt")"
     lines=""
     for n in "$@"; do lines+="$(address "$n") $(hosts "$n")"$'\n'; done
     cat <<TEXT
@@ -245,10 +261,10 @@ HOSTS
 
 # 2. The lanes' certificate authority, which signs names under $DOMAIN and nothing else: trusted by
 #    this computer (curl, WebKit) and by Chromium's own store.
-sudo cp $CA_DIR/ca.crt /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates
+sudo cp $ca /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates
 sudo apt-get install -y libnss3-tools
 mkdir -p ~/.pki/nssdb && { [ -f ~/.pki/nssdb/cert9.db ] || certutil -d sql:\$HOME/.pki/nssdb -N --empty-password; }
-certutil -d sql:\$HOME/.pki/nssdb -A -t C,, -n 'Goiabada e2e lanes' -i $CA_DIR/ca.crt
+certutil -d sql:\$HOME/.pki/nssdb -A -t C,, -n 'Goiabada e2e lanes' -i $ca
 TEXT
     ;;
   *) die "unknown command $cmd; see e2e/lane.sh --help" ;;
