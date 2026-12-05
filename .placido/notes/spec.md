@@ -51,7 +51,7 @@
   the brand editor in light and dark and at a phone width. The implementer and the
   reviewer open them in a browser, through `.placido/stack.sh serve`.
 - **Browser tests:** `e2e/` holds a Playwright suite that runs against a real
-  deployment on a VPS (see `e2e/README.md`). Placido runs it whole as the last gate,
+  deployment, on a lane of this computer (`e2e/lane.sh`; see `e2e/README.md`). Placido runs it whole as the last gate,
   after the review; no agent runs it. That holds for the interview too, and for a
   copy of the suite run against the local stack: a whole pass takes 25 to 35 minutes,
   and #995's interview ran five. To see how a change meets the existing tests, read

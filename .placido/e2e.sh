@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# placido's last gate for Goiabada: rebuild the e2e environment on the VPS from this
-# worktree's src/, then run the e2e suite against it (e2e/run.sh --source). The
-# rate-limits suite is not part of it: it runs by hand, before a release.
+# placido's last gate for Goiabada: take a lane of its own on this computer (e2e/lane.sh, a
+# whole deployment in Docker), build the e2e environment on it from this worktree's src/,
+# then run the e2e suite against it (e2e/run.sh --source). The rate-limits suite is not
+# part of it: it runs by hand, before a release.
 #
 #   .placido/e2e.sh                  # the whole e2e suite
 #   .placido/e2e.sh tests/oauth      # one area; any Playwright argument passes through
@@ -10,47 +11,52 @@
 # the same environment, alone and one at a time, after the setup project's sweep. If they
 # pass, the gate prints FLAKY with their names and passes.
 #
-# There is one environment, so a lock keeps two placido runs from rebuilding it at
-# once, and the main checkout's suite lock keeps this run and a suite run by hand there
-# apart. The machine's settings (e2e/.env) come from the main checkout, and what the
-# run leaves in e2e/.state (the URLs, the admin password) goes back to it, so
-# e2e/test.sh there runs against the environment this run built.
+# Runs take lanes 2 to 4 (PLACIDO_E2E_LANES), one each, held by a lock for the whole gate:
+# with all of them taken, a run waits for one. Lane 1 is QA's. The VPS is not used: since
+# 2026-12-05 its environment is Leonardo's own, to explore, and only `pl vps` touches it.
 set -uo pipefail
 
 case "${1:-}" in
-  -h | --help) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
 esac
 
-# The most failed tests the gate reruns. More than that is not the shared environment
-# dropping a request here and there.
+# The most failed tests the gate reruns. More than that is not the environment dropping a
+# request here and there.
 max_rerun=20
 
 worktree="$(git rev-parse --show-toplevel)" || exit 1
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" || exit 1
 suite="$worktree/e2e/playwright"
 
-[[ -f "$main/e2e/.env" ]] || { echo "no $main/e2e/.env: copy e2e/.env.example there and set E2E_VPS_HOST" >&2; exit 1; }
-if [[ "$main" != "$worktree" ]]; then
+# The machine's other settings, if any: e2e/.lane, which lane.sh writes below, wins over them.
+if [[ "$main" != "$worktree" && -f "$main/e2e/.env" ]]; then
   cp "$main/e2e/.env" "$worktree/e2e/.env"
 fi
 
-mkdir -p "$main/e2e/.state"
-exec 9>"$main/e2e/.state/placido.lock"
-if ! flock -n 9; then
-  echo "Another run is using the e2e environment; waiting for it."
-  flock 9
-fi
-
-# Each suite holds e2e/.state/suite.lock in its own checkout, and this run's checkout is
-# the worktree: hold the main checkout's too, so a suite run by hand there never meets
-# this one. In the main checkout itself, test.sh takes it.
-if [[ "$main" != "$worktree" ]]; then
-  exec 8>"$main/e2e/.state/suite.lock"
-  if ! flock -n 8; then
-    echo "A suite run by hand in $main holds its suite lock; waiting for it."
-    flock 8
+# A lane of this run's own: the first free one, held until the gate ends (the lock goes with
+# the process). With every lane taken, wait for one.
+lanes="${PLACIDO_E2E_LANES:-2 3 4}"
+locks="${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
+mkdir -p "$locks"
+lane=""
+waiting=0
+while [[ -z "$lane" ]]; do
+  for n in $lanes; do
+    exec 9>"$locks/lane-$n.lock"
+    if flock -n 9; then
+      lane="$n"
+      break
+    fi
+    exec 9>&-
+  done
+  if [[ -z "$lane" ]]; then
+    ((waiting)) || echo "Every e2e lane ($lanes) is taken by another run; waiting for one."
+    waiting=1
+    sleep 20
   fi
-fi
+done
+echo "This run's e2e lane: $lane, on this computer."
+"$worktree/e2e/lane.sh" up "$lane" || { echo "lane $lane did not come up" >&2; exit 1; }
 
 # Playwright writes the IDs of the tests that failed or did not run to this file at the end
 # of a suite, and the rerun reads them from it. It starts empty, so a run that stops before
@@ -71,8 +77,8 @@ move_aside() { # from to
   [[ -d "$1" && ! -e "$2" ]] && mv "$1" "$2"
 }
 
-# The suite's failures here have come from the shared environment, not from the tests: a
-# request the VPS leaves unanswered fails a test, a different one on each run. So the tests
+# The suite's failures have often come from the environment, not from the tests: a request
+# left unanswered fails a test, a different one on each run. So the tests
 # that did not pass run once more, and only they: --no-deps leaves out the setup project and
 # the system tests Playwright would otherwise run in full beside them, and one worker keeps
 # a system test's change to the whole instance from meeting any other test. The setup
@@ -146,7 +152,6 @@ elif ((status != 0)); then
   echo "No rerun: the gate reruns only a run given test locations alone, and this one was given a Playwright option."
 fi
 
-if [[ "$main" != "$worktree" && -d "$worktree/e2e/.state" ]]; then
-  cp -a "$worktree/e2e/.state/." "$main/e2e/.state/"
-fi
+echo "The environment stays up on lane $lane until the next run takes the lane:"
+echo "  (cd $worktree && e2e/deploy.sh --show)   its addresses and the admin's password"
 exit "$status"
