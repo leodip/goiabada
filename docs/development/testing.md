@@ -172,6 +172,24 @@ check. Every one starts with `//go:build !race` and runs once, in the plain tier
 What another test file uses, a finder its rule tests drive over fixtures or a reader of the served
 scripts, lives in a file of its own beside it, which both builds read.
 
+## Statement coverage
+
+`./run-tests.sh --cover` measures statement coverage per Go package across the four unit tiers
+(`internal`, `core`, `adminconsole`, `setup`), the data tier and the integration tier, alone or
+through `modules` and `all`. It counts a statement as covered by a tier when any test of that tier
+ran it — including statements in another package and programs a test builds and starts where Go's
+`GOFLAGS` and `GOCOVERDIR` settings carry — and combines with `--run` and `--db`. A run narrowed
+with `--run` also counts whatever the tier's shared setup (such as `TestMain` or the started
+integration server's boot and health check) ran before any test was selected. Under `--cover`, the
+integration tier builds its own coverage server at `./tmp/goiabada-authserver-cover` (leaving any
+ordinary `./tmp/goiabada-authserver` untouched) and stops it with `SIGTERM` so it writes its
+record. Each tier and engine writes a Go binary coverage directory under `$LOG_DIR/coverage/`
+(mergeable across runs with `go tool covdata merge`, counting each statement once), and a
+per-package table is written to `$LOG_DIR/coverage/table.txt` and printed at the end, with
+generated mocks and test-support packages listed apart and left out of the totals. `--cover` is
+refused with `--race`, `--shard`, `--type lint`, and with `--no-build` when the run starts the
+integration server (`integration` or `all`).
+
 ## Browser e2e tests
 
 The Playwright suites in `e2e/` need the maintainer's VPS and SSH access, which external

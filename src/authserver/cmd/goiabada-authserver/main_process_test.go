@@ -63,6 +63,17 @@ func runMainProcessWith(t *testing.T, decoy string, env []string, args ...string
 	return runMainProcessFeeding(t, decoy, env, "", args...)
 }
 
+// withCoverDir appends GOCOVERDIR to env when the parent test process has one set, so a test binary
+// built with `go test -cover` that re-execs itself as main writes its coverage data instead of
+// printing Go's "warning: GOCOVERDIR not set, no coverage data emitted" line to stderr. When
+// GOCOVERDIR is unset it returns env unchanged.
+func withCoverDir(env []string) []string {
+	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
+		return append(env, "GOCOVERDIR="+dir)
+	}
+	return env
+}
+
 // runMainProcessFeeding is runMainProcessWith with stdin as the child's standard input.
 func runMainProcessFeeding(t *testing.T, decoy string, env []string, stdin string, args ...string) (int, string) {
 	t.Helper()
@@ -71,11 +82,11 @@ func runMainProcessFeeding(t *testing.T, decoy string, env []string, stdin strin
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0], args...)
-	cmd.Env = append([]string{
+	cmd.Env = withCoverDir(append([]string{
 		runMainMarker + "=1",
 		"GOIABADA_DB_TYPE=sqlite",
 		"GOIABADA_DB_DSN=file:" + decoy,
-	}, env...)
+	}, env...))
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

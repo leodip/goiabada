@@ -195,8 +195,9 @@ func cleanupCalls(t *testing.T, markers string) map[string]int {
 
 // scriptEnv is this process's environment with the stubs first on PATH, the lock moved to lockDir,
 // TEST_SQLITE_TMPFS_DIR pointed at an absent path inside lockDir so non-SQLite-tmpfs tests never
-// touch the container's real /sqlite-tmp, GITHUB_ACTIONS and TEST_SQLITE_FALLBACK_DIR left out,
-// and the stack's four variables left out unless set: each name in set is given a value.
+// touch the container's real /sqlite-tmp, GITHUB_ACTIONS, TEST_SQLITE_FALLBACK_DIR, TEST_LOG_DIR,
+// GOFLAGS and GOCOVERDIR left out, and the stack's four variables left out unless set: each name in
+// set is given a value.
 func scriptEnv(bin, lockDir string, set ...string) []string {
 	env := []string{
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
@@ -205,7 +206,7 @@ func scriptEnv(bin, lockDir string, set ...string) []string {
 	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if name != "PATH" && name != "GITHUB_ACTIONS" && name != "TEST_STACK_LOCK_DIR" && name != "TEST_SQLITE_TMPFS_DIR" && name != "TEST_SQLITE_FALLBACK_DIR" && !slices.Contains(stackVariables, name) {
+		if name != "PATH" && name != "GITHUB_ACTIONS" && name != "TEST_STACK_LOCK_DIR" && name != "TEST_SQLITE_TMPFS_DIR" && name != "TEST_SQLITE_FALLBACK_DIR" && name != "TEST_LOG_DIR" && name != "GOFLAGS" && name != "GOCOVERDIR" && !slices.Contains(stackVariables, name) {
 			env = append(env, kv)
 		}
 	}
@@ -650,7 +651,7 @@ func TestProbe(t *testing.T) {
 		t.Fatal("EXEC_PROBE_OUT not set")
 	}
 	td := filepath.Clean(t.TempDir())
-	body := "TMPDIR=" + os.Getenv("TMPDIR") + "\nGOTMPDIR=" + os.Getenv("GOTMPDIR") + "\nTEST_TEMPDIR=" + td + "\n"
+	body := "TMPDIR=" + os.Getenv("TMPDIR") + "\nGOTMPDIR=" + os.Getenv("GOTMPDIR") + "\nGOCOVERDIR=" + os.Getenv("GOCOVERDIR") + "\nTEST_TEMPDIR=" + td + "\n"
 	if err := os.WriteFile(out, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1730,4 +1731,382 @@ func TestRunTests_IntegrationStartupDoesNotPrintCredentials(t *testing.T) {
 		assert.NotContainsf(t, stdout, marker.value, "stdout must not leak %s", marker.name)
 		assert.NotContainsf(t, stderr, marker.value, "stderr must not leak %s", marker.name)
 	}
+}
+
+// nonEmptyLines returns the non-empty lines of s.
+func nonEmptyLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// TestRunTests_CoverRefusals: --cover is refused in one line with exit 2, before taking the stack
+// lock, building or running any tool, when combined with --race, with --shard, with --type lint, or
+// with --no-build for a run that starts the integration server (integration or all).
+func TestRunTests_CoverRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "with --race",
+			args: []string{"--type", "modules", "--race", "--cover"},
+			want: []string{"--cover", "--race"},
+		},
+		{
+			name: "with --shard on data",
+			args: []string{"--type", "data", "--db", "sqlite", "--shard", "1/2", "--cover"},
+			want: []string{"--cover", "--shard"},
+		},
+		{
+			name: "with --shard on integration",
+			args: []string{"--type", "integration", "--db", "sqlite", "--shard", "1/2", "--cover"},
+			want: []string{"--cover", "--shard"},
+		},
+		{
+			name: "with --type lint",
+			args: []string{"--type", "lint", "--cover"},
+			want: []string{"--cover", "lint"},
+		},
+		{
+			name: "with --no-build on integration",
+			args: []string{"--type", "integration", "--db", "sqlite", "--no-build", "--cover"},
+			want: []string{"--cover", "--no-build"},
+		},
+		{
+			name: "with --no-build on all",
+			args: []string{"--type", "all", "--no-build", "--cover"},
+			want: []string{"--cover", "--no-build"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			lock := filepath.Join(lockDir, "lock")
+			require.NoError(t, os.WriteFile(lock, []byte(holderRecord(liveRunPid(t))+"\n"), 0o600))
+
+			// Hold the lock too: a refusal must happen in argument validation before taking the
+			// lock, never turning into a lock-held message.
+			status, stdout, stderr := runScriptWithOutput(t, authserverDir(t),
+				scriptEnv(stubBin(t, markers), lockDir, stackVariables...), lock, tc.args...)
+
+			assert.Equal(t, 2, status, "stdout=%q stderr=%q", stdout, stderr)
+			assert.Empty(t, stderr, "argument refusal should be a single line on stdout")
+			lines := nonEmptyLines(stdout)
+			require.Len(t, lines, 1, "expected a one-line refusal, got %q", stdout)
+			for _, sub := range tc.want {
+				assert.Contains(t, lines[0], sub)
+			}
+			assert.Empty(t, toolsRun(t, markers), "no tool may run after a refusal")
+			assert.Empty(t, cleanupCalls(t, markers), "no cleanup may run after a refusal")
+		})
+	}
+}
+
+// TestRunTests_CoverWithNoBuildAcceptedForUnitAndData: --cover with --no-build is accepted for every
+// unit tier and for the data tier (reaching go test with coverage settings rather than exiting 2).
+func TestRunTests_CoverWithNoBuildAcceptedForUnitAndData(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"internal", []string{"--type", "internal", "--no-build", "--cover"}},
+		{"core", []string{"--type", "core", "--no-build", "--cover"}},
+		{"adminconsole", []string{"--type", "adminconsole", "--no-build", "--cover"}},
+		{"setup", []string{"--type", "setup", "--no-build", "--cover"}},
+		{"modules", []string{"--type", "modules", "--no-build", "--cover"}},
+		{"data sqlite", []string{"--type", "data", "--db", "sqlite", "--no-build", "--cover"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			markers := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "go", "#!/bin/sh\n"+
+				"touch \""+markers+"/go\"\n"+
+				"printf 'GOFLAGS=%s\\n' \"$GOFLAGS\" > \""+markers+"/go-env\"\n"+
+				"printf '%s\\n' \"$@\" > \""+markers+"/go-args\"\n"+
+				"exit 1\n")
+
+			env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_LOG_DIR="+logDir)
+			status, stdout, stderr := runScriptWithOutput(t, authserverDir(t), env, "", tc.args...)
+
+			assert.Equal(t, 1, status, "expected run to reach stubbed go test; stdout=%q stderr=%q", stdout, stderr)
+			assert.Contains(t, toolsRun(t, markers), "go")
+			goEnv := parseKeyValues(t, filepath.Join(markers, "go-env"))
+			assert.Contains(t, goEnv["GOFLAGS"], "-cover", "GOFLAGS must carry -cover for programs tests start")
+			assert.Contains(t, goEnv["GOFLAGS"], "-coverpkg=", "GOFLAGS must carry -coverpkg= for cross-package coverage")
+			goArgs, err := os.ReadFile(filepath.Join(markers, "go-args"))
+			require.NoError(t, err)
+			assert.Contains(t, string(goArgs), "-test.gocoverdir=", "go test must write binary covdata into the log dir")
+		})
+	}
+}
+
+// TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop: without --cover, the integration tier
+// starts ./tmp/goiabada-authserver (never ./tmp/goiabada-authserver-cover), leaves GOFLAGS without
+// coverage settings, and stops the server through the ordinary port-kill path.
+func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
+	markers := t.TempDir()
+	lockDir := t.TempDir()
+	workDir := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "logs")
+
+	serverDir := filepath.Join(workDir, "tmp")
+	require.NoError(t, os.MkdirAll(serverDir, 0o700))
+	serverReadyFile := filepath.Join(markers, "server.ready")
+	serverPidFile := filepath.Join(markers, "server.pid")
+	ordinaryStarted := filepath.Join(markers, "ordinary.started")
+	coverStarted := filepath.Join(markers, "cover.started")
+
+	writeStub(t, serverDir, "goiabada-authserver", "#!/bin/sh\n"+
+		"printf '%s' \"$$\" > \""+serverPidFile+"\"\n"+
+		"touch \""+ordinaryStarted+"\"\n"+
+		"touch \""+serverReadyFile+"\"\n"+
+		"while [ ! -e \""+markers+"/go\" ]; do /bin/sleep 0.02; done\n"+
+		"exit 0\n")
+	writeStub(t, serverDir, "goiabada-authserver-cover", "#!/bin/sh\n"+
+		"touch \""+coverStarted+"\"\n"+
+		"exit 1\n")
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+	writeStub(t, bin, "curl", "#!/bin/sh\n"+
+		"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+		"printf '200'\nexit 0\n")
+	writeStub(t, bin, "go", "#!/bin/sh\n"+
+		"touch \""+markers+"/go\"\n"+
+		"printf 'GOFLAGS=%s\\n' \"$GOFLAGS\" > \""+markers+"/go-env\"\n"+
+		"printf '%s\\n' \"$@\" > \""+markers+"/go-args\"\n"+
+		"if [ -f \""+serverPidFile+"\" ]; then\n"+
+		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+		"  while kill -0 \"$spid\" 2>/dev/null; do /bin/sleep 0.02; done\n"+
+		"fi\n"+
+		"exit 0\n")
+
+	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+		"TEST_LOG_DIR="+logDir,
+		"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+	)
+	status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--no-build")
+
+	assert.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+	_, err := os.Stat(ordinaryStarted)
+	require.NoError(t, err, "ordinary ./tmp/goiabada-authserver must start without --cover")
+	_, err = os.Stat(coverStarted)
+	assert.True(t, os.IsNotExist(err), "./tmp/goiabada-authserver-cover must not start without --cover")
+	goEnv := parseKeyValues(t, filepath.Join(markers, "go-env"))
+	assert.Empty(t, goEnv["GOFLAGS"], "GOFLAGS must not carry coverage flags without --cover")
+	goArgs, err := os.ReadFile(filepath.Join(markers, "go-args"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(goArgs), "-cover")
+	assert.Contains(t, stdout, "Killing the server...")
+}
+
+// TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM: under --cover, the integration
+// tier builds ./tmp/goiabada-authserver-cover with -cover without replacing an existing ordinary
+// ./tmp/goiabada-authserver, starts the coverage server with GOCOVERDIR set to the tier's coverage
+// record directory, asks it to stop with SIGTERM rather than killing it with SIGKILL, and writes
+// and prints the per-package coverage table with mocks and test-support packages listed apart and
+// left out of the totals.
+func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.T) {
+	markers := t.TempDir()
+	lockDir := t.TempDir()
+	workDir := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "logs")
+
+	serverDir := filepath.Join(workDir, "tmp")
+	require.NoError(t, os.MkdirAll(serverDir, 0o700))
+	ordinaryBin := filepath.Join(serverDir, "goiabada-authserver")
+	const ordinarySentinel = "#!/bin/sh\n# ordinary-server-sentinel\n"
+	require.NoError(t, os.WriteFile(ordinaryBin, []byte(ordinarySentinel), 0o700))
+
+	serverReadyFile := filepath.Join(markers, "server.ready")
+	serverPidFile := filepath.Join(markers, "server.pid")
+	serverCoverDirFile := filepath.Join(markers, "server.gocoverdir")
+	serverSignalFile := filepath.Join(markers, "server.signal")
+	buildArgsFile := filepath.Join(markers, "go-build-args")
+	testArgsFile := filepath.Join(markers, "go-test-args")
+	testEnvFile := filepath.Join(markers, "go-test-env")
+
+	// The stub coverage server that `go build -cover -o ./tmp/goiabada-authserver-cover ...` writes.
+	// It stays alive until signalled; on SIGTERM it records the signal and writes a server marker
+	// into $GOCOVERDIR, proving stop_server asked it to stop cleanly instead of sending SIGKILL.
+	coverServerBody := "#!/bin/sh\n" +
+		"printf '%s' \"$$\" > \"" + serverPidFile + "\"\n" +
+		"printf '%s' \"$GOCOVERDIR\" > \"" + serverCoverDirFile + "\"\n" +
+		"on_term() {\n" +
+		"  printf 'SIGTERM' > \"" + serverSignalFile + "\"\n" +
+		"  if [ -n \"$GOCOVERDIR\" ]; then printf 'server-record' > \"$GOCOVERDIR/server.marker\"; fi\n" +
+		"  exit 0\n" +
+		"}\n" +
+		"trap on_term TERM\n" +
+		"touch \"" + serverReadyFile + "\"\n" +
+		"while :; do /bin/sleep 0.05; done\n"
+	coverServerTemplate := filepath.Join(markers, "cover-server.sh")
+	require.NoError(t, os.WriteFile(coverServerTemplate, []byte(coverServerBody), 0o700))
+
+	// Stub go handles:
+	// - `go build ... -o <out> ...`: records args and installs the stub coverage server at <out>.
+	// - `go test ...`: records GOFLAGS and args, writes a test marker into the covdata dir, exits 0.
+	// - `go tool covdata textfmt ... -o <out>`: writes a deterministic profile with 2 production
+	//   packages (4/4? no: 3/4 and 1/2 -> 4/6 = 66.7%), 1 mock package (0/10), and 1 test-support
+	//   package (6/6), so the test checks exact independent totals and separation.
+	goStub := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"build\" ]; then\n" +
+		"  printf '%s\\n' \"$@\" > \"" + buildArgsFile + "\"\n" +
+		"  out=\"\"\n" +
+		"  while [ \"$#\" -gt 0 ]; do\n" +
+		"    if [ \"$1\" = \"-o\" ] && [ \"$#\" -ge 2 ]; then out=\"$2\"; shift 2; continue; fi\n" +
+		"    shift\n" +
+		"  done\n" +
+		"  /bin/cp \"" + coverServerTemplate + "\" \"$out\"\n" +
+		"  /bin/chmod 0700 \"$out\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"test\" ]; then\n" +
+		"  touch \"" + markers + "/go\"\n" +
+		"  printf 'GOFLAGS=%s\\n' \"$GOFLAGS\" > \"" + testEnvFile + "\"\n" +
+		"  printf '%s\\n' \"$@\" > \"" + testArgsFile + "\"\n" +
+		"  for arg in \"$@\"; do\n" +
+		"    case \"$arg\" in\n" +
+		"      -test.gocoverdir=*) printf 'test-record' > \"${arg#-test.gocoverdir=}/test.marker\" ;;\n" +
+		"    esac\n" +
+		"  done\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"tool\" ] && [ \"$2\" = \"covdata\" ] && [ \"$3\" = \"textfmt\" ]; then\n" +
+		"  out=\"\"\n" +
+		"  for arg in \"$@\"; do\n" +
+		"    case \"$arg\" in\n" +
+		"      -o=*) out=\"${arg#-o=}\" ;;\n" +
+		"    esac\n" +
+		"  done\n" +
+		"  cat > \"$out\" <<'EOF'\n" +
+		"mode: set\n" +
+		"github.com/leodip/goiabada/authserver/internal/handlers/h.go:1.1,4.1 3 1\n" +
+		"github.com/leodip/goiabada/authserver/internal/handlers/h.go:5.1,6.1 1 0\n" +
+		"github.com/leodip/goiabada/core/baseurl/b.go:1.1,2.1 1 1\n" +
+		"github.com/leodip/goiabada/core/baseurl/b.go:3.1,4.1 1 0\n" +
+		"github.com/leodip/goiabada/authserver/internal/data/mocks/db_mock.go:1.1,10.1 10 0\n" +
+		"github.com/leodip/goiabada/authserver/internal/fake/fake.go:1.1,6.1 6 1\n" +
+		"EOF\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 1\n"
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+	writeStub(t, bin, "go", goStub)
+	writeStub(t, bin, "curl", "#!/bin/sh\n"+
+		"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+		"printf '200'\nexit 0\n")
+	// netstat reports the live coverage server if it is still alive when kill_processes_on_ports
+	// runs, so a bug that skips SIGTERM and jumps to kill -9 will kill the server before its trap
+	// writes SIGTERM.
+	writeStub(t, bin, "netstat", "#!/bin/sh\n"+
+		"echo netstat >> \""+markers+"/cleanup\"\n"+
+		"if [ -f \""+serverPidFile+"\" ]; then\n"+
+		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+		"  if kill -0 \"$spid\" 2>/dev/null; then\n"+
+		"    printf 'tcp 0 0 0.0.0.0:19090 0.0.0.0:* LISTEN %s/goiabada-authserver-cover\\n' \"$spid\"\n"+
+		"  fi\n"+
+		"fi\n"+
+		"exit 0\n")
+
+	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+		"TEST_LOG_DIR="+logDir,
+		"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+	)
+	status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--cover")
+
+	assert.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+
+	// Ordinary server file was not replaced.
+	gotOrdinary, err := os.ReadFile(ordinaryBin)
+	require.NoError(t, err)
+	assert.Equal(t, ordinarySentinel, string(gotOrdinary), "existing ./tmp/goiabada-authserver must not be replaced by --cover")
+
+	// Coverage server was built with -cover into its own file.
+	buildArgs, err := os.ReadFile(buildArgsFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(buildArgs), "-cover")
+	assert.Contains(t, string(buildArgs), "-coverpkg=")
+	assert.Contains(t, string(buildArgs), "./tmp/goiabada-authserver-cover")
+
+	// Server received GOCOVERDIR pointing to the integration-sqlite record directory and stopped on SIGTERM.
+	wantCoverDir := filepath.Join(logDir, "coverage", "integration-sqlite")
+	gotServerCoverDir, err := os.ReadFile(serverCoverDirFile)
+	require.NoError(t, err)
+	assert.Equal(t, wantCoverDir, string(gotServerCoverDir))
+
+	gotSignal, err := os.ReadFile(serverSignalFile)
+	require.NoError(t, err, "coverage server must be stopped with SIGTERM, not killed with SIGKILL")
+	assert.Equal(t, "SIGTERM", string(gotSignal))
+
+	// Both the server's and the test binary's markers landed in the integration-sqlite record dir.
+	_, err = os.Stat(filepath.Join(wantCoverDir, "server.marker"))
+	require.NoError(t, err, "server record must exist in coverage/integration-sqlite")
+	_, err = os.Stat(filepath.Join(wantCoverDir, "test.marker"))
+	require.NoError(t, err, "test record must exist in coverage/integration-sqlite")
+
+	// Coverage table is written in the log folder and printed to stdout, with mocks & test-support
+	// listed apart and left out of the production total (4/6 = 66.7%).
+	tableBytes, err := os.ReadFile(filepath.Join(logDir, "coverage", "table.txt"))
+	require.NoError(t, err, "per-package coverage table must be written into $LOG_DIR/coverage/table.txt")
+	table := string(tableBytes)
+	assert.Contains(t, stdout, table, "coverage table must also be printed at the end of the run")
+	assert.Contains(t, table, "github.com/leodip/goiabada/authserver/internal/handlers")
+	assert.Contains(t, table, "75.0%")
+	assert.Contains(t, table, "github.com/leodip/goiabada/core/baseurl")
+	assert.Contains(t, table, "50.0%")
+	assert.Contains(t, table, "66.7%")
+
+	// Mocks and test-support appear after the production total, in their own section.
+	totalIdx := strings.Index(table, "Total")
+	mocksIdx := strings.Index(table, "github.com/leodip/goiabada/authserver/internal/data/mocks")
+	fakeIdx := strings.Index(table, "github.com/leodip/goiabada/authserver/internal/fake")
+	require.Positive(t, totalIdx, "table must include a Total row:\n%s", table)
+	assert.Greater(t, mocksIdx, totalIdx, "generated mocks must be listed apart after Total:\n%s", table)
+	assert.Greater(t, fakeIdx, totalIdx, "test-support packages must be listed apart after Total:\n%s", table)
+}
+
+// TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR: on SQLite data tier with
+// --cover and the in-memory temp directory present, go test -exec sets TMPDIR, GOTMPDIR and
+// GOCOVERDIR together without dropping any of them.
+func TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR(t *testing.T) {
+	markers := t.TempDir()
+	lockDir := t.TempDir()
+	memDir := t.TempDir()
+	buildTmp := filepath.Join(t.TempDir(), "build-tmp")
+	logDir := filepath.Join(t.TempDir(), "logs")
+	testsParent := filepath.Join(memDir, "tests")
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "rm", recordingRmStub(markers))
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+	writeStub(t, bin, "go", recordingGoStub(markers, false, ""))
+
+	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+		"TEST_SQLITE_TMPFS_DIR="+memDir,
+		"TEST_LOG_DIR="+logDir,
+		"TMPDIR="+buildTmp,
+		"GOTMPDIR="+buildTmp,
+	)
+	status, _, stderr := runScriptWithOutput(t, authserverDir(t), env, "", "--type", "data", "--db", "sqlite", "--no-build", "--cover")
+
+	assert.Equal(t, 1, status, stderr)
+	assert.Contains(t, toolsRun(t, markers), "go")
+
+	execArgBytes, err := os.ReadFile(filepath.Join(markers, "go-exec"))
+	require.NoError(t, err, "SQLite data tier with --cover must pass -exec")
+	probe := runExecWrapperWithGoTest(t, string(execArgBytes), buildTmp)
+	assert.Equal(t, testsParent, probe["TMPDIR"])
+	assert.Equal(t, testsParent, probe["GOTMPDIR"])
+	assert.Equal(t, filepath.Join(logDir, "coverage", "data-sqlite"), probe["GOCOVERDIR"])
 }

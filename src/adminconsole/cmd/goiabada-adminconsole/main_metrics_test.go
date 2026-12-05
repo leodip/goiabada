@@ -47,7 +47,7 @@ func startMetricsChild(t *testing.T, ctx context.Context, authServerURL string, 
 	t.Helper()
 
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = []string{
+	cmd.Env = withCoverDir([]string{
 		runMainMarker + "=1",
 		"GOIABADA_ADMINCONSOLE_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("b1", 64),
 		"GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY=" + strings.Repeat("b2", 32),
@@ -59,7 +59,7 @@ func startMetricsChild(t *testing.T, ctx context.Context, authServerURL string, 
 		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(httpPort),
 		"GOIABADA_ADMINCONSOLE_LISTEN_HOST_METRICS=127.0.0.1",
 		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_METRICS=" + strconv.Itoa(metricsPort),
-	}
+	})
 	if enabled != "" {
 		cmd.Env = append(cmd.Env, "GOIABADA_ADMINCONSOLE_METRICS_ENABLED="+enabled)
 	}

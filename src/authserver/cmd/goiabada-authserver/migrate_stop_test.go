@@ -406,7 +406,7 @@ func TestMigrateTo_AStopWhoseReaderIsGoneStillFinishesTheFile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), mainProcessBound)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = []string{runHeldMigrateMarker + "=" + path}
+	cmd.Env = withCoverDir([]string{runHeldMigrateMarker + "=" + path})
 	stdin, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()
@@ -496,11 +496,11 @@ func TestMain_MigrateStopsCleanlyOnSIGINT(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), mainProcessBound)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "migrate", "to", strconv.Itoa(head(m)))
-	cmd.Env = []string{
+	cmd.Env = withCoverDir([]string{
 		runMainMarker + "=1",
 		"GOIABADA_DB_TYPE=sqlite",
 		"GOIABADA_DB_DSN=file:" + path,
-	}
+	})
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
