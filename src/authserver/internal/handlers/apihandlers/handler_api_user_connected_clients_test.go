@@ -86,3 +86,49 @@ func TestHandleUserConnectedClientsGet_IsCurrent(t *testing.T) {
 		})
 	}
 }
+
+// Each row's grant scope is what the app holds now: the scopes of every live grant the user holds
+// with that client, merged in the order they first appear across the grants taken oldest first,
+// each once. A client with only a consent lists an empty grant scope, and a client deleted between
+// the reads is not listed.
+func TestHandleUserConnectedClientsGet_MergesEachClientsGrantScopes(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).
+		Return(&record.User{ID: 42, Subject: "the-user"}, nil).Once()
+	database.On("GetConsentsByUserID", mock.Anything, (*sql.Tx)(nil), int64(42)).
+		Return([]record.UserConsent{{ID: 11, UserID: 42, ClientID: 7, Scope: "openid email"}}, nil).Once()
+	// Out of id order, as no read promises an order: the merge takes grant 1's scopes first.
+	database.On("GetLiveGrantsByUserID", mock.Anything, (*sql.Tx)(nil), int64(42), mock.Anything).
+		Return([]record.LiveGrant{
+			{RefreshTokenID: 3, ClientID: 5, Scope: "openid offline_access"},
+			{RefreshTokenID: 2, ClientID: 6, Scope: "openid"},
+			{RefreshTokenID: 1, ClientID: 5, Scope: "openid profile"},
+		}, nil).Once()
+	database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{5, 6, 7}).
+		Return([]record.Client{
+			{ID: 5, ClientIdentifier: "portal"},
+			{ID: 7, ClientIdentifier: "calendar"},
+		}, nil).Once()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/42/connected-clients", nil)
+	req.SetPathValue("id", "42")
+	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": "admin", "client_id": "admin-console",
+		"auth_time": float64(1)})
+	rr := httptest.NewRecorder()
+	HandleUserConnectedClientsGet(database).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var out api.GetConnectedClientsResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	require.Len(t, out.Clients, 2)
+
+	assert.Equal(t, int64(5), out.Clients[0].ClientID)
+	assert.Equal(t, "openid profile offline_access", out.Clients[0].GrantScope)
+	assert.Nil(t, out.Clients[0].Consent)
+
+	assert.Equal(t, int64(7), out.Clients[1].ClientID)
+	assert.Empty(t, out.Clients[1].GrantScope)
+	require.NotNil(t, out.Clients[1].Consent)
+	assert.Equal(t, int64(11), out.Clients[1].Consent.ID)
+	assert.Equal(t, "openid email", out.Clients[1].Consent.Scope)
+}
