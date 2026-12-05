@@ -48,6 +48,13 @@ ensure_ca() {
   echo "$CA_DIR/ca.crt"
 }
 
+# Playwright's Firefox keeps a store of its own, which takes no authority from the computer's. It
+# reads enterprise policies from the file PLAYWRIGHT_FIREFOX_POLICIES_JSON names, at startup, and this
+# one has it trust the lanes' authority (e2e/.lane sets the variable).
+ensure_firefox_policy() {
+  printf '{"policies": {"Certificates": {"Install": ["%s"]}}}\n' "$CA_DIR/ca.crt" >"$HOME_DIR/firefox-policies.json"
+}
+
 # Diffie-Hellman parameters for nginx, as certbot leaves them on the VPS; made once.
 ensure_dhparams() {
   [[ -f "$CA_DIR/ssl-dhparams.pem" ]] || openssl dhparam -out "$CA_DIR/ssl-dhparams.pem" 2048 2>/dev/null
@@ -175,6 +182,7 @@ E2E_WEBTEST2_HOST=$webtest2
 E2E_CERT_NAME=lane$n.$DOMAIN
 E2E_REMOTE_DIR=/root/goiabada-e2e
 NODE_EXTRA_CA_CERTS=$CA_DIR/ca.crt
+PLAYWRIGHT_FIREFOX_POLICIES_JSON=$HOME_DIR/firefox-policies.json
 SETTINGS
 }
 
@@ -186,6 +194,7 @@ case "$cmd" in
     n="$2"
     for tool in docker openssl ssh ssh-keygen getent; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
     ensure_ca
+    ensure_firefox_policy
     ensure_dhparams
     ensure_certificate "$n"
     prepare_lane_dir "$n"

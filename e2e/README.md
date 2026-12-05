@@ -338,10 +338,9 @@ Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` un
 `lane<n>.goiabada.test`, through `/etc/hosts`. `e2e/lane.sh trust` prints the lines for it, and tells
 WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
 the authority on the computer and in Chromium's store, so curl, Chromium and WebKit see a valid
-certificate. The suite's own requests trust it through `NODE_EXTRA_CA_CERTS`, which `e2e/.lane` sets.
-Playwright's Firefox takes no added authority (not from the computer, a policy file, or a
-preference), so on a lane its project alone skips the certificate check (`playwright.config.ts`): its
-specs are about the engine, and the connection is HTTPS all the same.
+certificate. Two settings `e2e/.lane` holds do the same for the rest: `NODE_EXTRA_CA_CERTS` for the
+suite's own requests, and `PLAYWRIGHT_FIREFOX_POLICIES_JSON` for Playwright's Firefox, which keeps a
+store of its own and reads that policy file as it starts.
 What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes`: the authority, and each lane's
 certificate and SSH host key. A lane's Docker cache is a volume of its own, so building it again is
 quick.

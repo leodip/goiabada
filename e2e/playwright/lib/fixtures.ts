@@ -110,9 +110,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       const path = adminStorageState(workerInfo.parallelIndex);
       // Made before any test, so watched here rather than by the test's watcher.
       const watcher = new CspViolationWatcher(cspWatchedOrigins);
-      // A worker's context takes none of the project's options by itself: this one carries the one the
-      // Firefox project sets on a lane (playwright.config.ts).
-      const context = await browser.newContext({ ignoreHTTPSErrors: workerInfo.project.use.ignoreHTTPSErrors });
+      const context = await browser.newContext();
       await watcher.watch(context);
       await signInAsAdmin(await context.newPage());
       await context.storageState({ path });
