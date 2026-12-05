@@ -3,7 +3,7 @@
 echo "Building Goiabada Auth Server..."
 
 # Build Tailwind CSS
-"$(dirname "$0")/build-css.sh" || exit 1
+bash "$(dirname "$0")/build-css.sh" || exit 1
 
 # Clean previous build
 echo "Cleaning previous build..."

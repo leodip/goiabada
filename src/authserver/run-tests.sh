@@ -904,7 +904,7 @@ if [ "$COVER" = true ]; then
         mkdir -p ./tmp
         rm -f ./tmp/goiabada-authserver-cover
         if ! (
-            "$(dirname "$0")/build-css.sh" &&
+            bash "$(dirname "$0")/build-css.sh" &&
             go build -buildvcs=false -cover -coverpkg="$COVERPKG_AUTHSERVER" \
                 -o ./tmp/goiabada-authserver-cover ./cmd/goiabada-authserver
         ) 2>&1 | tee "$build_log"; then

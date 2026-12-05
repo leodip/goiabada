@@ -1702,7 +1702,7 @@ for slug, label, mod in selected:
         f"tmout={counts['timed out']} surv={counts['surviving']} fail={counts['run failed']}"
     )
 
-os.makedirs(os.path.dirname(out_csv), exist_ok=True)
+os.makedirs(os.path.dirname(out_csv) or ".", exist_ok=True)
 tmp_csv = out_csv + ".tmp"
 with open(tmp_csv, "w", encoding="utf-8", newline="") as f:
     w = csv.writer(f, lineterminator="\n")

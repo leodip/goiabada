@@ -2221,17 +2221,18 @@ func TestRunTests_CoverIntegrationFailingLegStopsCoverageServerWithSIGTERM(t *te
 // fails non-zero and reports an incomplete coverage measurement.
 func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		serverBody string
-		wantErr    string
+		name              string
+		serverBody        string
+		wantErr           string
+		wantServerCounter bool
 	}{
 		{
 			name: "server ignores SIGTERM and times out",
 			serverBody: "#!/bin/sh\n" +
 				"exec >/dev/null 2>&1\n" +
-				"printf '%s' \"$$\" > \"%s\"\n" +
+				"printf '%s' \"$$\" > \"__PID_FILE__\"\n" +
 				"trap '' TERM\n" +
-				"touch \"%s\"\n" +
+				"touch \"__READY_FILE__\"\n" +
 				"i=0\n" +
 				"while [ \"$i\" -lt 200 ]; do /bin/sleep 0.05; i=$((i + 1)); done\n" +
 				"exit 0\n",
@@ -2240,24 +2241,25 @@ func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 		{
 			name: "server exits on SIGTERM without writing covcounters",
 			serverBody: "#!/bin/sh\n" +
-				"printf '%s' \"$$\" > \"%s\"\n" +
+				"printf '%s' \"$$\" > \"__PID_FILE__\"\n" +
 				"trap 'exit 0' TERM\n" +
-				"touch \"%s\"\n" +
+				"touch \"__READY_FILE__\"\n" +
 				"while :; do /bin/sleep 0.05; done\n",
 			wantErr: "exited without writing a covcounters record",
 		},
 		{
 			name: "server writes covcounters and exits nonzero on SIGTERM",
 			serverBody: "#!/bin/sh\n" +
-				"printf '%s' \"$$\" > \"%s\"\n" +
+				"printf '%s' \"$$\" > \"__PID_FILE__\"\n" +
 				"on_term() {\n" +
 				"  if [ -n \"$GOCOVERDIR\" ]; then printf 'server-record' > \"$GOCOVERDIR/covcounters.stub.$$.1\"; fi\n" +
 				"  exit 1\n" +
 				"}\n" +
 				"trap on_term TERM\n" +
-				"touch \"%s\"\n" +
+				"touch \"__READY_FILE__\"\n" +
 				"while :; do /bin/sleep 0.05; done\n",
-			wantErr: "exited with status 1",
+			wantErr:           "exited with status 1\n",
+			wantServerCounter: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2270,8 +2272,10 @@ func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 			serverReadyFile := filepath.Join(markers, "server.ready")
 			serverPidFile := filepath.Join(markers, "server.pid")
 			coverServerTemplate := filepath.Join(markers, "cover-server.sh")
-			body := strings.Replace(tc.serverBody, "%s", serverPidFile, 1)
-			body = strings.Replace(body, "%s", serverReadyFile, 1)
+			body := strings.NewReplacer(
+				"__PID_FILE__", serverPidFile,
+				"__READY_FILE__", serverReadyFile,
+			).Replace(tc.serverBody)
 			require.NoError(t, os.WriteFile(coverServerTemplate, []byte(body), 0o700))
 
 			t.Cleanup(func() {
@@ -2325,9 +2329,25 @@ func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 			)
 			status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--cover")
 
+			pidBytes, err := os.ReadFile(serverPidFile)
+			require.NoError(t, err, "fixture must record its PID in %s", serverPidFile)
+			serverPidStr := strings.TrimSpace(string(pidBytes))
+			serverPid, err := strconv.Atoi(serverPidStr)
+			require.NoError(t, err, "fixture PID %q must be numeric", serverPidStr)
+			require.Positive(t, serverPid)
+
 			assert.Equal(t, 1, status, "incomplete coverage measurement must fail the run; stdout=%q stderr=%q", stdout, stderr)
 			assert.Contains(t, stderr, "coverage measurement incomplete", "stderr must report incomplete coverage measurement")
-			assert.Contains(t, stderr, tc.wantErr, "stderr must name the specific shutdown failure")
+			assert.Contains(t, stderr, "coverage server PID "+serverPidStr+" "+tc.wantErr, "stderr must name the fixture PID and exact shutdown failure")
+
+			covDir := filepath.Join(logDir, "coverage", "integration-sqlite")
+			counters, globErr := filepath.Glob(filepath.Join(covDir, "covcounters.*."+serverPidStr+".*"))
+			require.NoError(t, globErr)
+			if tc.wantServerCounter {
+				assert.NotEmpty(t, counters, "fixture must write a covcounters record for PID %s in %s", serverPidStr, covDir)
+			} else {
+				assert.Empty(t, counters, "fixture must not write a covcounters record for PID %s", serverPidStr)
+			}
 		})
 	}
 }
@@ -3000,5 +3020,97 @@ func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
 		require.Error(t, failErr, "build.sh must fail when tailwindcss fails; output=%q", string(failOut))
 		assert.Contains(t, string(failOut), "Failed to build Tailwind CSS")
 		assert.NotContains(t, toolsRun(t, failMarkers), "go")
+	})
+
+	t.Run("both callers run build-css.sh even when helper lacks execute bit", func(t *testing.T) {
+		srcDir := authserverDir(t)
+		workDir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "tmp"), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "web", "tailwindcss"), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "web", "static"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "web", "tailwindcss", "input.css"), []byte("/* nonexec-rule */\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "web", "static", "main.css"), []byte("/* stale */\n"), 0o600))
+
+		for _, file := range []struct {
+			name string
+			mode os.FileMode
+		}{
+			{"build.sh", 0o755},
+			{"run-tests.sh", 0o755},
+			{"build-css.sh", 0o644},
+		} {
+			content, err := os.ReadFile(filepath.Join(srcDir, file.name))
+			require.NoError(t, err)
+			dst := filepath.Join(workDir, file.name)
+			require.NoError(t, os.WriteFile(dst, content, file.mode))
+			require.NoError(t, os.Chmod(dst, file.mode))
+		}
+
+		// 1. Ordinary build.sh must invoke build-css.sh without requiring +x on build-css.sh.
+		markers := t.TempDir()
+		cssSeen := filepath.Join(markers, "build-css-seen")
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "tailwindcss", "#!/bin/sh\n"+
+			"in_file=\"\"\nout_file=\"\"\n"+
+			"while [ \"$#\" -gt 0 ]; do\n"+
+			"  case \"$1\" in\n"+
+			"    -i) in_file=\"$2\"; shift 2 ;;\n"+
+			"    -o) out_file=\"$2\"; shift 2 ;;\n"+
+			"    *) shift ;;\n"+
+			"  esac\n"+
+			"done\n"+
+			"/bin/cp \"$in_file\" \"$out_file\"\nexit 0\n")
+		writeStub(t, bin, "go", "#!/bin/sh\n"+
+			"/bin/cp ./web/static/main.css \""+cssSeen+"\"\nexit 0\n")
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		buildCmd := exec.CommandContext(ctx, "bash", filepath.Join(workDir, "build.sh"))
+		buildCmd.Dir = workDir
+		buildCmd.Env = scriptEnv(bin, t.TempDir(), stackVariables...)
+		buildOut, buildErr := buildCmd.CombinedOutput()
+		require.NoError(t, buildErr, "build.sh must succeed when build-css.sh is 0644; output=%q", string(buildOut))
+		gotBuildCSS, err := os.ReadFile(cssSeen)
+		require.NoError(t, err)
+		assert.Equal(t, "/* nonexec-rule */\n", string(gotBuildCSS))
+
+		// 2. Integration --cover build in run-tests.sh must also invoke build-css.sh without +x.
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "web", "static", "main.css"), []byte("/* stale-cover */\n"), 0o600))
+		coverMarkers := t.TempDir()
+		coverLogDir := filepath.Join(t.TempDir(), "logs")
+		coverCSSSeen := filepath.Join(coverMarkers, "cover-css-seen")
+		coverOrder := filepath.Join(coverMarkers, "cover-order")
+		coverBin := stubBin(t, coverMarkers)
+		writeStub(t, coverBin, "mkdir", recordingMkdirStub(coverMarkers, filepath.Dir(coverLogDir)))
+		writeStub(t, coverBin, "tailwindcss", "#!/bin/sh\n"+
+			"echo tailwindcss >> \""+coverOrder+"\"\n"+
+			"in_file=\"\"\nout_file=\"\"\n"+
+			"while [ \"$#\" -gt 0 ]; do\n"+
+			"  case \"$1\" in\n"+
+			"    -i) in_file=\"$2\"; shift 2 ;;\n"+
+			"    -o) out_file=\"$2\"; shift 2 ;;\n"+
+			"    *) shift ;;\n"+
+			"  esac\n"+
+			"done\n"+
+			"/bin/cp \"$in_file\" \"$out_file\"\nexit 0\n")
+		writeStub(t, coverBin, "go", "#!/bin/sh\n"+
+			"if [ \"$1\" = \"build\" ]; then\n"+
+			"  echo go-build >> \""+coverOrder+"\"\n"+
+			"  /bin/cp ./web/static/main.css \""+coverCSSSeen+"\"\n"+
+			"  exit 1\n"+
+			"fi\nexit 1\n")
+
+		coverCmd := scriptCommand(ctx, workDir, "--type", "integration", "--db", "sqlite", "--cover")
+		coverCmd.Env = withEnv(scriptEnv(coverBin, t.TempDir(), stackVariables...),
+			"TEST_LOG_DIR="+coverLogDir,
+			"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+		)
+		coverOut, _ := coverCmd.CombinedOutput()
+		orderBytes, err := os.ReadFile(coverOrder)
+		require.NoError(t, err, "run-tests.sh --cover must invoke tailwindcss and go build when build-css.sh is 0644; output=%q", string(coverOut))
+		assert.Equal(t, []string{"tailwindcss", "go-build"}, strings.Fields(string(orderBytes)))
+		gotCoverCSS, err := os.ReadFile(coverCSSSeen)
+		require.NoError(t, err)
+		assert.Equal(t, "/* nonexec-rule */\n", string(gotCoverCSS))
 	})
 }
