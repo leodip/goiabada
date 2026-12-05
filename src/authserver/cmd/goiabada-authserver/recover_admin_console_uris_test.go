@@ -61,11 +61,11 @@ func runMainProcessOutput(t *testing.T, decoy string, env []string, args ...stri
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0], args...)
-	cmd.Env = append([]string{
+	cmd.Env = withCoverDir(append([]string{
 		runMainMarker + "=1",
 		"GOIABADA_DB_TYPE=sqlite",
 		"GOIABADA_DB_DSN=file:" + decoy,
-	}, env...)
+	}, env...))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

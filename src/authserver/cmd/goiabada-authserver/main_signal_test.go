@@ -241,7 +241,7 @@ func runMainSignalledAtWith(t *testing.T, path, at string, mode []string) (int, 
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = append([]string{
+	cmd.Env = withCoverDir(append([]string{
 		runMainMarker + "=1",
 		"GOIABADA_DB_TYPE=sqlite",
 		"GOIABADA_DB_DSN=file:" + path,
@@ -251,7 +251,7 @@ func runMainSignalledAtWith(t *testing.T, path, at string, mode []string) (int, 
 		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
 		"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=127.0.0.1",
 		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),
-	}, mode...)
+	}, mode...))
 	stderr, err := cmd.StderrPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())

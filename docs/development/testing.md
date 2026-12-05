@@ -172,6 +172,32 @@ check. Every one starts with `//go:build !race` and runs once, in the plain tier
 What another test file uses, a finder its rule tests drive over fixtures or a reader of the served
 scripts, lives in a file of its own beside it, which both builds read.
 
+## Statement coverage
+
+From `src/authserver` inside the dev container, `./run-tests.sh --cover` measures statement coverage
+per Go package across the four unit tiers (`internal`, `core`, `adminconsole`, `setup`), the data
+tier and the integration tier — alone, through `--type modules` (`internal`, `core` and
+`adminconsole`; `--type setup` measures the setup wizard separately), or through `--type all` (all
+four unit tiers, data and integration). It counts a statement as covered by a tier when any test of
+that tier
+ran it — including statements in another package and programs a test builds and starts where Go's
+`GOFLAGS` and `GOCOVERDIR` settings carry — and combines with `--run` and `--db`. Each unit tier
+also inventories executable packages with no test files via Go (`$LOG_DIR/coverage/untested-<tier>.coverprofile`)
+and merges them at `0.0%` by statement block so a package's denominator does not vanish if its last
+test is removed. A run narrowed with `--run` also counts whatever the tier's shared setup (such as
+`TestMain` or the started integration server's boot and health check) ran before any test was
+selected. Under `--cover`, the integration tier builds its own coverage server at
+`./tmp/goiabada-authserver-cover` (leaving any ordinary `./tmp/goiabada-authserver` untouched) and
+stops it with `SIGTERM` (including in exit cleanup after a failed test leg) so it writes its
+record; an incomplete shutdown or missing server counter record fails the run. Each tier and engine
+writes a Go binary coverage directory under `$LOG_DIR/coverage/` (mergeable across runs with
+`go tool covdata merge`, counting each statement once), and a per-package table is written to
+`$LOG_DIR/coverage/table.txt` and printed at the end, with generated mocks and test-support
+packages listed apart and left out of the totals. `--cover` is refused with `--race`, `--shard`,
+`--type lint`, with `--no-build` when the run starts the integration server (`integration` or
+`all`), and when `$LOG_DIR/coverage` is already claimed or not empty (each `--cover` run claims it
+atomically so overlapping or repeated runs never mix records).
+
 ## Browser e2e tests
 
 The Playwright suites in `e2e/` need the maintainer's VPS and SSH access, which external

@@ -68,7 +68,7 @@ func runMainExactly(t *testing.T, env []string, args ...string) commandLineRun {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0], args...)
-	cmd.Env = append([]string{runMainMarker + "=1"}, env...)
+	cmd.Env = withCoverDir(append([]string{runMainMarker + "=1"}, env...))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

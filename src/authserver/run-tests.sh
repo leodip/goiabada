@@ -48,6 +48,34 @@
 #                           were not dealt, so a test the reading misses still runs.
 #                           1/1, the default, is the whole tier. Refused with --run
 #                           and with any other --type.
+#       --cover             Measure statement coverage per package for the Go test
+#                           tiers (internal, core, adminconsole, setup, data and
+#                           integration, alone or through modules and all). Counts
+#                           a statement as covered by a tier when any test of that
+#                           tier ran it, including programs tests build and start
+#                           where Go's coverage settings carry, and includes
+#                           executable packages with no test files at 0.0% so the
+#                           denominator does not drop when a package loses its
+#                           last test. Under --cover, the integration server is
+#                           built to a separate file
+#                           (./tmp/goiabada-authserver-cover) and stopped with
+#                           SIGTERM (including on failed exits) so it writes its
+#                           record; an incomplete shutdown or missing server
+#                           record fails the run. Writes one Go covdata record
+#                           directory per tier and engine under
+#                           $LOG_DIR/coverage/ (mergeable with `go tool covdata
+#                           merge`), per-unit-tier zero-hit inventories in
+#                           $LOG_DIR/coverage/untested-<tier>.coverprofile, and a
+#                           per-package table in $LOG_DIR/coverage/table.txt, also
+#                           printed at the end (generated mocks and test-support
+#                           packages listed apart and left out of totals). A run
+#                           narrowed with --run also counts what the tier's shared
+#                           setup ran before any test was selected. Refused with
+#                           --race, --shard, --type lint, with --no-build when the
+#                           run starts the server (integration or all), and when
+#                           $LOG_DIR/coverage is already claimed or not empty
+#                           (each --cover run claims it atomically so overlapping
+#                           or repeated runs never mix records).
 #   -h, --help              Show this help and exit.
 #
 # Examples:
@@ -78,6 +106,10 @@
 #
 #   # golangci-lint and unparam alone, where sloglint holds the logging convention (#320)
 #   ./run-tests.sh --type lint
+#
+#   # Statement coverage for one integration test on sqlite
+#   ./run-tests.sh --type integration --db sqlite --cover \
+#                  --run TestDiscovery_TheRFC8414AddressIsReadableCrossOrigin
 #
 # Notes:
 #   * --run narrows every go test this script runs. A pattern that matches no test
@@ -134,7 +166,9 @@ DB="all"
 RUN_PATTERN=""
 BUILD=true
 RACE=false
+COVER=false
 SHARD="1/1"
+SHARD_SET=false
 
 # Print the header comment block by deriving its extent, rather than with a
 # hardcoded line range. The previous '2,46p' had already gone stale: adding
@@ -166,8 +200,10 @@ while [ $# -gt 0 ]; do
             BUILD=false; shift ;;
         -R|--race)
             RACE=true; shift ;;
+        --cover)
+            COVER=true; shift ;;
         -s|--shard)
-            need_value "$@"; SHARD="$2"; shift 2 ;;
+            need_value "$@"; SHARD="$2"; SHARD_SET=true; shift 2 ;;
         -h|--help)
             print_help; exit 0 ;;
         *)
@@ -193,6 +229,53 @@ case "$DB" in
         echo "Invalid --db '$DB'. Run './run-tests.sh --help'."
         exit 2 ;;
 esac
+
+# dir_is_nonempty succeeds when directory $1 contains at least one entry (including dotfiles).
+dir_is_nonempty() {
+    local d="$1" e
+    for e in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+        if [ -e "$e" ] || [ -L "$e" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# --cover refusals: checked up front, before any lock, build or tier runs.
+if [ "$COVER" = true ]; then
+    if [ "$RACE" = true ]; then
+        echo "--cover is refused with --race."
+        exit 2
+    fi
+    if [ "$SHARD_SET" = true ]; then
+        echo "--cover is refused with --shard."
+        exit 2
+    fi
+    if [ "$TYPE" = "lint" ]; then
+        echo "--cover applies to Go test tiers only; it does nothing for --type 'lint'."
+        exit 2
+    fi
+    if [ "$BUILD" = false ] && { [ "$TYPE" = "integration" ] || [ "$TYPE" = "all" ]; }; then
+        echo "--cover is refused with --no-build for --type '$TYPE', which must build its own coverage server."
+        exit 2
+    fi
+    if [ -n "${TEST_LOG_DIR:-}" ]; then
+        case "$TEST_LOG_DIR" in
+            /*) cover_check_dir="$TEST_LOG_DIR/coverage" ;;
+            *)  cover_check_dir="$PWD/$TEST_LOG_DIR/coverage" ;;
+        esac
+        if [ -e "$cover_check_dir" ] || [ -L "$cover_check_dir" ]; then
+            if [ ! -d "$cover_check_dir" ]; then
+                echo "run-tests.sh: coverage destination $cover_check_dir exists and is not a directory; use a fresh TEST_LOG_DIR or remove it." >&2
+                exit 2
+            fi
+            if dir_is_nonempty "$cover_check_dir"; then
+                echo "run-tests.sh: coverage directory $cover_check_dir is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+                exit 2
+            fi
+        fi
+    fi
+fi
 
 # --race applies to the module legs, so a run with none of them is a mistake
 # rather than a no-op to let through silently.
@@ -404,12 +487,361 @@ fi
 
 # ---- output capture ---------------------------------------------------------
 # Every phase writes its full output here so failures are inspectable without
-# scrolling up through tens of thousands of PASS lines.
-LOG_DIR="/tmp/goiabada-tests-$(date +%Y%m%d-%H%M%S)-$$"
-mkdir -p "$LOG_DIR"
+# scrolling up through tens of thousands of PASS lines. TEST_LOG_DIR overrides
+# the path for run-tests.sh's own tests so they stay inside t.TempDir().
+# cover_has_other_entries succeeds when directory $1 contains any entry other
+# than the runner's atomic .claim marker.
+cover_has_other_entries() {
+    local d="$1" e
+    for e in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+        if [ -e "$e" ] || [ -L "$e" ]; then
+            [ "$e" = "$d/.claim" ] && continue
+            return 0
+        fi
+    done
+    return 1
+}
 
-echo "==> type=$TYPE db=$DB run='${RUN_PATTERN:-<all>}' race=$RACE"
+LOG_DIR="${TEST_LOG_DIR:-/tmp/goiabada-tests-$(date +%Y%m%d-%H%M%S)-$$}"
+log_dir_was_relative=false
+case "$LOG_DIR" in
+    /*) ;;
+    *)
+        LOG_DIR="$PWD/$LOG_DIR"
+        log_dir_was_relative=true
+        ;;
+esac
+mkdir -p "$LOG_DIR"
+if [ "$log_dir_was_relative" = true ] && [ -d "$LOG_DIR" ]; then
+    LOG_DIR="$(cd "$LOG_DIR" && pwd)"
+fi
+COVER_ROOT="$LOG_DIR/coverage"
+if [ "$COVER" = true ]; then
+    if [ -e "$COVER_ROOT" ] || [ -L "$COVER_ROOT" ]; then
+        if [ ! -d "$COVER_ROOT" ]; then
+            echo "run-tests.sh: coverage destination $COVER_ROOT exists and is not a directory; use a fresh TEST_LOG_DIR or remove it." >&2
+            exit 2
+        fi
+    fi
+    if ! mkdir -p "$COVER_ROOT"; then
+        echo "run-tests.sh: unable to create coverage directory $COVER_ROOT." >&2
+        exit 2
+    fi
+    # Claim $COVER_ROOT atomically via O_CREAT|O_EXCL (bash noclobber) before
+    # writing any logs, counters or shared output, so concurrent or repeated
+    # --cover runs targeting the same TEST_LOG_DIR cannot both occupy it and
+    # mix records. Plain `mkdir "$COVER_ROOT"` is not atomic with uutils mkdir.
+    cover_claim="$COVER_ROOT/.claim"
+    if ! (set -C; printf 'pid %s (--type %s --db %s)\n' "$$" "$TYPE" "$DB" > "$cover_claim") 2>/dev/null; then
+        if cover_has_other_entries "$COVER_ROOT"; then
+            echo "run-tests.sh: coverage directory $COVER_ROOT is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        elif [ -e "$cover_claim" ] || [ -L "$cover_claim" ]; then
+            echo "run-tests.sh: coverage directory $COVER_ROOT is already claimed by another run; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        else
+            echo "run-tests.sh: unable to claim coverage directory $COVER_ROOT." >&2
+        fi
+        exit 2
+    fi
+    if cover_has_other_entries "$COVER_ROOT"; then
+        rm -f "$cover_claim"
+        echo "run-tests.sh: coverage directory $COVER_ROOT is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        exit 2
+    fi
+fi
+
+if [ "$COVER" = true ]; then
+    echo "==> type=$TYPE db=$DB run='${RUN_PATTERN:-<all>}' race=$RACE cover=true"
+else
+    echo "==> type=$TYPE db=$DB run='${RUN_PATTERN:-<all>}' race=$RACE"
+fi
 echo "==> log dir: $LOG_DIR"
+
+# ---- coverage settings ------------------------------------------------------
+# Under --cover, each tier and engine writes its binary covdata record into its
+# own directory under $COVER_ROOT, in the format Go's `go tool covdata` reads
+# and merges. GOFLAGS carries -cover and -coverpkg so programs tests build and
+# start record too; -exec forwards GOCOVERDIR into the test binary (overriding
+# go test's ephemeral per-package gocoverdir) so started programs write into the
+# same directory, while -args -test.gocoverdir writes the test binary's own
+# record there.
+COVERPKG_AUTHSERVER="github.com/leodip/goiabada/authserver/...,github.com/leodip/goiabada/core/..."
+COVERPKG_CORE="github.com/leodip/goiabada/core/..."
+COVERPKG_ADMINCONSOLE="github.com/leodip/goiabada/adminconsole/...,github.com/leodip/goiabada/core/..."
+COVERPKG_SETUP="github.com/leodip/goiabada/goiabada-setup/...,github.com/leodip/goiabada/core/..."
+cover_unit_dirs=()
+cover_unit_inventories=()
+cover_data_dirs=()
+cover_integration_dirs=()
+server_pid=""
+server_cov_dir_active=""
+
+# join_by joins its remaining arguments with the first argument.
+join_by() {
+    local sep=$1
+    shift
+    local IFS="$sep"
+    echo "$*"
+}
+
+# record_untested_inventory collects a Go-produced zero-hit statement profile
+# for packages under <pkg_patterns...> in <module_dir> that have executable Go
+# source files and no *_test.go files for this platform. Go's `go test -cover
+# -args -test.gocoverdir=...` builds no test binary for such packages and
+# omits them from covdata, so without this inventory their statements would
+# disappear from the denominator when a package has no tests.
+record_untested_inventory() {
+    local module_dir="$1"
+    local out_file="$2"
+    shift 2
+    local abs_out
+    case "$out_file" in
+        /*) abs_out="$out_file" ;;
+        *)  abs_out="$PWD/$out_file" ;;
+    esac
+    local list_out
+    if ! list_out=$(cd "$module_dir" && go list -f '{{if and (eq (len .TestGoFiles) 0) (eq (len .XTestGoFiles) 0) (gt (len .GoFiles) 0)}}{{.ImportPath}}{{end}}' "$@"); then
+        return 1
+    fi
+    local untested=()
+    local pkg
+    while IFS= read -r pkg; do
+        [ -n "$pkg" ] && untested+=("$pkg")
+    done <<< "$list_out"
+    if [ "${#untested[@]}" -eq 0 ]; then
+        printf 'mode: set\n' > "$abs_out"
+        return 0
+    fi
+    (cd "$module_dir" && go test -cover -coverprofile="$abs_out" "${untested[@]}" >/dev/null) || return 1
+}
+
+# covdata_textfmt_or_empty writes `go tool covdata textfmt` output for the
+# directories in "$@" that hold coverage data, or `mode: set` when none do.
+covdata_textfmt_or_empty() {
+    local out_file="$1"
+    shift
+    local non_empty=()
+    local d
+    for d in "$@"; do
+        if dir_is_nonempty "$d"; then
+            non_empty+=("$d")
+        fi
+    done
+    if [ "${#non_empty[@]}" -eq 0 ]; then
+        printf 'mode: set\n' > "$out_file"
+        return 0
+    fi
+    go tool covdata textfmt -i="$(join_by , "${non_empty[@]}")" -o="$out_file"
+}
+
+# emit_coverage_report merges each tier's covdata records (and any zero-hit
+# untested-package inventories) by statement block, writes the per-package
+# table to $COVER_ROOT/table.txt, and prints it. Generated mocks and
+# test-support packages are listed apart and left out of the totals.
+emit_coverage_report() {
+    local all_dirs=("${cover_unit_dirs[@]}" "${cover_data_dirs[@]}" "${cover_integration_dirs[@]}")
+    if [ "${#all_dirs[@]}" -eq 0 ]; then
+        return 0
+    fi
+
+    local tier_names=()
+    local tier_files=()
+    local tmp_files=()
+
+    if [ "${#cover_unit_dirs[@]}" -gt 0 ]; then
+        local f="$COVER_ROOT/.tier-unit.txt"
+        covdata_textfmt_or_empty "$f" "${cover_unit_dirs[@]}" || return 1
+        tier_names+=("Unit")
+        tier_files+=("$f")
+        tmp_files+=("$f")
+    fi
+    if [ "${#cover_data_dirs[@]}" -gt 0 ]; then
+        local f="$COVER_ROOT/.tier-data.txt"
+        covdata_textfmt_or_empty "$f" "${cover_data_dirs[@]}" || return 1
+        tier_names+=("Data")
+        tier_files+=("$f")
+        tmp_files+=("$f")
+    fi
+    if [ "${#cover_integration_dirs[@]}" -gt 0 ]; then
+        local f="$COVER_ROOT/.tier-integration.txt"
+        covdata_textfmt_or_empty "$f" "${cover_integration_dirs[@]}" || return 1
+        tier_names+=("Integration")
+        tier_files+=("$f")
+        tmp_files+=("$f")
+    fi
+
+    local table_file="$COVER_ROOT/table.txt"
+    local cols_csv
+    cols_csv=$(join_by , "${tier_names[@]}")
+    local awk_inputs=()
+    local i
+    for i in "${!tier_names[@]}"; do
+        awk_inputs+=("${tier_names[$i]}=${tier_files[$i]}")
+    done
+    for i in "${!cover_unit_inventories[@]}"; do
+        awk_inputs+=("Unit=${cover_unit_inventories[$i]}")
+    done
+
+    awk -v cols_csv="$cols_csv" '
+        function is_support(pkg) {
+            if (pkg ~ /\/mocks$/) return 1
+            if (pkg ~ /test$/) return 1
+            if (pkg ~ /\/testdata\//) return 1
+            if (pkg ~ /\/testutil(\/|$)/) return 1
+            if (pkg == "github.com/leodip/goiabada/core/guard") return 1
+            if (pkg == "github.com/leodip/goiabada/core/docsreader") return 1
+            if (pkg == "github.com/leodip/goiabada/authserver/internal/fake") return 1
+            return 0
+        }
+        function fmt_pct(cov, tot) {
+            if (tot <= 0) return "0.0%"
+            return sprintf("%.1f%%", (cov * 100.0) / tot)
+        }
+        function sort_keys(arr, n,    i, j, tmp) {
+            for (i = 2; i <= n; i++) {
+                tmp = arr[i]
+                j = i - 1
+                while (j >= 1 && arr[j] > tmp) {
+                    arr[j + 1] = arr[j]
+                    j--
+                }
+                arr[j + 1] = tmp
+            }
+        }
+        function print_header(    c, sep) {
+            printf "%-*s  %10s", pkg_w, "Package", "Statements"
+            for (c = 1; c <= n_cols; c++) {
+                printf "  %11s", col_names[c]
+            }
+            printf "  %8s\n", "All"
+            sep = sprintf("%*s", pkg_w, "")
+            gsub(/ /, "-", sep)
+            printf "%s  ----------", sep
+            for (c = 1; c <= n_cols; c++) {
+                printf "  -----------"
+            }
+            printf "  --------\n"
+        }
+        function print_row(label, stmts, key_is_total,    c, cell) {
+            printf "%-*s  %10d", pkg_w, label, stmts
+            for (c = 1; c <= n_cols; c++) {
+                if (key_is_total) {
+                    cell = fmt_pct(tot_cov[col_names[c]], stmts)
+                } else if (seen_in[col_names[c], label]) {
+                    cell = fmt_pct(pkg_cov[col_names[c], label], stmts)
+                } else {
+                    cell = "-"
+                }
+                printf "  %11s", cell
+            }
+            if (key_is_total) {
+                cell = fmt_pct(tot_cov["all"], stmts)
+            } else {
+                cell = fmt_pct(pkg_cov["all", label], stmts)
+            }
+            printf "  %8s\n", cell
+        }
+        BEGIN {
+            n_cols = split(cols_csv, col_names, ",")
+            for (i = 1; i < ARGC; i++) {
+                arg = ARGV[i]
+                eq = index(arg, "=")
+                label = substr(arg, 1, eq - 1)
+                fpath = substr(arg, eq + 1)
+                saw_mode = 0
+                while ((rc = (getline line < fpath)) > 0) {
+                    if (line ~ /^mode:/) { saw_mode = 1; continue }
+                    if (line == "") continue
+                    split(line, parts, /[ \t]+/)
+                    block = parts[1]
+                    path = block
+                    sub(/:.*/, "", path)
+                    sub(/\/[^\/]+$/, "", path)
+                    stmts = parts[2] + 0
+                    cnt = parts[3] + 0
+                    if (!(block in block_stmts)) {
+                        block_stmts[block] = stmts
+                        block_pkg[block] = path
+                    }
+                    pkgs[path] = 1
+                    seen_in[label, path] = 1
+                    if (cnt > 0) {
+                        block_hit[label, block] = 1
+                        block_hit["all", block] = 1
+                    }
+                }
+                if (rc < 0) {
+                    printf "run-tests.sh: cannot read coverage profile: %s\n", fpath > "/dev/stderr"
+                    exit 1
+                }
+                close(fpath)
+                if (!saw_mode) {
+                    printf "run-tests.sh: invalid coverage profile (missing mode header): %s\n", fpath > "/dev/stderr"
+                    exit 1
+                }
+            }
+            ARGC = 1
+
+            for (b in block_stmts) {
+                p = block_pkg[b]
+                s = block_stmts[b]
+                pkg_stmts[p] += s
+                if (block_hit["all", b]) pkg_cov["all", p] += s
+                for (c = 1; c <= n_cols; c++) {
+                    if (block_hit[col_names[c], b]) pkg_cov[col_names[c], p] += s
+                }
+            }
+
+            n_prod = 0
+            n_supp = 0
+            pkg_w = length("Total (excluding mocks and test-support)")
+            for (p in pkgs) {
+                if (length(p) > pkg_w) pkg_w = length(p)
+                if (is_support(p)) {
+                    supp[++n_supp] = p
+                } else {
+                    prod[++n_prod] = p
+                    tot_stmts += pkg_stmts[p]
+                    tot_cov["all"] += pkg_cov["all", p]
+                    for (c = 1; c <= n_cols; c++) {
+                        tot_cov[col_names[c]] += pkg_cov[col_names[c], p]
+                    }
+                }
+            }
+            sort_keys(prod, n_prod)
+            sort_keys(supp, n_supp)
+
+            print_header()
+            for (i = 1; i <= n_prod; i++) {
+                print_row(prod[i], pkg_stmts[prod[i]], 0)
+            }
+            sep = sprintf("%*s", pkg_w, "")
+            gsub(/ /, "-", sep)
+            printf "%s  ----------", sep
+            for (c = 1; c <= n_cols; c++) {
+                printf "  -----------"
+            }
+            printf "  --------\n"
+            print_row("Total (excluding mocks and test-support)", tot_stmts, 1)
+
+            if (n_supp > 0) {
+                printf "\nGenerated mocks and test-support packages (excluded from totals):\n"
+                print_header()
+                for (i = 1; i <= n_supp; i++) {
+                    print_row(supp[i], pkg_stmts[supp[i]], 0)
+                }
+            }
+        }
+    ' "${awk_inputs[@]}" > "$table_file" || return 1
+
+    rm -f -- "${tmp_files[@]}"
+
+    echo
+    echo "=== Coverage summary ==="
+    cat "$table_file"
+    echo
+    echo "Coverage records: $COVER_ROOT"
+    echo "Coverage table:   $table_file"
+}
 
 # fail_with prints the phase that failed, the log path, every failure
 # block (the lines around each `--- FAIL` and `panic:`), and a list of
@@ -461,25 +893,47 @@ fail_with() {
 }
 
 # ---- build ------------------------------------------------------------------
-# start_server_and_wait execs ./tmp/goiabada-authserver, so --no-build combined
-# with integration tests fails obscurely (and late) unless there is already a
-# binary on disk. Refuse up front instead.
-if [ "$BUILD" = false ] && should_run_integration && [ ! -x ./tmp/goiabada-authserver ]; then
-    echo "--no-build requires a prior build: ./tmp/goiabada-authserver not found"
-    exit 2
-fi
-
-# The setup wizard module builds nothing this script's build produces, so --type setup
-# never builds, with or without --no-build.
-if [ "$BUILD" = true ] && [ "$TYPE" != "setup" ]; then
-    build_log="$LOG_DIR/00-build.log"
-    echo "Building the project before running tests... (log: $build_log)"
-    build_start=$SECONDS
-    if ! ./build.sh 2>&1 | tee "$build_log"; then
-        gha_summary_row "Build" "-" "FAIL" "$(fmt_duration $((SECONDS - build_start)))"
-        fail_with "Build" "$build_log"
+# Under --cover, integration shares build.sh's Tailwind CSS generation step and
+# builds its own coverage server into ./tmp/goiabada-authserver-cover, so any
+# ordinary ./tmp/goiabada-authserver an earlier build left stays untouched.
+if [ "$COVER" = true ]; then
+    if should_run_integration; then
+        build_log="$LOG_DIR/00-build-cover.log"
+        echo "Building coverage auth server... (log: $build_log)"
+        build_start=$SECONDS
+        mkdir -p ./tmp
+        rm -f ./tmp/goiabada-authserver-cover
+        if ! (
+            bash "$(dirname "$0")/build-css.sh" &&
+            go build -buildvcs=false -cover -coverpkg="$COVERPKG_AUTHSERVER" \
+                -o ./tmp/goiabada-authserver-cover ./cmd/goiabada-authserver
+        ) 2>&1 | tee "$build_log"; then
+            gha_summary_row "Build (cover)" "-" "FAIL" "$(fmt_duration $((SECONDS - build_start)))"
+            fail_with "Build (cover)" "$build_log"
+        fi
+        gha_summary_row "Build (cover)" "-" "pass" "$(fmt_duration $((SECONDS - build_start)))"
     fi
-    gha_summary_row "Build" "-" "pass" "$(fmt_duration $((SECONDS - build_start)))"
+else
+    # start_server_and_wait execs ./tmp/goiabada-authserver, so --no-build combined
+    # with integration tests fails obscurely (and late) unless there is already a
+    # binary on disk. Refuse up front instead.
+    if [ "$BUILD" = false ] && should_run_integration && [ ! -x ./tmp/goiabada-authserver ]; then
+        echo "--no-build requires a prior build: ./tmp/goiabada-authserver not found"
+        exit 2
+    fi
+
+    # The setup wizard module builds nothing this script's build produces, so --type setup
+    # never builds, with or without --no-build.
+    if [ "$BUILD" = true ] && [ "$TYPE" != "setup" ]; then
+        build_log="$LOG_DIR/00-build.log"
+        echo "Building the project before running tests... (log: $build_log)"
+        build_start=$SECONDS
+        if ! ./build.sh 2>&1 | tee "$build_log"; then
+            gha_summary_row "Build" "-" "FAIL" "$(fmt_duration $((SECONDS - build_start)))"
+            fail_with "Build" "$build_log"
+        fi
+        gha_summary_row "Build" "-" "pass" "$(fmt_duration $((SECONDS - build_start)))"
+    fi
 fi
 
 # Where SQLite test databases live (#672). The dev container mounts an in-memory
@@ -624,9 +1078,18 @@ remove_sqlite_files() {
     return "$rc"
 }
 
-# Cleanup function to kill processes on exit and propagate SQLite cleanup errors.
+# Cleanup function to stop any owned coverage server cleanly, kill processes on
+# exit, and propagate SQLite or coverage cleanup errors while preserving a
+# non-zero test exit status.
 cleanup() {
     local status=$?
+    if [ "$COVER" = true ] && [ -n "${server_pid:-}" ]; then
+        if ! stop_coverage_server; then
+            if [ "$status" -eq 0 ]; then
+                status=1
+            fi
+        fi
+    fi
     echo "Cleaning up processes..."
     kill_processes_on_ports
     echo "Cleaning up temporary SQLite databases..."
@@ -716,14 +1179,36 @@ run_tests() {
     # Setting both GOTMPDIR (which Go's t.TempDir checks first) and TMPDIR covers every
     # test temporary directory inside the test binary. Non-SQLite engines stay on disk
     # because postgres/mssql migration-lock tests execute a built binary in t.TempDir().
+    local exec_env=()
     if [ "$test_type" = "data" ] && [ "$db" = "sqlite" ] && [ -n "$sqlite_test_tmp_dir" ]; then
         prepare_sqlite_test_tmp_dir || exit 1
-        args+=(-exec "env 'TMPDIR=$sqlite_test_tmp_dir' 'GOTMPDIR=$sqlite_test_tmp_dir'")
+        exec_env+=("'TMPDIR=$sqlite_test_tmp_dir'" "'GOTMPDIR=$sqlite_test_tmp_dir'")
+    fi
+    local cov_dir=""
+    if [ "$COVER" = true ]; then
+        cov_dir="$COVER_ROOT/${test_type}-${db}"
+        mkdir -p "$cov_dir"
+        if [ "$test_type" = "data" ]; then
+            cover_data_dirs+=("$cov_dir")
+        else
+            cover_integration_dirs+=("$cov_dir")
+        fi
+        exec_env+=("'GOCOVERDIR=$cov_dir'")
+    fi
+    if [ "${#exec_env[@]}" -gt 0 ]; then
+        args+=(-exec "env ${exec_env[*]}")
     fi
     gha_group "$tier$part tests ($db)"
-    if ! go test "${args[@]}" "./tests/$test_type/..." 2>&1 | tee "$log"; then
-        gha_summary_row "$tier$part" "$db" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "$test_type$part tests ($db)" "$log"
+    if [ "$COVER" = true ]; then
+        if ! GOFLAGS="-cover -coverpkg=$COVERPKG_AUTHSERVER" go test "${args[@]}" "./tests/$test_type/..." -args "-test.gocoverdir=$cov_dir" 2>&1 | tee "$log"; then
+            gha_summary_row "$tier$part" "$db" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "$test_type$part tests ($db)" "$log"
+        fi
+    else
+        if ! go test "${args[@]}" "./tests/$test_type/..." 2>&1 | tee "$log"; then
+            gha_summary_row "$tier$part" "$db" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "$test_type$part tests ($db)" "$log"
+        fi
     fi
     count_tests "$log"
     gha_endgroup
@@ -732,8 +1217,20 @@ run_tests() {
 
 # Function to start server and wait for it to be ready
 start_server_and_wait() {
+    local server_bin="./tmp/goiabada-authserver"
+    local server_cov_dir=""
+    if [ "$COVER" = true ]; then
+        server_bin="./tmp/goiabada-authserver-cover"
+        server_cov_dir="$COVER_ROOT/integration-${GOIABADA_DB_TYPE:-unknown}"
+        mkdir -p "$server_cov_dir"
+        server_cov_dir_active="$server_cov_dir"
+    fi
     # Start server and capture PID. 9>&- leaves the run's lock with the run (see above).
-    ./tmp/goiabada-authserver 9>&- &
+    if [ "$COVER" = true ]; then
+        GOCOVERDIR="$server_cov_dir" "$server_bin" 9>&- &
+    else
+        "$server_bin" 9>&- &
+    fi
     server_pid=$!
     echo "Started server with PID: $server_pid"
 
@@ -746,7 +1243,11 @@ start_server_and_wait() {
             # Kill any processes that might be holding the ports
             kill_processes_on_ports
             echo "Retrying server start..."
-            ./tmp/goiabada-authserver 9>&- &
+            if [ "$COVER" = true ]; then
+                GOCOVERDIR="$server_cov_dir" "$server_bin" 9>&- &
+            else
+                "$server_bin" 9>&- &
+            fi
             server_pid=$!
             echo "Restarted server with PID: $server_pid"
         fi
@@ -767,8 +1268,74 @@ start_server_and_wait() {
     done
 }
 
+# has_server_covcounters reports whether Go wrote a covcounters file for PID $2
+# inside coverage directory $1.
+has_server_covcounters() {
+    local dir="$1" pid="$2" f
+    for f in "$dir"/covcounters.*."$pid".*; do
+        if [ -f "$f" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# stop_coverage_server sends SIGTERM to the owned coverage server PID, waits
+# for it to exit and reaps it, and verifies that it wrote a covcounters record.
+# Returns non-zero with a diagnostic on stderr when graceful shutdown times out
+# or the server record is missing.
+stop_coverage_server() {
+    local pid="${server_pid:-}"
+    local cov_dir="${server_cov_dir_active:-}"
+    server_pid=""
+    server_cov_dir_active=""
+    if [ -z "$pid" ]; then
+        return 0
+    fi
+    # Default covers the auth server's full shutdown budget (50s: listener drain,
+    # handed-off jobs, worker stop) plus 10s headroom for counter flush and exit
+    # (held against the server constants in internal/server/shutdown_budget_test.go).
+    local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-60}"
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "Stopping coverage server (SIGTERM, PID $pid)..."
+        kill -TERM "$pid" 2>/dev/null || true
+        local stop_start=$SECONDS
+        local timed_out=false
+        while kill -0 "$pid" 2>/dev/null; do
+            if [ $((SECONDS - stop_start)) -ge "$stop_timeout" ]; then
+                timed_out=true
+                break
+            fi
+            sleep 0.1
+        done
+        if [ "$timed_out" = true ]; then
+            echo "run-tests.sh: coverage measurement incomplete: coverage server PID $pid did not stop within ${stop_timeout}s after SIGTERM; forcing cleanup" >&2
+            kill -9 "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            kill_processes_on_ports
+            return 1
+        fi
+    fi
+    local wait_rc=0
+    wait "$pid" 2>/dev/null || wait_rc=$?
+    if [ "$wait_rc" -ne 0 ]; then
+        echo "run-tests.sh: coverage measurement incomplete: coverage server PID $pid exited with status $wait_rc" >&2
+        return 1
+    fi
+    if [ -n "$cov_dir" ] && ! has_server_covcounters "$cov_dir" "$pid"; then
+        echo "run-tests.sh: coverage measurement incomplete: coverage server PID $pid exited without writing a covcounters record in $cov_dir" >&2
+        return 1
+    fi
+    return 0
+}
+
 # Function to stop the server
 stop_server() {
+    if [ "$COVER" = true ]; then
+        echo "Tests finished. Stopping coverage server..."
+        stop_coverage_server || exit 1
+        return 0
+    fi
     echo "Tests finished. Killing the server..."
     # Kill processes will be handled by the EXIT trap, but we can call it here for immediate cleanup
     kill_processes_on_ports
@@ -1120,9 +1687,28 @@ if should_run_internal; then
     # ./cmd/... goes first because go test starts the packages in the order it is given them,
     # and cmd/goiabada-authserver's tests, which start the server, take the longest of any. Last,
     # they ran alone after every other package had finished.
-    if ! "${module_go_test[@]}" "./cmd/..." "./internal/..." "./web" 2>&1 | tee "$log"; then
-        gha_summary_row "Internal$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "Authserver internal tests" "$log"
+    if [ "$COVER" = true ]; then
+        cov_dir="$COVER_ROOT/internal"
+        inv_file="$COVER_ROOT/untested-internal.coverprofile"
+        mkdir -p "$cov_dir"
+        cover_unit_dirs+=("$cov_dir")
+        if ! GOFLAGS="-cover -coverpkg=$COVERPKG_AUTHSERVER" "${module_go_test[@]}" \
+            -exec "env 'GOCOVERDIR=$cov_dir'" \
+            "./cmd/..." "./internal/..." "./web" \
+            -args "-test.gocoverdir=$cov_dir" 2>&1 | tee "$log"; then
+            gha_summary_row "Internal$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Authserver internal tests" "$log"
+        fi
+        if ! record_untested_inventory "." "$inv_file" "./cmd/..." "./internal/..." "./web"; then
+            echo "run-tests.sh: failed to inventory zero-hit packages for internal" >&2
+            exit 1
+        fi
+        cover_unit_inventories+=("$inv_file")
+    else
+        if ! "${module_go_test[@]}" "./cmd/..." "./internal/..." "./web" 2>&1 | tee "$log"; then
+            gha_summary_row "Internal$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Authserver internal tests" "$log"
+        fi
     fi
     count_tests "$log"
     gha_endgroup
@@ -1134,9 +1720,28 @@ if should_run_core; then
     echo "Running tests for core module... (log: $log)"
     start=$SECONDS
     gha_group "Core module tests"
-    if ! (cd ../core && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
-        gha_summary_row "Core$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "Core module tests" "$log"
+    if [ "$COVER" = true ]; then
+        cov_dir="$COVER_ROOT/core"
+        inv_file="$COVER_ROOT/untested-core.coverprofile"
+        mkdir -p "$cov_dir"
+        cover_unit_dirs+=("$cov_dir")
+        if ! (cd ../core && GOFLAGS="-cover -coverpkg=$COVERPKG_CORE" "${module_go_test[@]}" \
+            -exec "env 'GOCOVERDIR=$cov_dir'" \
+            ./... \
+            -args "-test.gocoverdir=$cov_dir") 2>&1 | tee "$log"; then
+            gha_summary_row "Core$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Core module tests" "$log"
+        fi
+        if ! record_untested_inventory "../core" "$inv_file" "./..."; then
+            echo "run-tests.sh: failed to inventory zero-hit packages for core" >&2
+            exit 1
+        fi
+        cover_unit_inventories+=("$inv_file")
+    else
+        if ! (cd ../core && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
+            gha_summary_row "Core$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Core module tests" "$log"
+        fi
     fi
     count_tests "$log"
     gha_endgroup
@@ -1148,9 +1753,28 @@ if should_run_adminconsole; then
     echo "Running tests for admin console module... (log: $log)"
     start=$SECONDS
     gha_group "Admin console module tests"
-    if ! (cd ../adminconsole && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
-        gha_summary_row "Adminconsole$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "Admin console module tests" "$log"
+    if [ "$COVER" = true ]; then
+        cov_dir="$COVER_ROOT/adminconsole"
+        inv_file="$COVER_ROOT/untested-adminconsole.coverprofile"
+        mkdir -p "$cov_dir"
+        cover_unit_dirs+=("$cov_dir")
+        if ! (cd ../adminconsole && GOFLAGS="-cover -coverpkg=$COVERPKG_ADMINCONSOLE" "${module_go_test[@]}" \
+            -exec "env 'GOCOVERDIR=$cov_dir'" \
+            ./... \
+            -args "-test.gocoverdir=$cov_dir") 2>&1 | tee "$log"; then
+            gha_summary_row "Adminconsole$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Admin console module tests" "$log"
+        fi
+        if ! record_untested_inventory "../adminconsole" "$inv_file" "./..."; then
+            echo "run-tests.sh: failed to inventory zero-hit packages for adminconsole" >&2
+            exit 1
+        fi
+        cover_unit_inventories+=("$inv_file")
+    else
+        if ! (cd ../adminconsole && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
+            gha_summary_row "Adminconsole$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Admin console module tests" "$log"
+        fi
     fi
     count_tests "$log"
     gha_endgroup
@@ -1162,9 +1786,28 @@ if should_run_setup; then
     echo "Running tests for setup wizard module... (log: $log)"
     start=$SECONDS
     gha_group "Setup wizard module tests"
-    if ! (cd ../cmd/goiabada-setup && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
-        gha_summary_row "Setup$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "Setup wizard module tests" "$log"
+    if [ "$COVER" = true ]; then
+        cov_dir="$COVER_ROOT/setup"
+        inv_file="$COVER_ROOT/untested-setup.coverprofile"
+        mkdir -p "$cov_dir"
+        cover_unit_dirs+=("$cov_dir")
+        if ! (cd ../cmd/goiabada-setup && GOFLAGS="-cover -coverpkg=$COVERPKG_SETUP" "${module_go_test[@]}" \
+            -exec "env 'GOCOVERDIR=$cov_dir'" \
+            ./... \
+            -args "-test.gocoverdir=$cov_dir") 2>&1 | tee "$log"; then
+            gha_summary_row "Setup$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Setup wizard module tests" "$log"
+        fi
+        if ! record_untested_inventory "../cmd/goiabada-setup" "$inv_file" "./..."; then
+            echo "run-tests.sh: failed to inventory zero-hit packages for setup" >&2
+            exit 1
+        fi
+        cover_unit_inventories+=("$inv_file")
+    else
+        if ! (cd ../cmd/goiabada-setup && "${module_go_test[@]}" ./...) 2>&1 | tee "$log"; then
+            gha_summary_row "Setup$race_label" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
+            fail_with "Setup wizard module tests" "$log"
+        fi
     fi
     count_tests "$log"
     gha_endgroup
@@ -1221,6 +1864,13 @@ if [ -n "$RUN_PATTERN" ] && [ "$TEST_LEGS" -gt 0 ] && [ "$TESTS_RUN" -eq 0 ]; th
     echo "No test matched --run '$RUN_PATTERN' in this run (type=$TYPE), so nothing was tested."
     echo "Logs in: $LOG_DIR"
     exit 1
+fi
+
+if [ "$COVER" = true ]; then
+    if ! emit_coverage_report; then
+        echo "run-tests.sh: failed to build coverage report in $COVER_ROOT" >&2
+        exit 1
+    fi
 fi
 
 echo

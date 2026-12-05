@@ -39,6 +39,17 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// withCoverDir appends GOCOVERDIR to env when the parent test process has one set, so a test binary
+// built with `go test -cover` that re-execs itself as main writes its coverage data instead of
+// printing Go's "warning: GOCOVERDIR not set, no coverage data emitted" line to stderr. When
+// GOCOVERDIR is unset it returns env unchanged.
+func withCoverDir(env []string) []string {
+	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
+		return append(env, "GOCOVERDIR="+dir)
+	}
+	return env
+}
+
 // runMainProcess runs main in a fresh process over env and answers its exit code and stderr. The
 // environment carries the session keys and the client secret, which main refuses to start
 // without, and names an auth server that issues the console its token, which main waits for
@@ -51,13 +62,13 @@ func runMainProcess(t *testing.T, env []string, args ...string) (int, string) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0], args...)
-	cmd.Env = append([]string{
+	cmd.Env = withCoverDir(append([]string{
 		runMainMarker + "=1",
 		"GOIABADA_ADMINCONSOLE_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("b1", 64),
 		"GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY=" + strings.Repeat("b2", 32),
 		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=process-test-secret",
 		"GOIABADA_AUTHSERVER_BASEURL=" + stubAuthServer(t).URL,
-	}, env...)
+	}, env...))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

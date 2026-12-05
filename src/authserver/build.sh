@@ -3,12 +3,7 @@
 echo "Building Goiabada Auth Server..."
 
 # Build Tailwind CSS
-echo "Building Tailwind CSS..."
-tailwindcss -i ./web/tailwindcss/input.css -o ./web/static/main.css
-if [ $? -ne 0 ]; then
-    echo "Failed to build Tailwind CSS"
-    exit 1
-fi
+bash "$(dirname "$0")/build-css.sh" || exit 1
 
 # Clean previous build
 echo "Cleaning previous build..."

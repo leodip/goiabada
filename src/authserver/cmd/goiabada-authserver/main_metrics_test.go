@@ -74,14 +74,14 @@ func startMainChild(t *testing.T, ctx context.Context, env []string) *mainChild 
 	t.Helper()
 
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = append(append([]string{
+	cmd.Env = withCoverDir(append(append([]string{
 		runMainMarker + "=1",
 		"GOIABADA_DB_TYPE=sqlite",
 		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
 		"GOIABADA_ADMIN_EMAIL=admin@example.com",
 		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
 		"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=127.0.0.1",
-	}, singleStepEnv...), env...)
+	}, singleStepEnv...), env...))
 	stderr, err := cmd.StderrPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
