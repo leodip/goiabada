@@ -1,0 +1,8 @@
+# A lane's SSH server (e2e/lane/Dockerfile): root signs in with a key, as on the VPS, and nothing else.
+HostKey /etc/ssh/ssh_host_ed25519_key
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowTcpForwarding yes
+ClientAliveInterval 15
+Subsystem sftp /usr/lib/ssh/sftp-server

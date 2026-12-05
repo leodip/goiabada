@@ -55,6 +55,12 @@ services:
 EOF
 # Every docker compose command in this directory takes testapp.yml too from now on.
 grep -Eq '^COMPOSE_FILE=(.*:)?testapp\.yml(:|$)' .env || sed -i 's/^COMPOSE_FILE=.*/&:testapp.yml/' .env
+# A machine that stands in for the VPS (e2e/lane) has the test app trust its local certificate
+# authority too, as remote-prepare.sh has the servers.
+if [[ -f /etc/goiabada-e2e/testapp.yml ]]; then
+  cp /etc/goiabada-e2e/testapp.yml machine-testapp.yml
+  grep -Eq '^COMPOSE_FILE=(.*:)?machine-testapp\.yml(:|$)' .env || sed -i 's/^COMPOSE_FILE=.*/&:machine-testapp.yml/' .env
+fi
 
 log "starting testapp1 and testapp2"
 # Recreated whether or not Compose sees a change: the secrets may be new, and the image is.

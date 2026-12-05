@@ -148,7 +148,15 @@ services:
     networks:
       - goiabada-network
 EOF
-printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:mailpit.yml\n' >.env
+files=docker-compose.yml:docker-compose.override.yml:mailpit.yml
+# A machine that stands in for the VPS on someone's computer (e2e/lane) has the servers trust its
+# local certificate authority, through a Compose file of its own. The VPS has none.
+if [[ -f /etc/goiabada-e2e/servers.yml ]]; then
+  log "adding this machine's servers.yml"
+  cp /etc/goiabada-e2e/servers.yml machine-servers.yml
+  files+=:machine-servers.yml
+fi
+printf 'COMPOSE_FILE=%s\n' "$files" >.env
 
 # --- 3. Start it ------------------------------------------------------------------------------------
 

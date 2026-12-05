@@ -315,6 +315,41 @@ It is shared with other services, so the scripts touch only what is theirs: the 
 `options-ssl-nginx.conf`, and certbot with a registered account, and ports 9090 to 9093 and 18025 free on
 127.0.0.1.
 
+## Lanes
+
+A lane is the same environment on your own computer: a container that stands in for the VPS
+(`lane/Dockerfile`), with a Docker engine, nginx and an SSH server of its own, which the scripts above
+reach over SSH as they reach the VPS. Its names end in `.goiabada.test`, which no public DNS holds,
+and its certificate comes from a certificate authority made on your computer that may sign names under
+`goiabada.test` and nothing else. Every container the lane runs, and every port they publish, stays
+inside it, so lanes never meet each other, the VPS, or a placido run's stack.
+
+```bash
+e2e/lane.sh trust 1 2 3 4       # once: prints the commands, run with sudo, for the names and the authority
+e2e/lane.sh up 1                # start lane 1, and point this checkout's scripts at it (e2e/.lane)
+e2e/reset.sh --source           # then as above: build this checkout's src/ on the lane, run the suite, ...
+e2e/test.sh
+e2e/lane.sh status              # the lanes, and which one this checkout uses
+e2e/lane.sh off                 # point this checkout back at the VPS (e2e/.env)
+e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also drops its Docker cache
+```
+
+Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` under
+`lane<n>.goiabada.test`, through `/etc/hosts`. `e2e/lane.sh trust` prints the lines for it, and tells
+WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
+the authority on the computer and in Chromium's store, so curl, Chromium and WebKit see a valid
+certificate. The suite's own requests trust it through `NODE_EXTRA_CA_CERTS`, which `e2e/.lane` sets.
+Playwright's Firefox takes no added authority (not from the computer, a policy file, or a
+preference), so on a lane its project alone skips the certificate check (`playwright.config.ts`): its
+specs are about the engine, and the connection is HTTPS all the same.
+What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes`: the authority, and each lane's
+certificate and SSH host key. A lane's Docker cache is a volume of its own, so building it again is
+quick.
+
+On the lane, `remote-prepare.sh` and `remote-testapp.sh` add the lane's `servers.yml` and
+`testapp.yml` to the Compose project: they have the servers and the test app trust the authority. The
+VPS has no such files, so nothing changes there.
+
 ## Mail
 
 The Compose project runs Mailpit beside the two servers (`mailpit.yml`, which the project's `.env`

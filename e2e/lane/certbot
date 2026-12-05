@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A lane's certificate comes from the local certificate authority e2e/lane.sh keeps, never from Let's
+# Encrypt, which cannot reach it. remote-prepare.sh asks certbot only when the certificate does not
+# cover the four hosts.
+echo "certbot: this lane's certificate does not cover its hosts; run e2e/lane.sh up again to issue it" >&2
+exit 1

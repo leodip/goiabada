@@ -9,6 +9,12 @@ import { defineConfig, devices } from "@playwright/test";
 // removes it afterwards, changes nothing global, and never depends on what another test left, so
 // the suite runs again and again without e2e/reset.sh.
 
+// On a lane (e2e/lane.sh, which sets E2E_LANE), the certificate comes from an authority made on this
+// computer. Chromium and WebKit trust it through the computer's stores; Playwright's Firefox keeps a
+// store of its own that takes no added authority, so it alone skips the certificate check there. Its
+// specs are about the engine (focus, scrolling, early submits), and the connection is HTTPS all the same.
+const onLane = Boolean(process.env.E2E_LANE);
+
 // The specs the Firefox and WebKit projects run.
 const inEveryEngine = [
   /accessibility\/focus-not-obscured\.spec\.ts$/,
@@ -48,7 +54,7 @@ export default defineConfig({
     // submission guard (#995) run in Firefox and WebKit too. Every other spec runs in Chromium
     // alone. The Firefox and the WebKit project each run on one worker, since every worker signs
     // the administrator in, under the seeded cap of sessions per user (e2e/README.md).
-    { name: "firefox", testMatch: inEveryEngine, use: { ...devices["Desktop Firefox"] }, workers: 1, dependencies: ["setup"] },
+    { name: "firefox", testMatch: inEveryEngine, use: { ...devices["Desktop Firefox"], ignoreHTTPSErrors: onLane }, workers: 1, dependencies: ["setup"] },
     { name: "webkit", testMatch: inEveryEngine, use: { ...devices["Desktop Safari"] }, workers: 1, dependencies: ["setup"] },
     // Changes to what the whole instance shares: the settings, the signing keys, and the guards around
     // the system resource. Every other test would run against such a change, so these run once all of
