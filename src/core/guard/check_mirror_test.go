@@ -609,27 +609,21 @@ func checkRegistryFindings(file, text string, pins map[string]string, mirrored m
 	return findings
 }
 
-// releaseRegistryFindings reads the Release workflow and returns a call of Check that passes it
-// secrets, and a job that starts Buildx before it logs in to Docker Hub: in a docker/login-action
-// step that names no registry and runs unconditionally, with no if: and no continue-on-error, and
-// no docker logout from Docker Hub in a run step between the two. It
-// reports a file holding neither a call of Check nor a Buildx, since a check that read nothing
-// would pass on any file.
+// releaseRegistryFindings reads the Release workflow and returns a job that starts Buildx before it
+// logs in to Docker Hub: in a docker/login-action step that names no registry and runs
+// unconditionally, with no if: and no continue-on-error, and no docker logout from Docker Hub in a
+// run step between the two. It reports a file holding no Buildx, since a check that read nothing
+// would pass on any file. (It also read the Release workflow's call of Check for secrets passed to
+// it, until 2026-12-05, when the Release workflow stopped calling Check and asks GitHub for
+// Check's run on main instead.)
 func releaseRegistryFindings(file, text string) []string {
 	jobs, err := readWorkflowJobs(text)
 	if err != nil {
 		return []string{fmt.Sprintf("check mirror: %s cannot be read as YAML, so this check read nothing: %v", file, err)}
 	}
 	var findings []string
-	calls, buildx := 0, 0
+	buildx := 0
 	for _, job := range jobs {
-		_, called := job.field("uses")
-		if uses, _ := yamlScalar(called); uses == "./"+checkWorkflow {
-			calls++
-			if n, _ := job.field("secrets"); n != 0 {
-				findings = append(findings, fmt.Sprintf("check mirror: %s:%d (%s) passes Check secrets, which takes none: remove secrets:", file, n, job.name))
-			}
-		}
 		loggedIn := false
 		for _, step := range job.steps {
 			if src, ok := step.run(); ok && slices.ContainsFunc(readShell(src.text).commands, isDockerHubLogout) {
@@ -649,9 +643,6 @@ func releaseRegistryFindings(file, text string) []string {
 				}
 			}
 		}
-	}
-	if calls == 0 {
-		findings = append(findings, fmt.Sprintf("check mirror: %s holds no job that calls ./%s, so this check read no call of it", file, checkWorkflow))
 	}
 	if buildx == 0 {
 		findings = append(findings, fmt.Sprintf("check mirror: %s starts no Buildx, so this check read no login before one", file))
@@ -702,7 +693,7 @@ func TestCheckWorkflow_PullsOnlyFromTheMirrorAndLogsInNowhere(t *testing.T) {
 	assertCheckRegistries(t, filepath.Dir(SourceRoot(t)), versionsPins(mirrorVersions), mirroredAddresses(t, mirrorVersions))
 }
 
-func TestReleaseWorkflow_PassesCheckNoSecretAndLogsInBeforeBuildx(t *testing.T) {
+func TestReleaseWorkflow_LogsInBeforeBuildx(t *testing.T) {
 	assertWorkflowFindings(t, "check mirror", filepath.Dir(SourceRoot(t)), releaseWorkflow, releaseRegistryFindings)
 }
 
@@ -728,8 +719,8 @@ func TestWorkflowGuards_Reporting(t *testing.T) {
 			func(r Reporter, root string) {
 				assertWorkflowFindings(r, "check mirror", root, releaseWorkflow, releaseRegistryFindings)
 			},
-			[2]string{"    uses: ./.github/workflows/check.yml\n", "    uses: ./.github/workflows/check.yml\n    secrets: inherit\n"},
-			"passes Check secrets",
+			[2]string{"          password: ${{ secrets.DOCKER_PASSWORD }}\n\n      - uses: docker/setup-buildx-action@", "          password: ${{ secrets.DOCKER_PASSWORD }}\n\n      - run: docker logout\n      - uses: docker/setup-buildx-action@"},
+			"starts Buildx before it logs in to Docker Hub",
 		},
 		{
 			"the docs job", checkWorkflow,
@@ -1133,9 +1124,9 @@ func TestReleaseWorkflow_RegistryFindings(t *testing.T) {
 	const workflow = "jobs:\n" + // 1
 		"  checks:\n" + // 2
 		"    needs: verify\n" + // 3
-		"    uses: ./.github/workflows/check.yml\n" + // 4
-		"    with:\n" + // 5
-		"      full: true\n" + // 6
+		"    runs-on: ubuntu-latest\n" + // 4
+		"    steps:\n" + // 5
+		"      - run: gh api repos/o/r/actions/workflows/check.yml/runs\n" + // 6
 		"  images:\n" + // 7
 		"    needs: checks\n" + // 8
 		"    steps:\n" + // 9
@@ -1157,17 +1148,8 @@ func TestReleaseWorkflow_RegistryFindings(t *testing.T) {
 	dockerHubLogin := "      - uses: docker/login-action@0000000000000000000000000000000000000000 # v4\n        with:\n          username: ${{ secrets.DOCKER_USERNAME }}\n          password: ${{ secrets.DOCKER_PASSWORD }}\n"
 	buildx := "      - uses: docker/setup-buildx-action@0000000000000000000000000000000000000000 # v4\n"
 
-	t.Run("a call passing no secret and a login before Buildx pass", func(t *testing.T) {
+	t.Run("a login before Buildx passes", func(t *testing.T) {
 		assertFindings(t, releaseRegistryFindings("release.yml", workflow))
-	})
-	t.Run("a call passing Check secrets", func(t *testing.T) {
-		assertFindings(t, releaseRegistryFindings("release.yml", edit(t, workflow, "      full: true\n",
-			"      full: true\n    secrets:\n      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}\n")),
-			"check mirror: release.yml:7 (checks) passes Check secrets, which takes none: remove secrets:")
-	})
-	t.Run("a call passing every secret", func(t *testing.T) {
-		assertFindings(t, releaseRegistryFindings("release.yml", edit(t, workflow, "      full: true\n", "      full: true\n    secrets: inherit\n")),
-			"check mirror: release.yml:7 (checks) passes Check secrets")
 	})
 	t.Run("Buildx started before the Docker Hub login", func(t *testing.T) {
 		src := edit(t, edit(t, workflow, buildx, ""), dockerHubLogin, buildx+dockerHubLogin)
@@ -1177,7 +1159,7 @@ func TestReleaseWorkflow_RegistryFindings(t *testing.T) {
 	t.Run("a login to GHCR alone before Buildx is not Docker Hub's", func(t *testing.T) {
 		src := "jobs:\n" + // 1
 			"  checks:\n" + // 2
-			"    uses: ./.github/workflows/check.yml\n" + // 3
+			"    runs-on: ubuntu-latest\n" + // 3
 			"  images:\n" + // 4
 			"    steps:\n" + // 5
 			"      - uses: docker/login-action@0000000000000000000000000000000000000000 # v4\n" + // 6
@@ -1211,14 +1193,12 @@ func TestReleaseWorkflow_RegistryFindings(t *testing.T) {
 	t.Run("a GHCR logout between the login and Buildx passes", func(t *testing.T) {
 		assertFindings(t, releaseRegistryFindings("release.yml", edit(t, workflow, buildx, "      - run: docker logout ghcr.io\n"+buildx)))
 	})
-	t.Run("a Check call and a login written with quotes pass", func(t *testing.T) {
-		src := edit(t, workflow, "    uses: ./.github/workflows/check.yml\n", "    uses: './.github/workflows/check.yml'\n")
-		src = edit(t, src, dockerHubLogin, strings.Replace(dockerHubLogin, "uses: docker/login-action@0000000000000000000000000000000000000000 # v4", `uses: "docker/login-action@0000000000000000000000000000000000000000"`, 1))
+	t.Run("a login written with quotes passes", func(t *testing.T) {
+		src := edit(t, workflow, dockerHubLogin, strings.Replace(dockerHubLogin, "uses: docker/login-action@0000000000000000000000000000000000000000 # v4", `uses: "docker/login-action@0000000000000000000000000000000000000000"`, 1))
 		assertFindings(t, releaseRegistryFindings("release.yml", src))
 	})
-	t.Run("a workflow with neither read nothing", func(t *testing.T) {
+	t.Run("a workflow with no Buildx read nothing", func(t *testing.T) {
 		assertFindings(t, releaseRegistryFindings("release.yml", "jobs:\n  verify:\n    steps:\n      - run: true\n"),
-			"check mirror: release.yml holds no job that calls ./.github/workflows/check.yml",
 			"check mirror: release.yml starts no Buildx")
 	})
 }

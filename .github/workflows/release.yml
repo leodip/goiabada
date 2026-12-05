@@ -98,16 +98,47 @@ jobs:
             echo "$k=$v" >> "$GITHUB_OUTPUT"
           done
 
-  # The full matrix, re-run against the tagged commit. Roughly five minutes of
-  # redundancy when the commit already passed on main, and it buys the
-  # difference between "main was green at some point" and "this exact tag is
-  # green". Tags get pushed at the wrong commit.
+  # "This exact tag is green", without running the matrix again. Verify has
+  # seen that the tagged commit is on main, and every push to main runs Check
+  # whole (Build validation included) and is never cancelled, so that commit
+  # had this very run when it landed. Re-running it here cost about ten minutes
+  # a release and found nothing new (decided 2026-12-05). This job asks GitHub
+  # for that run instead: green goes on, a run still going is waited for (a tag
+  # pushed right after a merge), and red or none stops the release. Tags still
+  # get pushed at the wrong commit, and this still catches it.
   checks:
-    name: Checks
+    name: Checks on main
     needs: verify
-    uses: ./.github/workflows/check.yml
-    with:
-      full: true
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          deadline=$(( $(date +%s) + 60 * 60 ))
+          while :; do
+            run="$(gh api "repos/$REPO/actions/workflows/check.yml/runs?event=push&branch=main&head_sha=$SHA&per_page=1" \
+              --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion // "-") \(.html_url)"')"
+            read -r status conclusion url <<<"${run:-none - -}"
+            if [[ "$status" == completed ]]; then
+              if [[ "$conclusion" == success ]]; then
+                echo "Check passed on main for $SHA: $url"
+                exit 0
+              fi
+              echo "::error::Check ended $conclusion on main for $SHA, so this tag is not green: $url"
+              exit 1
+            fi
+            if (( $(date +%s) >= deadline )); then
+              echo "::error::no finished Check run on main for $SHA after an hour (last seen: ${run:-none}). A tag must point at a commit pushed to main."
+              exit 1
+            fi
+            echo "Check on main for $SHA: ${run:-not started yet}; waiting"
+            sleep 30
+          done
 
   binaries:
     name: Binaries
