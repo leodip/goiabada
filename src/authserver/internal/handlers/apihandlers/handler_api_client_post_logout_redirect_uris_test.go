@@ -415,6 +415,15 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "Invalid sign-out redirect URI: https://[v1.x]/bye",
 		},
 		{
+			// A space in the password fails the parse; the refusal keeps its code and names the
+			// credentials instead of repeating them (#712 decision 19).
+			name:            "an https URI whose password fails the parse omits the URI",
+			body:            postLogoutRedirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/bye"}, []string{}),
+			wantCode:        "handler.client_post_logout_redirect_uris.invalid",
+			wantDescription: "An http or https sign-out redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
 			name:            "a scheme-relative URI",
 			body:            postLogoutRedirectURIsBody(t, []string{"//evil.example/bye"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.not_absolute",

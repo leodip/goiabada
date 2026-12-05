@@ -1547,6 +1547,15 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "Invalid redirect URI: https://[v1.x]/cb",
 		},
 		{
+			// A space in the password fails the parse; the refusal keeps its code and names the
+			// credentials instead of repeating them (#712 decision 19).
+			name:            "an https URI whose password fails the parse omits the URI",
+			body:            redirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/cb"}, []string{}),
+			wantCode:        "handler.client_redirect_uris.invalid",
+			wantDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:    []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
 			// RFC 9110 sections 4.2.1 and 4.2.2 require a non-empty host identifier on http and
 			// https URIs; port-only authorities fail the host requirement before the loopback check.
 			name:            "an https URI with a port and no hostname",

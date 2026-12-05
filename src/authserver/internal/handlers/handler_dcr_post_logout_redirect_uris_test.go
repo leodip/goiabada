@@ -294,6 +294,14 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			wantExact: "invalid post_logout_redirect_uris entry format: https://[v1.x]/signed-out",
 		},
 		{
+			// A space in the password fails the parse; the refusal names the credentials instead of
+			// repeating them, in the answer and in the Warn log (#712 decision 19).
+			name:      "a password that fails the parse is refused without the URI",
+			uri:       "https://alice:s3 cr3t@app.example.com/signed-out",
+			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			forbid:    []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
 			name:      "https URI with a port and no hostname",
 			uri:       "https://:443/return",
 			wantExact: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: https://:443/return",

@@ -152,6 +152,14 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 			return nil, nil, i18n.NewLocalizedError(refusals.tooLong, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
 		}
 		if _, parseErr := url.ParseRequestURI(uri); parseErr != nil {
+			// A password holding a space or a character such as ^ is what fails the parse, so the
+			// refusal names the credentials rather than repeating them (#712 decision 19).
+			if urlmatch.HasHTTPUserinfo(uri) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.invalid,
+					message: i18n.NewLocalizedError(refusals.userinfo, nil),
+				}
+			}
 			return nil, nil, i18n.NewLocalizedError(refusals.invalid, map[string]any{"uri": uri})
 		}
 		// url.ParseRequestURI above accepts "//evil.example/cb", "/relative/cb",

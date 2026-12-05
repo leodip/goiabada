@@ -948,6 +948,14 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			uri:       "https://[v1.x]/cb",
 			wantExact: "invalid redirect_uri format: https://[v1.x]/cb",
 		},
+		{
+			// A space in the password fails the parse; the refusal names the credentials instead of
+			// repeating them, in the answer and in the Warn log (#712 decision 19).
+			name:      "a password that fails the parse is refused without the URI",
+			uri:       "https://alice:s3 cr3t@app.example.com/cb",
+			wantExact: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:    []string{"alice", "s3 cr3t", "app.example.com"},
+		},
 
 		// --- missing host (RFC 9110 sections 4.2.1-4.2.2) answers before loopback check
 		{
