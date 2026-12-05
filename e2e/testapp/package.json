@@ -9,7 +9,7 @@
     "test": "node --test test/"
   },
   "dependencies": {
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "next": "16.4.6",
     "openid-client": "^6.9.1",
     "react": "19.3.1",
