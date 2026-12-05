@@ -536,11 +536,11 @@ Go's coverage tool measures statements in every mode and has no branch measure, 
 ### Counting rules and inputs
 
 - **One counting rule across tiers:** a statement is covered by a tier when any test of that tier ran it, in whichever package the test lives (for example, a `core` statement executed only by an `authserver` unit test counts as covered by the unit tiers; the integration tier merges the coverage server's record and the integration test binary's own record).
-- **Nine separate runs merged, never averaged:** no single `./run-tests.sh` invocation produces this mix (`--db` applies to both data and integration, and `--type modules` excludes `setup`), so the baseline runs nine commands and merges their Go `covdata` directories with `go tool covdata merge` and `go tool covdata textfmt` (each statement counted once; percentages from separate runs are never added or averaged):
-  - **Unit tiers (4 inputs):** `unit-internal/coverage/internal` (`--type internal --no-build --cover`), `unit-core/coverage/core` (`--type core --no-build --cover`), `unit-adminconsole/coverage/adminconsole` (`--type adminconsole --no-build --cover`), and `unit-setup/coverage/setup` (`--type setup --no-build --cover`).
+- **Nine separate runs merged, never averaged:** no single `./run-tests.sh` invocation produces this mix (`--db` applies to both data and integration, and `--type modules` excludes `setup`), so the baseline runs nine commands and merges their Go `covdata` directories with `go tool covdata merge` and `go tool covdata textfmt`, together with each unit tier's Go-produced zero-hit inventory (`untested-<tier>.coverprofile`) for executable packages with no test files (merged by statement block so each statement is counted once and a package's denominator stays intact if its last test disappears; percentages from separate runs are never added or averaged):
+  - **Unit tiers (4 inputs):** `unit-internal/coverage/internal` (`--type internal --no-build --cover`), `unit-core/coverage/core` (`--type core --no-build --cover`), `unit-adminconsole/coverage/adminconsole` (`--type adminconsole --no-build --cover`), and `unit-setup/coverage/setup` (`--type setup --no-build --cover`), plus each run's `coverage/untested-<tier>.coverprofile`.
   - **Data tier (4 inputs, one per engine):** `data-sqlite/coverage/data-sqlite`, `data-mysql/coverage/data-mysql`, `data-postgres/coverage/data-postgres`, and `data-mssql/coverage/data-mssql` (`--type data --db <engine> --no-build --cover`).
   - **Integration tier (1 input):** `integration-sqlite/coverage/integration-sqlite` (`--type integration --db sqlite --cover`).
-- **Reading the tables:** package paths omit the `github.com/leodip/goiabada/` module prefix. A dash (`—`) means that tier did not build or instrument the package (counted as 0 covered statements in module and overall totals); `0.0%` means the tier compiled the package into a test binary or the integration server and executed zero statements in it. Generated mocks and test-support packages are listed apart and excluded from module and overall totals, using the same classification as `run-tests.sh` (`/mocks$`, `*test`, `/testdata/`, `/testutil`, `core/guard`, `core/docsreader`, `authserver/internal/fake`).
+- **Reading the tables:** package paths omit the `github.com/leodip/goiabada/` module prefix. A dash (`—`) means that tier did not build or instrument the package (counted as 0 covered statements in module and overall totals); `0.0%` means the tier compiled or inventoried the package and executed zero statements in it (including zero-hit executable packages with no test files in that module, such as `core/cmd/ownershipdump`). Generated mocks and test-support packages are listed apart and excluded from module and overall totals, using the same classification as `run-tests.sh` (`/mocks$`, `*test`, `/testdata/`, `/testutil`, `core/guard`, `core/docsreader`, `authserver/internal/fake`).
 - **Narrowed runs (`--cover --run`):** when later slices use `./run-tests.sh --cover --run '<pattern>'` to inspect what one test covers, the result also counts whatever the tier's shared setup (such as `TestMain` or the integration server's startup and `/health` readiness check) ran before any test was selected.
 - **No coverage baseline for browser suites:** the Playwright e2e and rate-limits suites are browser suites rather than Go test tiers and receive no coverage baseline here.
 
@@ -548,13 +548,13 @@ Go's coverage tool measures statements in every mode and has no branch measure, 
 
 | Module | Packages | Statements | Unit | Data | Integration | All |
 |---|---:|---:|---:|---:|---:|---:|
-| `core` | 45 | 4,344 | 94.9% | 18.4% | 43.2% | 94.9% |
+| `core` | 46 | 4,365 | 94.4% | 18.3% | 43.0% | 94.4% |
 | `authserver` | 75 | 28,084 | 84.4% | 27.5% | 69.0% | 91.7% |
 | `adminconsole` | 23 | 9,357 | 81.1% | — | — | 81.1% |
 | `goiabada-setup` | 1 | 4,153 | 96.1% | — | — | 96.1% |
-| **Total (excluding mocks and test-support)** | **144** | **45,938** | **85.8%** | **18.5%** | **46.3%** | **90.2%** |
+| **Total (excluding mocks and test-support)** | **145** | **45,959** | **85.7%** | **18.5%** | **46.3%** | **90.2%** |
 
-### Core coverage (45 packages)
+### Core coverage (46 packages)
 
 | Package | Statements | Unit | Data | Integration | All |
 |---|---:|---:|---:|---:|---:|
@@ -564,6 +564,7 @@ Go's coverage tool measures statements in every mode and has no branch measure, 
 | `core/brandkit` | 24 | 100.0% | 0.0% | 95.8% | 100.0% |
 | `core/builtin` | 1 | 100.0% | 100.0% | 100.0% | 100.0% |
 | `core/cmd/imagescanreport` | 305 | 94.1% | — | — | 94.1% |
+| `core/cmd/ownershipdump` | 21 | 0.0% | — | — | 0.0% |
 | `core/cmd/screenshotcheck` | 52 | 92.3% | — | — | 92.3% |
 | `core/countries` | 17 | 94.1% | 64.7% | 88.2% | 94.1% |
 | `core/countries/generate` | 179 | 76.0% | — | — | 76.0% |
@@ -603,7 +604,7 @@ Go's coverage tool measures statements in every mode and has no branch measure, 
 | `core/stylingcontract` | 23 | 100.0% | 0.0% | 34.8% | 100.0% |
 | `core/timezones` | 12 | 100.0% | 33.3% | 91.7% | 100.0% |
 | `core/timezones/generate` | 143 | 84.6% | — | — | 84.6% |
-| **Total** | **4,344** | **94.9%** | **18.4%** | **43.2%** | **94.9%** |
+| **Total** | **4,365** | **94.4%** | **18.3%** | **43.0%** | **94.4%** |
 
 ### Auth server coverage (75 packages)
 
@@ -752,12 +753,13 @@ Listed apart and excluded from the module and overall totals above (17,463 state
 | `core/sessionstore/mocks` | 64 | 40.6% | — | — | 40.6% |
 | `core/sessionstore/sessiontest` | 59 | 100.0% | 0.0% | — | 100.0% |
 
-### Packages absent from covdata (8 packages)
+### Packages with zero executable statements (7 packages)
 
-Eight packages reported by `go list ./...` across the four modules produce no `covdata` statements in the nine runs:
+Seven packages reported by `go list ./...` across the four modules contain no executable non-test Go statements and therefore have no rows in the coverage tables above:
 
-- **Zero executable statements or test-only packages (7):** `adminconsole/internal/renderintegration` (`doc.go` only), `authserver/internal/errcode` (constants only), `authserver/internal/sessionkeys` (constants only), `authserver/tests/data` (test-only), `authserver/tests/integration` (test-only), `core/api` (types and constants only), and `core/buildinfo` (package variables only).
-- **Generator CLI with no Go unit tests (1):** `core/cmd/ownershipdump` (`src/core/cmd/ownershipdump/main.go`), which has no `*_test.go` files and is not imported by any tested package; it is exercised by `./run-tests.sh --type lint` rather than the Go test tiers.
+- `adminconsole/internal/renderintegration` (`doc.go` only), `authserver/internal/errcode` (constants only), `authserver/internal/sessionkeys` (constants only), `authserver/tests/data` (test-only), `authserver/tests/integration` (test-only), `core/api` (types and constants only), and `core/buildinfo` (package variables only).
+
+`core/cmd/ownershipdump` (`src/core/cmd/ownershipdump/main.go`, 21 executable statements) has no `*_test.go` files and is exercised by `./run-tests.sh --type lint` rather than the Go test tiers; it is included in the Core coverage table at `0.0%` via the runner's Go-produced zero-hit inventory (`untested-core.coverprofile`).
 
 ### Tests whose started programs wrote no coverage record
 
@@ -804,13 +806,13 @@ Each mutant ran against its own package's unit tests (`go test -count=1 -failfas
 
 `go-mutesting`'s own words are inverted (`PASS` means the tool counted the mutant as killed; `FAIL` means the mutant survived). Under Go 1.27 (`go1.27.4`), `go test` exits `1` for test failures, compilation errors, and test timeouts alike, whereas `go-mutesting` treats only exit `2` as `SKIP`. Its raw `PASS` count therefore bundles failing tests, non-compiling mutants, and timeouts together and always reports `0 skipped`.
 
-To separate genuine test protection from build errors and timeouts, each target ran with a custom `--exec` wrapper (`exec-classify.sh`, reproduced below) that returns `go-mutesting`'s standard exit codes (preserving the tool's raw summary verbatim) while classifying every mutant from `go test`'s exit status and output:
+To separate genuine test protection from build errors, timeouts, and harness failures, each target runs with a custom `--exec` wrapper (`exec-classify.sh`, reproduced below) that runs `go test -json`, returns `go-mutesting`'s standard exit codes (preserving the tool's raw summary verbatim), and classifies every mutant from structured test events and exit status (preserving diagnostic `evidence` in JSONL for every non-surviving outcome):
 
-- **`caught`:** `go test` failed with a test failure (`--- FAIL:`, a runtime `panic:` other than timeout, a `fatal error:`, or a non-build-failed `FAIL <pkg> <duration>` line). **Only `caught` counts as protection.**
-- **`did not build`:** `go test` exited non-zero with `[build failed]` or `[setup failed]`.
+- **`caught`:** `go test -json` recorded a test-level failure (`Action == "fail"` with a non-empty `Test`) or a non-timeout runtime `panic:` / `fatal error:` attributable to a running test. **Only `caught` counts as protection.**
+- **`did not build`:** `go test -json` exited non-zero with a package compilation failure (`build-fail` / `FailedBuild` / `FAIL <pkg> [build failed]`) and not `[setup failed]`.
 - **`timed out`:** `go test` printed `panic: test timed out after ` or exceeded the outer wall-clock limit (`TIMEOUT + 30 s`, exit `124` or `137`).
 - **`surviving`:** `go test` exited `0` (the package's unit tests passed). A surviving mutant is not a missing branch: it is a change that passed the package's unit tests, which may be a change to a computed value or an equivalent mutation that alters nothing a caller can observe; deciding which requires reading the mutant.
-- **`run failed`:** any other non-zero exit (`0` across all 4,524 unique mutants).
+- **`run failed`:** any other non-zero exit (including `[setup failed]`, `TestMain` or harness exits before any test fails, or dependency/environment errors), with diagnostic evidence preserved in JSONL (`0` across all 4,524 unique mutants; none of the 18 target packages defines `TestMain` or `init()`).
 
 ### Results by target
 
@@ -880,9 +882,9 @@ Notes on single-tier protections:
 
 Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); coverage commands ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
 
-### Go AST test and file counts
+### Go AST test, file, and `!race` build-tag counts
 
-From `src/authserver` inside the dev container:
+From `src/authserver` inside the dev container (emits per-tier and per-package test files `all/with-tests`, declared top-level tests, and `!race` test counts):
 
 ```bash
 cat <<'EOF' > /tmp/count_go_tests.go
@@ -891,9 +893,11 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -918,6 +922,31 @@ func isTopLevelTest(fn *ast.FuncDecl) bool {
 	return fn.Type.Params != nil && len(fn.Type.Params.List) == 1
 }
 
+func isNoRaceFile(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "package ") {
+			break
+		}
+		if constraint.IsGoBuild(trim) || constraint.IsPlusBuild(trim) {
+			expr, err := constraint.Parse(trim)
+			if err != nil {
+				continue
+			}
+			withRace := expr.Eval(func(tag string) bool { return tag == "race" || tag == "linux" || tag == "unix" })
+			withoutRace := expr.Eval(func(tag string) bool { return tag == "linux" || tag == "unix" })
+			if withoutRace && !withRace {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func main() {
 	fset := token.NewFileSet()
 	tiers := []struct {
@@ -932,8 +961,8 @@ func main() {
 		{"integration", []string{"./tests/integration"}},
 	}
 	for _, t := range tiers {
-		allFiles, withTests, tests := 0, 0, 0
-		pkgs := map[string][3]int{}
+		allFiles, withTests, tests, noRace := 0, 0, 0, 0
+		pkgs := map[string][4]int{}
 		for _, root := range t.roots {
 			_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 				if err != nil {
@@ -964,12 +993,16 @@ func main() {
 					st[2] += n
 					withTests++
 					tests += n
+					if isNoRaceFile(p) {
+						st[3] += n
+						noRace += n
+					}
 				}
 				pkgs[dir] = st
 				return nil
 			})
 		}
-		fmt.Printf("%s: files=%d/%d tests=%d pkgs=%d\n", t.name, allFiles, withTests, tests, len(pkgs))
+		fmt.Printf("%s: files=%d/%d tests=%d norace=%d pkgs=%d\n", t.name, allFiles, withTests, tests, noRace, len(pkgs))
 		keys := make([]string, 0, len(pkgs))
 		for k := range pkgs {
 			keys = append(keys, k)
@@ -977,7 +1010,7 @@ func main() {
 		sort.Strings(keys)
 		for _, k := range keys {
 			st := pkgs[k]
-			fmt.Printf("  %-60s %3d/%3d %4d\n", k, st[0], st[1], st[2])
+			fmt.Printf("  %-60s %3d/%3d %4d norace=%3d\n", k, st[0], st[1], st[2], st[3])
 		}
 	}
 }
@@ -985,28 +1018,51 @@ EOF
 go run /tmp/count_go_tests.go && rm -f /tmp/count_go_tests.go
 ```
 
-### Go tests and subtests executed in CI
+### Go tests, subtests, and per-package wall times executed in CI
 
-Reads the log of run `47515109003` (replace the run ID when measuring after the audit):
+Reads the log of run `47515109003` (replace the run ID when measuring after the audit) and emits both per-job totals and per-package passed counts (`top + subtests`), skip counts, and `ok <pkg> <elapsed>s` wall times:
 
 ```bash
 gh run view 47515109003 -R leodip/goiabada --log | python3 -c '
 import re, sys
 from collections import defaultdict
+
 pass_re = re.compile(r"^--- PASS: (\S+)")
 skip_re = re.compile(r"^--- SKIP: (\S+)")
-top, sub, sk = defaultdict(int), defaultdict(int), defaultdict(int)
+ok_re = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s")
+
+job_top, job_sub, job_sk = defaultdict(int), defaultdict(int), defaultdict(int)
+buf_top, buf_sub, buf_sk = defaultdict(int), defaultdict(int), defaultdict(int)
+pkg_stats = {}
+
 for line in sys.stdin:
     parts = line.split("\t", 2)
     if len(parts) < 3:
         continue
     job, body = parts[0], re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", parts[2]).strip()
     if m := pass_re.match(body):
-        (sub if "/" in m.group(1) else top)[job] += 1
+        if "/" in m.group(1):
+            job_sub[job] += 1
+            buf_sub[job] += 1
+        else:
+            job_top[job] += 1
+            buf_top[job] += 1
     elif skip_re.match(body):
-        sk[job] += 1
-for j in sorted(set(top) | set(sub)):
-    print(f"{j:30s} pass={top[j]+sub[j]:5d} ({top[j]:4d} + {sub[j]:5d}) skip={sk[j]}")
+        job_sk[job] += 1
+        buf_sk[job] += 1
+    elif m := ok_re.match(body):
+        pkg, dur = m.group(1), float(m.group(2))
+        pkg_stats[(job, pkg)] = (buf_top[job], buf_sub[job], buf_sk[job], dur)
+        buf_top[job] = buf_sub[job] = buf_sk[job] = 0
+
+print("=== By job ===")
+for j in sorted(set(job_top) | set(job_sub)):
+    print(f"{j:30s} pass={job_top[j]+job_sub[j]:5d} ({job_top[j]:4d} + {job_sub[j]:5d}) skip={job_sk[j]}")
+
+print("\n=== By job and package ===")
+for (j, pkg), (t, s, sk, dur) in sorted(pkg_stats.items()):
+    short = pkg.removeprefix("github.com/leodip/goiabada/")
+    print(f"{j:26s} {short:55s} pass={t+s:5d} ({t:4d} + {s:5d}) skip={sk:3d} time={dur:6.2f}s")
 '
 ```
 
@@ -1040,17 +1096,23 @@ On the host, from the repository root:
 
 ### CI time baseline (15 runs)
 
-Computes elapsed time, sum of all jobs' time, per-job whole and test-step medians/ranges, and last-finisher counts (ties credited to each) over the 15 run IDs from `ci-baseline.json`:
+Computes elapsed time, sum of all jobs' time, per-job whole and test-step medians/ranges, the `Docs` per-step breakdown, and last-finisher counts, median start lags (`startedAt - min(startedAt)`), and run IDs (ties credited to each) over the 15 run IDs from `ci-baseline.json`:
 
 ```bash
 python3 -c '
 import json, statistics, subprocess
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime
 
 RUNS = [47241221999, 47243689858, 47250470002, 47268323721, 47307773742,
         47325350799, 47434605606, 47442938691, 47454083855, 47459646388,
         47460798318, 47507023171, 47512920009, 47514599738, 47515109003]
+DOCS_STEPS = [
+    "Site check tests",
+    "Build the site and the docs image",
+    "Docs server answers",
+    "Docs in a browser",
+]
 TEST_STEPS = {
     "Unit / core": ["Core module tests"],
     "Unit / authserver": ["Authserver internal tests"],
@@ -1070,8 +1132,9 @@ for db in ("sqlite", "mysql", "postgres", "mssql"):
 def secs(a, b):
     return (datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()
 
-elapsed, total_sum, last = [], [], Counter()
-whole, step = defaultdict(list), defaultdict(list)
+elapsed, total_sum = [], []
+whole, step, start_lag, docs_step = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
+last_runs = defaultdict(list)
 for rid in RUNS:
     jobs = json.loads(subprocess.check_output(
         ["gh", "run", "view", str(rid), "-R", "leodip/goiabada", "--json", "jobs"], text=True
@@ -1081,20 +1144,34 @@ for rid in RUNS:
     elapsed.append(secs(lo, hi))
     total_sum.append(sum(secs(j["startedAt"], j["completedAt"]) for j in ok))
     for j in ok:
+        name = j["name"]
         if j["completedAt"] == hi:
-            last[j["name"]] += 1
-        whole[j["name"]].append(secs(j["startedAt"], j["completedAt"]))
-        if j["name"] in TEST_STEPS:
+            last_runs[name].append(rid)
+        whole[name].append(secs(j["startedAt"], j["completedAt"]))
+        start_lag[name].append(secs(lo, j["startedAt"]))
+        if name in TEST_STEPS:
             s = sum(secs(x["startedAt"], x["completedAt"]) for x in j.get("steps", [])
-                    if x["name"] in TEST_STEPS[j["name"]] and x.get("startedAt") and x.get("completedAt"))
-            step[j["name"]].append(s)
+                    if x["name"] in TEST_STEPS[name] and x.get("startedAt") and x.get("completedAt"))
+            step[name].append(s)
+        if name == "Docs":
+            for x in j.get("steps", []):
+                if x["name"] in DOCS_STEPS and x.get("startedAt") and x.get("completedAt"):
+                    docs_step[x["name"]].append(secs(x["startedAt"], x["completedAt"]))
 
 print(f"Elapsed: {statistics.median(elapsed)/60:.1f} min ({min(elapsed)/60:.1f}-{max(elapsed)/60:.1f})")
 print(f"Sum:     {statistics.median(total_sum)/60:.1f} min ({min(total_sum)/60:.1f}-{max(total_sum)/60:.1f})")
 for name, vals in sorted(whole.items(), key=lambda kv: (-statistics.median(kv[1]), kv[0])):
     t = f"{statistics.median(step[name])/60:.1f}m ({min(step[name])/60:.1f}-{max(step[name])/60:.1f})" if name in step else "N/A"
     print(f"  {name:30s} whole={statistics.median(vals)/60:.1f}m ({min(vals)/60:.1f}-{max(vals)/60:.1f}) test={t}")
-print("Last finishers:", last.most_common())
+print("Docs steps:")
+for sname in DOCS_STEPS:
+    v = docs_step[sname]
+    print(f"  {sname:35s} {statistics.median(v):.0f}s ({min(v):.0f}-{max(v):.0f}s)")
+print("Last finishers:")
+for name, rids in sorted(last_runs.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+    runs_csv = ",".join(map(str, rids))
+    print(f"  {name:30s} n={len(rids)} whole={statistics.median(whole[name])/60:.1f}m "
+          f"lag={statistics.median(start_lag[name]):.0f}s runs={runs_csv}")
 '
 ```
 
@@ -1138,12 +1215,8 @@ go tool covdata merge -i="$ALL_INPUTS"  -o="$MERGE_DIR/all"
 go tool covdata textfmt -i="$MERGE_DIR/unit"        -o="$MERGE_DIR/unit.txt"
 go tool covdata textfmt -i="$MERGE_DIR/data"        -o="$MERGE_DIR/data.txt"
 go tool covdata textfmt -i="$MERGE_DIR/integration" -o="$MERGE_DIR/integration.txt"
-go tool covdata textfmt -i="$MERGE_DIR/all"         -o="$MERGE_DIR/all.txt"
 
-awk -v unit_f="$MERGE_DIR/unit.txt" \
-    -v data_f="$MERGE_DIR/data.txt" \
-    -v int_f="$MERGE_DIR/integration.txt" \
-    -v all_f="$MERGE_DIR/all.txt" '
+awk '
 function is_support(pkg) {
     if (pkg ~ /\/mocks$/) return 1
     if (pkg ~ /test$/) return 1
@@ -1169,18 +1242,22 @@ function fmt_int(n,    s, out) {
 }
 function fmt_pct(c, t) { return (t <= 0) ? "0.0%" : sprintf("%.1f%%", (c * 100.0) / t) }
 function tier_cell(label, p) { return seen[label, p] ? fmt_pct(cov[label, p], pkg_stmts[p]) : "—" }
-function read_file(label, fpath,    line, parts, path, stmts, cnt) {
+function read_file(label, fpath,    line, parts, block, path, stmts, cnt) {
     while ((getline line < fpath) > 0) {
         if (line ~ /^mode:/ || line == "") continue
         split(line, parts, /[ \t]+/)
-        path = parts[1]; sub(/:.*/, "", path); sub(/\/[^\/]+$/, "", path)
+        block = parts[1]
+        path = block; sub(/:.*/, "", path); sub(/\/[^\/]+$/, "", path)
         stmts = parts[2] + 0; cnt = parts[3] + 0
-        if (label == "all") {
-            pkg_stmts[path] += stmts; pkgs[path] = 1
-            if (cnt > 0) cov["all", path] += stmts
-        } else {
-            seen[label, path] = 1
-            if (cnt > 0) cov[label, path] += stmts
+        if (!(block in block_stmts)) {
+            block_stmts[block] = stmts
+            block_pkg[block] = path
+        }
+        pkgs[path] = 1
+        seen[label, path] = 1
+        if (cnt > 0) {
+            block_hit[label, block] = 1
+            block_hit["all", block] = 1
         }
     }
     close(fpath)
@@ -1193,7 +1270,19 @@ function sort_arr(a, n,    i, j, tmp) {
     }
 }
 BEGIN {
-    read_file("all", all_f); read_file("unit", unit_f); read_file("data", data_f); read_file("int", int_f)
+    for (i = 1; i < ARGC; i++) {
+        arg = ARGV[i]; eq = index(arg, "=")
+        read_file(substr(arg, 1, eq - 1), substr(arg, eq + 1))
+    }
+    ARGC = 1
+    for (b in block_stmts) {
+        p = block_pkg[b]; s = block_stmts[b]
+        pkg_stmts[p] += s
+        if (block_hit["unit", b]) cov["unit", p] += s
+        if (block_hit["data", b]) cov["data", p] += s
+        if (block_hit["int",  b]) cov["int",  p] += s
+        if (block_hit["all",  b]) cov["all",  p] += s
+    }
     mods[1] = "core";           mod_title["core"] = "Core"
     mods[2] = "authserver";     mod_title["authserver"] = "Auth server"
     mods[3] = "adminconsole";   mod_title["adminconsole"] = "Admin console"
@@ -1251,17 +1340,30 @@ BEGIN {
             tier_cell("unit", p), tier_cell("data", p), tier_cell("int", p), fmt_pct(cov["all", p], pkg_stmts[p])
     }
 }
-'
+' \
+    "unit=$MERGE_DIR/unit.txt" \
+    "unit=$COVER_BASE/unit-internal/coverage/untested-internal.coverprofile" \
+    "unit=$COVER_BASE/unit-core/coverage/untested-core.coverprofile" \
+    "unit=$COVER_BASE/unit-adminconsole/coverage/untested-adminconsole.coverprofile" \
+    "unit=$COVER_BASE/unit-setup/coverage/untested-setup.coverprofile" \
+    "data=$MERGE_DIR/data.txt" \
+    "int=$MERGE_DIR/integration.txt"
 ```
 
 ### Mutation baseline (`go-mutesting`)
 
-From `src/authserver` inside the dev container (at `258732e23`, or at any later commit for #1058). Installs `go-mutesting` into a temporary `GOBIN` under `/tmp`, archives the repository so every target runs on an isolated copy (never in the worktree), runs each target with the `exec-classify.sh` wrapper, and builds `docs/development/test-audit/go-mutesting-baseline.csv` and the per-target summary table. To reproduce a single target (such as `authserver/internal/urlmatch`, ~2 min), run only that `run_target` line.
+From `src/authserver` inside the dev container (at `258732e23`, or at any later commit for #1058). Installs `go-mutesting` into a temporary `GOBIN` under `/tmp`, archives the repository so every target runs on an isolated copy (never in the worktree), runs each selected target with the `go test -json` classifier wrapper (`exec-classify.sh`), and exports the CSV and per-target summary table.
+
+One target selection (`TARGETS_FILTER`) controls both generation (step 4) and export (step 5):
+
+- Leave `TARGETS_FILTER` empty to run all 18 targets and atomically replace `docs/development/test-audit/go-mutesting-baseline.csv` only after validating that all 18 inputs and every target's expected mutant count are present.
+- Set `TARGETS_FILTER="authserver_urlmatch"` (a space-separated list of target slugs, ~2 min for `authserver_urlmatch`) to reproduce a sample: step 4 runs only the selected targets and step 5 writes sample results to `$BASE/results/sample.csv`, leaving the tracked baseline CSV untouched.
 
 ```bash
 set -euo pipefail
 REPO_ROOT="$(cd ../.. && pwd)"
 BASE="/tmp/goiabada-mutation-baseline"
+TARGETS_FILTER="${TARGETS_FILTER:-}"
 rm -rf "$BASE"
 mkdir -p "$BASE/bin" "$BASE/repos" "$BASE/results"
 
@@ -1273,7 +1375,7 @@ GOBIN="$BASE/bin" go install \
 tar --exclude=.git --exclude=node_modules --exclude=dist --exclude=.astro \
   -cf "$BASE/repo.tar" -C "$REPO_ROOT" src docs site e2e AGENTS.md CLAUDE.md ARCHITECTURE.md
 
-# 3. Write the --exec classifier wrapper
+# 3. Write the --exec classifier wrapper (parses `go test -json` for test-level failure evidence)
 cat <<'EOF' > "$BASE/exec-classify.sh"
 #!/usr/bin/env bash
 set -u
@@ -1299,26 +1401,89 @@ cp "$MUTATE_CHANGED" "$MUTATE_ORIGINAL"
 
 TIMEOUT_SEC="${MUTATE_TIMEOUT:-30}"
 OUTER_SEC=$((TIMEOUT_SEC + 30))
-OUT=$(timeout -k 5 "${OUTER_SEC}s" go test -count=1 -failfast -timeout "${TIMEOUT_SEC}s" "$MUTATE_PACKAGE" 2>&1)
+OUT_FILE=$(mktemp)
+timeout -k 5 "${OUTER_SEC}s" go test -json -count=1 -failfast -timeout "${TIMEOUT_SEC}s" "$MUTATE_PACKAGE" >"$OUT_FILE" 2>&1
 RC=$?
 
 clean_up
 trap - EXIT
 
-OUTCOME="run failed"
-if [ "$RC" -eq 0 ]; then
-  OUTCOME="surviving"
-elif [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ] || printf "%s\n" "$OUT" | grep -Fq "panic: test timed out after "; then
-  OUTCOME="timed out"
-elif printf "%s\n" "$OUT" | grep -Eq "^FAIL[[:space:]]+.*\[(build|setup) failed\]"; then
-  OUTCOME="did not build"
-elif printf "%s\n" "$OUT" | grep -Eq "^--- FAIL:|^panic:|^fatal error:|^FAIL[[:space:]]+[^[:space:]]+[[:space:]]+[0-9]"; then
-  OUTCOME="caught"
-fi
+python3 - "$OUT_JSONL" "$MUTATE_CHANGED" "$MUTATE_ORIGINAL" "$MUTATE_PACKAGE" "$RC" "$OUT_FILE" "$DIFF_U0" <<'PY'
+import json, re, sys
 
-python3 - "$OUT_JSONL" "$MUTATE_CHANGED" "$MUTATE_ORIGINAL" "$MUTATE_PACKAGE" "$RC" "$OUTCOME" "$DIFF_U0" <<'PY'
-import json, sys
-out_path, changed, orig, pkg, rc, outcome, diff_text = sys.argv[1:8]
+out_path, changed, orig, pkg, rc_s, out_file, diff_text = sys.argv[1:8]
+rc = int(rc_s)
+raw = open(out_file, encoding="utf-8", errors="replace").read()
+
+timed_out = rc in (124, 137)
+build_failed = False
+setup_failed = False
+failed_tests = []
+running_tests = set()
+panic_test = ""
+build_lines = []
+other_lines = []
+
+for line in raw.splitlines():
+    if not line.strip():
+        continue
+    if line.startswith("{"):
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            other_lines.append(line)
+            continue
+        act = ev.get("Action", "")
+        test = ev.get("Test", "")
+        out = ev.get("Output", "")
+        if "panic: test timed out after " in out:
+            timed_out = True
+        if act == "build-fail" or ev.get("FailedBuild"):
+            build_failed = True
+        if act == "build-output" and out.strip():
+            build_lines.append(out.rstrip())
+        if act == "output":
+            stripped = out.strip()
+            if re.match(r"^FAIL\s+\S+\s+\[setup failed\]$", stripped):
+                setup_failed = True
+            elif re.match(r"^FAIL\s+\S+\s+\[build failed\]$", stripped):
+                build_failed = True
+            elif stripped.startswith(("panic:", "fatal error:")) and "panic: test timed out after " not in stripped:
+                if test and not panic_test:
+                    panic_test = test
+                elif not test and running_tests and not panic_test:
+                    panic_test = sorted(running_tests)[0]
+            if not test and stripped:
+                other_lines.append(stripped)
+        elif act == "run" and test:
+            running_tests.add(test)
+        elif act in ("pass", "skip") and test:
+            running_tests.discard(test)
+        elif act == "fail" and test:
+            running_tests.discard(test)
+            failed_tests.append(test)
+    else:
+        if "panic: test timed out after " in line:
+            timed_out = True
+        if re.match(r"^FAIL\s+\S+\s+\[setup failed\]$", line.strip()):
+            setup_failed = True
+        other_lines.append(line)
+
+if rc == 0:
+    outcome, evidence = "surviving", ""
+elif timed_out:
+    outcome, evidence = "timed out", "timeout"
+elif setup_failed:
+    outcome, evidence = "run failed", "\n".join((build_lines + other_lines)[-10:])
+elif build_failed:
+    outcome, evidence = "did not build", "\n".join(build_lines[:5])
+elif failed_tests:
+    outcome, evidence = "caught", f"test-fail:{failed_tests[0]}"
+elif panic_test:
+    outcome, evidence = "caught", f"test-panic:{panic_test}"
+else:
+    outcome, evidence = "run failed", "\n".join(other_lines[-15:])
+
 lines = diff_text.splitlines()
 if len(lines) >= 2 and lines[0].startswith("--- ") and lines[1].startswith("+++ "):
     hunk = "\n".join(lines[2:])
@@ -1329,11 +1494,13 @@ with open(out_path, "a", encoding="utf-8") as f:
         "mutation_file": changed,
         "original_file": orig,
         "package": pkg,
-        "go_test_rc": int(rc),
+        "go_test_rc": rc,
         "outcome": outcome,
+        "evidence": evidence,
         "hunk": hunk,
     }) + "\n")
 PY
+rm -f "$OUT_FILE"
 
 # Preserve go-mutesting's built-in exit-code convention so its raw summary is unchanged
 case "$RC" in
@@ -1345,16 +1512,49 @@ esac
 EOF
 chmod +x "$BASE/exec-classify.sh"
 
-# 4. Run each target on its own repository copy
+# 4. Run each selected target on its own repository copy
+ALL_SLUGS=(
+  core_rfc3986 core_oauth core_sessionstore
+  authserver_urlmatch authserver_protocolvalidation authserver_issuance
+  authserver_dpop authserver_usersession authserver_permissions
+  authserver_revocation authserver_ratelimit authserver_accountvalidation
+  authserver_encryption authserver_backchannel
+  authserver_handlers_token authserver_handlers_authorize
+  adminconsole_oauthclient adminconsole_middleware
+)
+if [ -n "$TARGETS_FILTER" ]; then
+  for req in $TARGETS_FILTER; do
+    found=0
+    for s in "${ALL_SLUGS[@]}"; do
+      [ "$s" = "$req" ] && found=1 && break
+    done
+    if [ "$found" -ne 1 ]; then
+      echo "Unknown target slug in TARGETS_FILTER: $req" >&2
+      exit 2
+    fi
+  done
+fi
+
+target_selected() {
+  local slug="$1" req
+  [ -z "$TARGETS_FILTER" ] && return 0
+  for req in $TARGETS_FILTER; do
+    [ "$req" = "$slug" ] && return 0
+  done
+  return 1
+}
+
 run_target() {
   local slug="$1" mod="$2" timeout_sec="$3"
   shift 3
+  target_selected "$slug" || return 0
   local copy="$BASE/repos/$slug"
   rm -rf "$copy"
   mkdir -p "$copy"
   tar -xf "$BASE/repo.tar" -C "$copy"
   (
     cd "$copy/src/$mod"
+    MUTATE_TIMEOUT="$timeout_sec" \
     MUTATE_LOG_JSONL="$BASE/results/$slug.jsonl" \
       "$BASE/bin/go-mutesting" \
       --exec "$BASE/exec-classify.sh" \
@@ -1390,12 +1590,19 @@ run_target authserver_handlers_authorize authserver 60 \
 run_target adminconsole_oauthclient adminconsole 30 ./internal/oauthclient
 run_target adminconsole_middleware adminconsole 30 ./internal/middleware
 
-# 5. Join go-mutesting stdout checksums with the classified JSONL records to emit the CSV and summary
-python3 - "$BASE/results" "$REPO_ROOT/docs/development/test-audit/go-mutesting-baseline.csv" <<'PY'
+# 5. Join go-mutesting stdout checksums with the classified JSONL records.
+#    Sample runs write $BASE/results/sample.csv; full runs stage to a temp file,
+#    verify all 18 inputs and mutant counts, and replace the baseline CSV atomically.
+if [ -n "$TARGETS_FILTER" ]; then
+  OUT_CSV="$BASE/results/sample.csv"
+else
+  OUT_CSV="$REPO_ROOT/docs/development/test-audit/go-mutesting-baseline.csv"
+fi
+
+python3 - "$BASE/results" "$OUT_CSV" "$TARGETS_FILTER" <<'PY'
 import collections, csv, json, os, re, sys
 
-results_dir, out_csv = sys.argv[1], sys.argv[2]
-os.makedirs(os.path.dirname(out_csv), exist_ok=True)
+results_dir, out_csv, filter_str = sys.argv[1:4]
 TARGETS = [
     ("core_rfc3986", "core/rfc3986", "core"),
     ("core_oauth", "core/oauth", "core"),
@@ -1416,6 +1623,14 @@ TARGETS = [
     ("adminconsole_oauthclient", "adminconsole/internal/oauthclient", "adminconsole"),
     ("adminconsole_middleware", "adminconsole/internal/middleware", "adminconsole"),
 ]
+known = {slug for slug, _, _ in TARGETS}
+requested = filter_str.split() if filter_str.strip() else [slug for slug, _, _ in TARGETS]
+unknown = [s for s in requested if s not in known]
+if unknown:
+    raise SystemExit(f"unknown target slug(s): {unknown}")
+req_set = set(requested)
+selected = [t for t in TARGETS if t[0] in req_set]
+
 sum_re = re.compile(
     r"^The mutation score is ([0-9.]+) \((\d+) passed, (\d+) failed, (\d+) duplicated, (\d+) skipped, total is (\d+)\)$",
     re.M,
@@ -1425,23 +1640,50 @@ line_re = re.compile(
     re.M,
 )
 
-with open(out_csv, "w", encoding="utf-8", newline="") as f:
+rows = []
+summaries = []
+for slug, label, mod in selected:
+    stdout_path = f"{results_dir}/{slug}.stdout"
+    jsonl_path = f"{results_dir}/{slug}.jsonl"
+    for p in (stdout_path, jsonl_path):
+        if not os.path.isfile(p):
+            raise SystemExit(f"missing expected input: {p}")
+    stdout = open(stdout_path, encoding="utf-8").read()
+    m = sum_re.search(stdout)
+    if not m:
+        raise SystemExit(f"missing go-mutesting summary line in {stdout_path}")
+    raw_p, raw_f, raw_d, raw_s, raw_tot = map(int, m.groups()[1:])
+    by_mf = {r["mutation_file"]: r for r in map(json.loads, open(jsonl_path, encoding="utf-8"))}
+    matches = line_re.findall(stdout)
+    if len(matches) != raw_tot:
+        raise SystemExit(f"{slug}: expected {raw_tot} unique mutants from summary, found {len(matches)} lines")
+    counts = collections.Counter()
+    for _, mf, cksum in matches:
+        if mf not in by_mf:
+            raise SystemExit(f"{slug}: missing classifier JSONL record for {mf}")
+        r = by_mf[mf]
+        rel = "src/%s/%s" % (mod, r["original_file"].lstrip("./"))
+        rows.append([label, rel, cksum, r["hunk"], r["outcome"]])
+        counts[r["outcome"]] += 1
+    if sum(counts.values()) != raw_tot:
+        raise SystemExit(f"{slug}: classified count {sum(counts.values())} != summary total {raw_tot}")
+    summaries.append(
+        f"{label:42s} raw={raw_p}P/{raw_f}F/{raw_d}D/{raw_s}S uniq={raw_tot} "
+        f"caught={counts['caught']} nobld={counts['did not build']} "
+        f"tmout={counts['timed out']} surv={counts['surviving']} fail={counts['run failed']}"
+    )
+
+os.makedirs(os.path.dirname(out_csv), exist_ok=True)
+tmp_csv = out_csv + ".tmp"
+with open(tmp_csv, "w", encoding="utf-8", newline="") as f:
     w = csv.writer(f, lineterminator="\n")
     w.writerow(["target", "file", "checksum", "hunk", "outcome"])
-    for slug, label, mod in TARGETS:
-        stdout = open(f"{results_dir}/{slug}.stdout", encoding="utf-8").read()
-        m = sum_re.search(stdout)
-        raw_p, raw_f, raw_d, raw_s, raw_tot = map(int, m.groups()[1:])
-        by_mf = {r["mutation_file"]: r for r in map(json.loads, open(f"{results_dir}/{slug}.jsonl", encoding="utf-8"))}
-        counts = collections.Counter()
-        for _, mf, cksum in line_re.findall(stdout):
-            r = by_mf[mf]
-            rel = "src/%s/%s" % (mod, r["original_file"].lstrip("./"))
-            w.writerow([label, rel, cksum, r["hunk"], r["outcome"]])
-            counts[r["outcome"]] += 1
-        print(f"{label:42s} raw={raw_p}P/{raw_f}F/{raw_d}D/{raw_s}S uniq={raw_tot} "
-              f"caught={counts['caught']} nobld={counts['did not build']} "
-              f"tmout={counts['timed out']} surv={counts['surviving']} fail={counts['run failed']}")
+    w.writerows(rows)
+os.replace(tmp_csv, out_csv)
+
+for s in summaries:
+    print(s)
+print(f"Wrote {len(rows)} rows to {out_csv}")
 PY
 ```
 

@@ -1850,7 +1850,8 @@ func TestRunTests_CoverWithNoBuildAcceptedForUnitAndData(t *testing.T) {
 
 // TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop: without --cover, the integration tier
 // starts ./tmp/goiabada-authserver (never ./tmp/goiabada-authserver-cover), leaves GOFLAGS without
-// coverage settings, and stops the server through the ordinary port-kill path.
+// coverage settings, keeps the server alive through the test leg, and stops it through the ordinary
+// port-kill path (SIGKILL rather than SIGTERM).
 func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
 	markers := t.TempDir()
 	lockDir := t.TempDir()
@@ -1861,18 +1862,41 @@ func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
 	require.NoError(t, os.MkdirAll(serverDir, 0o700))
 	serverReadyFile := filepath.Join(markers, "server.ready")
 	serverPidFile := filepath.Join(markers, "server.pid")
+	serverAliveDuringGoFile := filepath.Join(markers, "server.alive-during-go")
+	serverTermFile := filepath.Join(markers, "server.term")
+	serverTimedOutFile := filepath.Join(markers, "server.timed-out")
 	ordinaryStarted := filepath.Join(markers, "ordinary.started")
 	coverStarted := filepath.Join(markers, "cover.started")
 
+	// Stay alive through the test leg with a bounded lifetime (10s) and closed stdio so a missing
+	// kill causes run-tests.sh to return promptly while the server PID is still alive.
 	writeStub(t, serverDir, "goiabada-authserver", "#!/bin/sh\n"+
+		"exec >/dev/null 2>&1\n"+
 		"printf '%s' \"$$\" > \""+serverPidFile+"\"\n"+
 		"touch \""+ordinaryStarted+"\"\n"+
+		"trap 'printf TERM > \""+serverTermFile+"\"; exit 0' TERM\n"+
 		"touch \""+serverReadyFile+"\"\n"+
-		"while [ ! -e \""+markers+"/go\" ]; do /bin/sleep 0.02; done\n"+
+		"i=0\n"+
+		"while [ \"$i\" -lt 200 ]; do\n"+
+		"  /bin/sleep 0.05\n"+
+		"  i=$((i + 1))\n"+
+		"done\n"+
+		"touch \""+serverTimedOutFile+"\"\n"+
 		"exit 0\n")
 	writeStub(t, serverDir, "goiabada-authserver-cover", "#!/bin/sh\n"+
 		"touch \""+coverStarted+"\"\n"+
 		"exit 1\n")
+
+	t.Cleanup(func() {
+		b, err := os.ReadFile(serverPidFile)
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err == nil && pid > 0 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 
 	bin := stubBin(t, markers)
 	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
@@ -1885,7 +1909,18 @@ func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
 		"printf '%s\\n' \"$@\" > \""+markers+"/go-args\"\n"+
 		"if [ -f \""+serverPidFile+"\" ]; then\n"+
 		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
-		"  while kill -0 \"$spid\" 2>/dev/null; do /bin/sleep 0.02; done\n"+
+		"  if kill -0 \"$spid\" 2>/dev/null; then\n"+
+		"    touch \""+serverAliveDuringGoFile+"\"\n"+
+		"  fi\n"+
+		"fi\n"+
+		"exit 0\n")
+	writeStub(t, bin, "netstat", "#!/bin/sh\n"+
+		"echo netstat >> \""+markers+"/cleanup\"\n"+
+		"if [ -f \""+serverPidFile+"\" ]; then\n"+
+		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+		"  if kill -0 \"$spid\" 2>/dev/null; then\n"+
+		"    printf 'tcp 0 0 0.0.0.0:19090 0.0.0.0:* LISTEN %s/goiabada-authserver\\n' \"$spid\"\n"+
+		"  fi\n"+
 		"fi\n"+
 		"exit 0\n")
 
@@ -1900,6 +1935,20 @@ func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
 	require.NoError(t, err, "ordinary ./tmp/goiabada-authserver must start without --cover")
 	_, err = os.Stat(coverStarted)
 	assert.True(t, os.IsNotExist(err), "./tmp/goiabada-authserver-cover must not start without --cover")
+	_, err = os.Stat(serverAliveDuringGoFile)
+	require.NoError(t, err, "ordinary server stub must stay alive through the go test leg")
+
+	pidBytes, err := os.ReadFile(serverPidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	require.NoError(t, err)
+	require.Error(t, syscall.Kill(pid, 0), "runner must kill the ordinary server PID %d before exiting", pid)
+
+	_, err = os.Stat(serverTimedOutFile)
+	assert.True(t, os.IsNotExist(err), "ordinary server must be killed by the runner, not exit by its timeout")
+	_, err = os.Stat(serverTermFile)
+	assert.True(t, os.IsNotExist(err), "ordinary server without --cover must be stopped by SIGKILL, not SIGTERM")
+
 	goEnv := parseKeyValues(t, filepath.Join(markers, "go-env"))
 	assert.Empty(t, goEnv["GOFLAGS"], "GOFLAGS must not carry coverage flags without --cover")
 	goArgs, err := os.ReadFile(filepath.Join(markers, "go-args"))
@@ -1935,14 +1984,15 @@ func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.
 	testEnvFile := filepath.Join(markers, "go-test-env")
 
 	// The stub coverage server that `go build -cover -o ./tmp/goiabada-authserver-cover ...` writes.
-	// It stays alive until signalled; on SIGTERM it records the signal and writes a server marker
-	// into $GOCOVERDIR, proving stop_server asked it to stop cleanly instead of sending SIGKILL.
+	// It stays alive until signalled; on SIGTERM it records the signal and writes a covcounters
+	// file for its PID into $GOCOVERDIR, proving stop_server asked it to stop cleanly instead of
+	// sending SIGKILL.
 	coverServerBody := "#!/bin/sh\n" +
 		"printf '%s' \"$$\" > \"" + serverPidFile + "\"\n" +
 		"printf '%s' \"$GOCOVERDIR\" > \"" + serverCoverDirFile + "\"\n" +
 		"on_term() {\n" +
 		"  printf 'SIGTERM' > \"" + serverSignalFile + "\"\n" +
-		"  if [ -n \"$GOCOVERDIR\" ]; then printf 'server-record' > \"$GOCOVERDIR/server.marker\"; fi\n" +
+		"  if [ -n \"$GOCOVERDIR\" ]; then printf 'server-record' > \"$GOCOVERDIR/covcounters.stub.$$.1\"; fi\n" +
 		"  exit 0\n" +
 		"}\n" +
 		"trap on_term TERM\n" +
@@ -1955,7 +2005,7 @@ func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.
 	// - `go build ... -o <out> ...`: records args and installs the stub coverage server at <out>.
 	// - `go test ...`: records GOFLAGS and args, writes a test marker into the covdata dir, exits 0.
 	// - `go tool covdata textfmt ... -o <out>`: writes a deterministic profile with 2 production
-	//   packages (4/4? no: 3/4 and 1/2 -> 4/6 = 66.7%), 1 mock package (0/10), and 1 test-support
+	//   packages (3/4 and 1/2 -> 4/6 = 66.7%), 1 mock package (0/10), and 1 test-support
 	//   package (6/6), so the test checks exact independent totals and separation.
 	goStub := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"build\" ]; then\n" +
@@ -2049,9 +2099,12 @@ func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.
 	require.NoError(t, err, "coverage server must be stopped with SIGTERM, not killed with SIGKILL")
 	assert.Equal(t, "SIGTERM", string(gotSignal))
 
-	// Both the server's and the test binary's markers landed in the integration-sqlite record dir.
-	_, err = os.Stat(filepath.Join(wantCoverDir, "server.marker"))
-	require.NoError(t, err, "server record must exist in coverage/integration-sqlite")
+	// Both the server's covcounters and the test binary's marker landed in integration-sqlite.
+	pidBytes, err := os.ReadFile(serverPidFile)
+	require.NoError(t, err)
+	pidStr := strings.TrimSpace(string(pidBytes))
+	_, err = os.Stat(filepath.Join(wantCoverDir, "covcounters.stub."+pidStr+".1"))
+	require.NoError(t, err, "server covcounters record must exist in coverage/integration-sqlite")
 	_, err = os.Stat(filepath.Join(wantCoverDir, "test.marker"))
 	require.NoError(t, err, "test record must exist in coverage/integration-sqlite")
 
@@ -2074,6 +2127,326 @@ func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.
 	require.Positive(t, totalIdx, "table must include a Total row:\n%s", table)
 	assert.Greater(t, mocksIdx, totalIdx, "generated mocks must be listed apart after Total:\n%s", table)
 	assert.Greater(t, fakeIdx, totalIdx, "test-support packages must be listed apart after Total:\n%s", table)
+}
+
+// TestRunTests_CoverIntegrationFailingLegStopsCoverageServerWithSIGTERM: when the integration test
+// leg fails under --cover, cleanup sends SIGTERM to the owned coverage server and reaps it before
+// port cleanup so its counters are written, while preserving the non-zero test exit status.
+func TestRunTests_CoverIntegrationFailingLegStopsCoverageServerWithSIGTERM(t *testing.T) {
+	markers := t.TempDir()
+	lockDir := t.TempDir()
+	workDir := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "logs")
+	require.NoError(t, os.MkdirAll(filepath.Join(workDir, "tmp"), 0o700))
+
+	serverReadyFile := filepath.Join(markers, "server.ready")
+	serverPidFile := filepath.Join(markers, "server.pid")
+	serverSignalFile := filepath.Join(markers, "server.signal")
+	netstatSawLiveServer := filepath.Join(markers, "netstat.saw-live-server")
+
+	coverServerBody := "#!/bin/sh\n" +
+		"printf '%s' \"$$\" > \"" + serverPidFile + "\"\n" +
+		"on_term() {\n" +
+		"  printf 'SIGTERM' > \"" + serverSignalFile + "\"\n" +
+		"  if [ -n \"$GOCOVERDIR\" ]; then printf 'server-record' > \"$GOCOVERDIR/covcounters.stub.$$.1\"; fi\n" +
+		"  exit 0\n" +
+		"}\n" +
+		"trap on_term TERM\n" +
+		"touch \"" + serverReadyFile + "\"\n" +
+		"while :; do /bin/sleep 0.05; done\n"
+	coverServerTemplate := filepath.Join(markers, "cover-server.sh")
+	require.NoError(t, os.WriteFile(coverServerTemplate, []byte(coverServerBody), 0o700))
+
+	goStub := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"build\" ]; then\n" +
+		"  out=\"\"\n" +
+		"  while [ \"$#\" -gt 0 ]; do\n" +
+		"    if [ \"$1\" = \"-o\" ] && [ \"$#\" -ge 2 ]; then out=\"$2\"; shift 2; continue; fi\n" +
+		"    shift\n" +
+		"  done\n" +
+		"  /bin/cp \"" + coverServerTemplate + "\" \"$out\"\n" +
+		"  /bin/chmod 0700 \"$out\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"test\" ]; then\n" +
+		"  touch \"" + markers + "/go\"\n" +
+		"  echo '--- FAIL: TestControlledFailure (0.01s)'\n" +
+		"  echo 'FAIL'\n" +
+		"  exit 1\n" +
+		"fi\n" +
+		"exit 1\n"
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+	writeStub(t, bin, "go", goStub)
+	writeStub(t, bin, "curl", "#!/bin/sh\n"+
+		"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+		"printf '200'\nexit 0\n")
+	writeStub(t, bin, "netstat", "#!/bin/sh\n"+
+		"echo netstat >> \""+markers+"/cleanup\"\n"+
+		"if [ -f \""+serverPidFile+"\" ]; then\n"+
+		"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+		"  if kill -0 \"$spid\" 2>/dev/null; then\n"+
+		"    touch \""+netstatSawLiveServer+"\"\n"+
+		"    printf 'tcp 0 0 0.0.0.0:19090 0.0.0.0:* LISTEN %s/goiabada-authserver-cover\\n' \"$spid\"\n"+
+		"  fi\n"+
+		"fi\n"+
+		"exit 0\n")
+
+	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+		"TEST_LOG_DIR="+logDir,
+		"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+	)
+	status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--cover")
+
+	assert.Equal(t, 1, status, "failed integration leg must preserve exit status 1; stdout=%q stderr=%q", stdout, stderr)
+	gotSignal, err := os.ReadFile(serverSignalFile)
+	require.NoError(t, err, "cleanup must send SIGTERM to the coverage server before port cleanup")
+	assert.Equal(t, "SIGTERM", string(gotSignal))
+	_, err = os.Stat(netstatSawLiveServer)
+	assert.True(t, os.IsNotExist(err), "coverage server must be stopped and reaped before kill_processes_on_ports runs")
+
+	pidBytes, err := os.ReadFile(serverPidFile)
+	require.NoError(t, err)
+	pidStr := strings.TrimSpace(string(pidBytes))
+	wantCounter := filepath.Join(logDir, "coverage", "integration-sqlite", "covcounters.stub."+pidStr+".1")
+	_, err = os.Stat(wantCounter)
+	require.NoError(t, err, "coverage server must flush its covcounters record even when the test leg fails")
+}
+
+// TestRunTests_CoverIntegrationReportsIncompleteMeasurement: under --cover, if the coverage server
+// times out ignoring SIGTERM or stops without writing a covcounters record for its PID, the runner
+// fails non-zero and reports an incomplete coverage measurement.
+func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		serverBody string
+		wantErr    string
+	}{
+		{
+			name: "server ignores SIGTERM and times out",
+			serverBody: "#!/bin/sh\n" +
+				"exec >/dev/null 2>&1\n" +
+				"printf '%s' \"$$\" > \"%s\"\n" +
+				"trap '' TERM\n" +
+				"touch \"%s\"\n" +
+				"i=0\n" +
+				"while [ \"$i\" -lt 200 ]; do /bin/sleep 0.05; i=$((i + 1)); done\n" +
+				"exit 0\n",
+			wantErr: "incomplete",
+		},
+		{
+			name: "server exits on SIGTERM without writing covcounters",
+			serverBody: "#!/bin/sh\n" +
+				"printf '%s' \"$$\" > \"%s\"\n" +
+				"trap 'exit 0' TERM\n" +
+				"touch \"%s\"\n" +
+				"while :; do /bin/sleep 0.05; done\n",
+			wantErr: "incomplete",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			workDir := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+			require.NoError(t, os.MkdirAll(filepath.Join(workDir, "tmp"), 0o700))
+
+			serverReadyFile := filepath.Join(markers, "server.ready")
+			serverPidFile := filepath.Join(markers, "server.pid")
+			coverServerTemplate := filepath.Join(markers, "cover-server.sh")
+			body := strings.Replace(tc.serverBody, "%s", serverPidFile, 1)
+			body = strings.Replace(body, "%s", serverReadyFile, 1)
+			require.NoError(t, os.WriteFile(coverServerTemplate, []byte(body), 0o700))
+
+			t.Cleanup(func() {
+				b, err := os.ReadFile(serverPidFile)
+				if err != nil {
+					return
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+				if err == nil && pid > 0 {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			})
+
+			goStub := "#!/bin/sh\n" +
+				"if [ \"$1\" = \"build\" ]; then\n" +
+				"  out=\"\"\n" +
+				"  while [ \"$#\" -gt 0 ]; do\n" +
+				"    if [ \"$1\" = \"-o\" ] && [ \"$#\" -ge 2 ]; then out=\"$2\"; shift 2; continue; fi\n" +
+				"    shift\n" +
+				"  done\n" +
+				"  /bin/cp \"" + coverServerTemplate + "\" \"$out\"\n" +
+				"  /bin/chmod 0700 \"$out\"\n" +
+				"  exit 0\n" +
+				"fi\n" +
+				"if [ \"$1\" = \"test\" ]; then\n" +
+				"  touch \"" + markers + "/go\"\n" +
+				"  exit 0\n" +
+				"fi\n" +
+				"if [ \"$1\" = \"tool\" ] && [ \"$2\" = \"covdata\" ] && [ \"$3\" = \"textfmt\" ]; then\n" +
+				"  for arg in \"$@\"; do\n" +
+				"    case \"$arg\" in\n" +
+				"      -o=*) printf 'mode: set\\n' > \"${arg#-o=}\" ;;\n" +
+				"    esac\n" +
+				"  done\n" +
+				"  exit 0\n" +
+				"fi\n" +
+				"exit 1\n"
+
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "go", goStub)
+			writeStub(t, bin, "curl", "#!/bin/sh\n"+
+				"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+				"printf '200'\nexit 0\n")
+
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+				"TEST_LOG_DIR="+logDir,
+				"TEST_COVER_STOP_TIMEOUT=1",
+				"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+			)
+			status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", "sqlite", "--cover")
+
+			assert.Equal(t, 1, status, "incomplete coverage measurement must fail the run; stdout=%q stderr=%q", stdout, stderr)
+			assert.Contains(t, strings.ToLower(stderr), tc.wantErr, "stderr must report incomplete coverage measurement")
+		})
+	}
+}
+
+// TestRunTests_CoverRefusesNonEmptyDestinationOnSecondRun: running --cover twice against the same
+// TEST_LOG_DIR refuses the second run with exit 2 and a clear message rather than silently mixing
+// the first run's coverage records into the second run.
+func TestRunTests_CoverRefusesNonEmptyDestinationOnSecondRun(t *testing.T) {
+	markers1 := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "shared-logs")
+
+	goStub := func(markers string) string {
+		return "#!/bin/sh\n" +
+			"if [ \"$1\" = \"list\" ]; then\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"test\" ]; then\n" +
+			"  touch \"" + markers + "/go\"\n" +
+			"  for arg in \"$@\"; do\n" +
+			"    case \"$arg\" in\n" +
+			"      -test.gocoverdir=*) printf 'meta' > \"${arg#-test.gocoverdir=}/covmeta.stub\" ;;\n" +
+			"    esac\n" +
+			"  done\n" +
+			"  echo '=== RUN   TestFirst'\n" +
+			"  echo '--- PASS: TestFirst (0.00s)'\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"tool\" ] && [ \"$2\" = \"covdata\" ] && [ \"$3\" = \"textfmt\" ]; then\n" +
+			"  for arg in \"$@\"; do\n" +
+			"    case \"$arg\" in\n" +
+			"      -o=*)\n" +
+			"        cat > \"${arg#-o=}\" <<'EOF'\n" +
+			"mode: set\n" +
+			"github.com/leodip/goiabada/core/baseurl/b.go:1.1,2.1 4 1\n" +
+			"EOF\n" +
+			"        ;;\n" +
+			"    esac\n" +
+			"  done\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"exit 1\n"
+	}
+
+	bin1 := stubBin(t, markers1)
+	writeStub(t, bin1, "mkdir", recordingMkdirStub(markers1, filepath.Dir(logDir)))
+	writeStub(t, bin1, "go", goStub(markers1))
+	env1 := withEnv(scriptEnv(bin1, t.TempDir(), stackVariables...), "TEST_LOG_DIR="+logDir)
+	status1, stdout1, stderr1 := runScriptWithOutput(t, authserverDir(t), env1, "", "--type", "core", "--no-build", "--cover", "--run", "TestFirst")
+	require.Equal(t, 0, status1, "first run must succeed; stdout=%q stderr=%q", stdout1, stderr1)
+	firstTable, err := os.ReadFile(filepath.Join(logDir, "coverage", "table.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(firstTable), "100.0%")
+
+	markers2 := t.TempDir()
+	bin2 := stubBin(t, markers2)
+	writeStub(t, bin2, "mkdir", recordingMkdirStub(markers2, filepath.Dir(logDir)))
+	writeStub(t, bin2, "go", goStub(markers2))
+	env2 := withEnv(scriptEnv(bin2, t.TempDir(), stackVariables...), "TEST_LOG_DIR="+logDir)
+	status2, stdout2, stderr2 := runScriptWithOutput(t, authserverDir(t), env2, "", "--type", "core", "--no-build", "--cover", "--run", "TestSecond")
+
+	assert.Equal(t, 2, status2, "second run reusing nonempty coverage destination must be refused; stdout=%q stderr=%q", stdout2, stderr2)
+	assert.Contains(t, stderr2, "not empty", "refusal must explain that the coverage directory is not empty")
+	assert.Empty(t, toolsRun(t, markers2), "refused second run must not invoke go")
+	assert.NotContains(t, stdout2, "100.0%", "refused second run must not report first run's coverage")
+}
+
+// TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator: packages with executable
+// statements and no test files are inventoried through Go and merged into the coverage table by
+// statement block without dropping them or double-counting packages already present in covdata.
+func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T) {
+	markers := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "logs")
+
+	goStub := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"list\" ]; then\n" +
+		"  printf '%s\\n' github.com/leodip/goiabada/core/cmd/ownershipdump github.com/leodip/goiabada/core/healthcheck\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"test\" ]; then\n" +
+		"  for arg in \"$@\"; do\n" +
+		"    case \"$arg\" in\n" +
+		"      -coverprofile=*)\n" +
+		"        cat > \"${arg#-coverprofile=}\" <<'EOF'\n" +
+		"mode: set\n" +
+		"github.com/leodip/goiabada/core/cmd/ownershipdump/main.go:10.1,30.1 21 0\n" +
+		"github.com/leodip/goiabada/core/healthcheck/hc.go:1.1,3.1 3 0\n" +
+		"github.com/leodip/goiabada/core/healthcheck/hc.go:4.1,5.1 1 0\n" +
+		"EOF\n" +
+		"        exit 0\n" +
+		"        ;;\n" +
+		"    esac\n" +
+		"  done\n" +
+		"  touch \"" + markers + "/go\"\n" +
+		"  for arg in \"$@\"; do\n" +
+		"    case \"$arg\" in\n" +
+		"      -test.gocoverdir=*) printf 'meta' > \"${arg#-test.gocoverdir=}/covmeta.stub\" ;;\n" +
+		"    esac\n" +
+		"  done\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"tool\" ] && [ \"$2\" = \"covdata\" ] && [ \"$3\" = \"textfmt\" ]; then\n" +
+		"  for arg in \"$@\"; do\n" +
+		"    case \"$arg\" in\n" +
+		"      -o=*)\n" +
+		"        cat > \"${arg#-o=}\" <<'EOF'\n" +
+		"mode: set\n" +
+		"github.com/leodip/goiabada/core/baseurl/b.go:1.1,2.1 1 1\n" +
+		"github.com/leodip/goiabada/core/baseurl/b.go:3.1,4.1 1 0\n" +
+		"github.com/leodip/goiabada/core/healthcheck/hc.go:1.1,3.1 3 1\n" +
+		"github.com/leodip/goiabada/core/healthcheck/hc.go:4.1,5.1 1 0\n" +
+		"EOF\n" +
+		"        ;;\n" +
+		"    esac\n" +
+		"  done\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 1\n"
+
+	bin := stubBin(t, markers)
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+	writeStub(t, bin, "go", goStub)
+
+	env := withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_LOG_DIR="+logDir)
+	status, stdout, stderr := runScriptWithOutput(t, authserverDir(t), env, "", "--type", "core", "--no-build", "--cover")
+
+	require.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+	tableBytes, err := os.ReadFile(filepath.Join(logDir, "coverage", "table.txt"))
+	require.NoError(t, err)
+	table := string(tableBytes)
+
+	// Zero-hit package appears with its full 21 statements at 0.0%.
+	assert.Regexp(t, `github\.com/leodip/goiabada/core/cmd/ownershipdump\s+21\s+0\.0%\s+0\.0%`, table)
+	// Package in both covdata and untested inventory is not double-counted (4 stmts, 75.0%).
+	assert.Regexp(t, `github\.com/leodip/goiabada/core/healthcheck\s+4\s+75\.0%\s+75\.0%`, table)
+	// Total denominator includes all 21 + 4 + 2 = 27 statements, with 4 covered (14.8%).
+	assert.Regexp(t, `Total \(excluding mocks and test-support\)\s+27\s+14\.8%\s+14\.8%`, table)
 }
 
 // TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR: on SQLite data tier with
