@@ -5,10 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { LogoutTokenError, logoutEvent, validateLogoutToken } from "../src/lib/logout-token.ts";
+import { LogoutTokenError, validateLogoutToken } from "../src/lib/logout-token.ts";
 
 const issuer = "https://auth.example.com";
 const audience = "testapp-web";
+// OpenID Connect Back-Channel Logout 1.0 section 2.4: spelt here, apart from the code under test.
+const logoutEvent = "http://schemas.openid.net/event/backchannel-logout";
 
 const signing = await generateKeyPair("RS256");
 const other = await generateKeyPair("RS256");
@@ -35,14 +37,14 @@ function claims(overrides = {}) {
 }
 
 // typ null leaves the header's typ out.
-function sign(payload, { typ = "logout+jwt", key = signing.privateKey, kid = "k1" } = {}) {
-  const header = { alg: "RS256", kid };
+function sign(payload, { alg = "RS256", typ = "logout+jwt", key = signing.privateKey, kid = "k1" } = {}) {
+  const header = { alg, kid };
   if (typ !== null) header.typ = typ;
   return new SignJWT(payload).setProtectedHeader(header).sign(key);
 }
 
-async function refused(token, why) {
-  await assert.rejects(validateLogoutToken(token, { issuer, audience, keys }), (error) => {
+async function refused(token, why, keySet = keys) {
+  await assert.rejects(validateLogoutToken(token, { issuer, audience, keys: keySet }), (error) => {
     assert.ok(error instanceof LogoutTokenError, `a LogoutTokenError, not ${error}`);
     if (why) assert.match(error.message, why);
     return true;
@@ -67,6 +69,14 @@ test("a token signed with another key is refused", async () => {
   await refused(await sign(claims(), { key: other.privateKey }));
 });
 
+test("a token signed with another algorithm than RS256 is refused", async () => {
+  // A key set whose PS256 key names no alg: the suite's key names RS256, so jose would refuse
+  // PS256 at key lookup even if validateLogoutToken dropped its algorithm list.
+  const pss = await generateKeyPair("PS256");
+  const pssKeys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pss.publicKey)), kid: "k2", use: "sig" }] });
+  await refused(await sign(claims(), { alg: "PS256", key: pss.privateKey, kid: "k2" }), /alg/, pssKeys);
+});
+
 test("a token not typed logout+jwt is refused, an ID token's JWT and no typ included", async () => {
   await refused(await sign(claims(), { typ: "JWT" }), /typ/);
   await refused(await sign(claims(), { typ: null }), /typ/);
@@ -77,9 +87,10 @@ test("a token from another issuer or for another client is refused", async () =>
   await refused(await sign(claims({ aud: "testapp-web2" })), /aud/);
 });
 
-test("an expired token, or one with no iat or jti, is refused", async () => {
+test("an expired token, or one with no iat, exp or jti, is refused", async () => {
   await refused(await sign(claims({ iat: now() - 300, exp: now() - 180 })), /exp/);
   await refused(await sign(claims({ iat: undefined })), /iat/);
+  await refused(await sign(claims({ exp: undefined })), /exp/);
   await refused(await sign(claims({ jti: undefined })), /jti/);
 });
 
@@ -91,6 +102,11 @@ test("a token without the logout event is refused", async () => {
 
 test("a token naming neither a user nor a session is refused", async () => {
   await refused(await sign(claims({ sub: undefined, sid: undefined })), /neither/);
+});
+
+test("a token whose sub or sid is not a string is refused", async () => {
+  await refused(await sign(claims({ sub: 123 })), /sub/);
+  await refused(await sign(claims({ sid: 123 })), /sid/);
 });
 
 test("a token with a nonce, as an ID token has, is refused", async () => {
