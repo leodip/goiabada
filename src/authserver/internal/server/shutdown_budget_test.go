@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +55,69 @@ func authServerShutdownBudget() time.Duration {
 // until the generator and its goldens follow (#390 decision 3).
 func TestDeploymentFiles_GracePeriodsCoverTheShutdownBudget(t *testing.T) {
 	assertGracePeriodsCover(t, guard.SourceRoot(t), authServerImage, authServerShutdownBudget())
+}
+
+// run-tests.sh's --cover mode stops the coverage auth server with SIGTERM and waits up to
+// TEST_COVER_STOP_TIMEOUT (defaulting to a literal number of seconds) before forcing SIGKILL.
+// That default must cover the server's shutdown budget plus headroom so a slow graceful stop is
+// never killed while flushing its coverage counters.
+func TestRunTests_CoverStopTimeoutCoversTheShutdownBudget(t *testing.T) {
+	scriptPath := filepath.Join(guard.SourceRoot(t), "authserver", "run-tests.sh")
+	content, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", scriptPath, err)
+	}
+	assertCoverStopTimeoutCovers(t, "authserver/run-tests.sh", content, authServerShutdownBudget())
+}
+
+func TestRunTests_AShortOrMissingCoverStopTimeoutFails(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		script  string
+		wantSub string
+	}{
+		{
+			name:    "default shorter than budget plus headroom",
+			script:  `local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-30}"`,
+			wantSub: "30s",
+		},
+		{
+			name:    "default missing",
+			script:  `local stop_timeout="60"`,
+			wantSub: "no TEST_COVER_STOP_TIMEOUT default",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := guard.Run(func(r guard.Reporter) {
+				assertCoverStopTimeoutCovers(r, "authserver/run-tests.sh", []byte(tc.script), 50*time.Second)
+			})
+			if !strings.Contains(report.Text(), tc.wantSub) {
+				t.Errorf("expected failure mentioning %q, got:\n%s", tc.wantSub, report.Text())
+			}
+		})
+	}
+}
+
+var coverStopTimeoutDefaultRe = regexp.MustCompile(`\$\{TEST_COVER_STOP_TIMEOUT:-([0-9]+)\}`)
+
+func assertCoverStopTimeoutCovers(r guard.Reporter, relPath string, content []byte, budget time.Duration) {
+	r.Helper()
+	matches := coverStopTimeoutDefaultRe.FindAllSubmatch(content, -1)
+	if len(matches) != 1 {
+		r.Errorf("%s: found %d matches (no TEST_COVER_STOP_TIMEOUT default or ambiguous default)", relPath, len(matches))
+		return
+	}
+	secs, err := strconv.Atoi(string(matches[0][1]))
+	if err != nil {
+		r.Errorf("%s: invalid TEST_COVER_STOP_TIMEOUT default %q: %v", relPath, matches[0][1], err)
+		return
+	}
+	got := time.Duration(secs) * time.Second
+	want := budget + headroom
+	if got < want {
+		r.Errorf("%s: default TEST_COVER_STOP_TIMEOUT is %s, short of the %s shutdown budget plus %s of headroom (%s)",
+			relPath, got, budget, headroom, want)
+	}
 }
 
 func TestDeploymentFiles_AShortGracePeriodFailsNamingTheFile(t *testing.T) {

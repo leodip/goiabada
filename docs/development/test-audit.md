@@ -1382,7 +1382,7 @@ From `src/authserver` inside the dev container (at `258732e23`, or at any later 
 
 One target selection (`TARGETS_FILTER`) controls both generation (step 4) and export (step 5):
 
-- Leave `TARGETS_FILTER` empty to run all 18 targets and atomically replace `docs/development/test-audit/go-mutesting-baseline.csv` only after validating that all 18 inputs and every target's expected mutant count are present.
+- Leave `TARGETS_FILTER` empty to run all 18 targets, validate that all 18 inputs and every target's expected mutant count are present, and atomically write the comparison output to `$BASE/results/go-mutesting-rerun.csv` (overridable via `OUT_CSV`), leaving the tracked baseline `docs/development/test-audit/go-mutesting-baseline.csv` untouched for #1058's before/after comparison.
 - Set `TARGETS_FILTER="authserver_urlmatch"` (a space-separated list of target slugs, ~2 min for `authserver_urlmatch`) to reproduce a sample: step 4 runs only the selected targets and step 5 writes sample results to `$BASE/results/sample.csv`, leaving the tracked baseline CSV untouched.
 
 ```bash
@@ -1618,11 +1618,14 @@ run_target adminconsole_middleware adminconsole 30 ./internal/middleware
 
 # 5. Join go-mutesting stdout checksums with the classified JSONL records.
 #    Sample runs write $BASE/results/sample.csv; full runs stage to a temp file,
-#    verify all 18 inputs and mutant counts, and replace the baseline CSV atomically.
+#    verify all 18 inputs and mutant counts, and write the comparison CSV
+#    ($OUT_CSV, defaulting to $BASE/results/go-mutesting-rerun.csv) atomically,
+#    leaving the tracked baseline ($BASELINE_CSV) untouched for diffing.
+BASELINE_CSV="$REPO_ROOT/docs/development/test-audit/go-mutesting-baseline.csv"
 if [ -n "$TARGETS_FILTER" ]; then
   OUT_CSV="$BASE/results/sample.csv"
 else
-  OUT_CSV="$REPO_ROOT/docs/development/test-audit/go-mutesting-baseline.csv"
+  OUT_CSV="${OUT_CSV:-$BASE/results/go-mutesting-rerun.csv}"
 fi
 
 python3 - "$BASE/results" "$OUT_CSV" "$TARGETS_FILTER" <<'PY'

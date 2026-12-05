@@ -260,7 +260,10 @@ if [ "$COVER" = true ]; then
         exit 2
     fi
     if [ -n "${TEST_LOG_DIR:-}" ]; then
-        cover_check_dir="$TEST_LOG_DIR/coverage"
+        case "$TEST_LOG_DIR" in
+            /*) cover_check_dir="$TEST_LOG_DIR/coverage" ;;
+            *)  cover_check_dir="$PWD/$TEST_LOG_DIR/coverage" ;;
+        esac
         if [ -e "$cover_check_dir" ] || [ -L "$cover_check_dir" ]; then
             if [ ! -d "$cover_check_dir" ]; then
                 echo "run-tests.sh: coverage destination $cover_check_dir exists and is not a directory; use a fresh TEST_LOG_DIR or remove it." >&2
@@ -500,7 +503,18 @@ cover_has_other_entries() {
 }
 
 LOG_DIR="${TEST_LOG_DIR:-/tmp/goiabada-tests-$(date +%Y%m%d-%H%M%S)-$$}"
+log_dir_was_relative=false
+case "$LOG_DIR" in
+    /*) ;;
+    *)
+        LOG_DIR="$PWD/$LOG_DIR"
+        log_dir_was_relative=true
+        ;;
+esac
 mkdir -p "$LOG_DIR"
+if [ "$log_dir_was_relative" = true ] && [ -d "$LOG_DIR" ]; then
+    LOG_DIR="$(cd "$LOG_DIR" && pwd)"
+fi
 COVER_ROOT="$LOG_DIR/coverage"
 if [ "$COVER" = true ]; then
     if [ -e "$COVER_ROOT" ] || [ -L "$COVER_ROOT" ]; then
@@ -879,9 +893,9 @@ fail_with() {
 }
 
 # ---- build ------------------------------------------------------------------
-# Under --cover, integration builds its own coverage server into
-# ./tmp/goiabada-authserver-cover without running build.sh, so any ordinary
-# ./tmp/goiabada-authserver an earlier build left stays untouched.
+# Under --cover, integration shares build.sh's Tailwind CSS generation step and
+# builds its own coverage server into ./tmp/goiabada-authserver-cover, so any
+# ordinary ./tmp/goiabada-authserver an earlier build left stays untouched.
 if [ "$COVER" = true ]; then
     if should_run_integration; then
         build_log="$LOG_DIR/00-build-cover.log"
@@ -889,8 +903,11 @@ if [ "$COVER" = true ]; then
         build_start=$SECONDS
         mkdir -p ./tmp
         rm -f ./tmp/goiabada-authserver-cover
-        if ! go build -buildvcs=false -cover -coverpkg="$COVERPKG_AUTHSERVER" \
-            -o ./tmp/goiabada-authserver-cover ./cmd/goiabada-authserver 2>&1 | tee "$build_log"; then
+        if ! (
+            "$(dirname "$0")/build-css.sh" &&
+            go build -buildvcs=false -cover -coverpkg="$COVERPKG_AUTHSERVER" \
+                -o ./tmp/goiabada-authserver-cover ./cmd/goiabada-authserver
+        ) 2>&1 | tee "$build_log"; then
             gha_summary_row "Build (cover)" "-" "FAIL" "$(fmt_duration $((SECONDS - build_start)))"
             fail_with "Build (cover)" "$build_log"
         fi
@@ -1275,7 +1292,10 @@ stop_coverage_server() {
     if [ -z "$pid" ]; then
         return 0
     fi
-    local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-30}"
+    # Default covers the auth server's full shutdown budget (50s: listener drain,
+    # handed-off jobs, worker stop) plus 10s headroom for counter flush and exit
+    # (held against the server constants in internal/server/shutdown_budget_test.go).
+    local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-60}"
     if kill -0 "$pid" 2>/dev/null; then
         echo "Stopping coverage server (SIGTERM, PID $pid)..."
         kill -TERM "$pid" 2>/dev/null || true
@@ -1296,7 +1316,12 @@ stop_coverage_server() {
             return 1
         fi
     fi
-    wait "$pid" 2>/dev/null || true
+    local wait_rc=0
+    wait "$pid" 2>/dev/null || wait_rc=$?
+    if [ "$wait_rc" -ne 0 ]; then
+        echo "run-tests.sh: coverage measurement incomplete: coverage server PID $pid exited with status $wait_rc" >&2
+        return 1
+    fi
     if [ -n "$cov_dir" ] && ! has_server_covcounters "$cov_dir" "$pid"; then
         echo "run-tests.sh: coverage measurement incomplete: coverage server PID $pid exited without writing a covcounters record in $cov_dir" >&2
         return 1

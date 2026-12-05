@@ -174,9 +174,12 @@ scripts, lives in a file of its own beside it, which both builds read.
 
 ## Statement coverage
 
-`./run-tests.sh --cover` measures statement coverage per Go package across the four unit tiers
-(`internal`, `core`, `adminconsole`, `setup`), the data tier and the integration tier, alone or
-through `modules` and `all`. It counts a statement as covered by a tier when any test of that tier
+From `src/authserver` inside the dev container, `./run-tests.sh --cover` measures statement coverage
+per Go package across the four unit tiers (`internal`, `core`, `adminconsole`, `setup`), the data
+tier and the integration tier — alone, through `--type modules` (`internal`, `core` and
+`adminconsole`; `--type setup` measures the setup wizard separately), or through `--type all` (all
+four unit tiers, data and integration). It counts a statement as covered by a tier when any test of
+that tier
 ran it — including statements in another package and programs a test builds and starts where Go's
 `GOFLAGS` and `GOCOVERDIR` settings carry — and combines with `--run` and `--db`. Each unit tier
 also inventories executable packages with no test files via Go (`$LOG_DIR/coverage/untested-<tier>.coverprofile`)
