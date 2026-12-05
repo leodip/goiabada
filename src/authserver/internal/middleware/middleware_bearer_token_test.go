@@ -591,8 +591,8 @@ func TestJWTAuthorizationHeaderToContext_TokenKindAndAudience(t *testing.T) {
 		{name: "aud an array without authserver", typ: "Bearer", aud: []interface{}{"resource1", "resource2"}, wantInLog: "does not name this server's resource"},
 		{name: "aud an empty array", typ: "Bearer", aud: []interface{}{}, wantInLog: "does not name this server's resource"},
 		{name: "aud an array with a non-string beside authserver", typ: "Bearer", aud: []interface{}{"authserver", 7}, wantInLog: "aud is malformed"},
-		// jwt/v5 reads an aud of any other type as no audience at all rather than an error.
-		{name: "aud a number", typ: "Bearer", aud: 7, wantInLog: "does not name this server's resource"},
+		// jwt/v5 reads an aud of any other type as malformed too; only an absent or null aud is none.
+		{name: "aud a number", typ: "Bearer", aud: 7, wantInLog: "aud is malformed"},
 		{name: "aud a prefix of authserver", typ: "Bearer", aud: "authserve", wantInLog: "does not name this server's resource"},
 	}
 

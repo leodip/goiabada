@@ -196,9 +196,8 @@ func (tp *JWKSTokenParser) DecodeAndValidateStoredIDToken(ctx context.Context, r
 // acceptingFromResponse, exp required and exp and nbf honoured (step 9).
 //
 // A token the structural check refuses is answered as golang-jwt answers a malformed one, marked
-// jwt.ErrTokenMalformed: the library tolerates CR and LF inside a segment, invalid UTF-8, a crit
-// header it does not understand and a nested JWT's cty, which the compact serialization does not
-// (#709).
+// jwt.ErrTokenMalformed: the library tolerates invalid UTF-8, a crit header it does not understand
+// and a nested JWT's cty, which the compact serialization does not (#709).
 //
 // The iss and aud checks are written here rather than asked of golang-jwt's WithIssuer and
 // WithAudience: WithAudience accepts an aud that merely contains the client, which step 3

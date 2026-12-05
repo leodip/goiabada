@@ -145,7 +145,7 @@ services:
 
   # tools.mailpit in src/authserver/versions.yaml, written here by ./version-manager.sh update.
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.34.1
     ports:
       - 8025:8025
     networks:

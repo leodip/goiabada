@@ -98,9 +98,9 @@ func (tp *TokenParser) DecodeAndValidateTokenString(ctx context.Context, token s
 		return result, nil
 	}
 
-	// The library tolerates what the compact serialization does not: CR and LF inside a segment,
-	// invalid UTF-8, a crit header it does not understand and a nested JWT's cty (#709). A token
-	// refused here is a malformed one, marked as the library marks it, and no key is read for it.
+	// The library tolerates what the compact serialization does not: invalid UTF-8, a crit header
+	// it does not understand and a nested JWT's cty (#709). A token refused here is a malformed
+	// one, marked as the library marks it, and no key is read for it.
 	if err := oauth.CheckJWTStructure(token); err != nil {
 		return nil, refused(errs.Errorf("%w: %w", jwt.ErrTokenMalformed, err))
 	}
