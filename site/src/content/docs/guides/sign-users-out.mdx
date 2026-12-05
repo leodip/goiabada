@@ -66,11 +66,10 @@ A sign-out with the ID token as its hint revokes your app's refresh tokens tied 
 
 - **An offline refresh token**, from the `offline_access` scope, isn't tied to a session, so signing out leaves it working.
 - **A sign-out without the hint**, or with one the auth server can't confirm, revokes nothing. Ending the session stops your app's normal refresh tokens all the same.
-- **An access token** is refused at `/userinfo` and the auth server's APIs once its grant is revoked. An API that checks only its signature accepts it until it expires, revoked or not.
 
-Revoking the refresh token, or an access token that hasn't expired, ends the whole grant, so one call is enough. See [What revoking ends](/reference/endpoints/revoke/#what-revoking-ends).
+Revoking the refresh token, or an access token that hasn't expired, ends the whole grant, so one call is enough. See [What revoking ends](/reference/endpoints/revoke/#what-revoking-ends). Once a grant is revoked, its access tokens are refused at `/userinfo` and the auth server's APIs; an API that checks only the signature accepts an access token until it expires.
 
-To revoke every grant a session handed out, to every app, end the session instead. The auth server, and any API that introspects tokens, refuses those grants' tokens at once; an API that checks only the signature accepts an access token until it expires, as above. A user can, under **Account**, **Sessions** in the admin console, and an administrator can, on the user's **Sessions** tab. See [Ending sessions](/concepts/ending-sessions/#end-a-session). To cut one app off from a user on every device, offline refresh tokens included, while they stay signed in to the rest, [disconnect it](/concepts/ending-sessions/#disconnect-a-client).
+To revoke every grant a session handed out, to every app, end the session instead. A user can, under **Account**, **Sessions** in the admin console, and an administrator can, on the user's **Sessions** tab. See [Ending sessions](/concepts/ending-sessions/#end-a-session). To cut one app off from a user on every device, offline refresh tokens included, while they stay signed in to the rest, [disconnect it](/concepts/ending-sessions/#disconnect-a-client).
 
 ## Where the user lands
 

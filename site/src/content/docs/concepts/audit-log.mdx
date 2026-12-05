@@ -76,7 +76,7 @@ If the database is what you're auditing, keep **Write audit events to the server
 
 ## The request id
 
-Every entry carries the id of the request that raised it. That's the `X-Request-Id` the client or a proxy sent, or one Goiabada generated when none came. Use it to find the request's own log lines next to the event. It's not proof of who sent the request, since a client can send any id it likes.
+Every entry raised by an HTTP request carries that request's id. That's the `X-Request-Id` the client or a proxy sent, or one Goiabada generated when none came. Use it to find the request's own log lines next to the event. It's not proof of who sent the request, since a client can send any id it likes.
 
 ## Retention
 
@@ -278,7 +278,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `otp_authenticator_disabled` | A user's authenticator was disabled after 100 consecutive refused codes, at sign-in or on account deletion. Written once, on the refusal that reached 100. |
 | `auth_success_recovery_code` | A recovery code was accepted at sign-in in place of an authenticator code. `remaining` is how many of the user's codes are left unused. |
 | `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, or already used. |
-| `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again at sign-in, and was refused. Written beside that refusal's `auth_failed_recovery_code`. |
+| `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again, at sign-in or on account deletion, and was refused. At sign-in, it's written beside that refusal's `auth_failed_recovery_code`. |
 | `user_disabled` | A disabled user was refused: at sign-in, when reusing a session, before a code or tokens were issued, at the token endpoint or at `/userinfo`. |
 | `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for an email address or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused an address not yet counted in the current window; that entry carries `limiter` and `reason` with no `email_digest` or `ip`, written at most once per limiter per window on each instance. |
 | `auth_ceremony_mismatch` | A sign-in step was refused because its page belonged to a sign-in the browser no longer holds, or named none. Its details describe the sign-in the browser most recently moved. |

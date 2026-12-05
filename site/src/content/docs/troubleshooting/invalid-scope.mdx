@@ -63,7 +63,7 @@ These answer with an error code rather than an OAuth error:
 
 - `403 INSUFFICIENT_SCOPE`: the token carries none of the scopes the operation accepts.
 - `403 USER_CONTEXT_REQUIRED`: the Account API needs a token issued for a user, not one from the client credentials flow.
-- `403 MANAGE_SCOPE_REQUIRED`: the request acts on an administrator, which only `authserver:manage` may do.
+- `403 MANAGE_SCOPE_REQUIRED`: the request attempts an operation reserved to `authserver:manage`.
 
 See [Errors](/reference/api/errors/) and [Scopes](/reference/api/scopes/).
 

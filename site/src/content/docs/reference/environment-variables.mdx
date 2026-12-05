@@ -260,7 +260,7 @@ Each server seals new sessions with its current pair and opens sessions with tha
 
 ## The data encryption key
 
-`GOIABADA_AES_ENCRYPTION_KEY` encrypts the secrets the auth server stores: client secrets, the SMTP password, verification and password-reset codes, authenticator seeds, and the private keys that sign tokens. Only the auth server needs it.
+`GOIABADA_AES_ENCRYPTION_KEY` encrypts the secrets the auth server stores: client secrets, the SMTP password, the Turnstile secret key, email verification, password-reset and registration codes, authenticator seeds, and the private keys that sign tokens. Only the auth server needs it.
 
 ```bash
 openssl rand -hex 32

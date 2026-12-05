@@ -89,7 +89,7 @@ Behind each cookie that names a session is a **browser-session row**, encrypted 
 
 **Pending registrations,** from [self-registration](/concepts/self-registration/), hold an email address until the account is activated.
 
-**Pending sign-out requests,** created by a `POST` to [`/auth/logout`](/reference/endpoints/logout/#the-request) carrying a valid `id_token_hint`, temporarily hold the submitted sign-out parameters unencrypted in the database until the redirected `GET` consumes them. An ordinary signed ID token retains its readable claims there; an [encrypted hint](/reference/endpoints/logout/#encrypting-the-hint) stays encrypted.
+**Pending sign-in and sign-out requests,** from a `POST` to [`/auth/authorize`](/reference/endpoints/authorize/#get-or-post) or a hinted `POST` to [`/auth/logout`](/reference/endpoints/logout/#the-request), hold the submitted parameters unencrypted in the database until the redirected `GET` consumes them, including any `id_token_hint` (which stays encrypted on `/auth/logout` when [encrypted](/reference/endpoints/logout/#encrypting-the-hint)).
 
 **Audit events** name the user by their id, hold digests of email addresses, and on some events an IP address. See [the audit log's details](/concepts/audit-log/#details). By default each event is also written to the server's output, so it lands in your logs too.
 
@@ -117,7 +117,7 @@ Behind each cookie that names a session is a **browser-session row**, encrypted 
 | Refresh tokens | Until they expire or reach their maximum lifetime, revoked ones included, then the same cleanup. See [How long a refresh token lasts](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts) |
 | Authorization codes | A code works for 60 seconds, but its row, with the sign-in's IP address and user agent, stays while any refresh token issued from it lives, up to the offline maximum lifetime. A code with none goes at the next cleanup |
 | Browser-session rows | 30 minutes for a sign-in in progress. Once signed in, until the session's idle timeout or maximum lifetime. Each is deleted within 5 minutes of expiring |
-| Pending sign-out requests | Deleted as soon as the redirected `GET /auth/logout` consumes the one-time handle. Unused rows stop being usable after 5 minutes and are deleted by the cleanup that runs every 5 minutes. See [Logout](/reference/endpoints/logout/#the-request) |
+| Pending sign-in and sign-out requests | Deleted as soon as the redirected `GET` consumes the one-time handle. Unused rows expire after 5 minutes and are deleted by the cleanup that runs every 5 minutes |
 | Pending registrations | Until the account is activated. One that can no longer be activated goes at the 12-hourly cleanup |
 | Pending email changes | Until the change is confirmed, cancelled or replaced. One whose latest verification code is older than 24 hours lapses and is cleared at the 12-hourly cleanup |
 | Audit events | The retention under **Admin**, **Audit logging**, where `0` keeps them forever. See [Retention](/concepts/audit-log/#retention) |
