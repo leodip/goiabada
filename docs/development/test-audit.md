@@ -1,12 +1,12 @@
 # Test audit
 
-Inventory and baseline for the test audit (#1051), started in #1052. Later slices add the mutation baselines, each suite's review decisions (#1053–#1057), and the before-and-after verification (#1058) to this guide.
+Inventory and baseline for the test audit (#1051), started in #1052. Later slices add the cross-tier hand-written mutation baseline, each suite's review decisions (#1053–#1057), and the before-and-after verification (#1058) to this guide.
 
 Paths in backticks are relative to the repository root unless a working directory is named.
 
 ## Measurement provenance
 
-- **Commits measured:** suite inventory and CI time baseline at `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`); coverage baseline at `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), which adds `--cover` to `src/authserver/run-tests.sh` and forwards `GOCOVERDIR` in the `cmd/` re-exec helpers per decision D1 (no non-test Go source file differs from `b88190cb7`).
+- **Commits measured:** suite inventory and CI time baseline at `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`); coverage baseline at `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), which adds `--cover` to `src/authserver/run-tests.sh` and forwards `GOCOVERDIR` in the `cmd/` re-exec helpers per decision D1 (no non-test Go source file differs from `b88190cb7`); tool mutation baseline (`go-mutesting`) at `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`, whose target packages' source and test files are identical to `b88190cb7`).
 - **History record:** the [#1051 test history comment](https://github.com/leodip/goiabada/issues/1051#issuecomment-7437882358) and its raw data [gist `66792f2c60ede4e46f460b452dd4add5`](https://gist.github.com/leodip/66792f2c60ede4e46f460b452dd4add5) (`ci-failures.csv`, `e2e-tests.csv`, `test-files-git.csv`, `ci-baseline.json`), collected on 2026-12-05.
 - **CI baseline sample:** the 15 green `push` runs of `.github/workflows/check.yml` on `main` named in `ci-baseline.json` (`47241221999` through `47515109003`). Go tests and subtests executed in CI and the slowest Go tests come from run [`47515109003`](https://github.com/leodip/goiabada/actions/runs/47515109003).
 - **Scope of #1052:** no test case, input, or assertion is changed (under decision D1, `GOCOVERDIR` is forwarded when set in the `cmd/` re-exec helpers so those packages pass under `--cover`). The e2e and rate-limits suites receive no coverage or mutation baseline; their baseline is test count, runtime (where a record exists), flaky tests, and failure history.
@@ -782,9 +782,70 @@ The following tests start a Go child process whose execution wrote **no** covera
 
 Note on root runs: `TestReadonlyDatabasePage_QuotesWhatAStartAnswers` (`src/authserver/internal/data/datafactory/troubleshooting_docs_test.go` / `unprivileged_unix_test.go`) ran in-process and was recorded in this baseline because the dev container executes tests as the non-root `vscode` user (`os.Geteuid() != 0`). If rerun as `root`, it copies and re-execs the test binary as `nobody` (uid 65534) without `-test.gocoverdir` (and without write permission to a `0755` `GOCOVERDIR`), so that child would write no record under a root run.
 
+## Mutation baseline (`go-mutesting`)
+
+Measured at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`, whose target packages' source and test files are identical to `b88190cb7`) using `github.com/avito-tech/go-mutesting/cmd/go-mutesting@v0.0.0-20261002081621-9ce5f731e321` with all 15 default mutators (`arithmetic/{assign_invert,assignment,base,bitwise}`, `branch/{case,else,if}`, `expression/{comparison,remove}`, `loop/{break,condition,range_break}`, `numbers/{decrementer,incrementer}`, `statement/remove`).
+
+The tool was installed temporarily into a scratch `GOBIN` inside the dev container for this measurement; it is not added to the dev container image, `src/authserver/versions.yaml`, or CI. Because `go-mutesting` modifies source files in place, every target ran on its own clean copy of the repository under `/tmp` inside the dev container, never in the worktree.
+
+Per-mutant results for all **4,524** unique generated mutants are recorded in [go-mutesting-baseline.csv](test-audit/go-mutesting-baseline.csv) (`target,file,checksum,hunk,outcome`). The **186** duplicate mutants discarded by `go-mutesting` are counted per target in the table below and are not rows in the CSV.
+
+### Targets and narrowing
+
+Each mutant ran against its own package's unit tests (`go test -count=1 -failfast -timeout <T>s <pkg>`). Every package's `--exec-timeout` was set well above its baseline `go test -count=1` duration and above the tool's `10 s` default: `30 s` for packages under 2 s and `60 s` for slower packages (`protocolvalidation`, `issuance`, and the `handlers` endpoint targets).
+
+- **Full-package targets (16):** all 16 full packages (`core/{rfc3986,oauth,sessionstore}`, `authserver/internal/{urlmatch,protocolvalidation,issuance,dpop,usersession,permissions,revocation,ratelimit,accountvalidation,encryption,backchannel}`, `adminconsole/internal/{oauthclient,middleware}`) finished within 30 minutes on their own (`16 s` to `21.7 min`), so none of the 16 packages was narrowed to named files. Passing a package directory to `go-mutesting` mutates only that package's non-test `.go` files and does not recurse into subpackages (such as `core/sessionstore/{mocks,sessiontest}` or `authserver/internal/dpop/dpoptest`).
+- **Named-file targets in `authserver/internal/handlers` (2):** scoped to the token and authorize endpoints' own handler files rather than the whole 48-file package (shared multi-endpoint helpers such as `client_authentication.go` and `authorization_response.go` are outside these two targets):
+  - `authserver/internal/handlers (token)` (6 files): `src/authserver/internal/handlers/handler_token.go`, `handler_token_authorization_code.go`, `handler_token_client_credentials.go`, `handler_token_password.go`, `handler_token_refresh_token.go`, `token_dpop.go`.
+  - `authserver/internal/handlers (authorize)` (2 files): `src/authserver/internal/handlers/handler_authorize.go`, `handler_authorize_post.go`.
+- **Browser suites and future comparisons:** the Playwright e2e and rate-limits suites receive no mutation baseline. When product work changes a target file before #1058, #1058 compares that file by its counts rather than mutant by mutant.
+
+### Outcome classification and raw tool summaries
+
+`go-mutesting`'s own words are inverted (`PASS` means the tool counted the mutant as killed; `FAIL` means the mutant survived). Under Go 1.27 (`go1.27.4`), `go test` exits `1` for test failures, compilation errors, and test timeouts alike, whereas `go-mutesting` treats only exit `2` as `SKIP`. Its raw `PASS` count therefore bundles failing tests, non-compiling mutants, and timeouts together and always reports `0 skipped`.
+
+To separate genuine test protection from build errors and timeouts, each target ran with a custom `--exec` wrapper (`exec-classify.sh`, reproduced below) that returns `go-mutesting`'s standard exit codes (preserving the tool's raw summary verbatim) while classifying every mutant from `go test`'s exit status and output:
+
+- **`caught`:** `go test` failed with a test failure (`--- FAIL:`, a runtime `panic:` other than timeout, a `fatal error:`, or a non-build-failed `FAIL <pkg> <duration>` line). **Only `caught` counts as protection.**
+- **`did not build`:** `go test` exited non-zero with `[build failed]` or `[setup failed]`.
+- **`timed out`:** `go test` printed `panic: test timed out after ` or exceeded the outer wall-clock limit (`TIMEOUT + 30 s`, exit `124` or `137`).
+- **`surviving`:** `go test` exited `0` (the package's unit tests passed). A surviving mutant is not a missing branch: it is a change that passed the package's unit tests, which may be a change to a computed value or an equivalent mutation that alters nothing a caller can observe; deciding which requires reading the mutant.
+- **`run failed`:** any other non-zero exit (`0` across all 4,524 unique mutants).
+
+### Results by target
+
+`Caught / buildable` is `caught / (unique - did not build)`. Neither `did not build` nor `timed out` is credited as caught.
+
+| Target | Pkg `go test` | Timeout | Tool raw summary (P/F/D/S) | Unique | Caught | Did not build | Timed out | Surviving | Run failed | Duplicates | Caught / buildable |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `core/rfc3986` | 0.004 s | 30 s | 302P / 64F / 0D / 0S (82.5%) | 366 | 263 | 33 | 6 | 64 | 0 | 0 | 79.0% |
+| `core/oauth` | 0.007 s | 30 s | 143P / 14F / 4D / 0S (91.1%) | 157 | 134 | 9 | 0 | 14 | 0 | 4 | 90.5% |
+| `core/sessionstore` | 0.033 s | 30 s | 226P / 89F / 4D / 0S (71.7%) | 315 | 200 | 26 | 0 | 89 | 0 | 4 | 69.2% |
+| `authserver/internal/urlmatch` | 0.007 s | 30 s | 264P / 91F / 13D / 0S (74.4%) | 355 | 233 | 31 | 0 | 91 | 0 | 13 | 71.9% |
+| `authserver/internal/protocolvalidation` | 3.557 s | 60 s | 441P / 49F / 22D / 0S (90.0%) | 490 | 382 | 59 | 0 | 49 | 0 | 22 | 88.6% |
+| `authserver/internal/issuance` | 2.934 s | 60 s | 361P / 94F / 33D / 0S (79.3%) | 455 | 306 | 55 | 0 | 94 | 0 | 33 | 76.5% |
+| `authserver/internal/dpop` | 1.004 s | 30 s | 363P / 199F / 18D / 0S (64.6%) | 562 | 284 | 68 | 11 | 199 | 0 | 18 | 57.5% |
+| `authserver/internal/usersession` | 0.028 s | 30 s | 134P / 26F / 11D / 0S (83.8%) | 160 | 115 | 19 | 0 | 26 | 0 | 11 | 81.6% |
+| `authserver/internal/permissions` | 0.009 s | 30 s | 72P / 2F / 2D / 0S (97.3%) | 74 | 55 | 17 | 0 | 2 | 0 | 2 | 96.5% |
+| `authserver/internal/revocation` | 0.027 s | 30 s | 233P / 73F / 12D / 0S (76.1%) | 306 | 198 | 35 | 0 | 73 | 0 | 12 | 73.1% |
+| `authserver/internal/ratelimit` | 0.167 s | 30 s | 129P / 20F / 5D / 0S (86.6%) | 149 | 106 | 23 | 0 | 20 | 0 | 5 | 84.1% |
+| `authserver/internal/accountvalidation` | 0.078 s | 30 s | 257P / 58F / 3D / 0S (81.6%) | 315 | 232 | 25 | 0 | 58 | 0 | 3 | 80.0% |
+| `authserver/internal/encryption` | 0.003 s | 30 s | 30P / 10F / 0D / 0S (75.0%) | 40 | 28 | 2 | 0 | 10 | 0 | 0 | 73.7% |
+| `authserver/internal/backchannel` | 1.351 s | 30 s | 94P / 46F / 8D / 0S (67.1%) | 140 | 66 | 27 | 1 | 46 | 0 | 8 | 58.4% |
+| `authserver/internal/handlers (token)` | 8.329 s | 60 s | 114P / 11F / 14D / 0S (91.2%) | 125 | 103 | 11 | 0 | 11 | 0 | 14 | 90.4% |
+| `authserver/internal/handlers (authorize)` | 8.329 s | 60 s | 52P / 7F / 15D / 0S (88.1%) | 59 | 47 | 5 | 0 | 7 | 0 | 15 | 87.0% |
+| `adminconsole/internal/oauthclient` | 1.195 s | 30 s | 251P / 48F / 10D / 0S (83.9%) | 299 | 191 | 58 | 2 | 48 | 0 | 10 | 79.3% |
+| `adminconsole/internal/middleware` | 0.657 s | 30 s | 138P / 19F / 12D / 0S (87.9%) | 157 | 100 | 36 | 2 | 19 | 0 | 12 | 82.6% |
+| **Total (18 targets)** | — | — | **3,604P / 920F / 186D / 0S (79.7%)** | **4,524** | **3,043** | **539** | **22** | **920** | **0** | **186** | **76.4%** |
+
+Notes on the classified outcomes:
+
+- **Timed-out mutants (22):** every timeout was a genuine infinite loop or lock deadlock introduced by the mutation — 6 loop-index mutations (`i += 2` → `i -= 2` or `i = 2`) in `src/core/rfc3986/rfc3986.go`, 11 loop/slice-advance mutations in `src/authserver/internal/dpop/htu.go`, 1 `loop/break` insertion in `src/authserver/internal/backchannel/sender.go`, 2 removed mutex unlocks (`RUnlock`/`Unlock`) in `src/adminconsole/internal/oauthclient/token_parser_jwks.go`, and 2 refresh-lock/wait mutations in `src/adminconsole/internal/middleware/{middleware_jwt,refresh_lock}.go`.
+- **Empty-hunk no-op mutants (7):** seven unique `branch/case` mutants across six targets (`src/core/oauth/jwt_structure.go`, `src/authserver/internal/accountvalidation/profile_validator.go`, `src/authserver/internal/backchannel/sender.go`, `src/authserver/internal/dpop/key.go`, `src/authserver/internal/protocolvalidation/{pkce,token_grant_refresh_token}.go`, `src/authserver/internal/ratelimit/store.go`) format to byte-for-byte identical Go source files, so their CSV `hunk` is empty and they survive as `go-mutesting` evaluates them.
+
 ## Commands to reproduce this baseline
 
-Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); coverage commands ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, and coverage.
+Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); coverage commands ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
 
 ### Go AST test and file counts
 
@@ -1158,5 +1219,196 @@ BEGIN {
     }
 }
 '
+```
+
+### Mutation baseline (`go-mutesting`)
+
+From `src/authserver` inside the dev container (at `258732e23`, or at any later commit for #1058). Installs `go-mutesting` into a temporary `GOBIN` under `/tmp`, archives the repository so every target runs on an isolated copy (never in the worktree), runs each target with the `exec-classify.sh` wrapper, and builds `docs/development/test-audit/go-mutesting-baseline.csv` and the per-target summary table. To reproduce a single target (such as `authserver/internal/urlmatch`, ~2 min), run only that `run_target` line.
+
+```bash
+set -euo pipefail
+REPO_ROOT="$(cd ../.. && pwd)"
+BASE="/tmp/goiabada-mutation-baseline"
+rm -rf "$BASE"
+mkdir -p "$BASE/bin" "$BASE/repos" "$BASE/results"
+
+# 1. Install the exact go-mutesting revision into a scratch GOBIN (never pinned or committed)
+GOBIN="$BASE/bin" go install \
+  github.com/avito-tech/go-mutesting/cmd/go-mutesting@v0.0.0-20261002081621-9ce5f731e321
+
+# 2. Archive a clean copy of the repository (tests read docs/ and site/ relative to repo root)
+tar --exclude=.git --exclude=node_modules --exclude=dist --exclude=.astro \
+  -cf "$BASE/repo.tar" -C "$REPO_ROOT" src docs site e2e AGENTS.md CLAUDE.md ARCHITECTURE.md
+
+# 3. Write the --exec classifier wrapper
+cat <<'EOF' > "$BASE/exec-classify.sh"
+#!/usr/bin/env bash
+set -u
+
+if [ -z "${MUTATE_CHANGED+x}" ] || [ -z "${MUTATE_ORIGINAL+x}" ] || [ -z "${MUTATE_PACKAGE+x}" ]; then
+  echo "missing MUTATE_* env" >&2
+  exit 3
+fi
+
+OUT_JSONL="${MUTATE_LOG_JSONL:?MUTATE_LOG_JSONL must be set}"
+
+clean_up() {
+  if [ -f "${MUTATE_ORIGINAL}.tmp" ]; then
+    mv "${MUTATE_ORIGINAL}.tmp" "${MUTATE_ORIGINAL}"
+  fi
+}
+trap clean_up EXIT
+
+DIFF_U0=$(diff -U0 --label=Original --label=New "$MUTATE_ORIGINAL" "$MUTATE_CHANGED" || true)
+
+mv "$MUTATE_ORIGINAL" "${MUTATE_ORIGINAL}.tmp"
+cp "$MUTATE_CHANGED" "$MUTATE_ORIGINAL"
+
+TIMEOUT_SEC="${MUTATE_TIMEOUT:-30}"
+OUTER_SEC=$((TIMEOUT_SEC + 30))
+OUT=$(timeout -k 5 "${OUTER_SEC}s" go test -count=1 -failfast -timeout "${TIMEOUT_SEC}s" "$MUTATE_PACKAGE" 2>&1)
+RC=$?
+
+clean_up
+trap - EXIT
+
+OUTCOME="run failed"
+if [ "$RC" -eq 0 ]; then
+  OUTCOME="surviving"
+elif [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ] || printf "%s\n" "$OUT" | grep -Fq "panic: test timed out after "; then
+  OUTCOME="timed out"
+elif printf "%s\n" "$OUT" | grep -Eq "^FAIL[[:space:]]+.*\[(build|setup) failed\]"; then
+  OUTCOME="did not build"
+elif printf "%s\n" "$OUT" | grep -Eq "^--- FAIL:|^panic:|^fatal error:|^FAIL[[:space:]]+[^[:space:]]+[[:space:]]+[0-9]"; then
+  OUTCOME="caught"
+fi
+
+python3 - "$OUT_JSONL" "$MUTATE_CHANGED" "$MUTATE_ORIGINAL" "$MUTATE_PACKAGE" "$RC" "$OUTCOME" "$DIFF_U0" <<'PY'
+import json, sys
+out_path, changed, orig, pkg, rc, outcome, diff_text = sys.argv[1:8]
+lines = diff_text.splitlines()
+if len(lines) >= 2 and lines[0].startswith("--- ") and lines[1].startswith("+++ "):
+    hunk = "\n".join(lines[2:])
+else:
+    hunk = diff_text
+with open(out_path, "a", encoding="utf-8") as f:
+    f.write(json.dumps({
+        "mutation_file": changed,
+        "original_file": orig,
+        "package": pkg,
+        "go_test_rc": int(rc),
+        "outcome": outcome,
+        "hunk": hunk,
+    }) + "\n")
+PY
+
+# Preserve go-mutesting's built-in exit-code convention so its raw summary is unchanged
+case "$RC" in
+  0) exit 1 ;;
+  1|124|137) exit 0 ;;
+  2) exit 2 ;;
+  *) exit "$RC" ;;
+esac
+EOF
+chmod +x "$BASE/exec-classify.sh"
+
+# 4. Run each target on its own repository copy
+run_target() {
+  local slug="$1" mod="$2" timeout_sec="$3"
+  shift 3
+  local copy="$BASE/repos/$slug"
+  rm -rf "$copy"
+  mkdir -p "$copy"
+  tar -xf "$BASE/repo.tar" -C "$copy"
+  (
+    cd "$copy/src/$mod"
+    MUTATE_LOG_JSONL="$BASE/results/$slug.jsonl" \
+      "$BASE/bin/go-mutesting" \
+      --exec "$BASE/exec-classify.sh" \
+      --exec-timeout "$timeout_sec" \
+      "$@" > "$BASE/results/$slug.stdout" 2>&1
+  )
+}
+
+run_target core_rfc3986 core 30 ./rfc3986
+run_target core_oauth core 30 ./oauth
+run_target core_sessionstore core 30 ./sessionstore
+run_target authserver_urlmatch authserver 30 ./internal/urlmatch
+run_target authserver_protocolvalidation authserver 60 ./internal/protocolvalidation
+run_target authserver_issuance authserver 60 ./internal/issuance
+run_target authserver_dpop authserver 30 ./internal/dpop
+run_target authserver_usersession authserver 30 ./internal/usersession
+run_target authserver_permissions authserver 30 ./internal/permissions
+run_target authserver_revocation authserver 30 ./internal/revocation
+run_target authserver_ratelimit authserver 30 ./internal/ratelimit
+run_target authserver_accountvalidation authserver 30 ./internal/accountvalidation
+run_target authserver_encryption authserver 30 ./internal/encryption
+run_target authserver_backchannel authserver 30 ./internal/backchannel
+run_target authserver_handlers_token authserver 60 \
+  internal/handlers/handler_token.go \
+  internal/handlers/handler_token_authorization_code.go \
+  internal/handlers/handler_token_client_credentials.go \
+  internal/handlers/handler_token_password.go \
+  internal/handlers/handler_token_refresh_token.go \
+  internal/handlers/token_dpop.go
+run_target authserver_handlers_authorize authserver 60 \
+  internal/handlers/handler_authorize.go \
+  internal/handlers/handler_authorize_post.go
+run_target adminconsole_oauthclient adminconsole 30 ./internal/oauthclient
+run_target adminconsole_middleware adminconsole 30 ./internal/middleware
+
+# 5. Join go-mutesting stdout checksums with the classified JSONL records to emit the CSV and summary
+python3 - "$BASE/results" "$REPO_ROOT/docs/development/test-audit/go-mutesting-baseline.csv" <<'PY'
+import collections, csv, json, os, re, sys
+
+results_dir, out_csv = sys.argv[1], sys.argv[2]
+os.makedirs(os.path.dirname(out_csv), exist_ok=True)
+TARGETS = [
+    ("core_rfc3986", "core/rfc3986", "core"),
+    ("core_oauth", "core/oauth", "core"),
+    ("core_sessionstore", "core/sessionstore", "core"),
+    ("authserver_urlmatch", "authserver/internal/urlmatch", "authserver"),
+    ("authserver_protocolvalidation", "authserver/internal/protocolvalidation", "authserver"),
+    ("authserver_issuance", "authserver/internal/issuance", "authserver"),
+    ("authserver_dpop", "authserver/internal/dpop", "authserver"),
+    ("authserver_usersession", "authserver/internal/usersession", "authserver"),
+    ("authserver_permissions", "authserver/internal/permissions", "authserver"),
+    ("authserver_revocation", "authserver/internal/revocation", "authserver"),
+    ("authserver_ratelimit", "authserver/internal/ratelimit", "authserver"),
+    ("authserver_accountvalidation", "authserver/internal/accountvalidation", "authserver"),
+    ("authserver_encryption", "authserver/internal/encryption", "authserver"),
+    ("authserver_backchannel", "authserver/internal/backchannel", "authserver"),
+    ("authserver_handlers_token", "authserver/internal/handlers (token)", "authserver"),
+    ("authserver_handlers_authorize", "authserver/internal/handlers (authorize)", "authserver"),
+    ("adminconsole_oauthclient", "adminconsole/internal/oauthclient", "adminconsole"),
+    ("adminconsole_middleware", "adminconsole/internal/middleware", "adminconsole"),
+]
+sum_re = re.compile(
+    r"^The mutation score is ([0-9.]+) \((\d+) passed, (\d+) failed, (\d+) duplicated, (\d+) skipped, total is (\d+)\)$",
+    re.M,
+)
+line_re = re.compile(
+    r"^(PASS|FAIL|SKIP|UNKOWN exit code for) \"([^\"]+)\" with checksum ([0-9a-f]{32})$",
+    re.M,
+)
+
+with open(out_csv, "w", encoding="utf-8", newline="") as f:
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["target", "file", "checksum", "hunk", "outcome"])
+    for slug, label, mod in TARGETS:
+        stdout = open(f"{results_dir}/{slug}.stdout", encoding="utf-8").read()
+        m = sum_re.search(stdout)
+        raw_p, raw_f, raw_d, raw_s, raw_tot = map(int, m.groups()[1:])
+        by_mf = {r["mutation_file"]: r for r in map(json.loads, open(f"{results_dir}/{slug}.jsonl", encoding="utf-8"))}
+        counts = collections.Counter()
+        for _, mf, cksum in line_re.findall(stdout):
+            r = by_mf[mf]
+            rel = "src/%s/%s" % (mod, r["original_file"].lstrip("./"))
+            w.writerow([label, rel, cksum, r["hunk"], r["outcome"]])
+            counts[r["outcome"]] += 1
+        print(f"{label:42s} raw={raw_p}P/{raw_f}F/{raw_d}D/{raw_s}S uniq={raw_tot} "
+              f"caught={counts['caught']} nobld={counts['did not build']} "
+              f"tmout={counts['timed out']} surv={counts['surviving']} fail={counts['run failed']}")
+PY
 ```
 
