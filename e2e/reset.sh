@@ -3,7 +3,7 @@
 #
 #   e2e/reset.sh            # the latest GitHub release
 #   e2e/reset.sh vX.Y.Z     # a given tag, a release after v1.7.0
-#   e2e/reset.sh --source   # this checkout's src/, built on the VPS: what the next release would ship
+#   e2e/reset.sh --source   # this checkout's src/, built on its server (its lane, or the VPS): what the next release would ship
 set -euo pipefail
 # shellcheck source=infra/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/infra/lib.sh"

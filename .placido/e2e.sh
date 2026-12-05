@@ -152,6 +152,8 @@ elif ((status != 0)); then
   echo "No rerun: the gate reruns only a run given test locations alone, and this one was given a Playwright option."
 fi
 
-echo "The environment stays up on lane $lane until the next run takes the lane:"
-echo "  (cd $worktree && e2e/deploy.sh --show)   its addresses and the admin's password"
+if ((status == 0)); then
+  echo "The environment stays up on lane $lane until the next run takes the lane:"
+  echo "  (cd $worktree && e2e/deploy.sh --show)   its addresses and the admin's password"
+fi
 exit "$status"

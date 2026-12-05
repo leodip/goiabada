@@ -169,14 +169,14 @@ step "Verifying the e2e environment for $tag"
 for host in "${E2E_ALL_HOSTS[@]}"; do check "DNS $host" dns_resolves "$host"; done
 for host in "${E2E_ALL_HOSTS[@]}"; do check "HTTPS $host" tls_valid "$host"; done
 for host in "${E2E_ALL_HOSTS[@]}"; do check "HTTP redirects to HTTPS on $host" redirects_to_https "$host"; done
-check "VPS runs $tag" vps_runs_release
+check "${E2E_SERVER^} runs $tag" vps_runs_release
 check "auth server /health" auth_health
 check "auth server discovery" auth_discovery
 check "auth server JWKS" auth_jwks
 check "admin console home page" admin_page
 check "admin console sign-in reaches the auth server" admin_sign_in_reaches_auth
-check "Mailpit on the VPS" mailpit_answers
-check "VPS runs the test app" vps_runs_testapp
+check "Mailpit on $E2E_SERVER" mailpit_answers
+check "${E2E_SERVER^} runs the test app" vps_runs_testapp
 check "test app on $E2E_WEBTEST1_HOST, configured" testapp_page "$E2E_WEBTEST1_HOST"
 check "test app on $E2E_WEBTEST2_HOST, configured" testapp_page "$E2E_WEBTEST2_HOST"
 check "test app API refuses a request with no token" testapp_api_refuses_anonymous

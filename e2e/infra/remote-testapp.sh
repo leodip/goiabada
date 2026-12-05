@@ -9,8 +9,8 @@
 set -euo pipefail
 
 stage="$1"
-log()  { printf '    [vps] %s\n' "$*"; }
-fail() { printf '    [vps] ERROR %s\n' "$*" >&2; exit 1; }
+log()  { printf '    [%s] %s\n' "${E2E_SERVER_TAG:-server}" "$*"; }
+fail() { printf '    [%s] ERROR %s\n' "${E2E_SERVER_TAG:-server}" "$*" >&2; exit 1; }
 
 [[ -f "$E2E_REMOTE_DIR/docker-compose.yml" ]] || fail "no environment in $E2E_REMOTE_DIR: run e2e/reset.sh first"
 cd "$E2E_REMOTE_DIR"

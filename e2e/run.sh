@@ -4,7 +4,7 @@
 #
 #   e2e/run.sh                       # the latest GitHub release
 #   e2e/run.sh vX.Y.Z                # a given tag, a release after v1.7.0
-#   e2e/run.sh --source              # this checkout's src/, built on the VPS
+#   e2e/run.sh --source              # this checkout's src/, built on its server (its lane, or the VPS)
 #   e2e/run.sh vX.Y.Z --headed       # anything after the tag goes to Playwright
 set -euo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"

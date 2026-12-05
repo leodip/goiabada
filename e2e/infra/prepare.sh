@@ -60,7 +60,7 @@ rm -f "$STATE_DIR/environment.env" "$STATE_DIR/admin-password" "$STATE_DIR/testa
 (umask 077 && openssl rand -base64 48 | tr -d '/+=\n' | head -c 32 >"$STATE_DIR/admin-password")
 echo "written to e2e/.state/admin-password"
 
-step "Preparing the VPS"
+step "Preparing $E2E_SERVER"
 stage="$(ssh_vps 'mktemp -d /tmp/goiabada-e2e.XXXXXX')"
 scp_vps "$E2E_DIR/infra/remote-prepare.sh" "$E2E_DIR/infra/nginx.conf.template" \
   "$STATE_DIR/admin-password" "$E2E_VPS_USER@$E2E_VPS_HOST:$stage/"
@@ -74,13 +74,13 @@ if [[ "$source_build" == true ]]; then
     tar --null -T - -czf "$archive") || die "could not archive src/"
   scp_vps "$archive" "$E2E_VPS_USER@$E2E_VPS_HOST:$stage/src.tar.gz"
 fi
-settings="E2E_TAG=$(printf %q "$tag") E2E_SOURCE_BUILD=$source_build"
+settings="E2E_TAG=$(printf %q "$tag") E2E_SOURCE_BUILD=$source_build E2E_SERVER_TAG=$(printf %q "$E2E_SERVER_TAG")"
 for name in E2E_AUTH_HOST E2E_ADMIN_HOST E2E_WEBTEST1_HOST E2E_WEBTEST2_HOST E2E_ADMIN_EMAIL \
   E2E_DB E2E_REMOTE_DIR E2E_CERT_NAME E2E_MAILPIT_IMAGE E2E_MAILPIT_PORT; do
   settings+=" $name=$(printf %q "${!name}")"
 done
 ssh_vps "env $settings bash $stage/remote-prepare.sh $stage; status=\$?; rm -rf $stage; exit \$status" ||
-  die "preparing the VPS failed"
+  die "preparing $E2E_SERVER failed"
 
 cat >"$STATE_DIR/environment.env" <<EOF
 E2E_TAG=$tag

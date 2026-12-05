@@ -43,7 +43,7 @@ trap 'rm -f "$archive"' EXIT
 tar -C "$E2E_DIR/testapp" --exclude=./node_modules --exclude=./.next --exclude='./.env*' -czf "$archive" .
 scp_vps "$E2E_DIR/infra/remote-testapp.sh" "$secrets" "$E2E_VPS_USER@$E2E_VPS_HOST:$stage/"
 scp_vps "$archive" "$E2E_VPS_USER@$E2E_VPS_HOST:$stage/testapp.tar.gz"
-settings=""
+settings="E2E_SERVER_TAG=$(printf %q "$E2E_SERVER_TAG")"
 for name in E2E_AUTH_HOST E2E_WEBTEST1_HOST E2E_WEBTEST2_HOST E2E_REMOTE_DIR E2E_TESTAPP_IMAGE; do
   settings+=" $name=$(printf %q "${!name}")"
 done

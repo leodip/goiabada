@@ -25,6 +25,14 @@ fi
 
 E2E_VPS_HOST="${E2E_VPS_HOST:-}"
 E2E_VPS_USER="${E2E_VPS_USER:-root}"
+# What the scripts call the server they deploy to, in what they print: this checkout's lane when
+# e2e/.lane points it at one (e2e/lane.sh), the VPS otherwise. The tag marks the lines the
+# server itself prints.
+if [[ -n "${E2E_LANE:-}" ]]; then
+  E2E_SERVER="lane $E2E_LANE" E2E_SERVER_TAG="lane $E2E_LANE"
+else
+  E2E_SERVER="the VPS" E2E_SERVER_TAG="vps"
+fi
 E2E_AUTH_HOST="${E2E_AUTH_HOST:-e2e-auth.goiabada.dev}"
 E2E_ADMIN_HOST="${E2E_ADMIN_HOST:-e2e-admin.goiabada.dev}"
 E2E_WEBTEST1_HOST="${E2E_WEBTEST1_HOST:-e2e-webtest1.goiabada.dev}"
@@ -77,7 +85,7 @@ keep_tunnel() { # local_port remote_port
     ssh_pid=""
     # A tunnel that stayed up for a minute was a working one: the next try comes after a second.
     if ((SECONDS - started >= 60)); then delay=1; fi
-    warn "$(date +%T) the SSH tunnel to port $2 on the VPS closed (ssh exited with $status): opening it again in ${delay}s"
+    warn "$(date +%T) the SSH tunnel to port $2 on $E2E_SERVER closed (ssh exited with $status): opening it again in ${delay}s"
     # In the background, so that a kill ends the wait at once rather than after the sleep.
     sleep "$delay" &
     pause_pid=$!

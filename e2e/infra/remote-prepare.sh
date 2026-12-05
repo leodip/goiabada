@@ -14,8 +14,8 @@
 set -euo pipefail
 
 stage="$1"
-log()  { printf '    [vps] %s\n' "$*"; }
-fail() { printf '    [vps] ERROR %s\n' "$*" >&2; exit 1; }
+log()  { printf '    [%s] %s\n' "${E2E_SERVER_TAG:-server}" "$*"; }
+fail() { printf '    [%s] ERROR %s\n' "${E2E_SERVER_TAG:-server}" "$*" >&2; exit 1; }
 
 version="${E2E_TAG#v}"
 project="$(basename "$E2E_REMOTE_DIR")"
@@ -189,7 +189,7 @@ wait_for "the auth server" http://127.0.0.1:9090/health
 wait_for "the admin console" http://127.0.0.1:9091/
 wait_for "Mailpit" "http://127.0.0.1:$E2E_MAILPIT_PORT/api/v1/info"
 
-docker compose ps --format '{{.Service}}: {{.Image}} ({{.Status}})' | sed 's/^/    [vps]   /'
+docker compose ps --format '{{.Service}}: {{.Image}} ({{.Status}})' | sed "s/^/    [${E2E_SERVER_TAG:-server}]   /"
 
 # --- 4. nginx and the certificate -------------------------------------------------------------------
 
