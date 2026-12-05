@@ -7,13 +7,15 @@ E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="$E2E_DIR/.state"
 
 # e2e/.env holds what differs per machine; anything already in the environment wins over it, so a
-# CI job can set the same names as secrets.
-if [[ -f "$E2E_DIR/.env" ]]; then
+# CI job can set the same names as secrets. e2e/.lane, which e2e/lane.sh writes when it points this
+# checkout at a lane on this computer, is read first, so its names win over e2e/.env's.
+for settings in "$E2E_DIR/.lane" "$E2E_DIR/.env"; do
+  [[ -f "$settings" ]] || continue
   while IFS='=' read -r key value; do
     [[ -z "$key" || "$key" == \#* ]] && continue
     [[ -z "${!key:-}" ]] && export "$key=$value"
-  done < "$E2E_DIR/.env"
-fi
+  done < "$settings"
+done
 
 E2E_VPS_HOST="${E2E_VPS_HOST:-}"
 E2E_VPS_USER="${E2E_VPS_USER:-root}"
@@ -44,6 +46,8 @@ E2E_ALL_HOSTS=("$E2E_AUTH_HOST" "$E2E_ADMIN_HOST" "$E2E_WEBTEST1_HOST" "$E2E_WEB
 # use, and when four in a row go unanswered ssh ends the connection, within about a minute and a
 # quarter, rather than leaving it to hang.
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+# A lane's host key is in a file of its own, which e2e/lane.sh writes, rather than in ~/.ssh/known_hosts.
+if [[ -n "${E2E_SSH_KNOWN_HOSTS:-}" ]]; then SSH_OPTS+=(-o "UserKnownHostsFile=$E2E_SSH_KNOWN_HOSTS"); fi
 # shellcheck disable=SC2029 # the remote command is built on this side on purpose
 ssh_vps() { ssh "${SSH_OPTS[@]}" "$E2E_VPS_USER@$E2E_VPS_HOST" "$@"; }
 scp_vps() { scp -q "${SSH_OPTS[@]}" "$@"; }
@@ -78,8 +82,22 @@ keep_tunnel() { # local_port remote_port
 }
 
 # The records a public resolver answers for a name, one per line, through Cloudflare's DNS over
-# HTTPS so no local resolver or dig is needed.
+# HTTPS so no local resolver or dig is needed. A name under .test, which no public DNS holds (RFC 6761),
+# is a lane's (e2e/lane.sh): this machine's resolver answers it, from its hosts file.
 dns_answers() { # host type
+  if [[ "$1" == *.test ]]; then
+    python3 -c '
+import socket, sys
+family = {"A": socket.AF_INET, "AAAA": socket.AF_INET6}[sys.argv[2]]
+try:
+    answers = socket.getaddrinfo(sys.argv[1], None, family, socket.SOCK_STREAM)
+except socket.gaierror:
+    answers = []
+for address in dict.fromkeys(a[4][0] for a in answers):
+    print(address)
+' "$1" "$2"
+    return
+  fi
   curl -fsS --max-time 10 -H 'accept: application/dns-json' \
     "https://cloudflare-dns.com/dns-query?name=$1&type=$2" |
     python3 -c '

@@ -1,0 +1,9 @@
+# On a lane (e2e/lane), remote-prepare.sh adds this to the Compose project: the servers trust the
+# lane's local certificate authority beside the public ones, as the VPS's trust Let's Encrypt's.
+services:
+  goiabada-authserver:
+    volumes:
+      - /etc/goiabada-lane/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+  goiabada-adminconsole:
+    volumes:
+      - /etc/goiabada-lane/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro

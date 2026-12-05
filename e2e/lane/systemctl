@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A lane (e2e/lane/Dockerfile) has no systemd. remote-prepare.sh asks for one thing, an nginx reload.
+if [[ "$*" != "reload nginx" ]]; then
+  echo "systemctl on this lane only reloads nginx; asked: $*" >&2
+  exit 1
+fi
+nginx -s reload 2>/dev/null || nginx

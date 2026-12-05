@@ -1,0 +1,13 @@
+# On a lane (e2e/lane), remote-testapp.sh adds this to the Compose project: the test app trusts the
+# lane's local certificate authority beside the public ones.
+services:
+  testapp1:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/goiabada-lane/ca.crt
+    volumes:
+      - /etc/goiabada-lane/ca.crt:/etc/goiabada-lane/ca.crt:ro
+  testapp2:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/goiabada-lane/ca.crt
+    volumes:
+      - /etc/goiabada-lane/ca.crt:/etc/goiabada-lane/ca.crt:ro

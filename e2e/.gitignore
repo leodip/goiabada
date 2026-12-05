@@ -1,3 +1,5 @@
 # Per-machine settings, and what prepare.sh leaves for the steps after it (the admin password among it)
 .env
 .state/
+# Which lane on this computer this checkout uses, written by lane.sh
+.lane
