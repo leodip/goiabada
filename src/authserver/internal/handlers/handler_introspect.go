@@ -264,13 +264,14 @@ func (e introspectionEndpoint) listsAnAudience(ctx context.Context, client *reco
 }
 
 // introspectRefreshToken answers a refresh token: active only to the client it was issued to, and
-// only when the refresh grant's own check finds it live (decision 7) and the flow that issued it is
-// still enabled for the client, which the grant also requires (#250). Active says the token is
-// live, not that a refresh would succeed: the grant re-checks consent, permissions and the client's
-// scope allowances against the scope a refresh asks for, when it is made. Another client's token is
-// inactive before anything about its grant is read, so the answer tells a caller nothing of a grant
-// it does not own. The check reads no client: the caller is the token's own, which client
-// authentication found to exist and be enabled.
+// only when the refresh grant's own check finds it live (decision 7), the flow that issued it is
+// still enabled for the client (#250), and, for a password-grant token, its user has no two-factor
+// authentication (#949 decision 5), each of which the grant also requires whatever a refresh asks
+// for. Active says the token is live, not that a refresh would succeed: the grant re-checks consent,
+// permissions and the client's scope allowances against the scope a refresh asks for, when it is
+// made. Another client's token is inactive before anything about its grant is read, so the answer
+// tells a caller nothing of a grant it does not own. The check reads no client: the caller is the
+// token's own, which client authentication found to exist and be enabled.
 func (e introspectionEndpoint) introspectRefreshToken(w http.ResponseWriter, r *http.Request, client *record.Client,
 	token oauth.JWTToken, settings *record.Settings, now time.Time) {
 
@@ -294,6 +295,12 @@ func (e introspectionEndpoint) introspectRefreshToken(w http.ResponseWriter, r *
 		return
 	}
 	if !client.IsRefreshIssuingFlowEnabled(stored.IsROPC, settings.ResourceOwnerPasswordCredentialsEnabled) {
+		e.inactive(w, r)
+		return
+	}
+	// Turning two-factor on revokes the user's password-grant families, but a family issued before
+	// that revocation existed can still be live; the refresh grant refuses it while two-factor is on.
+	if stored.IsROPC && stored.User.OTPEnabled {
 		e.inactive(w, r)
 		return
 	}

@@ -495,11 +495,12 @@ An API, calling as a confidential client, asks whether a token is active.
   caller, never narrowed (#969 decisions 1 and 2) — and its `aud` names a resource on the caller's
   introspection resources (`clients_introspection_resources`, compared exactly); a refresh token
   only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
-  reads nothing of its grant, and while its issuing flow is enabled
-  (`record.Client.IsRefreshIssuingFlowEnabled`). For a refresh token, active means live, not that a
-  refresh would pass: the grant's consent, permission and scope-allowance re-checks run only at the
-  token endpoint. Introspection has no side effect: a rotated refresh token is answered inactive
-  and triggers no replay containment
+  reads nothing of its grant, while its issuing flow is enabled
+  (`record.Client.IsRefreshIssuingFlowEnabled`), and, for a password-grant token, while its user
+  has no two-factor authentication, which the grant also refuses (#949 decision 5). For a refresh
+  token, active means live, not that a refresh would pass: the grant's consent, permission and
+  scope-allowance re-checks run only at the token endpoint. Introspection has no side effect: a
+  rotated refresh token is answered inactive and triggers no replay containment
 - Every other token is exactly `{"active": false}`. An active access token carries the token's own
   `scope`, `client_id`, `sub`, `aud`, `iss`, `exp`, `iat`, `nbf`, `jti` and `token_type`, which is
   `DPoP` beside a `cnf` with the token's `jkt` when the token carries `cnf.jkt`

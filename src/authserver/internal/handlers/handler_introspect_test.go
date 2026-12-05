@@ -207,6 +207,11 @@ func callerRefreshToken() *oauth.JWTToken {
 // refreshTokenRow arms FindRefreshToken's reads of callerRefreshToken, a password grant token of the
 // client whose row id is ownerID, and returns the row.
 func (e *introspectEndpoint) refreshTokenRow(ownerID int64) *record.RefreshToken {
+	return e.refreshTokenRowOfUser(ownerID, record.User{ID: introspectUserID, Enabled: true})
+}
+
+// refreshTokenRowOfUser is refreshTokenRow with the user FindRefreshToken loads.
+func (e *introspectEndpoint) refreshTokenRowOfUser(ownerID int64, user record.User) *record.RefreshToken {
 	row := &record.RefreshToken{
 		ID: 9, RefreshTokenJTI: introspectRefreshJTI, FirstRefreshTokenJTI: introspectGrantID, RefreshTokenType: "Offline",
 		UserID:          sql.NullInt64{Int64: introspectUserID, Valid: true},
@@ -216,7 +221,7 @@ func (e *introspectEndpoint) refreshTokenRow(ownerID int64) *record.RefreshToken
 	}
 	e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, introspectRefreshJTI).Return(row, nil).Once()
 	e.database.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
-		args.Get(2).(*record.RefreshToken).User = record.User{ID: introspectUserID, Enabled: true}
+		args.Get(2).(*record.RefreshToken).User = user
 	}).Return(nil).Once()
 	e.database.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, row).Return(nil).Once()
 	return row
@@ -388,6 +393,35 @@ func TestHandleIntrospectPost_ARefreshTokenIsActiveToItsOwnClient(t *testing.T) 
 	assertNotAttempted(t, e.database, "GetClientIntrospectionResourcesByClientID", "UpdateRefreshToken", "RunInTransaction")
 }
 
+// Two-factor authentication ends only password-grant refresh tokens (#949 decision 5): a browser
+// sign-in refresh token of a user with two-factor on stays active, as the refresh grant renews it.
+func TestHandleIntrospectPost_ABrowserSignInRefreshTokenOfATwoFactorUserIsActive(t *testing.T) {
+	e := newIntrospectEndpoint(t)
+	caller := introspectingCaller(t)
+	caller.AuthorizationCodeEnabled = true
+	e.callerFound(caller)
+	e.parses(callerRefreshToken())
+	row := &record.RefreshToken{
+		ID: 9, RefreshTokenJTI: introspectRefreshJTI, FirstRefreshTokenJTI: introspectGrantID, RefreshTokenType: "Offline",
+		CodeID: sql.NullInt64{Int64: 4, Valid: true},
+	}
+	e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, introspectRefreshJTI).Return(row, nil).Once()
+	e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
+		args.Get(2).(*record.RefreshToken).Code = record.Code{ID: 4, ClientID: introspectCallerID, UserID: introspectUserID,
+			Scope: "openid offline_access"}
+	}).Return(nil).Once()
+	e.database.On("CodeLoadUser", mock.Anything, mock.Anything, &row.Code).Run(func(args mock.Arguments) {
+		args.Get(2).(*record.Code).User = record.User{ID: introspectUserID, Enabled: true, OTPEnabled: true}
+	}).Return(nil).Once()
+	e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+
+	rr := e.post(t, apiForm())
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), `"active":true`)
+	assert.Equal(t, introspectOutcome("active"), e.samples(t))
+}
+
 // A live refresh token whose issuing flow is switched off for its client is inactive, as the refresh
 // grant refuses it (#250): here the password grant, off for the deployment and inherited, or off for
 // the client alone.
@@ -497,6 +531,13 @@ func TestHandleIntrospectPost_ATokenThatIsNotLiveIsInactive(t *testing.T) {
 			e.parses(callerRefreshToken())
 			row := e.refreshTokenRow(introspectCallerID)
 			row.Revoked = true
+		}},
+		// A live password-grant family left from before the upgrade, whose user has since turned
+		// two-factor on, which the refresh grant refuses (#949 decision 5).
+		{"a live password-grant refresh token of a user with two-factor on", func(e *introspectEndpoint) {
+			e.parses(callerRefreshToken())
+			e.refreshTokenRowOfUser(introspectCallerID, record.User{ID: introspectUserID, Enabled: true, OTPEnabled: true})
+			e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
 		}},
 	}
 	for _, tc := range cases {
