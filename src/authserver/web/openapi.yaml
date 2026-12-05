@@ -5592,8 +5592,8 @@ paths:
         Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
-        During enrollment, a code that matches only the step after is refused with 400
-        (`OTP_CLOCK_AHEAD`), whose `error_description` asks the user to check the device's time.
+        A code that matches only the step after is refused with 400 (`OTP_CLOCK_AHEAD`), whose
+        `error_description` asks the user to check the device's time.
         It spends none of the `account_password` limit and uses up no code.
 
         This request must not carry a `secretKey`. One that does is refused with 400
@@ -8854,8 +8854,9 @@ components:
         problems:
           type: array
           description: >-
-            Rules this stored redirect URI breaks, in check order; empty when it is valid or when
-            an older check (parse, absolute URI or plain http off loopback) refuses it.
+            Rules this stored redirect URI breaks (`userinfo`, `invalid_syntax`,
+            `reserved_query_parameter`); empty when valid, or when the URI fails basic parsing, is
+            not an absolute URI, or uses plain `http` off loopback.
           items:
             $ref: '#/components/schemas/URIProblemResponse'
       required:
@@ -8886,9 +8887,9 @@ components:
         problems:
           type: array
           description: >-
-            Rules this stored sign-out redirect URI breaks (`userinfo`, `invalid_syntax`), in check
-            order; empty when it is valid or when an older check (parse, absolute URI or plain http
-            off loopback) refuses it.
+            Rules this stored sign-out redirect URI breaks (`userinfo`, `invalid_syntax`); empty
+            when valid, or when the URI fails basic parsing, is not an absolute URI, or uses plain
+            `http` off loopback.
           items:
             $ref: '#/components/schemas/URIProblemResponse'
       required:
@@ -8976,8 +8977,8 @@ components:
           type: array
           description: >-
             Rules this client's stored back-channel logout URI breaks (`invalid_syntax`); empty when
-            the client has no back-channel logout URI, when it is valid, or when an older check
-            refuses it.
+            the client has no back-channel logout URI, when it is valid, or when it fails a basic
+            URI check (length, scheme, host, userinfo, fragment, or disallowed plain `http`).
           items:
             $ref: '#/components/schemas/URIProblemResponse'
         dpopBoundAccessTokens:

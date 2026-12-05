@@ -123,7 +123,7 @@ curl https://auth.example.com/api/v1/account/profile \
   -H "DPoP: YOUR_PROOF"
 ```
 
-The proof's `htu` is the operation's URL, such as `https://auth.example.com/api/v1/account/profile`,. [Call userinfo and the API with a bound token](/concepts/dpop/#call-userinfo-and-the-api-with-a-bound-token) has the rest.
+The proof's `htu` is the operation's URL, such as `https://auth.example.com/api/v1/account/profile`. [Call userinfo and the API with a bound token](/concepts/dpop/#call-userinfo-and-the-api-with-a-bound-token) has the rest.
 
 ## Which tokens each API accepts
 
@@ -131,7 +131,7 @@ The Admin API accepts a client's token from the client credentials flow, and a u
 
 The Account API accepts only a token issued for a user. A token from the client credentials flow is answered `403`: with `INSUFFICIENT_SCOPE` when it doesn't carry `authserver:manage-account`, which is the usual case, and with `USER_CONTEXT_REQUIRED` when its client was granted that permission.
 
-Deleting the account, `POST /api/v1/account/deletion`, downloading its data, `GET /api/v1/account/export`, and setting up an authenticator, both starting its enrollment, `GET /api/v1/account/otp/enrollment`, and turning two-factor authentication on, `PUT /api/v1/account/otp` with `enabled: true`, accept only a token issued to the admin console's own client. Another client's user token that carries `authserver:manage-account` is answered `403` with `CLIENT_NOT_ALLOWED`, whatever other scopes it carries. The enrollment answers the secret the user's authenticator runs on, so no other app is handed it. Turning two-factor authentication off, with `enabled: false`, is open to any client that sends the user's password. To have your users set up an authenticator, require `urn:goiabada:level2_mandatory` at sign-in, or link them to **Account**, **Two-factor authentication** in the admin console, as [Setting up an authenticator](/guides/require-two-factor-authentication/#setting-up-an-authenticator) explains.
+Four Account API operations accept only a token issued to the admin console's own client: deleting the account (`POST /api/v1/account/deletion`), downloading its data (`GET /api/v1/account/export`), starting an authenticator's enrollment (`GET /api/v1/account/otp/enrollment`), and turning two-factor authentication on (`PUT /api/v1/account/otp` with `enabled: true`). Another client's user token that carries `authserver:manage-account` is answered `403` with `CLIENT_NOT_ALLOWED`, whatever other scopes it carries. The enrollment answers the secret the user's authenticator runs on, so no other app is handed it. Turning two-factor authentication off, with `enabled: false`, is open to any client that sends the user's password. To have your users set up an authenticator, require `urn:goiabada:level2_mandatory` at sign-in, or link them to **Account**, **Two-factor authentication** in the admin console, as [Setting up an authenticator](/guides/require-two-factor-authentication/#setting-up-an-authenticator) explains.
 
 ## A recent sign-in
 

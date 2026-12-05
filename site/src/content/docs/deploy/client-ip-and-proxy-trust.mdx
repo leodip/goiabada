@@ -141,7 +141,7 @@ With `TRUST_PROXY_HEADERS` off, the default, the client is the address that conn
 
 ### One hop
 
-With `TRUST_PROXY_HEADERS` on and `TRUSTED_PROXIES` empty, the client is the rightmost non-empty `X-Forwarded-For` entry, or `X-Real-IP` when `X-Forwarded-For` has no non-empty entry. Empty entries are ignored.
+With `TRUST_PROXY_HEADERS` on and `TRUSTED_PROXIES` empty, the client is the rightmost non-empty `X-Forwarded-For` entry, or `X-Real-IP` when `X-Forwarded-For` has no non-empty entry.
 
 If that rightmost entry isn't an IP address (with or without a port) — such as `unknown`, an obfuscated identifier, or an IPv6 address with a zone — Goiabada stops there and uses the address that connected. Nothing to the left of it is read, and `X-Real-IP` doesn't overrule it.
 
