@@ -73,7 +73,9 @@
 #                           setup ran before any test was selected. Refused with
 #                           --race, --shard, --type lint, with --no-build when the
 #                           run starts the server (integration or all), and when
-#                           $LOG_DIR/coverage already exists and is not empty.
+#                           $LOG_DIR/coverage is already claimed or not empty
+#                           (each --cover run claims it atomically so overlapping
+#                           or repeated runs never mix records).
 #   -h, --help              Show this help and exit.
 #
 # Examples:
@@ -484,8 +486,54 @@ fi
 # Every phase writes its full output here so failures are inspectable without
 # scrolling up through tens of thousands of PASS lines. TEST_LOG_DIR overrides
 # the path for run-tests.sh's own tests so they stay inside t.TempDir().
+# cover_has_other_entries succeeds when directory $1 contains any entry other
+# than the runner's atomic .claim marker.
+cover_has_other_entries() {
+    local d="$1" e
+    for e in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+        if [ -e "$e" ] || [ -L "$e" ]; then
+            [ "$e" = "$d/.claim" ] && continue
+            return 0
+        fi
+    done
+    return 1
+}
+
 LOG_DIR="${TEST_LOG_DIR:-/tmp/goiabada-tests-$(date +%Y%m%d-%H%M%S)-$$}"
 mkdir -p "$LOG_DIR"
+COVER_ROOT="$LOG_DIR/coverage"
+if [ "$COVER" = true ]; then
+    if [ -e "$COVER_ROOT" ] || [ -L "$COVER_ROOT" ]; then
+        if [ ! -d "$COVER_ROOT" ]; then
+            echo "run-tests.sh: coverage destination $COVER_ROOT exists and is not a directory; use a fresh TEST_LOG_DIR or remove it." >&2
+            exit 2
+        fi
+    fi
+    if ! mkdir -p "$COVER_ROOT"; then
+        echo "run-tests.sh: unable to create coverage directory $COVER_ROOT." >&2
+        exit 2
+    fi
+    # Claim $COVER_ROOT atomically via O_CREAT|O_EXCL (bash noclobber) before
+    # writing any logs, counters or shared output, so concurrent or repeated
+    # --cover runs targeting the same TEST_LOG_DIR cannot both occupy it and
+    # mix records. Plain `mkdir "$COVER_ROOT"` is not atomic with uutils mkdir.
+    cover_claim="$COVER_ROOT/.claim"
+    if ! (set -C; printf 'pid %s (--type %s --db %s)\n' "$$" "$TYPE" "$DB" > "$cover_claim") 2>/dev/null; then
+        if cover_has_other_entries "$COVER_ROOT"; then
+            echo "run-tests.sh: coverage directory $COVER_ROOT is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        elif [ -e "$cover_claim" ] || [ -L "$cover_claim" ]; then
+            echo "run-tests.sh: coverage directory $COVER_ROOT is already claimed by another run; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        else
+            echo "run-tests.sh: unable to claim coverage directory $COVER_ROOT." >&2
+        fi
+        exit 2
+    fi
+    if cover_has_other_entries "$COVER_ROOT"; then
+        rm -f "$cover_claim"
+        echo "run-tests.sh: coverage directory $COVER_ROOT is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
+        exit 2
+    fi
+fi
 
 if [ "$COVER" = true ]; then
     echo "==> type=$TYPE db=$DB run='${RUN_PATTERN:-<all>}' race=$RACE cover=true"
@@ -502,7 +550,6 @@ echo "==> log dir: $LOG_DIR"
 # go test's ephemeral per-package gocoverdir) so started programs write into the
 # same directory, while -args -test.gocoverdir writes the test binary's own
 # record there.
-COVER_ROOT="$LOG_DIR/coverage"
 COVERPKG_AUTHSERVER="github.com/leodip/goiabada/authserver/...,github.com/leodip/goiabada/core/..."
 COVERPKG_CORE="github.com/leodip/goiabada/core/..."
 COVERPKG_ADMINCONSOLE="github.com/leodip/goiabada/adminconsole/...,github.com/leodip/goiabada/core/..."
@@ -513,19 +560,6 @@ cover_data_dirs=()
 cover_integration_dirs=()
 server_pid=""
 server_cov_dir_active=""
-if [ "$COVER" = true ]; then
-    if [ -e "$COVER_ROOT" ] || [ -L "$COVER_ROOT" ]; then
-        if [ ! -d "$COVER_ROOT" ]; then
-            echo "run-tests.sh: coverage destination $COVER_ROOT exists and is not a directory; use a fresh TEST_LOG_DIR or remove it." >&2
-            exit 2
-        fi
-        if dir_is_nonempty "$COVER_ROOT"; then
-            echo "run-tests.sh: coverage directory $COVER_ROOT is not empty; use a fresh TEST_LOG_DIR or remove it before running with --cover." >&2
-            exit 2
-        fi
-    fi
-    mkdir -p "$COVER_ROOT"
-fi
 
 # join_by joins its remaining arguments with the first argument.
 join_by() {
@@ -699,8 +733,10 @@ emit_coverage_report() {
                 eq = index(arg, "=")
                 label = substr(arg, 1, eq - 1)
                 fpath = substr(arg, eq + 1)
-                while ((getline line < fpath) > 0) {
-                    if (line ~ /^mode:/ || line == "") continue
+                saw_mode = 0
+                while ((rc = (getline line < fpath)) > 0) {
+                    if (line ~ /^mode:/) { saw_mode = 1; continue }
+                    if (line == "") continue
                     split(line, parts, /[ \t]+/)
                     block = parts[1]
                     path = block
@@ -719,7 +755,15 @@ emit_coverage_report() {
                         block_hit["all", block] = 1
                     }
                 }
+                if (rc < 0) {
+                    printf "run-tests.sh: cannot read coverage profile: %s\n", fpath > "/dev/stderr"
+                    exit 1
+                }
                 close(fpath)
+                if (!saw_mode) {
+                    printf "run-tests.sh: invalid coverage profile (missing mode header): %s\n", fpath > "/dev/stderr"
+                    exit 1
+                }
             }
             ARGC = 1
 

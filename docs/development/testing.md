@@ -192,8 +192,8 @@ writes a Go binary coverage directory under `$LOG_DIR/coverage/` (mergeable acro
 `$LOG_DIR/coverage/table.txt` and printed at the end, with generated mocks and test-support
 packages listed apart and left out of the totals. `--cover` is refused with `--race`, `--shard`,
 `--type lint`, with `--no-build` when the run starts the integration server (`integration` or
-`all`), and when `$LOG_DIR/coverage` already exists and is not empty (so two runs never mix
-records).
+`all`), and when `$LOG_DIR/coverage` is already claimed or not empty (each `--cover` run claims it
+atomically so overlapping or repeated runs never mix records).
 
 ## Browser e2e tests
 

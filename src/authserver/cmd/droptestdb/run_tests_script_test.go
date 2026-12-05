@@ -2377,6 +2377,148 @@ func TestRunTests_CoverRefusesNonEmptyDestinationOnSecondRun(t *testing.T) {
 	assert.NotContains(t, stdout2, "100.0%", "refused second run must not report first run's coverage")
 }
 
+// TestRunTests_CoverOverlappingRunsClaimDestinationAtomically: two overlapping --cover runs pointed
+// at the same fresh TEST_LOG_DIR race on the coverage destination; exactly one claims it atomically
+// and records only its own counters, while the competing run is refused with exit 2 before running
+// go or writing into the shared directory.
+func TestRunTests_CoverOverlappingRunsClaimDestinationAtomically(t *testing.T) {
+	logDir := filepath.Join(t.TempDir(), "shared-logs")
+
+	makeGoStub := func(markers, runName string) string {
+		return "#!/bin/sh\n" +
+			"if [ \"$1\" = \"list\" ]; then\n" +
+			"  /bin/sleep 0.25\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"test\" ]; then\n" +
+			"  touch \"" + markers + "/go\"\n" +
+			"  for arg in \"$@\"; do\n" +
+			"    case \"$arg\" in\n" +
+			"      -test.gocoverdir=*)\n" +
+			"        printf '%s' \"" + runName + "\" > \"${arg#-test.gocoverdir=}/covcounters." + runName + "\"\n" +
+			"        ;;\n" +
+			"    esac\n" +
+			"  done\n" +
+			"  /bin/sleep 0.1\n" +
+			"  echo '=== RUN   Test" + runName + "'\n" +
+			"  echo '--- PASS: Test" + runName + " (0.00s)'\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"tool\" ] && [ \"$2\" = \"covdata\" ] && [ \"$3\" = \"textfmt\" ]; then\n" +
+			"  in_dir=\"\"\n" +
+			"  out_file=\"\"\n" +
+			"  for arg in \"$@\"; do\n" +
+			"    case \"$arg\" in\n" +
+			"      -i=*) in_dir=\"${arg#-i=}\" ;;\n" +
+			"      -o=*) out_file=\"${arg#-o=}\" ;;\n" +
+			"    esac\n" +
+			"  done\n" +
+			"  printf 'mode: set\\n' > \"$out_file\"\n" +
+			"  if [ -f \"$in_dir/covcounters.runA\" ]; then\n" +
+			"    printf 'github.com/leodip/goiabada/core/alpha/a.go:1.1,2.1 2 1\\n' >> \"$out_file\"\n" +
+			"  fi\n" +
+			"  if [ -f \"$in_dir/covcounters.runB\" ]; then\n" +
+			"    printf 'github.com/leodip/goiabada/core/beta/b.go:1.1,2.1 2 1\\n' >> \"$out_file\"\n" +
+			"  fi\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"exit 1\n"
+	}
+
+	type runResult struct {
+		name    string
+		pkg     string
+		markers string
+		status  int
+		stdout  string
+		stderr  string
+		ctxErr  error
+		runErr  error
+	}
+	runs := []runResult{
+		{name: "runA", pkg: "github.com/leodip/goiabada/core/alpha", markers: t.TempDir()},
+		{name: "runB", pkg: "github.com/leodip/goiabada/core/beta", markers: t.TempDir()},
+	}
+
+	dir := authserverDir(t)
+	envs := make([][]string, len(runs))
+	for i := range runs {
+		bin := stubBin(t, runs[i].markers)
+		writeStub(t, bin, "mkdir", recordingMkdirStub(runs[i].markers, filepath.Dir(logDir)))
+		writeStub(t, bin, "go", makeGoStub(runs[i].markers, runs[i].name))
+		envs[i] = withEnv(scriptEnv(bin, t.TempDir(), stackVariables...), "TEST_LOG_DIR="+logDir)
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range runs {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			cmd := scriptCommand(ctx, dir, "--type", "core", "--no-build", "--cover", "--run", "Test"+runs[idx].name)
+			cmd.Dir = dir
+			cmd.Env = envs[idx]
+			var stdout, stderr strings.Builder
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			runs[idx].runErr = cmd.Run()
+			runs[idx].ctxErr = ctx.Err()
+			runs[idx].stdout = stdout.String()
+			runs[idx].stderr = stderr.String()
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	for i := range runs {
+		require.NoError(t, runs[i].ctxErr, "run-tests.sh %s did not end", runs[i].name)
+		if runs[i].runErr == nil {
+			runs[i].status = 0
+			continue
+		}
+		var exit *exec.ExitError
+		require.ErrorAs(t, runs[i].runErr, &exit, "run-tests.sh %s did not exit with a status", runs[i].name)
+		runs[i].status = exit.ExitCode()
+	}
+
+	var winner, loser *runResult
+	for i := range runs {
+		switch runs[i].status {
+		case 0:
+			require.Nil(t, winner, "at most one overlapping run may succeed; runA=(%d, stderr=%q) runB=(%d, stderr=%q)",
+				runs[0].status, runs[0].stderr, runs[1].status, runs[1].stderr)
+			winner = &runs[i]
+		case 2:
+			require.Nil(t, loser, "at most one overlapping run may be refused; runA=(%d, stderr=%q) runB=(%d, stderr=%q)",
+				runs[0].status, runs[0].stderr, runs[1].status, runs[1].stderr)
+			loser = &runs[i]
+		default:
+			t.Fatalf("unexpected exit status for %s: %d (stdout=%q stderr=%q)",
+				runs[i].name, runs[i].status, runs[i].stdout, runs[i].stderr)
+		}
+	}
+	require.NotNil(t, winner, "one overlapping run must succeed")
+	require.NotNil(t, loser, "the competing overlapping run must be refused with exit 2")
+
+	assert.Empty(t, toolsRun(t, loser.markers), "refused overlapping run %s must not invoke go", loser.name)
+	assert.Regexp(t, `already claimed|not empty`, loser.stderr, "refusal must explain that the coverage directory is occupied")
+
+	covDir := filepath.Join(logDir, "coverage", "core")
+	_, err := os.Stat(filepath.Join(covDir, "covcounters."+winner.name))
+	require.NoError(t, err, "winning run %s must leave its own counter file", winner.name)
+	_, err = os.Stat(filepath.Join(covDir, "covcounters."+loser.name))
+	assert.True(t, os.IsNotExist(err), "losing run %s must not write counters into the shared coverage directory", loser.name)
+
+	tableBytes, err := os.ReadFile(filepath.Join(logDir, "coverage", "table.txt"))
+	require.NoError(t, err)
+	table := string(tableBytes)
+	assert.Contains(t, table, winner.pkg, "winning run's coverage table must report its own package")
+	assert.NotContains(t, table, loser.pkg, "winning run's coverage table must not include the competing run's package")
+}
+
 // TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator: packages with executable
 // statements and no test files are inventoried through Go and merged into the coverage table by
 // statement block without dropping them or double-counting packages already present in covdata.
@@ -2455,14 +2597,16 @@ func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T
 func TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR(t *testing.T) {
 	markers := t.TempDir()
 	lockDir := t.TempDir()
-	memDir := t.TempDir()
+	tmpBase := t.TempDir()
+	memDir := filepath.Join(tmpBase, "mem")
+	require.NoError(t, os.MkdirAll(memDir, 0o700))
 	buildTmp := filepath.Join(t.TempDir(), "build-tmp")
-	logDir := filepath.Join(t.TempDir(), "logs")
+	logDir := filepath.Join(tmpBase, "logs")
 	testsParent := filepath.Join(memDir, "tests")
 
 	bin := stubBin(t, markers)
 	writeStub(t, bin, "rm", recordingRmStub(markers))
-	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, memDir))
+	writeStub(t, bin, "mkdir", recordingMkdirStub(markers, tmpBase))
 	writeStub(t, bin, "go", recordingGoStub(markers, false, ""))
 
 	env := withEnv(scriptEnv(bin, lockDir, stackVariables...),

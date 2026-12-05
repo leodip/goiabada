@@ -6,7 +6,7 @@ Paths in backticks are relative to the repository root unless a working director
 
 ## Measurement provenance
 
-- **Commits measured:** suite inventory and CI time baseline at `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`); coverage baseline at `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), which adds `--cover` to `src/authserver/run-tests.sh` and forwards `GOCOVERDIR` in the `cmd/` re-exec helpers per decision D1 (no non-test Go source file differs from `b88190cb7`); tool mutation baseline (`go-mutesting`) at `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`, whose target packages' source and test files are identical to `b88190cb7`); cross-tier hand-written mutation baseline at `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`, whose non-test Go source files are identical to `b88190cb7`).
+- **Commits measured:** suite inventory and CI time baseline at `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`); coverage baseline originally measured (nine `covdata` inputs) at `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`, which adds `--cover` to `src/authserver/run-tests.sh` and forwards `GOCOVERDIR` in the `cmd/` re-exec helpers per decision D1), and corrected with zero-hit untested-package inventories (`untested-<tier>.coverprofile`, restoring `core/cmd/ownershipdump`'s 21 statements at `0.0%`) and reproduced via the revised runner at `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`; no non-test Go source file differs from `b88190cb7` at either commit); tool mutation baseline (`go-mutesting`) at `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`, whose target packages' source and test files are identical to `b88190cb7`); cross-tier hand-written mutation baseline at `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`, whose non-test Go source files are identical to `b88190cb7`).
 - **History record:** the [#1051 test history comment](https://github.com/leodip/goiabada/issues/1051#issuecomment-7437882358) and its raw data [gist `66792f2c60ede4e46f460b452dd4add5`](https://gist.github.com/leodip/66792f2c60ede4e46f460b452dd4add5) (`ci-failures.csv`, `e2e-tests.csv`, `test-files-git.csv`, `ci-baseline.json`), collected on 2026-12-05.
 - **CI baseline sample:** the 15 green `push` runs of `.github/workflows/check.yml` on `main` named in `ci-baseline.json` (`47241221999` through `47515109003`). Go tests and subtests executed in CI and the slowest Go tests come from run [`47515109003`](https://github.com/leodip/goiabada/actions/runs/47515109003).
 - **Scope of #1052:** no test case, input, or assertion is changed (under decision D1, `GOCOVERDIR` is forwarded when set in the `cmd/` re-exec helpers so those packages pass under `--cover`). The e2e and rate-limits suites receive no coverage or mutation baseline; their baseline is test count, runtime (where a record exists), flaky tests, and failure history.
@@ -529,7 +529,7 @@ Across the 15 baseline runs, **8 distinct jobs** finished last (16 credits total
 
 ## Coverage baseline
 
-Measured at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`, whose non-test Go source files are identical to `b88190cb7`) using `./run-tests.sh --cover` inside the dev container (`src/authserver`) in nine separate runs, merged into one statement-level record so each statement is counted once however many runs covered it.
+Original nine-input `covdata` runs were measured at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), and the four zero-hit untested-package inventories (`untested-<tier>.coverprofile`, restoring `core/cmd/ownershipdump`'s 21 statements at `0.0%`) and corrected table are reproduced by the revised runner at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`). Measured using `./run-tests.sh --cover` inside the dev container (`src/authserver`) in nine separate runs, merged into one statement-level record so each statement is counted once however many runs covered it.
 
 Go's coverage tool measures statements in every mode and has no branch measure, so the audit uses the mutation baseline as separate evidence of how sensitive the tests are to changes in the code. A surviving mutant is not a missing branch: it is a change that the tests run against it passed—which may be a change to a computed value, or one that alters nothing a caller can observe—and saying which takes reading the mutant.
 
@@ -880,7 +880,7 @@ Notes on single-tier protections:
 
 ## Commands to reproduce this baseline
 
-Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); coverage commands ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
+Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); original nine-input coverage `covdata` runs ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), while the full coverage recipe emitting all four `untested-<tier>.coverprofile` inventories to reproduce the corrected table runs at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
 
 ### Go AST test, file, and `!race` build-tag counts
 
@@ -1177,7 +1177,7 @@ for name, rids in sorted(last_runs.items(), key=lambda kv: (-len(kv[1]), kv[0]))
 
 ### Coverage baseline (9 inputs and merge)
 
-From `src/authserver` inside the dev container (at `9b071b781`, or at any later commit for #1058):
+From `src/authserver` inside the dev container, run at `9982677d6` (or at any later commit for #1058). The original nine `covdata` directories were measured at `9b071b781`, before `run-tests.sh` emitted `untested-<tier>.coverprofile`; commit `9982677d6` adds those four zero-hit inventories to `run-tests.sh` without changing any non-test Go source file, so running the recipe below at `9982677d6` reproduces the published table directly (including `core/cmd/ownershipdump`'s 21 statements at `0.0%`). The merge step checks every required profile and fails non-zero if any is missing, unreadable, or lacks a `mode:` header.
 
 ```bash
 set -euo pipefail
@@ -1216,6 +1216,22 @@ go tool covdata textfmt -i="$MERGE_DIR/unit"        -o="$MERGE_DIR/unit.txt"
 go tool covdata textfmt -i="$MERGE_DIR/data"        -o="$MERGE_DIR/data.txt"
 go tool covdata textfmt -i="$MERGE_DIR/integration" -o="$MERGE_DIR/integration.txt"
 
+REQUIRED_PROFILES=(
+    "$MERGE_DIR/unit.txt"
+    "$COVER_BASE/unit-internal/coverage/untested-internal.coverprofile"
+    "$COVER_BASE/unit-core/coverage/untested-core.coverprofile"
+    "$COVER_BASE/unit-adminconsole/coverage/untested-adminconsole.coverprofile"
+    "$COVER_BASE/unit-setup/coverage/untested-setup.coverprofile"
+    "$MERGE_DIR/data.txt"
+    "$MERGE_DIR/integration.txt"
+)
+for f in "${REQUIRED_PROFILES[@]}"; do
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then
+        echo "error: missing required coverage profile: $f" >&2
+        exit 1
+    fi
+done
+
 awk '
 function is_support(pkg) {
     if (pkg ~ /\/mocks$/) return 1
@@ -1242,9 +1258,11 @@ function fmt_int(n,    s, out) {
 }
 function fmt_pct(c, t) { return (t <= 0) ? "0.0%" : sprintf("%.1f%%", (c * 100.0) / t) }
 function tier_cell(label, p) { return seen[label, p] ? fmt_pct(cov[label, p], pkg_stmts[p]) : "—" }
-function read_file(label, fpath,    line, parts, block, path, stmts, cnt) {
-    while ((getline line < fpath) > 0) {
-        if (line ~ /^mode:/ || line == "") continue
+function read_file(label, fpath,    rc, line, parts, block, path, stmts, cnt, saw_mode) {
+    saw_mode = 0
+    while ((rc = (getline line < fpath)) > 0) {
+        if (line ~ /^mode:/) { saw_mode = 1; continue }
+        if (line == "") continue
         split(line, parts, /[ \t]+/)
         block = parts[1]
         path = block; sub(/:.*/, "", path); sub(/\/[^\/]+$/, "", path)
@@ -1260,7 +1278,15 @@ function read_file(label, fpath,    line, parts, block, path, stmts, cnt) {
             block_hit["all", block] = 1
         }
     }
+    if (rc < 0) {
+        printf "error: cannot read required coverage profile: %s\n", fpath > "/dev/stderr"
+        exit 1
+    }
     close(fpath)
+    if (!saw_mode) {
+        printf "error: invalid or empty coverage profile (missing mode header): %s\n", fpath > "/dev/stderr"
+        exit 1
+    }
 }
 function sort_arr(a, n,    i, j, tmp) {
     for (i = 2; i <= n; i++) {
