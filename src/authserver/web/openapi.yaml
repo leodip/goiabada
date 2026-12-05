@@ -54,9 +54,7 @@ info:
     cached copy safe: a private cache may still store a response it authenticated.
 
     A CORS preflight to these paths is answered before an operation is selected and carries
-    neither header. It carries no credential, and this document does not describe it. An
-    error returned while the server reads its own settings, or checks the bearer token and the
-    session it names, carries both headers, as the token refusals do.
+    neither header. It carries no credential, and this document does not describe it.
 
     The headers are not declared per operation, since every operation sends them.
   version: 1.0.0
@@ -3433,8 +3431,7 @@ paths:
         `https`, and without `code`, `state`, `error`, `error_description` or `iss` as a query
         parameter name. A stored entry that breaks the RFC 3986 syntax, userinfo or reserved query
         parameter rule may be carried back unchanged when sent verbatim in both `redirectURIs` and
-        `expectedRedirectURIs`. Any other entry is trimmed, and sending a stored entry without a
-        trailing space character replaces it. The client needs the authorization code flow or the
+        `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
         implicit flow. On an administrator client, only `authserver:manage` may save it.
       operationId: updateClientRedirectURIs
       parameters:
@@ -3486,8 +3483,7 @@ paths:
         spelling without a zone) or localhost, and no user name or password when `http` or `https`.
         A custom scheme is accepted. A stored entry that breaks the RFC 3986 syntax or userinfo
         rule may be carried back unchanged when sent verbatim in both `postLogoutRedirectURIs` and
-        `expectedPostLogoutRedirectURIs`. Any other entry is trimmed, and sending a stored entry
-        without a trailing space character replaces it. The client needs the authorization code
+        `expectedPostLogoutRedirectURIs`. Any other entry is trimmed. The client needs the authorization code
         flow or the implicit flow. On an administrator client, only `authserver:manage` may save
         it.
       operationId: updateClientPostLogoutRedirectURIs
@@ -3541,8 +3537,7 @@ paths:
         confidential client an administrator created may use plain `http` on any host; a public
         client can't, and neither can a client that registered itself, whatever its type. A stored
         URI that breaks the RFC 3986 syntax rule may be saved back unchanged when sent verbatim;
-        any other value is trimmed, so sending a stored URI without a trailing space character
-        replaces it. A URI is refused on a client with neither the authorization code flow nor the
+        any other value is trimmed. A URI is refused on a client with neither the authorization code flow nor the
         implicit flow, the stored one sent back unchanged included. Turning both flows off leaves
         the stored URI in place; an empty `backchannelLogoutUri` clears it whatever the client's
         flows.
@@ -5594,10 +5589,7 @@ paths:
         enrollment. An enable sent with another client's user token that carries
         `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
         scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
-        Once a body parses, that refusal comes ahead of the `secretKey`, password and code checks,
-        so it spends none of the `account_password` limit and no code is looked at. It still counts
-        against `account_credential_change`, and when either limit is already spent the request is
-        answered 429 instead. Disabling is open to any client's token that sends the password.
+        Disabling is open to any client's token that sends the password.
 
         The code is accepted from the authenticator's current 30-second step or the one before it.
         During enrollment, a code that matches only the step after is refused with 400

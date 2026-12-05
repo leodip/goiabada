@@ -19,8 +19,6 @@ Then the refresh token your app got from its previous refresh fails too, with th
 
 Or every refresh token the user holds with your app fails at once, on every device, and the audit log may hold a `disconnected_client` event naming the user and your client: your app was disconnected from the user. See [A disconnected app](#a-disconnected-app).
 
-Or every refresh token your app got from the password grant fails at once, for every user: an administrator changed your app's client identifier or made it public. If audit logging is on, look in the [audit log](/concepts/audit-log/) for a `revoked_client_grants` event for your client, with the reason `client_identifier_changed` or `client_became_public`. See [A changed client identifier](#a-changed-client-identifier) and [A client made public](#a-client-made-public).
-
 ## Why it happens
 
 There are eight causes: a refresh token that came back after it was rotated, which is the usual one, a replayed authorization code, your app disconnected from the user, a changed client identifier, a client made public, your app revoking the grant, your app signing the user out, and the user turning two-factor authentication on.
@@ -89,8 +87,6 @@ Once a family is revoked, the user has to sign in to your app again. Their sessi
 
 **After a replay, only that one grant is revoked.** The user's session with the auth server, their sign-ins to other clients and their other grants keep working.
 
-**When a retired token triggers replay handling.** A refresh of a grant that has ended as a whole — such as a disabled user, a changed or reset password for the tokens it ended, or an ended session — gets that reason and revokes nothing, and so does an expired token. Once the token and any DPoP proof pass their own checks, a retired token of a grant that is still alive is a replay whatever well-formed `scope` the request sends, even if the user lost a permission or consent is missing. That includes a token rotated before the user changed their own password in the session the change kept.
-
 The `refresh_token_replay_detected` event is written when the auth server revokes something, not on every repeat, and its `first_refresh_token_jti` identifies the grant. It doesn't prove an attack: an app that refreshes in parallel triggers it too.
 
 ## Other reasons a refresh fails
@@ -104,7 +100,7 @@ These refreshes answer `invalid_grant` too:
 | "The refresh token is invalid because the associated session has expired or been terminated." | The session it was issued through ended, or the client was made public or its identifier was changed. A refresh token from the password grant answers "This refresh token has been revoked." for those two instead. |
 | "The refresh token is invalid because it has expired (offline_access_max_lifetime)." | An offline refresh token reached its maximum lifetime. |
 | "The refresh token is invalid." | The user is disabled, or the token is unknown, or an administrator changed the auth server's [issuer](/reference/endpoints/discovery-and-jwks/#the-discovery-document) after the token was issued. So is a token that's malformed or that none of the auth server's signing keys verifies: one cut short or changed on its way, or one signed by a key that [rotating the signing keys](/reference/endpoints/discovery-and-jwks/#the-key-set) deleted. Rarely, a token issued while its family was being revoked. |
-| "The user has either not given consent to this client or the previously granted consent has been revoked." | The user has no stored consent to the client, for example because **Ask users for consent** was turned on after the user signed in. Checked only for a live refresh token from a sign-in: an offline one, any of a client that requires consent, and one renewing `authserver:manage-account` to any client but the admin console's. Sign the user in again. |
+| "The user has either not given consent to this client or the previously granted consent has been revoked." | The user has no stored consent to the client, for example because **Ask users for consent** was turned on after the user signed in. Checked only for a refresh token from a sign-in: an offline one, any of a client that requires consent, and one renewing `authserver:manage-account` to any client but the admin console's. Sign the user in again. |
 | "Scope 'authserver:manage-account' is not recognized. The user has not consented to the 'authserver:manage-account' permission." | The user's consent leaves `authserver:manage-account` out: they unticked it on the consent screen. Send them through an ordinary sign-in to approve it, or refresh with a `scope` that leaves it out. |
 | "The refresh token is invalid because it does not belong to the client." | The request named a client other than the one the token was issued to. Each client refreshes only its own tokens. |
 

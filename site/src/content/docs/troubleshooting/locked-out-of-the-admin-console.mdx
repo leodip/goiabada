@@ -138,7 +138,7 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 
 | Flag | What it does |
 |---|---|
-| `--email <address>` | Names the user to recover, by their stored address. Required for the four user actions below; naming a user ends all of their sessions and revokes their refresh tokens. |
+| `--email <address>` | Names the user to recover, by their stored address. Required for the four user actions below. |
 | `--grant-manage` | Grants the `authserver:manage` permission |
 | `--password-stdin` | Sets a new password, read from the first line of the command's input. It must meet your [password policy](/concepts/password-policy/). |
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |
@@ -238,9 +238,7 @@ Register the addresses for the configured URL with the auth server's `recover` c
   </TabItem>
 </Tabs>
 
-The command reads the admin console's URL from the configuration it runs with. When missing, it adds that URL followed by `/auth/callback` to `admin-console-client`'s redirect URIs and the bare URL to its sign-out redirect URIs. It leaves existing entries in place, and without `--email` it ends no sessions.
-
-Each command above reads `GOIABADA_ADMINCONSOLE_BASEURL` from the auth server's environment. If you pass the console URL to the auth server with `--adminconsole-baseurl` instead, put `--adminconsole-baseurl <url>` before `recover`.
+The command reads `GOIABADA_ADMINCONSOLE_BASEURL` from the auth server's environment and adds `<url>/auth/callback` and `<url>` when missing, leaving existing entries in place. If you pass the URL with `--adminconsole-baseurl` instead, put `--adminconsole-baseurl <url>` before `recover`.
 
 Once you're back in, open **Admin**, **Clients**, `admin-console-client`, and review its **Redirect URIs** and **Sign-out redirect URIs** tabs to remove any addresses that are no longer in use.
 

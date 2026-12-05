@@ -76,7 +76,7 @@ Turn it on only for an app of your own that signs users in this way and that you
 | `client_id` | Yes | The client's identifier |
 | `client_secret` | For a confidential client | Its secret, in the form body or as `Authorization: Basic` |
 
-The scope can hold the OpenID Connect scopes, such as `openid`, `profile` and `email`, `offline_access` beside at least one other scope, and `resource:permission` scopes the user holds, directly or through a group. Asking for `offline_access` alone is refused with `invalid_scope`. A scope the user doesn't hold is refused, never dropped. An [administrative scope](/concepts/clients/#administrative-scopes) needs a client allowed to request one.
+The scope can hold the OpenID Connect scopes, such as `openid`, `profile` and `email`, `offline_access` beside at least one other scope, and `resource:permission` scopes the user holds, directly or through a group. A scope the user doesn't hold is refused, never dropped. An [administrative scope](/concepts/clients/#administrative-scopes) needs a client allowed to request one.
 
 ## What your app gets
 
@@ -91,16 +91,14 @@ Each grant leaves a `token_issued_ropc_response` entry in the [audit log](/conce
 
 ## Who can't use it
 
-- **A user with two-factor authentication.** The grant can't ask for a one-time code, so it refuses every user who has an authenticator rather than skip the second factor. Turning two-factor authentication on permanently revokes any password-grant refresh tokens the user already holds at every client, and their access tokens are refused at once at the auth server's own endpoints and at [introspection](/reference/endpoints/introspect/); removing the authenticator later doesn't restore them. A live password-grant refresh token is also refused with `invalid_grant` while its user has an authenticator. They sign in through the browser instead.
+- **A user with two-factor authentication.** The grant can't ask for a one-time code, so it refuses every user who has an authenticator rather than skip the second factor. Turning two-factor authentication on permanently revokes any password-grant refresh tokens the user already holds at every client, and their access tokens are refused at once at the auth server's own endpoints and at [introspection](/reference/endpoints/introspect/). Removing the authenticator later doesn't restore them. They sign in through the browser instead.
 - **A disabled user,** even with the right password.
 - **A user who hasn't accepted a [legal document](/guides/publish-legal-documents/) the app requires.** The grant can't show the documents to accept, so it refuses the user until they accept in a browser sign-in to a client the document applies to. Once accepted, that document stops blocking the password grant. For a client with no browser sign-in, see [Clients with no browser sign-in](/guides/publish-legal-documents/#clients-with-no-browser-sign-in). A refresh token already issued keeps working.
 - **Every user, at a client whose default ACR level is `urn:goiabada:level2_mandatory`,** while **Authorization code with PKCE** is on. That level needs a one-time code at every sign-in, and the grant can't ask for one. They sign in through the browser instead.
 
 ## Turning it off
 
-Turning the flow off — by setting it to **Disabled** on the client, or by turning off the global setting under **Admin**, **General** for clients set to **Use the global setting** — stops new grants, refresh tokens and access tokens already issued alike. The next refresh is refused with `unauthorized_client`, and the user has to sign in another way.
-
-The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) refuse the flow's access tokens, refreshed ones included, while it stays off. Turning the flow back on before a token expires lets it work again, if nothing else has ended it. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+Turning the flow off, on the client or globally for clients that follow the global setting, stops new grants and refresh tokens already issued: the next refresh is refused with `unauthorized_client`, and the user has to sign in another way. While it stays off, the auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse the flow's access tokens, refreshed ones included. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 ## Rate limits
 

@@ -73,7 +73,6 @@ Each disconnect leaves a `disconnected_client` entry in the [audit log](/concept
 
 - **Access tokens from the [implicit flow](/legacy-flows/implicit/).** They belong to no [grant](/concepts/glossary/#grant), so the auth server still accepts them until they expire, their session ends, or the implicit flow is turned off for the client, unless something else ends them. When they must stop at once, end the session too.
 - **A client using the [password grant](/legacy-flows/ropc/).** It can get new tokens straight away, with the user's password, since the password grant asks for no consent. To keep it out, [turn the flow off](/legacy-flows/ropc/#turning-it-off) for the client, or change the user's password if the client kept it.
-- **A code exchange already under way.** A code the client was exchanging at the very moment of the disconnect can still give it a working grant. The client is then listed again, and you can disconnect it again.
 
 ## Telling your apps
 
@@ -109,12 +108,10 @@ A [silent request](/concepts/glossary/#silent-request) can't show a page, so it 
 
 Your app signs a user out by sending them to [`/auth/logout`](/reference/endpoints/logout/). What it ends depends on what the request carries:
 
-- **With an `id_token_hint` the auth server confirms**, it removes your app from the session the hint names, and revokes what your app was given from that session: its refresh tokens tied to the session, and its authorization codes from it that weren't redeemed yet. The session itself ends only when no other client is using it, so the user stays signed in to the others. The other clients' tokens keep working, and so do your app's offline refresh tokens.
+- **With an `id_token_hint` the auth server confirms**, it removes your app from the session the hint names, and revokes what your app was given from that session: its refresh tokens tied to the session, and its authorization codes from it that weren't redeemed yet. The session itself ends only when no other client is using it, so the user stays signed in to the others and their tokens keep working.
 - **Without one, or with one it can't confirm**, the user is asked first, and once they confirm on the sign-out page, the whole session ends, every client's part of it. Nothing is revoked, but every normal refresh token from the session stops working with it. [Logout](/reference/endpoints/logout/#whether-the-user-is-asked) says which hints the auth server confirms.
 
-A sign-out with a confirmed hint clears the browser's cookie only when the browser is signed in to the valid session the hint names; otherwise it leaves the browser's session and any sign-in in progress alone. Confirming a sign-out without a confirmed hint clears the browser's cookie too. Once the cookie is cleared, the browser's next sign-in starts from the password. Offline refresh tokens, from the `offline_access` scope, aren't tied to a session and keep working. An app that has to go on working after the user signs out of it needs one.
-
-A code your app is exchanging at the very moment it signs out can still give it a working refresh token. Revoke that token at [`/auth/revoke`](/reference/endpoints/revoke/) if it matters.
+Offline refresh tokens, from the `offline_access` scope, aren't tied to a session and keep working either way; an app that has to go on working after the user signs out of it needs one. See [What it ends](/reference/endpoints/logout/#what-it-ends) for when the browser's session cookie is cleared.
 
 A sign-out's audit log entries are on [Logout](/reference/endpoints/logout/#the-audit-log).
 

@@ -80,11 +80,7 @@ A user who has been disabled can't use a session. Disabling them ends their sess
 
 ## At the end of a sign-in
 
-At each step after the password or session, and again before recording the sign-in in a session, the auth server checks that the proof still stands:
-
-- **A disabled user** is refused with `access_denied` (or sent back to the password step when the sign-in needs a session, since disabling ends every session of theirs), and nothing is written.
-- **A user whose credentials changed** while they were signing in, because their password was changed or reset, signs in again from the password at the next step, with nothing written.
-- **A sign-in that entered its password more than 30 minutes ago** and isn't recorded in a session yet signs in again from the password if the browser still holds the sign-in, as [Sign-ins in progress](#sign-ins-in-progress) describes.
+Before recording a sign-in in a session (and at each step after the password or session), the auth server checks that the user is still enabled, their password hasn't changed, and a password entered for this sign-in is still within the [30-minute limit](#sign-ins-in-progress); otherwise nothing is written. See [A sign-in under way](/concepts/ending-sessions/#a-sign-in-under-way).
 
 Then it records the sign-in in a session:
 

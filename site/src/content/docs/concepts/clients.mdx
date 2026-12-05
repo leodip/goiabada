@@ -51,7 +51,7 @@ It's case-sensitive: `my-app` and `My-App` are two different clients, and a requ
 
 It can't be a [resource's identifier](/concepts/resources-and-permissions/#identifiers) either.
 
-Changing a client's identifier ends its grants: its authorization codes and [refresh tokens](/concepts/refresh-tokens/) stop working, so its users have to sign in again. Your app has to send the new identifier from then on. A save that keeps the identifier ends nothing.
+Changing a client's identifier ends its grants: its authorization codes and [refresh tokens](/concepts/refresh-tokens/) stop working, so its users have to sign in again. Your app has to send the new identifier from then on.
 
 ## Settings a new client starts with
 
@@ -76,7 +76,7 @@ A public client has no secret, so three rules make up for it:
 - **It can't use the client credentials flow,** since that flow is nothing but the client's own secret.
 - **A user's earlier approval doesn't skip the consent screen,** unless you turn on [**Remember consent**](#consent-required) for it.
 
-Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse the access tokens the client already got for itself through the client credentials flow, along with those of the revoked grants: see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued). Switching the other way revokes nothing.
+Switching a client from confidential to public deletes its secret, turns off the client credentials flow and **Remember consent**, empties its [introspection resources](#introspection-resources), and revokes the authorization codes and refresh tokens it already holds, because they were issued to a client that had to authenticate. For what happens to access tokens already issued, see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued). Switching the other way revokes nothing.
 
 ## Flows
 
@@ -86,7 +86,7 @@ The **OAuth2 flows** tab turns each flow on or off for the client.
 - **Client credentials** lets a confidential client get an access token for itself, with no user involved. See [Protect an API](/guides/protect-an-api/#let-a-service-call-your-api).
 - **Implicit flow** and **Resource Owner Password Credentials (ROPC)** are legacy flows, deprecated in OAuth 2.1. Each one is on for a client or off, or inherits the global setting under **Admin**, **General**, which is off in a new install. Leave them off unless an old app needs one. See [Implicit](/legacy-flows/implicit/) and [ROPC](/legacy-flows/ropc/).
 
-Turning a flow off stops new tokens through it and refuses any refresh tokens it issued while it stays off. The auth server's own endpoints and [introspection](/reference/endpoints/introspect/) also refuse access tokens already issued by that flow while it stays off, whether turned off on the client or through the global setting a client follows for a legacy flow. Turning the flow back on before a token expires lets it work again, if nothing else has ended it. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+Turning a flow off stops new tokens through it, refuses any refresh tokens it issued while it stays off, and stops [access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued) by that flow at the auth server's endpoints and introspection.
 
 The same tab sets **PKCE** for a confidential client: **Required**, **Optional (not recommended)**, or inherit **Require PKCE** under **Admin**, **General**, which is on in a new install. New clients inherit it.
 
@@ -100,14 +100,12 @@ Every redirect URI must:
 - **use valid RFC 3986 syntax.** Percent-encode spaces, non-ASCII characters (write an internationalized host in its `xn--` form) and `[` or `]` outside a bracketed IPv6 address, the query included (`?a%5B%5D=1`, not `?a[]=1`). IPv6 addresses with a zone (`[fe80::1%25eth0]`) are refused.
 - **name a host,** when it's `http` or `https`. `https:///example.com/callback` is refused. A custom scheme such as `com.example.app:/oauth2redirect` needs no host.
 - **carry no user name or password,** when it's `http` or `https`. `https://user:pw@app.example.com/callback` is refused.
-- **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on `127.0.0.1`, `::1` (in any bracketed IPv6 spelling without a zone, such as `[::1]` or `[0:0:0:0:0:0:0:1]`) or `localhost`, on any port, is fine.
+- **not use plain `http`, except on loopback.** `http://app.example.com/callback` is refused, since the code would travel unencrypted. `http` on a [loopback host](#loopback-redirect-uris), on any port, is fine.
 - **have no fragment.** `https://example.com/callback#done` is refused. An encoded `%23` is fine.
 - **have well-formed percent-escapes.** `https://example.com/a%zz` is refused.
 - **fit the limits:** at most 2048 bytes each, at most 60 in a registration or a save, and no duplicates.
 
-**A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names. In the default `query` response mode, the auth server removes those names from any already-stored query, even when the response doesn't set them, so a `state` in the callback is always the one your app sent and no `state` comes back if your app sent none. With `response_mode=fragment` or `form_post`, the response doesn't travel in the query, and the registered query is left exactly as it is.
-
-A stored URI that passes the other rules but breaks the RFC 3986 syntax, user name or password, or reserved query parameter rules keeps working. You can save it back unchanged while editing the rest of the list, and its tab (**Redirect URIs** or **Sign-out redirect URIs**) marks it with what to fix.
+**A query is allowed and comes back as you registered it.** The auth server adds its response to it rather than rewriting it; with `response_mode=fragment` or `form_post`, the registered query is left as it is. It can't use `code`, `state`, `error`, `error_description` or `iss` as a query parameter name, whatever response mode your app uses, because the authorization response owns those names.
 
 The authorization code is bound to the redirect URI it was issued for. Your app must send that same `redirect_uri` when it exchanges the code at `/auth/token`.
 
@@ -142,11 +140,9 @@ Through the Admin API, replace the list whole with [`PUT /api/v1/admin/clients/{
 A back-channel logout URI is an address on your app's server where the auth server tells your app that a user's session ended. It POSTs a signed logout token there, as [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) describes. A client without one is sent nothing. [Get told when a session ends](/guides/sign-users-out/#get-told-when-a-session-ends) shows how your app receives it.
 
 - **It uses `https`.** A confidential client may use plain `http` on any host, such as `http://app:3000/backchannel-logout` on a private network. A public client can't, and neither can a [self-registered client](#self-registered-clients), whoever sets its URI.
-- **It's an absolute URI in valid RFC 3986 syntax that names a host,** at most 2048 bytes, with no user name or password and no fragment. Percent-encode spaces, non-ASCII characters (write an internationalized host in its `xn--` form) and `[` or `]` outside a bracketed IPv6 address, and omit any IPv6 zone. A query is allowed, and kept exactly as you enter it.
+- **It's an absolute URI in [valid RFC 3986 syntax](#redirect-uris) that names a host,** at most 2048 bytes, with no user name or password and no fragment. A query is allowed, and kept exactly as you enter it.
 - **Setting one needs a flow that signs users in,** the authorization code flow or the implicit flow. Turning both off doesn't clear a URI the client already has, and the auth server can still send logout tokens to it. Clear it, and a session that ends after that sends it nothing.
 - **A self-registered client's URI reaches only public addresses.** See [Self-registered clients](#self-registered-clients).
-
-A stored back-channel logout URI that passes the other rules but breaks the RFC 3986 syntax rule keeps receiving logout tokens. On a client with a sign-in flow, you can save it back unchanged while changing **Require the session identifier**, and the **Back-channel logout** tab marks it with what to fix.
 
 A client can also require the session identifier, `sid`, in every logout token it's sent. Turn that on when your app finds its sessions by `sid` alone. [Telling the apps that knew the user](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user) says which tokens it's sent then.
 
@@ -355,10 +351,7 @@ The [redirect URI rules](#redirect-uris) apply, plus stricter ones, since the ca
 | Public | `http` on a [loopback host](#loopback-redirect-uris); custom schemes such as `myapp://callback` | `https`; `http` on any other host |
 | Confidential | `https` on any host; `http` on a [loopback host](#loopback-redirect-uris) | custom schemes; `http` on any other host |
 
-On top of that:
-
-- **Only the loopback hosts count as loopback.** `localhost.example.com`, `127.0.0.2` and `[::ffff:127.0.0.1]` aren't loopback.
-- **Some schemes are always refused,** because a browser can't deliver a response to them or they run script: `javascript`, `data`, `vbscript`, `file`, `blob`, `about`, `chrome`, `chrome-extension`, `moz-extension`, `view-source`, `filesystem`, `resource`, `ftp`, `ftps`, `ws`, `wss`, `gopher` and `telnet`.
+Some schemes are always refused, because a browser can't deliver a response to them or they run script: `javascript`, `data`, `vbscript`, `file`, `blob`, `about`, `chrome`, `chrome-extension`, `moz-extension`, `view-source`, `filesystem`, `resource`, `ftp`, `ftps`, `ws`, `wss`, `gopher` and `telnet`.
 
 A single-page app can't register itself, since it needs an `https` redirect URI as a public client. Create it in the admin console instead.
 

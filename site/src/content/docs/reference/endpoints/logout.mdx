@@ -37,11 +37,9 @@ It's OpenID Connect's [RP-Initiated Logout 1.0](https://openid.net/specs/openid-
 
 ## The request
 
-`/auth/logout` takes a GET and a POST, with the same parameters. On a GET they go in the query string. On a POST they go in an `application/x-www-form-urlencoded` body, and the query string is read too: a non-empty query value wins over the body, while an empty query value falls back to a non-empty body value, so send each parameter once.
+`/auth/logout` takes a GET and a POST, with the same parameters. On a GET they go in the query string. On a POST they go in an `application/x-www-form-urlencoded` body, and the query string is read too, so send each parameter once.
 
 A POST carrying an `id_token_hint` ends nothing on its own. When the hint passes the auth server's checks, the auth server stores the five parameters below for five minutes under a one-time handle and answers `303 See Other` to `GET /auth/logout?request_handle=…` with `Cache-Control: no-store`. For a top-level form submission, the browser follows that redirect on its own and sends its session cookie with the GET, and the sign-out runs there; a cross-site script or embedded frame doesn't send the cookie (see [Calling it from a browser](#calling-it-from-a-browser)). A caller that isn't a browser must follow the redirect, or the sign-out doesn't happen.
-
-The handle works once and expires after five minutes: a `request_handle` that's unknown, expired, already used, repeated or sent beside any of the parameters below shows "Do you want to sign out?" with no return to the app.
 
 | Parameter | Required | What it does |
 |---|---|---|
@@ -126,7 +124,7 @@ Only a confidential client can encrypt a hint, since a public client has no secr
 
 `/auth/logout` never sends your app an error. Apart from the `403` above, two failures are answered on the auth server's own page:
 
-- **Rate limit (`429 Too Many Requests`).** With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, `POST /auth/logout` carries the `logout` limit: 120 requests a minute from one IPv4 address or IPv6 `/64`, in each auth server process, counting every POST that reaches the endpoint, with a hint or without. A request past it gets `429 Too Many Requests` with a `Retry-After` header and the "Too many attempts" page; no logout request is parked and no sign-out occurs. A cross-site POST without a hint is still refused `403` before the limit counts it, and `GET /auth/logout` isn't limited. See [rate limits](/reference/environment-variables/#rate-limits) and [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/).
+- **Rate limit (`429 Too Many Requests`).** With `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, `POST /auth/logout` carries the `logout` limit: 120 requests a minute from one IP address, counting every POST with a hint or without. A request past it gets `429 Too Many Requests` with a `Retry-After` header and the "Too many attempts" page, and no sign-out happens. `GET /auth/logout` isn't limited. See [rate limits](/reference/environment-variables/#rate-limits) and [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/).
 - **Server error (`500 Internal Server Error`).** When the database or session store fails, the auth server shows an error page, and the sign-out may not have happened.
 
 ## Calling it from a browser

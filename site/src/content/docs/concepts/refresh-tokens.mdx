@@ -91,11 +91,9 @@ A refresh is refused with `invalid_grant` when the token can't be used any more:
 - your app revoked the grant at `/auth/revoke`, which reaches normal and offline tokens alike;
 - your app signed the user out with an `id_token_hint` the auth server confirmed, and the token is one of your app's normal refresh tokens tied to the session the hint named. Its offline refresh tokens keep working;
 - your app's **Ask users for consent** was turned on after the user signed in, and they haven't approved it since. A token from the [password grant](/legacy-flows/ropc/) isn't checked for this;
-- the user hasn't approved `authserver:manage-account` for your app, or withdrew it, when the refresh renews that scope from a sign-in, whatever **Ask users for consent** says. The admin console's own client is the one exception;
-- a live token from the [password grant](/legacy-flows/ropc/) belongs to a user with two-factor authentication enabled. Browser sign-in refresh tokens aren't affected;
-- a live token's grant holds only `offline_access`, which grants nothing by itself.
+- the user hasn't approved `authserver:manage-account` for your app, or withdrew it, when the refresh renews that scope from a sign-in, whatever **Ask users for consent** says. The admin console's own client is the one exception.
 
-A token issued to another client is refused with `invalid_grant`. `scope` can narrow a live refresh's access token, though not down to `offline_access` alone. Once the token and any DPoP proof pass their own checks and nothing has ended the grant as a whole, a retired token triggers [replay](#replay) handling whatever well-formed `scope` the request sends. The [token endpoint](/reference/endpoints/token/#refresh-token-grant) lists every refresh refusal, and [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/#other-reasons-a-refresh-fails) explains the most common `invalid_grant` descriptions.
+A token issued to another client is refused with `invalid_grant`. `scope` can narrow one refresh's access token. The [token endpoint](/reference/endpoints/token/#refresh-token-grant) lists every refresh refusal, and [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/#other-reasons-a-refresh-fails) explains the most common `invalid_grant` descriptions.
 
 ## Revoking a grant
 

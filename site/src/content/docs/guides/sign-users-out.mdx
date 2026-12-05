@@ -52,7 +52,7 @@ Ending your app's own session isn't enough. The auth server keeps a [session](/c
 
 ## What a sign-out ends
 
-With the ID token as its hint, a sign-out ends your app's part of the user's session on the auth server. If other apps signed in with the same session, the user stays signed in to them, and the session ends when the last one signs out. When the browser is signed in to that valid session, its session cookie is cleared too, so the next sign-in in that browser starts with the password; otherwise the browser's session and any sign-in in progress are left alone.
+With the ID token as its hint, a sign-out ends your app's part of the user's session on the auth server. If other apps signed in with the same session, the user stays signed in to them, and the session ends when the last one signs out. When the browser is signed in to that session, its session cookie is cleared too, so the next sign-in in that browser starts with the password.
 
 A sign-out with no hint, or with one the auth server can't confirm, asks the user "Do you want to sign out?" first, and when they click **Sign out**, it ends the whole session, every client's part of it. RP-Initiated Logout, the OpenID Connect standard the endpoint follows, asks for that, since anyone can send a browser to `/auth/logout`. [Ending sessions](/concepts/ending-sessions/#signing-out) has the precise rules.
 
@@ -66,7 +66,6 @@ A sign-out with the ID token as its hint revokes your app's refresh tokens tied 
 
 - **An offline refresh token**, from the `offline_access` scope, isn't tied to a session, so signing out leaves it working.
 - **A sign-out without the hint**, or with one the auth server can't confirm, revokes nothing. Ending the session stops your app's normal refresh tokens all the same.
-- **A code your app is exchanging** at the very moment it signs out can still give it a working refresh token.
 - **An access token** is refused at `/userinfo` and the auth server's APIs once its grant is revoked. An API that checks only its signature accepts it until it expires, revoked or not.
 
 Revoking the refresh token, or an access token that hasn't expired, ends the whole grant, so one call is enough. See [What revoking ends](/reference/endpoints/revoke/#what-revoking-ends).
