@@ -26,7 +26,7 @@ type wizard struct {
 	stdin  io.Reader
 	config *Config
 	// defaultAdminEmail is the admin email offered: admin@example.com for local testing, admin@
-	// and the auth server host's parent otherwise, and none for a host without one.
+	// and the auth server host's parent when that address is valid, and empty otherwise.
 	defaultAdminEmail string
 	paths             outputPaths
 	// testConnection dials the database the Config describes, with its TLS mode and CA file, and

@@ -34,8 +34,8 @@ import (
 //
 // The caller's authority is the access token's scope, as at the route gate, and a request that
 // reached a handler with no validated token holds no authority here: the policy fails closed.
-// A refusal is decided before anything is written and before any transaction opens, after the
-// request's own 400 and 404 answers, against the rows as read then (#402 decision 4).
+// A refusal is decided before anything is written (and re-checked under lock inside a
+// transaction where the target could change concurrently, #402 decision 4, #946).
 //
 // What is administrative is not decided here: the set, and its resolution to rows, are
 // permissions.IsAdministrativeScope and permissions.AdministrativePermissions, which the
@@ -52,7 +52,7 @@ const manageScopeRequiredDescription = "This operation requires the authserver:m
 // group, and listing the authserver resource on a client's introspection resources; the target
 // ceiling is any other write on an administrator, switching a client's allowance to request the
 // administrative scopes, and changing the description of an administrative permission; the settings
-// ceiling is changing the email or the audit-log settings, or saving or resetting an email template;
+// ceiling is changing the email or the audit-log settings, or saving, resetting or test-sending an email template;
 // the back-channel logout URI ceiling is setting or changing a client's back-channel logout URI;
 // the brand content ceiling is setting, changing or clearing a brand's footer links, support
 // contact or custom CSS (#402 decisions 1, 5 and 7, #499 decision 4, #676 decision 14, #784

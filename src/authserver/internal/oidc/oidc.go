@@ -83,9 +83,9 @@ func SplitScope(scope string) []string {
 }
 
 // NormalizeScope is SplitScope with duplicates dropped, keeping each value's first occurrence,
-// joined with one space. It is what the token endpoint applies to its `scope` parameter before the
-// validator sees it and what AuthContext.SetScope stores, so the value validated is the value the
-// issuer later splits on spaces alone. Before 74d96cc4 the token endpoint validated a
+// joined with one space. It is what ValidateTokenRequest applies to the token endpoint's `scope`
+// parameter after authenticating the client and checking its syntax, and what AuthContext.SetScope
+// stores, so the value validated is the value the issuer later splits on spaces alone. Before 74d96cc4 the token endpoint validated a
 // whitespace-collapsed copy and carried the raw value onward, and a tab-separated scope passed
 // validation and then answered 500 from the issuer.
 //

@@ -199,15 +199,17 @@ type Config struct {
 	AdminPassword string
 	AppName       string
 	// AESEncryptionKey is the hex-encoded (32-byte) key used to encrypt secrets
-	// at rest in the database (client secrets, SMTP/SMS credentials, verification
-	// codes, OTP seeds, RSA signing keys). Only the auth server uses it (the admin
-	// console has no database access). Supplied via GOIABADA_AES_ENCRYPTION_KEY.
+	// at rest in the database (client secrets, SMTP password, Turnstile secret
+	// key, verification codes, OTP seeds, RSA signing keys). Only the auth server
+	// uses it (the admin console has no database access). Supplied via
+	// GOIABADA_AES_ENCRYPTION_KEY.
 	AESEncryptionKey string
 	// AESEncryptionKeyPrevious is the OPTIONAL previous data key, set only while
-	// rotating GOIABADA_AES_ENCRYPTION_KEY. When present, the auth server detects
-	// data still encrypted under it at startup and re-encrypts everything to the
-	// current key. It is safe to leave set across restarts (the re-encryption is
-	// idempotent) and should be removed once rotation is confirmed. Supplied via
+	// rotating GOIABADA_AES_ENCRYPTION_KEY. When present, the auth server opens
+	// stored secrets under the current key and then this one, seals under the
+	// current key alone, and warns at startup if the current signing key is still
+	// under it. Run goiabada-authserver reencrypt to move every stored secret to
+	// the current key, then remove it once reencrypt exits 0. Supplied via
 	// GOIABADA_AES_ENCRYPTION_KEY_PREVIOUS.
 	AESEncryptionKeyPrevious string
 

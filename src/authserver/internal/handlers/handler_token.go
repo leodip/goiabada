@@ -130,8 +130,8 @@ func requestedGrantType(r *http.Request) oidc.GrantType {
 	return oidc.GrantType(r.PostForm.Get("grant_type"))
 }
 
-// tokenRequestParameters are every form parameter the token endpoint reads, and so every one whose
-// copies must agree. TestTokenRequestParameters_EveryReadIsListed holds the list to the reads (#228).
+// tokenRequestParameters are every form parameter the token endpoint reads, and so every one that
+// may appear at most once. TestTokenRequestParameters_EveryReadIsListed holds the list to the reads (#228).
 var tokenRequestParameters = []string{
 	"grant_type", "code", "redirect_uri", "code_verifier", "client_id", "client_secret",
 	"scope", "refresh_token", "username", "password",

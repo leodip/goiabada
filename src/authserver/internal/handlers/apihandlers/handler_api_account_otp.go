@@ -488,11 +488,11 @@ func HandleAccountOTPPut(
 				writeLocalizedError(w, r, incorrectOTPCode, "INVALID_OTP_CODE", http.StatusBadRequest)
 				return
 			case otpcredential.OutcomeClockAhead:
-				// A code from the next step, which only an authenticator whose clock runs ahead
-				// shows: answered with a code of its own and a message to check the device's
-				// time, and audited, unlike a wrong code here, so an operator can tell a device's
-				// clock from guessing everywhere a code is checked. Nothing was claimed, so the
-				// user's next code still enables (#142).
+				// A code from the next step, which a fast device clock produces and one guess in a
+				// million lands on: during setup (where the user holds the key) it is answered with
+				// a code of its own and a message to check the device's time, and audited with
+				// reason clock_ahead, unlike an ordinary wrong code here. Nothing was claimed, so
+				// the user's next code still enables (#142, #950).
 				auditLogger.Log(r.Context(), audit.EventAuthFailedOTP, map[string]interface{}{
 					"user_id":        user.ID,
 					"logged_in_user": subject,

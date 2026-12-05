@@ -36,7 +36,7 @@ type revokeDatabase interface {
 }
 
 // revokeRequestParameters are every form parameter the revocation endpoint reads, and so every one
-// whose copies must agree (RFC 6749 section 3.2). token_type_hint is not among them: it is never
+// that may appear at most once (RFC 6749 section 3.2). token_type_hint is not among them: it is never
 // read (decision 12), so a repeated one is ignored with it.
 var revokeRequestParameters = []string{"token", "client_id", "client_secret"}
 

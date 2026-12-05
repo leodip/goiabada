@@ -127,11 +127,10 @@ const (
 	// and it deserves to be alertable on its own (#111 decision 5).
 	//
 	// It does NOT assert malicious intent, and it is not proof of replay. The claim is a
-	// compare-and-set, so a false return only says no row transitioned, which is either
-	// an already-consumed step, a user row that vanished, or an authenticator disabled
-	// or replaced under this very request. The caller loaded the user moments earlier,
-	// so replay is overwhelmingly the cause. See TryConsumeUserOTPStep for the full
-	// accounting.
+	// compare-and-set, so a false return only says no row transitioned; callers re-read
+	// the user row and skip this event if the user vanished, leaving an already-consumed
+	// step or an authenticator disabled or replaced under this very request. See
+	// TryConsumeUserOTPStep for the full accounting.
 	//
 	// Payload: user_id and the matched time step, so an operator can see which code was
 	// replayed, plus logged_in_user when the account API raised it. Never the code itself. The caller learns nothing either way: a replay
@@ -556,9 +555,10 @@ const (
 	// authenticator's events does not count recovery codes (#257 decision 10).
 	EventAuthFailedRecoveryCode = "auth_failed_recovery_code"
 	// EventRecoveryCodeReplayDetected records a refused recovery code that belongs to the user's
-	// current set and was already used, beside and before that refusal's
-	// EventAuthFailedRecoveryCode, with user_id: someone holds a spent code. A code of a replaced
-	// set no longer exists, so it is a wrong code (#257 decision 10).
+	// current set and was already used, at sign-in (beside and before that refusal's
+	// EventAuthFailedRecoveryCode, with user_id) or on account deletion (with user_id and
+	// logged_in_user, and no EventAuthFailedRecoveryCode): someone holds a spent code. A code of
+	// a replaced set no longer exists, so it is a wrong code (#257 decision 10).
 	EventRecoveryCodeReplayDetected = "recovery_code_replay_detected"
 
 	EventEnabledOTP  = "enabled_otp"

@@ -1334,8 +1334,9 @@ func typedAddressDigest(normalized string) string {
 // can act on rather than the block it sits in.
 //
 // httpmw.RealIP guarantees the input is a real IP: it stops the X-Forwarded-For walk
-// at any entry net.ParseIP rejects, ignores an X-Real-IP that net.ParseIP rejects, and
-// net/http guarantees RemoteAddr is host:port. That matters because CanonicalizeIP
+// at any entry that is not an IP address (with or without a port, and with no IPv6 zone),
+// ignores an X-Real-IP that fails the same check, and net/http guarantees RemoteAddr is
+// host:port. That matters because CanonicalizeIP
 // returns anything that is not an IP unchanged, "" included, which would put every such
 // request in one global bucket.
 //

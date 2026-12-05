@@ -1377,9 +1377,11 @@ type ClientGrantResult struct {
 // sign each of them out of every OTHER client they hold, which is the collateral damage a
 // client-scoped action exists to avoid. The access tokens the client's grants issued are refused
 // at once by liveness.AccessToken, which the bearer guard and introspection share, since each names
-// its grant and the grant's family is recorded below (#676 decision 1); its client credentials
-// tokens, which have no grant, are not. An API that checks tokens by their signature alone accepts
-// them until they expire.
+// its grant and the grant's family is recorded below (#676 decision 1). Its client credentials
+// tokens have no grant for this sweep to record, though liveness.AccessToken still refuses them
+// after both callers' changes (FlowDisabled when the client becomes public, and ClientNotFound when
+// its identifier changes). An API that checks tokens by their signature alone accepts them until
+// they expire.
 //
 // No compensating "revoke a code that landed after the sweep" pass exists or is owed, and that is
 // deliberate rather than an omission. A code inserted after this commits belongs to a client that

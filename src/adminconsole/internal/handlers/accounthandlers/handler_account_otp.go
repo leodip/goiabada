@@ -331,9 +331,9 @@ var accountOTPErrorFields = map[string]string{
 // per 15 minutes here, so the form is redrawn with the console's own rate-limit sentence, in the
 // page's language, rather than the API's English one (#559 decision 10).
 //
-// OTP_CLOCK_AHEAD is a code from the step after the auth server's current one, which only an
-// authenticator whose clock runs ahead shows: the user acts on it by fixing the device's time, so it
-// is shown on the code field (#142).
+// OTP_CLOCK_AHEAD is a code from the step after the auth server's current one during authenticator
+// setup, which a device whose clock runs ahead shows: the user acts on it by fixing the device's
+// time, so it is shown on the code field (#142, #950).
 //
 // CONCURRENT_UPDATE is the 409 the API answers when the account's authenticator changed under the
 // request, from another tab or client, and nothing was saved: the user acts on it by trying again,

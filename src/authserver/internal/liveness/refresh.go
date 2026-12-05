@@ -32,7 +32,7 @@ const (
 	// which records no authentication instant to report as auth_time (#125).
 	RefreshNoAuthenticationInstant
 	// RefreshCodeRevoked is a token descended from a code marked revoked: its session was
-	// terminated, its client became public or its user withdrew consent (#129).
+	// terminated, its client became public or its client's identifier changed (#129, #245, #710).
 	RefreshCodeRevoked
 	// RefreshFamilyRevoked is a live row of a family recorded as revoked (#132, #259).
 	RefreshFamilyRevoked
