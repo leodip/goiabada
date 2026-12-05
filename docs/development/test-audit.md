@@ -1,15 +1,15 @@
 # Test audit
 
-Inventory and baseline for the test audit (#1051), started in #1052. Later slices add the coverage baseline, the mutation baselines, each suite's review decisions (#1053–#1057), and the before-and-after verification (#1058) to this guide.
+Inventory and baseline for the test audit (#1051), started in #1052. Later slices add the mutation baselines, each suite's review decisions (#1053–#1057), and the before-and-after verification (#1058) to this guide.
 
 Paths in backticks are relative to the repository root unless a working directory is named.
 
 ## Measurement provenance
 
-- **Commit measured:** `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`).
+- **Commits measured:** suite inventory and CI time baseline at `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`, tag `v1.13.0`); coverage baseline at `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), which adds `--cover` to `src/authserver/run-tests.sh` and forwards `GOCOVERDIR` in the `cmd/` re-exec helpers per decision D1 (no non-test Go source file differs from `b88190cb7`).
 - **History record:** the [#1051 test history comment](https://github.com/leodip/goiabada/issues/1051#issuecomment-7437882358) and its raw data [gist `66792f2c60ede4e46f460b452dd4add5`](https://gist.github.com/leodip/66792f2c60ede4e46f460b452dd4add5) (`ci-failures.csv`, `e2e-tests.csv`, `test-files-git.csv`, `ci-baseline.json`), collected on 2026-12-05.
 - **CI baseline sample:** the 15 green `push` runs of `.github/workflows/check.yml` on `main` named in `ci-baseline.json` (`47241221999` through `47515109003`). Go tests and subtests executed in CI and the slowest Go tests come from run [`47515109003`](https://github.com/leodip/goiabada/actions/runs/47515109003).
-- **Scope of #1052:** no test is changed. The e2e and rate-limits suites receive no coverage or mutation baseline; their baseline is test count, runtime (where a record exists), flaky tests, and failure history.
+- **Scope of #1052:** no test case, input, or assertion is changed (under decision D1, `GOCOVERDIR` is forwarded when set in the `cmd/` re-exec helpers so those packages pass under `--cover`). The e2e and rate-limits suites receive no coverage or mutation baseline; their baseline is test count, runtime (where a record exists), flaky tests, and failure history.
 
 ## Suite inventory
 
@@ -527,9 +527,264 @@ Across the 15 baseline runs, **8 distinct jobs** finished last (16 credits total
 | 28.2 | [chromium] tests/admin-console/account/password-and-otp.spec.ts › a code from the next 30 seconds is refused with the clock message, on the account page and at sign-in |
 | 25.0 | [chromium] tests/testapp/authorize-parameters.spec.ts › acr_values level 2 mandatory makes a user enrol an authenticator, and the tokens say a code was entered |
 
+## Coverage baseline
+
+Measured at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`, whose non-test Go source files are identical to `b88190cb7`) using `./run-tests.sh --cover` inside the dev container (`src/authserver`) in nine separate runs, merged into one statement-level record so each statement is counted once however many runs covered it.
+
+Go's coverage tool measures statements in every mode and has no branch measure, so the audit uses the mutation baseline as separate evidence of how sensitive the tests are to changes in the code. A surviving mutant is not a missing branch: it is a change that the tests run against it passed—which may be a change to a computed value, or one that alters nothing a caller can observe—and saying which takes reading the mutant.
+
+### Counting rules and inputs
+
+- **One counting rule across tiers:** a statement is covered by a tier when any test of that tier ran it, in whichever package the test lives (for example, a `core` statement executed only by an `authserver` unit test counts as covered by the unit tiers; the integration tier merges the coverage server's record and the integration test binary's own record).
+- **Nine separate runs merged, never averaged:** no single `./run-tests.sh` invocation produces this mix (`--db` applies to both data and integration, and `--type modules` excludes `setup`), so the baseline runs nine commands and merges their Go `covdata` directories with `go tool covdata merge` and `go tool covdata textfmt` (each statement counted once; percentages from separate runs are never added or averaged):
+  - **Unit tiers (4 inputs):** `unit-internal/coverage/internal` (`--type internal --no-build --cover`), `unit-core/coverage/core` (`--type core --no-build --cover`), `unit-adminconsole/coverage/adminconsole` (`--type adminconsole --no-build --cover`), and `unit-setup/coverage/setup` (`--type setup --no-build --cover`).
+  - **Data tier (4 inputs, one per engine):** `data-sqlite/coverage/data-sqlite`, `data-mysql/coverage/data-mysql`, `data-postgres/coverage/data-postgres`, and `data-mssql/coverage/data-mssql` (`--type data --db <engine> --no-build --cover`).
+  - **Integration tier (1 input):** `integration-sqlite/coverage/integration-sqlite` (`--type integration --db sqlite --cover`).
+- **Reading the tables:** package paths omit the `github.com/leodip/goiabada/` module prefix. A dash (`—`) means that tier did not build or instrument the package (counted as 0 covered statements in module and overall totals); `0.0%` means the tier compiled the package into a test binary or the integration server and executed zero statements in it. Generated mocks and test-support packages are listed apart and excluded from module and overall totals, using the same classification as `run-tests.sh` (`/mocks$`, `*test`, `/testdata/`, `/testutil`, `core/guard`, `core/docsreader`, `authserver/internal/fake`).
+- **Narrowed runs (`--cover --run`):** when later slices use `./run-tests.sh --cover --run '<pattern>'` to inspect what one test covers, the result also counts whatever the tier's shared setup (such as `TestMain` or the integration server's startup and `/health` readiness check) ran before any test was selected.
+- **No coverage baseline for browser suites:** the Playwright e2e and rate-limits suites are browser suites rather than Go test tiers and receive no coverage baseline here.
+
+### Totals by module
+
+| Module | Packages | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|---:|
+| `core` | 45 | 4,344 | 94.9% | 18.4% | 43.2% | 94.9% |
+| `authserver` | 75 | 28,084 | 84.4% | 27.5% | 69.0% | 91.7% |
+| `adminconsole` | 23 | 9,357 | 81.1% | — | — | 81.1% |
+| `goiabada-setup` | 1 | 4,153 | 96.1% | — | — | 96.1% |
+| **Total (excluding mocks and test-support)** | **144** | **45,938** | **85.8%** | **18.5%** | **46.3%** | **90.2%** |
+
+### Core coverage (45 packages)
+
+| Package | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|
+| `core/adminpassword` | 16 | 100.0% | 62.5% | 62.5% | 100.0% |
+| `core/baseurl` | 42 | 100.0% | 45.2% | 50.0% | 100.0% |
+| `core/boundedread` | 6 | 100.0% | 0.0% | 66.7% | 100.0% |
+| `core/brandkit` | 24 | 100.0% | 0.0% | 95.8% | 100.0% |
+| `core/builtin` | 1 | 100.0% | 100.0% | 100.0% | 100.0% |
+| `core/cmd/imagescanreport` | 305 | 94.1% | — | — | 94.1% |
+| `core/cmd/screenshotcheck` | 52 | 92.3% | — | — | 92.3% |
+| `core/countries` | 17 | 94.1% | 64.7% | 88.2% | 94.1% |
+| `core/countries/generate` | 179 | 76.0% | — | — | 76.0% |
+| `core/dnslabel` | 11 | 100.0% | 63.6% | 63.6% | 100.0% |
+| `core/emailaddress` | 56 | 100.0% | 57.1% | 71.4% | 100.0% |
+| `core/errs` | 46 | 97.8% | 93.5% | 89.1% | 97.8% |
+| `core/gender` | 4 | 100.0% | 50.0% | 75.0% | 100.0% |
+| `core/hashutil` | 2 | 100.0% | 100.0% | 100.0% | 100.0% |
+| `core/healthcheck` | 64 | 98.4% | 0.0% | 0.0% | 98.4% |
+| `core/hostport` | 4 | 100.0% | 75.0% | 100.0% | 100.0% |
+| `core/httpmw` | 232 | 99.1% | 0.0% | 62.5% | 99.1% |
+| `core/httpmw/statuswriter` | 17 | 100.0% | 0.0% | 82.4% | 100.0% |
+| `core/i18n` | 330 | 96.4% | 27.3% | 67.6% | 96.4% |
+| `core/inputvalidation` | 18 | 100.0% | 27.8% | 94.4% | 100.0% |
+| `core/internal/pinnedfetch` | 17 | 94.1% | — | — | 94.1% |
+| `core/internal/refgraph` | 627 | 95.1% | — | 0.0% | 95.1% |
+| `core/issuerlength` | 6 | 100.0% | 83.3% | 100.0% | 100.0% |
+| `core/locales` | 7 | 100.0% | 57.1% | 85.7% | 100.0% |
+| `core/localzone` | 26 | 92.3% | 11.5% | 11.5% | 92.3% |
+| `core/logging` | 195 | 99.0% | 11.8% | 63.6% | 99.0% |
+| `core/loopback` | 28 | 100.0% | 60.7% | 82.1% | 100.0% |
+| `core/metrics` | 268 | 99.3% | 42.9% | 86.9% | 99.3% |
+| `core/oauth` | 128 | 98.4% | 46.1% | 73.4% | 98.4% |
+| `core/palette` | 220 | 99.5% | 3.6% | 79.5% | 99.5% |
+| `core/passwordblocklist` | 20 | 100.0% | 100.0% | 100.0% | 100.0% |
+| `core/passwordblocklist/generate` | 106 | 74.5% | — | — | 74.5% |
+| `core/passwordrules` | 15 | 100.0% | 0.0% | 53.3% | 100.0% |
+| `core/personname` | 27 | 100.0% | 85.2% | 88.9% | 100.0% |
+| `core/phonecountries` | 15 | 100.0% | 80.0% | 100.0% | 100.0% |
+| `core/pkgload` | 167 | 92.8% | — | 0.0% | 92.8% |
+| `core/requestid` | 14 | 85.7% | 21.4% | 85.7% | 85.7% |
+| `core/rfc3986` | 177 | 98.3% | 34.5% | 61.0% | 98.3% |
+| `core/routing` | 176 | 97.2% | 0.0% | 83.5% | 97.2% |
+| `core/securerandom` | 23 | 100.0% | 87.0% | 87.0% | 100.0% |
+| `core/sessionstore` | 464 | 93.8% | 40.1% | 57.8% | 93.8% |
+| `core/sourceroot` | 14 | 100.0% | 71.4% | 0.0% | 100.0% |
+| `core/stylingcontract` | 23 | 100.0% | 0.0% | 34.8% | 100.0% |
+| `core/timezones` | 12 | 100.0% | 33.3% | 91.7% | 100.0% |
+| `core/timezones/generate` | 143 | 84.6% | — | — | 84.6% |
+| **Total** | **4,344** | **94.9%** | **18.4%** | **43.2%** | **94.9%** |
+
+### Auth server coverage (75 packages)
+
+| Package | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|
+| `authserver/cmd/droptestdb` | 22 | 54.5% | — | — | 54.5% |
+| `authserver/cmd/goiabada-authserver` | 674 | 90.7% | 13.4% | 16.2% | 91.1% |
+| `authserver/cmd/schemadump` | 116 | 15.5% | — | — | 15.5% |
+| `authserver/internal/accountnotice` | 42 | 92.9% | 2.4% | 81.0% | 92.9% |
+| `authserver/internal/accountvalidation` | 235 | 99.6% | 15.7% | 75.3% | 99.6% |
+| `authserver/internal/afterresponse` | 52 | 100.0% | 0.0% | 76.9% | 100.0% |
+| `authserver/internal/apimapping` | 389 | 99.0% | 16.2% | 93.1% | 99.5% |
+| `authserver/internal/apiresponse` | 26 | 92.3% | 80.8% | 50.0% | 92.3% |
+| `authserver/internal/audit` | 36 | 100.0% | 0.0% | 77.8% | 100.0% |
+| `authserver/internal/authflow` | 1,276 | 98.4% | 0.0% | 83.7% | 99.1% |
+| `authserver/internal/backchannel` | 149 | 95.3% | 6.0% | 77.2% | 97.3% |
+| `authserver/internal/bootstrap` | 169 | 85.2% | 54.4% | 47.3% | 85.2% |
+| `authserver/internal/brandasset` | 51 | 100.0% | 0.0% | 80.4% | 100.0% |
+| `authserver/internal/brandthemes` | 129 | 96.9% | 11.6% | 90.7% | 96.9% |
+| `authserver/internal/ceremony` | 331 | 98.5% | 24.5% | 84.3% | 98.8% |
+| `authserver/internal/cleanup` | 163 | 92.0% | 0.0% | 65.6% | 95.7% |
+| `authserver/internal/clientauth` | 43 | 100.0% | 0.0% | 93.0% | 100.0% |
+| `authserver/internal/config` | 414 | 99.0% | 41.3% | 40.3% | 99.0% |
+| `authserver/internal/customcss` | 264 | 89.4% | 0.0% | 57.2% | 89.4% |
+| `authserver/internal/data` | 30 | 100.0% | 90.0% | 33.3% | 100.0% |
+| `authserver/internal/data/commondb` | 3,376 | 59.3% | 84.9% | 64.0% | 85.8% |
+| `authserver/internal/data/datafactory` | 169 | 94.7% | 89.3% | 36.1% | 99.4% |
+| `authserver/internal/data/migrator` | 419 | 72.8% | 77.6% | 34.4% | 89.5% |
+| `authserver/internal/data/mssqldb` | 139 | 44.6% | 87.1% | 0.0% | 89.2% |
+| `authserver/internal/data/mysqldb` | 102 | 74.5% | 83.3% | 0.0% | 91.2% |
+| `authserver/internal/data/postgresdb` | 129 | 47.3% | 83.7% | 0.0% | 87.6% |
+| `authserver/internal/data/schemadump` | 488 | 71.5% | 83.8% | — | 90.6% |
+| `authserver/internal/data/sqlitedb` | 89 | 86.5% | 77.5% | 66.3% | 86.5% |
+| `authserver/internal/dpop` | 369 | 93.5% | 0.0% | 58.5% | 93.5% |
+| `authserver/internal/emaildelivery` | 501 | 94.8% | 1.0% | 60.7% | 94.8% |
+| `authserver/internal/emaillinks` | 74 | 97.3% | 2.7% | 81.1% | 97.3% |
+| `authserver/internal/emailtemplate` | 357 | 95.0% | 1.1% | 76.5% | 95.0% |
+| `authserver/internal/encryption` | 62 | 91.9% | 77.4% | 61.3% | 91.9% |
+| `authserver/internal/handlers` | 2,078 | 96.0% | 5.4% | 78.4% | 96.9% |
+| `authserver/internal/handlers/accounthandlers` | 697 | 88.8% | 0.0% | 71.4% | 88.8% |
+| `authserver/internal/handlers/apihandlers` | 7,930 | 77.3% | 10.9% | 77.0% | 87.3% |
+| `authserver/internal/idtokenhint` | 114 | 93.9% | 0.0% | 71.1% | 93.9% |
+| `authserver/internal/imageupload` | 99 | 92.9% | 0.0% | 47.5% | 92.9% |
+| `authserver/internal/introspectionmetrics` | 2 | 100.0% | 0.0% | 100.0% | 100.0% |
+| `authserver/internal/issuance` | 619 | 95.0% | 79.2% | 85.9% | 95.2% |
+| `authserver/internal/legaldocuments` | 120 | 100.0% | 0.0% | 86.7% | 100.0% |
+| `authserver/internal/legalmarkdown` | 56 | 89.3% | 0.0% | 76.8% | 89.3% |
+| `authserver/internal/liveness` | 286 | 97.9% | 21.3% | 73.8% | 97.9% |
+| `authserver/internal/middleware` | 873 | 97.6% | 2.3% | 71.1% | 97.7% |
+| `authserver/internal/oidc` | 80 | 95.0% | 20.0% | 90.0% | 95.0% |
+| `authserver/internal/otp` | 117 | 98.3% | 35.0% | 76.1% | 98.3% |
+| `authserver/internal/otpcredential` | 197 | 92.9% | 57.9% | 79.2% | 92.9% |
+| `authserver/internal/parkedrequest` | 40 | 97.5% | 75.0% | 77.5% | 97.5% |
+| `authserver/internal/passwordhash` | 16 | 100.0% | 62.5% | 87.5% | 100.0% |
+| `authserver/internal/permissions` | 100 | 100.0% | 0.0% | 80.0% | 100.0% |
+| `authserver/internal/poolmetrics` | 12 | 100.0% | 100.0% | 100.0% | 100.0% |
+| `authserver/internal/protocolvalidation` | 538 | 97.4% | 0.2% | 90.3% | 97.4% |
+| `authserver/internal/ratelimit` | 166 | 98.8% | 34.3% | 63.3% | 98.8% |
+| `authserver/internal/record` | 155 | 95.5% | 50.3% | 89.0% | 96.8% |
+| `authserver/internal/recovery` | 234 | 87.2% | 88.5% | 30.3% | 91.0% |
+| `authserver/internal/render` | 324 | 95.4% | 0.9% | 79.3% | 95.4% |
+| `authserver/internal/reqctx` | 54 | 100.0% | 18.5% | 96.3% | 100.0% |
+| `authserver/internal/revocation` | 475 | 95.2% | 72.0% | 79.6% | 95.8% |
+| `authserver/internal/revocationmetrics` | 2 | 100.0% | 0.0% | 100.0% | 100.0% |
+| `authserver/internal/rsakey` | 24 | 83.3% | 75.0% | 75.0% | 83.3% |
+| `authserver/internal/server` | 520 | 98.3% | 0.0% | 84.6% | 98.3% |
+| `authserver/internal/sessionbackend` | 96 | 97.9% | 38.5% | 75.0% | 97.9% |
+| `authserver/internal/signingkeys` | 124 | 98.4% | 50.8% | 80.6% | 99.2% |
+| `authserver/internal/tokenmetrics` | 16 | 100.0% | 0.0% | 93.8% | 100.0% |
+| `authserver/internal/turnstile` | 120 | 96.7% | 0.0% | 65.8% | 96.7% |
+| `authserver/internal/typedcode` | 12 | 100.0% | 50.0% | 100.0% | 100.0% |
+| `authserver/internal/urlmatch` | 201 | 98.0% | 56.2% | 77.1% | 98.0% |
+| `authserver/internal/useragent` | 223 | 98.7% | 1.8% | 18.8% | 98.7% |
+| `authserver/internal/userclaims` | 103 | 100.0% | 32.0% | 71.8% | 100.0% |
+| `authserver/internal/userconsent` | 28 | 100.0% | 60.7% | 89.3% | 100.0% |
+| `authserver/internal/usercreation` | 42 | 90.5% | 0.0% | 73.8% | 90.5% |
+| `authserver/internal/userexport` | 82 | 97.6% | 0.0% | 91.5% | 97.6% |
+| `authserver/internal/usersession` | 200 | 97.0% | 67.5% | 80.5% | 97.0% |
+| `authserver/internal/uuid` | 15 | 100.0% | 100.0% | 100.0% | 100.0% |
+| `authserver/web` | 9 | 55.6% | 22.2% | 55.6% | 55.6% |
+| **Total** | **28,084** | **84.4%** | **27.5%** | **69.0%** | **91.7%** |
+
+### Admin console coverage (23 packages)
+
+| Package | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|
+| `adminconsole/cmd/goiabada-adminconsole` | 144 | 90.3% | — | — | 90.3% |
+| `adminconsole/internal/apiclient` | 582 | 97.9% | — | — | 97.9% |
+| `adminconsole/internal/config` | 149 | 100.0% | — | — | 100.0% |
+| `adminconsole/internal/handlers` | 182 | 95.6% | — | — | 95.6% |
+| `adminconsole/internal/handlers/accounthandlers` | 810 | 83.3% | — | — | 83.3% |
+| `adminconsole/internal/handlers/adminclienthandlers` | 1,263 | 69.8% | — | — | 69.8% |
+| `adminconsole/internal/handlers/admingrouphandlers` | 614 | 65.3% | — | — | 65.3% |
+| `adminconsole/internal/handlers/adminlegaldocumenthandlers` | 317 | 77.9% | — | — | 77.9% |
+| `adminconsole/internal/handlers/adminresourcehandlers` | 763 | 72.9% | — | — | 72.9% |
+| `adminconsole/internal/handlers/adminsettingshandlers` | 1,375 | 82.7% | — | — | 82.7% |
+| `adminconsole/internal/handlers/adminuserhandlers` | 1,290 | 66.5% | — | — | 66.5% |
+| `adminconsole/internal/middleware` | 241 | 97.5% | — | — | 97.5% |
+| `adminconsole/internal/noredirect` | 21 | 100.0% | — | — | 100.0% |
+| `adminconsole/internal/oauthclient` | 381 | 99.7% | — | — | 99.7% |
+| `adminconsole/internal/pagination` | 52 | 100.0% | — | — | 100.0% |
+| `adminconsole/internal/publicsettings` | 58 | 98.3% | — | — | 98.3% |
+| `adminconsole/internal/render` | 567 | 94.7% | — | — | 94.7% |
+| `adminconsole/internal/reqctx` | 9 | 100.0% | — | — | 100.0% |
+| `adminconsole/internal/server` | 423 | 97.6% | — | — | 97.6% |
+| `adminconsole/internal/sessionbackend` | 79 | 92.4% | — | — | 92.4% |
+| `adminconsole/internal/sessionkeys` | 3 | 100.0% | — | — | 100.0% |
+| `adminconsole/internal/upstreammetrics` | 26 | 100.0% | — | — | 100.0% |
+| `adminconsole/web` | 8 | 50.0% | — | — | 50.0% |
+| **Total** | **9,357** | **81.1%** | **—** | **—** | **81.1%** |
+
+### Setup wizard coverage (1 package)
+
+| Package | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|
+| `goiabada-setup` | 4,153 | 96.1% | — | — | 96.1% |
+| **Total** | **4,153** | **96.1%** | **—** | **—** | **96.1%** |
+
+### Generated mocks and test-support packages (23 packages, excluded from totals)
+
+Listed apart and excluded from the module and overall totals above (17,463 statements across 23 packages).
+
+| Package | Statements | Unit | Data | Integration | All |
+|---|---:|---:|---:|---:|---:|
+| `adminconsole/internal/handlers/mocks` | 114 | 20.2% | — | — | 20.2% |
+| `adminconsole/internal/handlertest` | 77 | 98.7% | — | — | 98.7% |
+| `adminconsole/internal/middleware/mocks` | 153 | 32.7% | — | — | 32.7% |
+| `adminconsole/internal/oauthclient/oauthclienttest` | 57 | 94.7% | — | — | 94.7% |
+| `authserver/internal/data/mocks` | 10,151 | 26.7% | — | — | 26.7% |
+| `authserver/internal/data/sqlitedb/sqlitedbtest` | 35 | 71.4% | — | — | 71.4% |
+| `authserver/internal/data/tlstest` | 72 | 98.6% | — | — | 98.6% |
+| `authserver/internal/dpop/dpoptest` | 50 | 84.0% | — | 84.0% | 84.0% |
+| `authserver/internal/fake` | 53 | 92.5% | 84.9% | 66.0% | 92.5% |
+| `authserver/internal/handlers/accounthandlers/mocks` | 186 | 50.5% | — | — | 50.5% |
+| `authserver/internal/handlers/mocks` | 1,218 | 35.1% | 0.9% | — | 35.1% |
+| `authserver/internal/middleware/mocks` | 42 | 26.2% | — | — | 26.2% |
+| `authserver/internal/otp/otptest` | 42 | 90.5% | 69.0% | 78.6% | 90.5% |
+| `authserver/internal/passwordhash/testdata/costprobe` | 13 | 53.8% | — | — | 53.8% |
+| `authserver/internal/protocolvalidation/mocks` | 83 | 47.0% | — | — | 47.0% |
+| `authserver/internal/testutil/mailpit` | 64 | 96.9% | — | 34.4% | 96.9% |
+| `authserver/internal/uuid/uuidtest` | 11 | 100.0% | — | — | 100.0% |
+| `core/docsreader` | 129 | 100.0% | — | 0.0% | 100.0% |
+| `core/guard` | 4,722 | 94.1% | — | 0.0% | 94.1% |
+| `core/hostport/hostporttest` | 6 | 83.3% | — | 83.3% | 83.3% |
+| `core/logging/logtest` | 62 | 93.5% | 66.1% | — | 93.5% |
+| `core/sessionstore/mocks` | 64 | 40.6% | — | — | 40.6% |
+| `core/sessionstore/sessiontest` | 59 | 100.0% | 0.0% | — | 100.0% |
+
+### Packages absent from covdata (8 packages)
+
+Eight packages reported by `go list ./...` across the four modules produce no `covdata` statements in the nine runs:
+
+- **Zero executable statements or test-only packages (7):** `adminconsole/internal/renderintegration` (`doc.go` only), `authserver/internal/errcode` (constants only), `authserver/internal/sessionkeys` (constants only), `authserver/tests/data` (test-only), `authserver/tests/integration` (test-only), `core/api` (types and constants only), and `core/buildinfo` (package variables only).
+- **Generator CLI with no Go unit tests (1):** `core/cmd/ownershipdump` (`src/core/cmd/ownershipdump/main.go`), which has no `*_test.go` files and is not imported by any tested package; it is exercised by `./run-tests.sh --type lint` rather than the Go test tiers.
+
+### Tests whose started programs wrote no coverage record
+
+Under `--cover`, `run-tests.sh` passes `GOFLAGS` (`-cover -coverpkg=...`) and `GOCOVERDIR` into each test process so programs a test builds and starts record coverage when they exit normally. Four groups of separately built or `main()`-re-exec'd programs **did** write records into this baseline:
+
+- `TestMigrationLock_MigrateToInterruptedAtThePreCreateLeavesTheDatabaseUnchanged` (`src/authserver/tests/data/migration_lock_precreate_wait_test.go`), which builds and runs `cmd/goiabada-authserver migrate to` on PostgreSQL and SQL Server and stops it cleanly with `SIGINT` (contributing the `13.4%` data-tier coverage of `authserver/cmd/goiabada-authserver`).
+- `TestCostOutsideGoTest` (`src/authserver/internal/passwordhash/passwordhash_test.go`), which runs `./testdata/costprobe` via `go run`.
+- `TestScreenshotsCommand_*` (`src/core/guard/screenshots_command_test.go`), which builds and runs `core/cmd/screenshotcheck` via `e2e/screenshots.sh`.
+- The `os.Args[0]` re-exec helpers in `src/authserver/cmd/goiabada-authserver` and `src/adminconsole/cmd/goiabada-adminconsole` that invoke `main()` before `m.Run()`, forward `GOCOVERDIR` (decision D1), and exit normally (including on `SIGTERM` or `SIGINT`).
+
+The following tests start a Go child process whose execution wrote **no** coverage record, so statements executed solely inside those child processes are not counted:
+
+| Test | File | Started program | Why no record was written |
+|---|---|---|---|
+| `TestStartMainChild_ReapsAChildTheTestLeavesBeforeWaiting` (`leaves while the child serves`) | `src/authserver/cmd/goiabada-authserver/main_metrics_test.go` | Re-execs `os.Args[0]` running `main()` | Subtest exits early via `t.SkipNow()` while the child is serving; `t.Cleanup` terminates the child with `cmd.Process.Kill()` (`SIGKILL`), bypassing Go's coverage exit hook |
+| `TestNew_CrashesIrrecoverablyOnReaderFailure` | `src/authserver/internal/uuid/uuidutil_test.go` | Re-execs `os.Args[0]` with `-test.run=...` | Child intentionally terminates via runtime fatal (`crypto/rand: failed to read random data`) before any exit hook runs, and `-test.gocoverdir` is not passed |
+| `TestString_CrashesIrrecoverablyOnReaderFailure` | `src/core/securerandom/securerandom_test.go` | Re-execs `os.Args[0]` with `-test.run=...` | Child intentionally terminates via runtime fatal (`crypto/rand: failed to read random data`) before any exit hook runs, and `-test.gocoverdir` is not passed |
+| `TestInternalCAFile_AppendsTheNamedCAToTheSystemRoots` | `src/adminconsole/cmd/goiabada-adminconsole/internal_ca_test.go` | Re-execs `os.Args[0]` with `-test.run=^TestInternalCAFile_KeepsTheSystemRootsBesideTheNamedCA$` | Re-exec'd `go test` binary enters `testing.M.Run()` without `-test.gocoverdir`, so Go's test harness emits no counter file for the child |
+| `TestInternalBaseURL_HTTPS_ReachesATrustedAuthServerAndRefusesAnUntrustedOne` | `src/adminconsole/cmd/goiabada-adminconsole/internal_https_test.go` | Re-execs `os.Args[0]` with `-test.run=^TestInternalBaseURL_HTTPS_TrustsWhatTheSystemRootsTrust$` | Re-exec'd `go test` binary enters `testing.M.Run()` without `-test.gocoverdir`, so Go's test harness emits no counter file for the child |
+| `TestStoredTokenResponse_APreviousBinaryReadsWhatItWrites` | `src/adminconsole/internal/sessionkeys/token_response_test.go` | Re-execs `os.Args[0]` with `-test.run=^TestStoredTokenResponse_PreviousBinaryChild$` | Re-exec'd `go test` binary enters `testing.M.Run()` without `-test.gocoverdir`, so Go's test harness emits no counter file for the child |
+| `TestScreenshotsCommand_LeavesNoCheckerBehind` | `src/core/guard/screenshots_command_test.go` | Re-execs `os.Args[0]` with `-test.run=^TestScreenshotsCommand_WritesEveryImageTheCaptureLists$` | Re-exec'd `go test` binary enters `testing.M.Run()` without `-test.gocoverdir` (the `screenshotcheck` binary built and run inside that child does still write its own record via inherited `GOFLAGS`/`GOCOVERDIR`) |
+
+Note on root runs: `TestReadonlyDatabasePage_QuotesWhatAStartAnswers` (`src/authserver/internal/data/datafactory/troubleshooting_docs_test.go` / `unprivileged_unix_test.go`) ran in-process and was recorded in this baseline because the dev container executes tests as the non-root `vscode` user (`os.Geteuid() != 0`). If rerun as `root`, it copies and re-execs the test binary as `nobody` (uid 65534) without `-test.gocoverdir` (and without write permission to a `0755` `GOCOVERDIR`), so that child would write no record under a root run.
+
 ## Commands to reproduce this baseline
 
-Run at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts and timings.
+Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); coverage commands ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, and coverage.
 
 ### Go AST test and file counts
 
@@ -746,6 +1001,162 @@ for name, vals in sorted(whole.items(), key=lambda kv: (-statistics.median(kv[1]
     t = f"{statistics.median(step[name])/60:.1f}m ({min(step[name])/60:.1f}-{max(step[name])/60:.1f})" if name in step else "N/A"
     print(f"  {name:30s} whole={statistics.median(vals)/60:.1f}m ({min(vals)/60:.1f}-{max(vals)/60:.1f}) test={t}")
 print("Last finishers:", last.most_common())
+'
+```
+
+### Coverage baseline (9 inputs and merge)
+
+From `src/authserver` inside the dev container (at `9b071b781`, or at any later commit for #1058):
+
+```bash
+set -euo pipefail
+COVER_BASE="/tmp/goiabada-coverage-baseline"
+MERGE_DIR="$COVER_BASE/merged"
+rm -rf "$COVER_BASE"
+mkdir -p "$COVER_BASE"
+
+# 1. Four unit inputs
+for tier in internal core adminconsole setup; do
+    TEST_LOG_DIR="$COVER_BASE/unit-$tier" ./run-tests.sh --type "$tier" --no-build --cover
+done
+
+# 2. Four data inputs (one per engine)
+for db in sqlite mysql postgres mssql; do
+    TEST_LOG_DIR="$COVER_BASE/data-$db" ./run-tests.sh --type data --db "$db" --no-build --cover
+done
+
+# 3. One integration input (SQLite)
+TEST_LOG_DIR="$COVER_BASE/integration-sqlite" ./run-tests.sh --type integration --db sqlite --cover
+
+# 4. Merge covdata directories (counting each statement once) and emit per-module & per-package tables
+mkdir -p "$MERGE_DIR/unit" "$MERGE_DIR/data" "$MERGE_DIR/integration" "$MERGE_DIR/all"
+
+UNIT_INPUTS="$COVER_BASE/unit-internal/coverage/internal,$COVER_BASE/unit-core/coverage/core,$COVER_BASE/unit-adminconsole/coverage/adminconsole,$COVER_BASE/unit-setup/coverage/setup"
+DATA_INPUTS="$COVER_BASE/data-sqlite/coverage/data-sqlite,$COVER_BASE/data-mysql/coverage/data-mysql,$COVER_BASE/data-postgres/coverage/data-postgres,$COVER_BASE/data-mssql/coverage/data-mssql"
+INT_INPUTS="$COVER_BASE/integration-sqlite/coverage/integration-sqlite"
+ALL_INPUTS="$UNIT_INPUTS,$DATA_INPUTS,$INT_INPUTS"
+
+go tool covdata merge -i="$UNIT_INPUTS" -o="$MERGE_DIR/unit"
+go tool covdata merge -i="$DATA_INPUTS" -o="$MERGE_DIR/data"
+go tool covdata merge -i="$INT_INPUTS"  -o="$MERGE_DIR/integration"
+go tool covdata merge -i="$ALL_INPUTS"  -o="$MERGE_DIR/all"
+
+go tool covdata textfmt -i="$MERGE_DIR/unit"        -o="$MERGE_DIR/unit.txt"
+go tool covdata textfmt -i="$MERGE_DIR/data"        -o="$MERGE_DIR/data.txt"
+go tool covdata textfmt -i="$MERGE_DIR/integration" -o="$MERGE_DIR/integration.txt"
+go tool covdata textfmt -i="$MERGE_DIR/all"         -o="$MERGE_DIR/all.txt"
+
+awk -v unit_f="$MERGE_DIR/unit.txt" \
+    -v data_f="$MERGE_DIR/data.txt" \
+    -v int_f="$MERGE_DIR/integration.txt" \
+    -v all_f="$MERGE_DIR/all.txt" '
+function is_support(pkg) {
+    if (pkg ~ /\/mocks$/) return 1
+    if (pkg ~ /test$/) return 1
+    if (pkg ~ /\/testdata\//) return 1
+    if (pkg ~ /\/testutil(\/|$)/) return 1
+    if (pkg == "github.com/leodip/goiabada/core/guard") return 1
+    if (pkg == "github.com/leodip/goiabada/core/docsreader") return 1
+    if (pkg == "github.com/leodip/goiabada/authserver/internal/fake") return 1
+    return 0
+}
+function mod_of(pkg) {
+    if (pkg ~ /^github\.com\/leodip\/goiabada\/core(\/|$)/) return "core"
+    if (pkg ~ /^github\.com\/leodip\/goiabada\/authserver(\/|$)/) return "authserver"
+    if (pkg ~ /^github\.com\/leodip\/goiabada\/adminconsole(\/|$)/) return "adminconsole"
+    if (pkg ~ /^github\.com\/leodip\/goiabada\/goiabada-setup(\/|$)/) return "goiabada-setup"
+    return "other"
+}
+function short_pkg(pkg) { sub(/^github\.com\/leodip\/goiabada\//, "", pkg); return pkg }
+function fmt_int(n,    s, out) {
+    s = sprintf("%d", n); out = ""
+    while (length(s) > 3) { out = "," substr(s, length(s) - 2) out; s = substr(s, 1, length(s) - 3) }
+    return s out
+}
+function fmt_pct(c, t) { return (t <= 0) ? "0.0%" : sprintf("%.1f%%", (c * 100.0) / t) }
+function tier_cell(label, p) { return seen[label, p] ? fmt_pct(cov[label, p], pkg_stmts[p]) : "—" }
+function read_file(label, fpath,    line, parts, path, stmts, cnt) {
+    while ((getline line < fpath) > 0) {
+        if (line ~ /^mode:/ || line == "") continue
+        split(line, parts, /[ \t]+/)
+        path = parts[1]; sub(/:.*/, "", path); sub(/\/[^\/]+$/, "", path)
+        stmts = parts[2] + 0; cnt = parts[3] + 0
+        if (label == "all") {
+            pkg_stmts[path] += stmts; pkgs[path] = 1
+            if (cnt > 0) cov["all", path] += stmts
+        } else {
+            seen[label, path] = 1
+            if (cnt > 0) cov[label, path] += stmts
+        }
+    }
+    close(fpath)
+}
+function sort_arr(a, n,    i, j, tmp) {
+    for (i = 2; i <= n; i++) {
+        tmp = a[i]; j = i - 1
+        while (j >= 1 && a[j] > tmp) { a[j+1] = a[j]; j-- }
+        a[j+1] = tmp
+    }
+}
+BEGIN {
+    read_file("all", all_f); read_file("unit", unit_f); read_file("data", data_f); read_file("int", int_f)
+    mods[1] = "core";           mod_title["core"] = "Core"
+    mods[2] = "authserver";     mod_title["authserver"] = "Auth server"
+    mods[3] = "adminconsole";   mod_title["adminconsole"] = "Admin console"
+    mods[4] = "goiabada-setup"; mod_title["goiabada-setup"] = "Setup wizard"
+    for (p in pkgs) {
+        if (is_support(p)) { supp[++n_supp] = p; supp_stmts += pkg_stmts[p]; continue }
+        m = mod_of(p)
+        m_list[m, ++m_n[m]] = p; m_stmts[m] += pkg_stmts[p]
+        m_cov[m, "unit"] += cov["unit", p]; m_cov[m, "data"] += cov["data", p]
+        m_cov[m, "int"]  += cov["int", p];  m_cov[m, "all"]  += cov["all", p]
+        if (seen["data", p]) m_seen[m, "data"] = 1
+        if (seen["int", p])  m_seen[m, "int"] = 1
+        tot_pkgs++; tot_stmts += pkg_stmts[p]
+        tot_cov["unit"] += cov["unit", p]; tot_cov["data"] += cov["data", p]
+        tot_cov["int"]  += cov["int", p];  tot_cov["all"]  += cov["all", p]
+    }
+    print "### Totals by module\n"
+    print "| Module | Packages | Statements | Unit | Data | Integration | All |"
+    print "|---|---:|---:|---:|---:|---:|---:|"
+    for (i = 1; i <= 4; i++) {
+        m = mods[i]
+        dcell = m_seen[m, "data"] ? fmt_pct(m_cov[m, "data"], m_stmts[m]) : "—"
+        icell = m_seen[m, "int"]  ? fmt_pct(m_cov[m, "int"],  m_stmts[m]) : "—"
+        printf "| `%s` | %d | %s | %s | %s | %s | %s |\n", m, m_n[m], fmt_int(m_stmts[m]),
+            fmt_pct(m_cov[m, "unit"], m_stmts[m]), dcell, icell, fmt_pct(m_cov[m, "all"], m_stmts[m])
+    }
+    printf "| **Total (excluding mocks and test-support)** | **%d** | **%s** | **%s** | **%s** | **%s** | **%s** |\n",
+        tot_pkgs, fmt_int(tot_stmts), fmt_pct(tot_cov["unit"], tot_stmts),
+        fmt_pct(tot_cov["data"], tot_stmts), fmt_pct(tot_cov["int"], tot_stmts), fmt_pct(tot_cov["all"], tot_stmts)
+    for (i = 1; i <= 4; i++) {
+        m = mods[i]; delete arr
+        for (j = 1; j <= m_n[m]; j++) arr[j] = m_list[m, j]
+        sort_arr(arr, m_n[m])
+        printf "\n### %s coverage (%d %s)\n\n", mod_title[m], m_n[m], (m_n[m] == 1 ? "package" : "packages")
+        print "| Package | Statements | Unit | Data | Integration | All |"
+        print "|---|---:|---:|---:|---:|---:|"
+        for (j = 1; j <= m_n[m]; j++) {
+            p = arr[j]
+            printf "| `%s` | %s | %s | %s | %s | %s |\n", short_pkg(p), fmt_int(pkg_stmts[p]),
+                tier_cell("unit", p), tier_cell("data", p), tier_cell("int", p), fmt_pct(cov["all", p], pkg_stmts[p])
+        }
+        dcell = m_seen[m, "data"] ? fmt_pct(m_cov[m, "data"], m_stmts[m]) : "—"
+        icell = m_seen[m, "int"]  ? fmt_pct(m_cov[m, "int"],  m_stmts[m]) : "—"
+        printf "| **Total** | **%s** | **%s** | **%s** | **%s** | **%s** |\n",
+            fmt_int(m_stmts[m]), fmt_pct(m_cov[m, "unit"], m_stmts[m]), dcell, icell, fmt_pct(m_cov[m, "all"], m_stmts[m])
+    }
+    sort_arr(supp, n_supp)
+    printf "\n### Generated mocks and test-support packages (%d packages, excluded from totals)\n\n", n_supp
+    printf "Listed apart and excluded from the module and overall totals above (%s statements across %d packages).\n\n", fmt_int(supp_stmts), n_supp
+    print "| Package | Statements | Unit | Data | Integration | All |"
+    print "|---|---:|---:|---:|---:|---:|"
+    for (i = 1; i <= n_supp; i++) {
+        p = supp[i]
+        printf "| `%s` | %s | %s | %s | %s | %s |\n", short_pkg(p), fmt_int(pkg_stmts[p]),
+            tier_cell("unit", p), tier_cell("data", p), tier_cell("int", p), fmt_pct(cov["all", p], pkg_stmts[p])
+    }
+}
 '
 ```
 
