@@ -461,4 +461,22 @@ func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing
 			})
 		}
 	}
+
+	// Verify the default system clock path when db.now is left nil (tolerating up to 1 minute
+	// of wall-clock step under #872 rule 3).
+	t.Run("default clock", func(t *testing.T) {
+		script := &scriptedDriver{}
+		db := scriptedDBFor(t, script, data.SQLite)
+		before := time.Now().UTC()
+		require.NoError(t, db.DeleteIdleSessions(context.Background(), nil, time.Hour))
+		after := time.Now().UTC()
+
+		require.Len(t, script.execArgs, 1)
+		require.Len(t, script.execArgs[0], 1)
+		at, ok := script.execArgs[0][0].(time.Time)
+		require.True(t, ok, "the cutoff is bound as a time")
+		assert.Equal(t, time.UTC, at.Location())
+		assert.False(t, at.Before(before.Add(-time.Hour-time.Minute)), "cutoff %v precedes lower bound", at)
+		assert.False(t, at.After(after.Add(-time.Hour+time.Minute)), "cutoff %v exceeds upper bound", at)
+	})
 }
