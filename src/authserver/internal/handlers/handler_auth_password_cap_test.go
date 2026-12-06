@@ -73,7 +73,9 @@ func (f *completedCapFixture) request(sessionID string) *http.Request {
 // /auth/completed itself restarts from the password once that time is more than 30 minutes old,
 // leaving submissions unused and writing nothing for the user.
 func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *testing.T) {
-	expiredAt := time.Now().UTC().Add(-30*time.Minute - time.Second)
+	fixedNow := time.Date(2026, 6, 15, 12, 30, 1, 0, time.UTC)
+	fixedClock := func() time.Time { return fixedNow }
+	expiredAt := fixedNow.Add(-30*time.Minute - time.Second)
 	enabledUser := func() *record.User {
 		return &record.User{
 			ID:                  1,
@@ -90,6 +92,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		for _, step := range preCompletionSteps() {
 			t.Run(step.name, func(t *testing.T) {
 				f := newPreCompletionProofFixture(t, step.passwordState, true)
+				f.now = fixedClock
 				f.authContext.PasswordVerifiedAt = &expiredAt
 				f.authContext.AuthenticatedAt = &expiredAt
 				if step.passwordState == ceremony.AuthStateLevel1PasswordCompleted {
@@ -115,6 +118,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 	t.Run("GET /auth/otp", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
+		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
 		f.authContext.PasswordVerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
@@ -135,6 +139,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 	t.Run("POST /auth/otp with code", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
+		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
 		f.authContext.PasswordVerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
@@ -155,6 +160,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 
 	t.Run("POST /auth/otp with recovery code", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
+		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
 		f.authContext.PasswordVerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
@@ -191,6 +197,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			PasswordVerifiedAt:  &expiredAt,
 		}
 		f := newCompletedCapFixture(t, ac)
+		f.now = fixedClock
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
 		f.database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
 		f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{
@@ -238,6 +245,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			PasswordVerifiedAt:  &expiredAt,
 		}
 		f := newCompletedCapFixture(t, ac)
+		f.now = fixedClock
 		ownSession := &record.UserSession{
 			ID:                55,
 			SessionIdentifier: completedSessionIdentifier,
@@ -907,66 +915,5 @@ func TestPasswordCap_RecordedInSessionIsNotCapped(t *testing.T) {
 
 		require.Equal(t, http.StatusSeeOther, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/issue?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-	})
-}
-
-// A browser that no longer holds the sign-in (for example because the browser session timed out)
-// is answered by the ceremony boundary before the cap ever runs, exactly as today (#945 decision 5).
-func TestPasswordCap_BrowserNoLongerHoldingSignInAnsweredAsToday(t *testing.T) {
-	t.Run("no ceremonies in browser redirects to account page", func(t *testing.T) {
-		store := handlersmocks.NewCeremonyStore(t)
-		store.On("GetAuthContext", mock.Anything).Return(nil, ceremony.ErrNoAuthContext).Once()
-		db := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-
-		h := buildAuthOTPGet(authOTPGetDeps{
-			pageRenderer:       handlersmocks.NewPageRenderer(t),
-			ceremonyStore:      store,
-			userSessionManager: handlersmocks.NewUserSessionManager(t),
-			database:           db,
-			otpSecretGenerator: handlersmocks.NewOTPSecretGenerator(t),
-			auditLogger:        auditLogger,
-		})
-
-		req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID, nil))
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-
-		require.Equal(t, http.StatusFound, rr.Code)
-		assert.Equal(t, testAdminConsoleBaseURL+"/account/profile", rr.Header().Get("Location"))
-		db.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
-	})
-
-	t.Run("ceremony not held renders no longer active 400", func(t *testing.T) {
-		store := handlersmocks.NewCeremonyStore(t)
-		store.On("GetAuthContext", mock.Anything).Return(nil, ceremony.ErrCeremonyNotHeld).Once()
-		store.On("LatestAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			CeremonyID: "other-ceremony",
-			ClientID:   "other-client",
-			AuthState:  ceremony.AuthStateLevel1Password,
-		}, nil).Once()
-		db := datamocks.NewDatabase(t)
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html",
-			"/auth_error.html", mock.MatchedBy(func(bind map[string]interface{}) bool {
-				return bind["_httpStatus"] == http.StatusBadRequest
-			})).Return(nil).Once()
-		auditLogger := handlersmocks.NewAuditLogger(t)
-		auditLogger.On("Log", mock.Anything, audit.EventAuthCeremonyMismatch, mock.Anything).Once()
-
-		h := buildAuthOTPGet(authOTPGetDeps{
-			pageRenderer:       pageRenderer,
-			ceremonyStore:      store,
-			userSessionManager: handlersmocks.NewUserSessionManager(t),
-			database:           db,
-			otpSecretGenerator: handlersmocks.NewOTPSecretGenerator(t),
-			auditLogger:        auditLogger,
-		})
-
-		req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID, nil))
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-
-		db.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

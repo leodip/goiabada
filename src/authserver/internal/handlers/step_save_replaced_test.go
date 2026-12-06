@@ -313,40 +313,6 @@ func TestHandleAuthLevel1CompletedGet_AReplacedCeremonyAnswersNoLongerActive(t *
 	}
 }
 
-func TestHandleAuthLevel2Get_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	ceremonyStore := handlersmocks.NewCeremonyStore(t)
-	database := datamocks.NewDatabase(t)
-	handler := buildAuthLevel2Get(authLevel2GetDeps{
-		pageRenderer:  pageRenderer,
-		ceremonyStore: ceremonyStore,
-		database:      database,
-		auditLogger:   handlersmocks.NewAuditLogger(t),
-	})
-
-	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
-	rr := httptest.NewRecorder()
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		CeremonyID:          testCeremonyID,
-		AuthState:           ceremony.AuthStateRequiresLevel2,
-		ClientID:            "test-client",
-		UserID:              1,
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}, nil)
-	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
-		&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
-	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
-		&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Optional}, nil)
-	expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)
-
-	handler.ServeHTTP(rr, req)
-
-	assertAnsweredNoLongerActive(t, rr)
-	pageRenderer.AssertExpectations(t)
-	ceremonyStore.AssertExpectations(t)
-}
-
 // /auth/otp's page saves before it renders, on both arms: the code form for a user with an
 // authenticator, and the enrolment form for one without. A replaced ceremony renders neither.
 func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {

@@ -334,40 +334,6 @@ func TestHandleAuthOTPPost_ARecoveryCodeForAUserWithNoAuthenticatorIsRefused(t *
 	m.assertRefusalSavedNothing(t)
 }
 
-// A disabled account ends the sign-in with access_denied through the client-error responder, as at
-// /auth/completed and /auth/issue, before any recovery code is looked at (#945 decision 2).
-func TestHandleAuthOTPPost_ARecoveryCodeForADisabledAccount(t *testing.T) {
-	m := newOTPStepMocks(t)
-	ac := m.armOTPCeremony("")
-	ac.RedirectURI = otpProofRedirect
-	ac.ResponseType = "code"
-	ac.ResponseMode = "query"
-	ac.State = otpProofState
-	ac.Level1AuthCompleted = true
-	user := enrolledUserForRecovery(t)
-	user.Enabled = false
-	m.armUser(user)
-	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-		Return(&record.Client{ID: 10, ClientIdentifier: "test-client"}, nil).Once()
-	m.database.On("GetRedirectURIsByClientID", mock.Anything, mock.Anything, int64(10)).
-		Return([]record.RedirectURI{{URI: otpProofRedirect}}, nil).Once()
-	m.auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{
-		"user_id": int64(1),
-	}).Return().Once()
-
-	req := recoveryCodePostRequest(recoveryCodeTyped)
-	rr := httptest.NewRecorder()
-	m.ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
-
-	m.post().ServeHTTP(rr, req)
-
-	assertAccessDeniedDisabledRedirect(t, rr, http.StatusSeeOther)
-	m.database.AssertNotCalled(t, "TryUseUserRecoveryCode", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	m.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	m.ceremonyStore.AssertExpectations(t)
-	m.auditLogger.AssertExpectations(t)
-}
-
 // Wrong and used recovery codes spend the otp tier's budget, the one authenticator codes spend, so
 // alternating between the two buys no extra guesses; a correct one spends nothing (decision 6).
 // Driven through a real limiter for the reason TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly

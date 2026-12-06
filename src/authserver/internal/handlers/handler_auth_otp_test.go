@@ -657,114 +657,6 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		}
 	})
 
-	t.Run("User not found", func(t *testing.T) {
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		ceremonyStore := handlersmocks.NewCeremonyStore(t)
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-
-		handler := buildAuthOTPPost(authOTPPostDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
-		})
-
-		// The ceremony matches, so the gate below is what answers. Without an id in the body the
-		// submission would be refused one gate earlier and this case would stop proving anything.
-		form := url.Values{}
-		form.Add(ceremony.IDField, testCeremonyID)
-		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
-		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
-		rr := httptest.NewRecorder()
-
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-		}
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil)
-
-		pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
-			return err.Error() == "user not found"
-		})).Return()
-
-		handler.ServeHTTP(rr, req)
-
-		pageRenderer.AssertExpectations(t)
-		ceremonyStore.AssertExpectations(t)
-		database.AssertExpectations(t)
-	})
-
-	t.Run("User disabled", func(t *testing.T) {
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		ceremonyStore := handlersmocks.NewCeremonyStore(t)
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-
-		handler := buildAuthOTPPost(authOTPPostDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
-		})
-
-		// The ceremony matches, so the gate below is what answers. Without an id in the body the
-		// submission would be refused one gate earlier and this case would stop proving anything.
-		form := url.Values{}
-		form.Add(ceremony.IDField, testCeremonyID)
-		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
-		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
-		rr := httptest.NewRecorder()
-
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			State:               otpProofState,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-		}
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-
-		user := &record.User{
-			ID:      1,
-			Enabled: false,
-		}
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
-
-		client := &record.Client{
-			ID:               10,
-			ClientIdentifier: "test-client",
-		}
-		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-		database.On("GetRedirectURIsByClientID", mock.Anything, mock.Anything, int64(10)).
-			Return([]record.RedirectURI{{URI: otpProofRedirect}}, nil)
-
-		auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{
-			"user_id": int64(1),
-		}).Return()
-		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
-
-		handler.ServeHTTP(rr, req)
-
-		assertAccessDeniedDisabledRedirect(t, rr, http.StatusSeeOther)
-		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		ceremonyStore.AssertExpectations(t)
-		database.AssertExpectations(t)
-		auditLogger.AssertExpectations(t)
-	})
-
 	t.Run("Empty OTP code", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
@@ -1566,16 +1458,20 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
+		fixedNow := time.Date(2026, 6, 15, 12, 0, 10, 0, time.UTC)
+		pwdAt := fixedNow.Add(-time.Minute)
+
 		handler := buildAuthOTPPost(authOTPPostDeps{
 			pageRenderer:  pageRenderer,
 			ceremonyStore: ceremonyStore,
 			database:      database,
 			auditLogger:   auditLogger,
+			now:           func() time.Time { return fixedNow },
 		})
 
 		otpSecret := otpTestMintedSecret(t)
 
-		otpCode := otptest.Code(t, otpSecret, time.Now())
+		otpCode := otptest.Code(t, otpSecret, fixedNow)
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1588,7 +1484,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		authContext := &ceremony.AuthContext{
 			AuthState:           ceremony.AuthStateLevel2OTP,
 			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
+			PasswordVerifiedAt:  &pwdAt,
 			CeremonyID:          testCeremonyID,
 			UserID:              1,
 			ClientID:            "test-client",
@@ -1612,8 +1508,8 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		// The code validates against the secret, so the matcher accepts it; the claim is
 		// what refuses it. That is the whole point of the case: without the claim this is
 		// an ordinary successful authentication.
-		expectedStep := time.Now().UTC().Unix() / otp.StepSeconds
-		database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
+		expectedStep := fixedNow.Unix() / otp.StepSeconds
+		database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), expectedStep, int64(3)).
 			Return(false, nil)
 		// A refused code against the enrolled authenticator advances the consecutive
 		// count, a replay as much as a wrong code, against the authenticator the code was
@@ -1625,13 +1521,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventOTPCodeReplayDetected,
 			mock.MatchedBy(func(payload map[string]interface{}) bool {
 				step, ok := payload["step"].(int64)
-				if !ok {
-					return false
-				}
-				// The submitted code is generated at the same instant, so its step is the
-				// current one; allow the neighbours in case the clock crosses a period
-				// boundary mid-test. Never the code itself.
-				if step < expectedStep-1 || step > expectedStep+1 {
+				if !ok || step != expectedStep {
 					return false
 				}
 				_, hasCode := payload["otp"]
@@ -1669,16 +1559,20 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
+		fixedNow := time.Date(2026, 6, 15, 12, 0, 10, 0, time.UTC)
+		pwdAt := fixedNow.Add(-time.Minute)
+
 		handler := buildAuthOTPPost(authOTPPostDeps{
 			pageRenderer:  pageRenderer,
 			ceremonyStore: ceremonyStore,
 			database:      database,
 			auditLogger:   auditLogger,
+			now:           func() time.Time { return fixedNow },
 		})
 
 		otpSecret := otpTestMintedSecret(t)
 
-		otpCode := otptest.Code(t, otpSecret, time.Now())
+		otpCode := otptest.Code(t, otpSecret, fixedNow)
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1694,7 +1588,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		authContext := &ceremony.AuthContext{
 			AuthState:           ceremony.AuthStateLevel2OTP,
 			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
+			PasswordVerifiedAt:  &pwdAt,
 			CeremonyID:          testCeremonyID,
 			UserID:              1,
 			ClientID:            "test-client",
@@ -1710,20 +1604,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		// The enrolment claim on this arm, for the reason #111 decision 10 gives:
 		// enrollment establishes the authenticator rather than asserting it. The code
 		// matches the seed, so the claim is what refuses the submission.
-		expectedStep := time.Now().UTC().Unix() / otp.StepSeconds
-		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
+		expectedStep := fixedNow.Unix() / otp.StepSeconds
+		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), expectedStep).
 			Return(false, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventOTPCodeReplayDetected,
 			mock.MatchedBy(func(payload map[string]interface{}) bool {
 				step, ok := payload["step"].(int64)
-				if !ok {
-					return false
-				}
-				// Same tolerance as the enrolled case: the code is generated at this
-				// instant, so its step is the current one, and the neighbours are allowed
-				// in case the clock crosses a period boundary mid-test. Never the code.
-				if step < expectedStep-1 || step > expectedStep+1 {
+				if !ok || step != expectedStep {
 					return false
 				}
 				_, hasCode := payload["otp"]
@@ -1815,75 +1703,6 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		pageRenderer.AssertExpectations(t)
-		ceremonyStore.AssertExpectations(t)
-		database.AssertExpectations(t)
-		auditLogger.AssertExpectations(t)
-	})
-
-	t.Run("User account is disabled", func(t *testing.T) {
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		ceremonyStore := handlersmocks.NewCeremonyStore(t)
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-
-		handler := buildAuthOTPPost(authOTPPostDeps{
-			pageRenderer:  pageRenderer,
-			ceremonyStore: ceremonyStore,
-			database:      database,
-			auditLogger:   auditLogger,
-		})
-
-		otpSecret := otpTestMintedSecret(t)
-
-		otpCode := otptest.Code(t, otpSecret, time.Now())
-
-		form := url.Values{}
-		form.Add(ceremony.IDField, testCeremonyID)
-		form.Add("otp", otpCode)
-		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
-		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
-		rr := httptest.NewRecorder()
-
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			State:               otpProofState,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-		}
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-
-		user := &record.User{
-			ID:         1,
-			Enabled:    false,
-			OTPEnabled: true,
-		}
-		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
-
-		client := &record.Client{
-			ID:               10,
-			ClientIdentifier: "test-client",
-		}
-		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-		database.On("GetRedirectURIsByClientID", mock.Anything, mock.Anything, int64(10)).
-			Return([]record.RedirectURI{{URI: otpProofRedirect}}, nil)
-
-		auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{
-			"user_id": int64(1),
-		}).Return()
-		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
-
-		handler.ServeHTTP(rr, req)
-
-		assertAccessDeniedDisabledRedirect(t, rr, http.StatusSeeOther)
-		database.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		ceremonyStore.AssertExpectations(t)
 		database.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)

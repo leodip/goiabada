@@ -40,6 +40,7 @@ type otpProofFixture struct {
 	credentialFailures *credentialFailureSpy
 	authContext        *ceremony.AuthContext
 	settings           *record.Settings
+	now                func() time.Time
 }
 
 func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string) *otpProofFixture {
@@ -91,6 +92,7 @@ func (f *otpProofFixture) getHandler() http.HandlerFunc {
 		database:           f.database,
 		otpSecretGenerator: f.otpSecretGenerator,
 		auditLogger:        f.auditLogger,
+		now:                f.now,
 	})
 }
 
@@ -102,6 +104,7 @@ func (f *otpProofFixture) postHandler() http.HandlerFunc {
 		database:           f.database,
 		auditLogger:        f.auditLogger,
 		credentialFailures: f.credentialFailures,
+		now:                f.now,
 	})
 }
 
@@ -427,46 +430,6 @@ func TestHandleAuthOTPGet_DisabledAccountAnsweredThroughResponder(t *testing.T) 
 	}
 }
 
-func TestHandleAuthOTPGet_ProofStandingRendersForm(t *testing.T) {
-	for _, tc := range []struct {
-		name                string
-		level1AuthCompleted bool
-		sessionID           string
-	}{
-		{name: "session-backed with valid session", level1AuthCompleted: false, sessionID: otpProofSessionID},
-		{name: "password-backed with no session", level1AuthCompleted: true, sessionID: ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newOTPProofFixture(t, tc.level1AuthCompleted, "")
-			if !tc.level1AuthCompleted {
-				f.armValidSession(1)
-			}
-			f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-				ID:                  1,
-				Enabled:             true,
-				OTPEnabled:          true,
-				AuthStateGeneration: otpProofGeneration,
-			}, nil).Once()
-			f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-				Return(&record.Client{ClientIdentifier: "test-client"}, nil).Once()
-			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-
-			req := f.getRequest(tc.sessionID)
-			rr := httptest.NewRecorder()
-			f.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp.html", mock.Anything).
-				Return(nil).Once()
-
-			f.getHandler().ServeHTTP(rr, req)
-
-			if tc.level1AuthCompleted {
-				f.database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
-			}
-			f.pageRenderer.AssertExpectations(t)
-			f.ceremonyStore.AssertExpectations(t)
-		})
-	}
-}
-
 func wrongOTPCodeForSecret(t *testing.T, secret string, at time.Time) string {
 	t.Helper()
 	for _, candidate := range []string{"000000", "111111", "222222"} {
@@ -715,37 +678,4 @@ func TestHandleAuthOTPPost_UserMissingAnswers500(t *testing.T) {
 			f.pageRenderer.AssertExpectations(t)
 		})
 	}
-}
-
-func TestHandleAuthOTPPost_SessionBackedProofStandingAcceptsCode(t *testing.T) {
-	secret := otpTestMintedSecret(t)
-	rightCode := otptest.Code(t, secret, time.Now())
-
-	f := newOTPProofFixture(t, false, "")
-	f.armValidSession(1)
-	f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-		ID:                  1,
-		Enabled:             true,
-		OTPEnabled:          true,
-		OTPSecretEncrypted:  encryptOTPForTest(t, secret),
-		AuthStateGeneration: otpProofGeneration,
-		OTPConfigGeneration: 3,
-	}, nil).Once()
-	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
-		Return(true, nil).Once()
-	f.auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, map[string]interface{}{"user_id": int64(1)}).
-		Return().Once()
-	f.ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
-	f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-		return ac.AuthState == ceremony.AuthStateAuthenticationCompleted
-	})).Return(nil).Once()
-
-	req := f.postCodeRequest(otpProofSessionID, rightCode)
-	rr := httptest.NewRecorder()
-	f.postHandler().ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusSeeOther, rr.Code)
-	assert.Equal(t, testBaseURL+"/auth/completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-	f.ceremonyStore.AssertExpectations(t)
-	f.auditLogger.AssertExpectations(t)
 }

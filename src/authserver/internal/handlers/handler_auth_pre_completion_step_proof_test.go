@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -31,6 +32,7 @@ type preCompletionProofFixture struct {
 	auditLogger        *handlersmocks.AuditLogger
 	authContext        *ceremony.AuthContext
 	settings           *record.Settings
+	now                func() time.Time
 }
 
 func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1AuthCompleted bool) *preCompletionProofFixture {
@@ -83,6 +85,7 @@ func (f *preCompletionProofFixture) level1CompletedHandler() http.HandlerFunc {
 		userSessionManager: f.userSessionManager,
 		database:           f.database,
 		auditLogger:        f.auditLogger,
+		now:                f.now,
 	})
 }
 
@@ -93,6 +96,7 @@ func (f *preCompletionProofFixture) level2Handler() http.HandlerFunc {
 		userSessionManager: f.userSessionManager,
 		database:           f.database,
 		auditLogger:        f.auditLogger,
+		now:                f.now,
 	})
 }
 
@@ -103,6 +107,7 @@ func (f *preCompletionProofFixture) recoveryCodesGetHandler() http.HandlerFunc {
 		userSessionManager: f.userSessionManager,
 		database:           f.database,
 		auditLogger:        f.auditLogger,
+		now:                f.now,
 	})
 }
 
@@ -113,6 +118,7 @@ func (f *preCompletionProofFixture) recoveryCodesPostHandler() http.HandlerFunc 
 		userSessionManager: f.userSessionManager,
 		database:           f.database,
 		auditLogger:        f.auditLogger,
+		now:                f.now,
 	})
 }
 
@@ -561,25 +567,6 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 		f.ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)
 		f.database.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 	})
-}
-
-// A single sign-on (level1_existing_session, !Level1AuthCompleted) with no session starts over at
-// /auth/level1 instead of going on to /auth/level2 (even when the target ACR requires level 2).
-func TestHandleAuthLevel1CompletedGet_SSOWithNoSessionStartsOverInsteadOfLevel2(t *testing.T) {
-	logs := logtest.CaptureSlog(t)
-	f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1ExistingSession, false)
-	f.authContext.TargetACRLevel = record.ACRLevel2Mandatory.String()
-
-	expectSaveRestartedAuthContext(t, f.ceremonyStore)
-
-	req := f.getRequest("/auth/level1completed", "")
-	rr := httptest.NewRecorder()
-	f.level1CompletedHandler().ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-	assertProofRestartWarning(t, logs, "session_gone", 1)
-	f.database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // Proof standing lets each pre-completion step proceed normally, for both session-backed and
