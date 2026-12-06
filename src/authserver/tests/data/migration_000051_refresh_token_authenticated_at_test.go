@@ -24,7 +24,9 @@ import (
 //  3. An ROPC refresh token seeded BEFORE the migration reads NULL, which is the refusal's premise
 //     proved on the engine: nothing backfills it, because the family's first row, whose issued_at
 //     was the instant, is reaped 30 days after issue by default while the family lives on.
-//  4. The down drops the column and a down-then-up round trip lands back at 2 and 3.
+//
+// That the down migration drops the column and 000051 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -46,17 +48,8 @@ func TestMigration000051_RefreshTokenAuthenticatedAt(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(ctx, 51), "apply 000051")
 
 	// 2 and 3.
-	assertAuthenticatedAtShape000051(t, h, "after apply")
-	assertSeededTokenHasNoInstant000051(t, h, jti, "after apply")
-
-	// 4.
-	require.NoError(t, h.Migrator.Migrate(ctx, 50), "roll back 000051")
-	exists, _, _ = columnShape000031(t, h, "refresh_tokens", "authenticated_at")
-	assert.False(t, exists, "the down migration must drop refresh_tokens.authenticated_at")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 51), "re-apply 000051")
-	assertAuthenticatedAtShape000051(t, h, "after down/up round trip")
-	assertSeededTokenHasNoInstant000051(t, h, jti, "after down/up round trip")
+	assertAuthenticatedAtShape000051(t, h)
+	assertSeededTokenHasNoInstant000051(t, h, jti)
 }
 
 // seedPreMigration000051ROPCRefreshToken inserts an ROPC refresh token as a release before 000051
@@ -85,19 +78,19 @@ func seedPreMigration000051ROPCRefreshToken(t *testing.T, h *isolatedDB) string 
 	return jti
 }
 
-func assertAuthenticatedAtShape000051(t *testing.T, h *isolatedDB, phase string) {
+func assertAuthenticatedAtShape000051(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	exists, notNull, _ := columnShape000031(t, h, "refresh_tokens", "authenticated_at")
-	require.Truef(t, exists, "[%s] refresh_tokens.authenticated_at must exist", phase)
-	assert.Falsef(t, notNull, "[%s] refresh_tokens.authenticated_at must be nullable: every "+
-		"authorization-code token and every pre-000051 ROPC token carries NULL", phase)
+	require.True(t, exists, "refresh_tokens.authenticated_at must exist")
+	assert.False(t, notNull, "refresh_tokens.authenticated_at must be nullable: every "+
+		"authorization-code token and every pre-000051 ROPC token carries NULL")
 }
 
 // assertSeededTokenHasNoInstant000051 reads the seeded row back in SQL, so NULL is shown to arrive as
 // an invalid sql.NullTime, which is what the refusal tests, and the rest of the row as it was
 // written. Not through the data layer, whose statements follow the head schema and name columns a
 // later migration adds, refresh_tokens.dpop_jkt (000086) among them.
-func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string, phase string) {
+func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string) {
 	t.Helper()
 	var authenticatedAt sql.NullTime
 	var userID sql.NullInt64
@@ -105,9 +98,8 @@ func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string
 	err := h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
 		"SELECT authenticated_at, user_id, refresh_token_type FROM refresh_tokens WHERE refresh_token_jti = '%s'", jti)).
 		Scan(&authenticatedAt, &userID, &tokenType)
-	require.NoErrorf(t, err, "[%s] read the seeded refresh token", phase)
-	assert.Falsef(t, authenticatedAt.Valid, "[%s] a pre-000051 token must read no instant, got %v",
-		phase, authenticatedAt)
-	assert.Truef(t, userID.Valid, "[%s] the rest of the row must survive", phase)
-	assert.Equalf(t, "Offline", tokenType, "[%s] the rest of the row must survive", phase)
+	require.NoError(t, err, "read the seeded refresh token")
+	assert.Falsef(t, authenticatedAt.Valid, "a pre-000051 token must read no instant, got %v", authenticatedAt)
+	assert.True(t, userID.Valid, "the rest of the row must survive")
+	assert.Equal(t, "Offline", tokenType, "the rest of the row must survive")
 }

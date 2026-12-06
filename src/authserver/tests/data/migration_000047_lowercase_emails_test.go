@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/config"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -103,17 +101,10 @@ func TestMigration000047_LowercaseEmails(t *testing.T) {
 	h := newIsolatedDB(t)
 	engine := dbType()
 
-	// To head first, then back down, on migration_000034's pattern. The rows are seeded with SQL
-	// naming only the columns 000046 carries (seedUserEmail000047), so the seed does not need the
-	// trip; it is kept as the existing pattern. 000047's down is a no-op, so stepping back to
-	// 000046 undoes nothing and changes no shape.
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head")
-	}
-	require.NoError(t, h.Migrator.Migrate(context.Background(), beforeLowercaseEmails000047), "roll back to 000046")
-	// The downs from head drop the users columns the ups after 000046 added, and the
-	// read-back below stays the ORM's, so the head-only ones come back as scaffolding
-	// (#510, #489).
+	// Migrate straight to 000046 rather than walking to head and back: the rows are seeded with SQL
+	// naming only the columns 000046 carries (seedUserEmail000047). The read-back below stays the
+	// ORM's, so the head-only users columns are scaffolded on (#510, #489).
+	require.NoError(t, h.Migrator.Migrate(context.Background(), beforeLowercaseEmails000047), "migrate to 000046")
 	scaffoldHeadUsersColumns(t, h)
 
 	cases := lowercaseCases000047()
@@ -214,10 +205,7 @@ func TestMigration000047_ACollisionWouldFailTheMigration(t *testing.T) {
 
 	h := newIsolatedDB(t)
 
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head")
-	}
-	require.NoError(t, h.Migrator.Migrate(context.Background(), beforeLowercaseEmails000047), "roll back to 000046")
+	require.NoError(t, h.Migrator.Migrate(context.Background(), beforeLowercaseEmails000047), "migrate to 000046")
 
 	upper := seedUserEmail000047(t, h, 0, "Collide@example.com")
 	lower := seedUserEmail000047(t, h, 1, "collide@example.com")

@@ -2,15 +2,12 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,12 +32,10 @@ const (
 //
 //  2. The backfill, against rows that predate the column. After an upgrade the admin console's
 //     client, matched by its built-in identifier, is allowed and no other client is: not one
-//     differing from it only by case or by a suffix, and not an ordinary client, which the seed
-//     below stores as allowed at head so that the not-allowed it reads afterwards is the
-//     migration's doing rather than the seed's.
+//     differing from it only by case or by a suffix, and not an ordinary client.
 //
-//  3. The down migration restores the table to exactly the shape 000059 built, and 000060
-//     applies again after it with the same backfill.
+// That the down migration restores the table shape and 000060 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -56,58 +51,36 @@ func TestMigration000060_AdministrativeScopesAllowed(t *testing.T) {
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdministrativeScopesAllowed000060),
 		"migrate an empty database up to 000059 on %s", dbType())
 
-	// 1. Absent before, then the one column added.
+	// 1. Absent before.
 	before := dumpTable(t, h, "clients")
 	_, exists := schemadump.TableShape(before).Column("administrative_scopes_allowed")
 	require.Falsef(t, exists, "clients.administrative_scopes_allowed must not exist at 000059 on %s", dbType())
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, administrativeScopesAllowed000060), "apply 000060 on %s", dbType())
-	assertAdministrativeScopesAllowedShape000060(t, h, before, "after apply")
-
-	// 2. The backfill, against rows that predate the column. Seeded through the ORM at head, then
-	// carried down to 000059 and back up, as 000029's test does and for its reason: the ORM writes
-	// every column the record carries, so seeding at 000060 would break the moment a later
-	// migration adds one.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the ORM")
-	}
-
+	// 2. Seed the rows that predate the column directly at 000059 via SQL rather than through the
+	// ORM, which writes every column the record carries at head (#510).
 	random := fake.LetterN(6)
 	cases := []struct {
-		identifier   string
-		storedAtHead bool
-		want         bool
-		why          string
+		identifier string
+		want       bool
+		why        string
 	}{
-		{"admin-console-client", false, true,
+		{"admin-console-client", true,
 			"the admin console's client, by its built-in identifier, is the one client allowed after an upgrade"},
-		{"Admin-Console-Client", false, false,
+		{"Admin-Console-Client", false,
 			"client identifiers are case-sensitive (RFC 6749 section 1.9), so this is another client"},
-		{"admin-console-client-" + random, false, false,
+		{"admin-console-client-" + random, false,
 			"the match is the whole identifier, not a prefix"},
-		{"reporting_" + random, true, false,
-			"every other client starts not allowed, whatever it held before the column was re-added"},
+		{"reporting_" + random, false,
+			"every other client starts not allowed"},
 	}
 
 	ids := make([]int64, len(cases))
 	for i, c := range cases {
-		client := &record.Client{
-			ClientIdentifier:            c.identifier,
-			Description:                 "Migration 000060 test client",
-			AdministrativeScopesAllowed: c.storedAtHead,
-		}
-		require.NoErrorf(t, h.DB.CreateClient(ctx, nil, client), "seed client %s on %s", c.identifier, dbType())
-		ids[i] = client.ID
+		ids[i] = seedClient(t, h, c.identifier)
 	}
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdministrativeScopesAllowed000060), "roll back to 000059 on %s", dbType())
-
-	// 3. Down restores the shape 000059 built, and the clients are still there.
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000060's down must restore clients to the shape 000059 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, administrativeScopesAllowed000060), "re-apply 000060 on %s", dbType())
-	assertAdministrativeScopesAllowedShape000060(t, h, before, "after a down/up round trip")
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, administrativeScopesAllowed000060), "apply 000060 on %s", dbType())
+	assertAdministrativeScopesAllowedShape000060(t, h, before)
 
 	for i, c := range cases {
 		assert.Equalf(t, c.want, readAdministrativeScopesAllowed000060(t, h, ids[i]),
@@ -119,26 +92,26 @@ func TestMigration000060_AdministrativeScopesAllowed(t *testing.T) {
 // column, and that column to created_via_dcr's type, nullability and default on the same engine:
 // both are a yes/no defaulting to no, and comparing against the engine's own spelling of one is
 // what keeps this from carrying four per-engine literals.
-func assertAdministrativeScopesAllowedShape000060(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertAdministrativeScopesAllowedShape000060(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
 	added, ok := after.Column("administrative_scopes_allowed")
-	require.Truef(t, ok, "[%s] clients.administrative_scopes_allowed must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.administrative_scopes_allowed must exist on %s", dbType())
 	sibling, ok := after.Column("created_via_dcr")
-	require.Truef(t, ok, "[%s] clients.created_via_dcr must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.created_via_dcr must exist on %s", dbType())
 
-	assert.Falsef(t, added.Nullable, "[%s] clients.administrative_scopes_allowed must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, sibling.Type, added.Type, "[%s] type on %s", phase, dbType())
-	assert.Truef(t, added.HasDefault, "[%s] clients.administrative_scopes_allowed must carry a default on %s", phase, dbType())
+	assert.Falsef(t, added.Nullable, "clients.administrative_scopes_allowed must be NOT NULL on %s", dbType())
+	assert.Equalf(t, sibling.Type, added.Type, "type on %s", dbType())
+	assert.Truef(t, added.HasDefault, "clients.administrative_scopes_allowed must carry a default on %s", dbType())
 	assert.Equalf(t, sibling.Default, added.Default,
-		"[%s] clients.administrative_scopes_allowed must default to false, as created_via_dcr does, on %s", phase, dbType())
+		"clients.administrative_scopes_allowed must default to false, as created_via_dcr does, on %s", dbType())
 
 	withoutAdded := after
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return c.Name == "administrative_scopes_allowed" })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000060 must add the one column and touch nothing else of clients on %s", phase, dbType())
+		"000060 must add the one column and touch nothing else of clients on %s", dbType())
 }
 
 func readAdministrativeScopesAllowed000060(t *testing.T, h *isolatedDB, clientID int64) bool {

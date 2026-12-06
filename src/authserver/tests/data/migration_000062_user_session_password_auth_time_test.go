@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,8 +31,9 @@ const (
 //     code not yet redeemed is revoked, so redeeming one is refused before it is consumed, and a
 //     redeemed one is left as it was.
 //  2. user_sessions.password_auth_time exists, NOT NULL, and a session written at head round-trips it.
-//  3. The down migration drops the column and keeps the sessions written since, and 000062 applies
-//     again after it.
+//  3. Rolling back 000062 before walking to head keeps the session written since, and the
+//     re-applied 000062 on the way to head ends it as well. That the down restores the catalog
+//     shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //  4. A session inserted as the previous release inserts one, naming no password_auth_time, is
 //     refused once 000062 has run, rather than stored with a time nobody entered: during a rolling
 //     upgrade that release goes on serving while this one migrates, and its sign-ins fail until it
@@ -47,46 +49,28 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the ORM at head, then carried down to 000061: the ORM writes every column the
-	// record carries, so it can only write at head.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the ORM")
-	}
-	user := &record.User{Subject: fake.UUID(), Email: fake.Email(), Enabled: true}
-	require.NoError(t, h.DB.CreateUser(ctx, nil, user))
-	client := &record.Client{ClientIdentifier: "m62_" + fake.LetterN(6), Description: "Migration 000062 test client"}
-	require.NoError(t, h.DB.CreateClient(ctx, nil, client))
-
-	seedSession := func() *record.UserSession {
-		now := time.Now().UTC().Truncate(time.Microsecond)
-		session := &record.UserSession{
-			SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, PasswordAuthTime: now.Add(-time.Minute),
-			AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, IPAddress: "192.0.2.1", UserID: user.ID,
-		}
-		require.NoError(t, h.DB.CreateUserSession(ctx, nil, session))
-		require.NoError(t, h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{
-			UserSessionID: session.ID, ClientID: client.ID, Started: now, LastAccessed: now,
-		}))
-		return session
-	}
-	seedSession()
-	seedSession()
-	pending := createTestCodeOn(t, h.DB, client.ID, user.ID)
-	redeemed := createTestCodeOn(t, h.DB, client.ID, user.ID)
-	redeemed.Used = true
-	require.NoError(t, h.DB.UpdateCode(ctx, nil, redeemed))
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "roll back to 000061 on %s", dbType())
+	// Migrate straight to 000061 and seed via SQL rather than walking to head and rolling back
+	// (#510): the roll back for property 3 then steps 000062 -> 000061 before walking to head.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "migrate to 000061 on %s", dbType())
 	_, exists := columnNames000046(dumpTable(t, h, "user_sessions"))["password_auth_time"]
 	require.Falsef(t, exists, "user_sessions.password_auth_time must not exist at 000061 on %s", dbType())
-	assert.Equalf(t, 2, count000062(t, h, "user_sessions"), "3. the down keeps the sessions on %s", dbType())
+
+	userID := seedUser(t, h, userSeed{Enabled: true})
+	clientID := seedClient(t, h, "m62_"+fake.LetterN(6))
+
+	for range 2 {
+		sessionID := seedSession000055(t, h, userID)
+		seedUserSessionClient(t, h, sessionID, clientID)
+	}
+	pendingID := seedCode000062(t, h, clientID, userID, false)
+	redeemedID := seedCode000062(t, h, clientID, userID, true)
 
 	// 1.
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, passwordAuthTime000062), "apply 000062 on %s", dbType())
 	assert.Zerof(t, count000062(t, h, "user_sessions"), "1. every stored session is ended on %s", dbType())
 	assert.Zerof(t, count000062(t, h, "user_session_clients"), "1. and the clients each one authorized on %s", dbType())
-	assert.Truef(t, codeRevoked000062(t, h, pending.ID), "1. a code not yet redeemed is revoked on %s", dbType())
-	assert.Falsef(t, codeRevoked000062(t, h, redeemed.ID), "1. a redeemed code is left as it was on %s", dbType())
+	assert.Truef(t, codeRevoked000062(t, h, pendingID), "1. a code not yet redeemed is revoked on %s", dbType())
+	assert.Falsef(t, codeRevoked000062(t, h, redeemedID), "1. a redeemed code is left as it was on %s", dbType())
 
 	// 2.
 	column := dumpTable(t, h, "user_sessions").column(t, "password_auth_time")
@@ -97,25 +81,64 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 		(session_identifier, started, last_accessed, auth_methods, acr_level, auth_time,
 		 ip_address, device_name, device_type, device_os, user_agent, user_id)
 		VALUES ('%s', %s, %s, 'pwd', 'urn:goiabada:level1', %s, '127.0.0.1', 'device', 'Desktop', 'Linux', '', %d)`,
-		fake.UUID(), ts, ts, ts, user.ID))
+		fake.UUID(), ts, ts, ts, userID))
 	require.Errorf(t, err, "4. a session naming no password_auth_time is refused on %s", dbType())
 	assert.Zerof(t, count000062(t, h, "user_sessions"), "4. and nothing is stored on %s", dbType())
 
+	// 3. Roll back 000062 before walking to head: the down keeps a session written at 000062.
+	_, err = h.SQL.Exec(fmt.Sprintf(`INSERT INTO user_sessions
+		(session_identifier, started, last_accessed, auth_methods, acr_level, auth_time, password_auth_time,
+		 ip_address, device_name, device_type, device_os, user_agent, user_id)
+		VALUES ('%s', %s, %s, 'pwd', 'urn:goiabada:level1', %s, %s, '127.0.0.1', 'device', 'Desktop', 'Linux', '', %d)`,
+		fake.UUID(), ts, ts, ts, ts, userID))
+	require.NoErrorf(t, err, "seed a session at 000062 on %s", dbType())
+
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "roll back 000062 on %s", dbType())
+	assert.Equalf(t, 1, count000062(t, h, "user_sessions"), "3. the down keeps the session written since on %s", dbType())
+
 	// The ORM writes every column the record carries, so it writes at head: at 000062 a column a later
-	// migration adds is not there yet, 000063's device_id among them.
+	// migration adds is not there yet, 000063's device_id among them. Up also re-applies 000062.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
 		require.NoError(t, upErr, "migrate to head for the round trip")
 	}
-	written := seedSession()
+	assert.Zerof(t, count000062(t, h, "user_sessions"), "the re-applied up ends the kept session as well on %s", dbType())
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	written := &record.UserSession{
+		SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, PasswordAuthTime: now.Add(-time.Minute),
+		AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, IPAddress: "192.0.2.1", UserID: userID,
+	}
+	require.NoError(t, h.DB.CreateUserSession(ctx, nil, written))
 	read, err := h.DB.GetUserSessionByID(ctx, nil, written.ID)
 	require.NoError(t, err)
 	assert.Truef(t, read.PasswordAuthTime.Equal(written.PasswordAuthTime), "2. the password's instant round-trips on %s", dbType())
+}
 
-	// 3.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "roll back 000062 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "user_sessions"), "3. the down keeps the session written since on %s", dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, passwordAuthTime000062), "re-apply 000062 on %s", dbType())
-	assert.Zerof(t, count000062(t, h, "user_sessions"), "the re-applied up ends it as well on %s", dbType())
+func seedCode000062(t *testing.T, h *isolatedDB, clientID, userID int64, used bool) int64 {
+	t.Helper()
+	codeHash := "m62_hash_" + fake.UUID()
+	cols := []string{
+		"code_hash", "client_id", "code_challenge", "code_challenge_method",
+		"scope", "state", "nonce", "redirect_uri", "user_id",
+		"ip_address", "user_agent", "response_mode", "authenticated_at",
+		"session_identifier", "acr_level", "auth_methods", "used",
+	}
+	values := []any{
+		codeHash, clientID, "m62_challenge", "S256",
+		"openid", "m62_state", "m62_nonce",
+		"https://example.com/callback", userID,
+		"192.0.2.1", "migration test", "query", time.Now().UTC().Truncate(time.Microsecond),
+		fake.UUID(), record.ACRLevel2Mandatory, "pwd otp", used,
+	}
+	insert := "INSERT INTO codes (" + strings.Join(cols, ", ") + ") VALUES (" + seedBinds(len(values)) + ")"
+	_, err := h.SQL.ExecContext(context.Background(), insert, values...)
+	require.NoError(t, err, "seed code at 000061")
+
+	var id int64
+	require.NoError(t, h.SQL.QueryRowContext(context.Background(),
+		"SELECT id FROM codes WHERE code_hash = "+seedBindAt(1), codeHash).Scan(&id),
+		"read back seeded code id")
+	return id
 }
 
 func count000062(t *testing.T, h *isolatedDB, table string) int {

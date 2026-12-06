@@ -34,14 +34,10 @@ const (
 //     with its address and code hash intact, so a registration in progress at upgrade can still be
 //     activated: its link resolves the row by that hash.
 //
-//  3. The down migration restores the table to exactly the shape 000055 built, the column's type,
-//     nullability, collation and the absence of a default included, and fills the rows it finds
-//     with an empty string. The shape comes back, never the values. Compared against the shape
-//     read before the drop on this same engine rather than against a per-engine literal, as
-//     000048's test does.
-//
-//  4. 000056 applies again after a round trip, which on SQL Server says the down left no default
-//     constraint behind to block the drop.
+//  3. The down migration keeps the pending registration row and fills its restored password_hash
+//     with an empty string, never the hash it held before. That the down restores the table's
+//     catalog shape and 000056 applies again is held by
+//     TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -93,14 +89,10 @@ func TestMigration000056_DropPreRegistrationPasswordHash(t *testing.T) {
 	assert.Equal(t, email, got.Email)
 	assert.Equal(t, codeHash, got.VerificationCodeHash)
 
-	// 3. Roll back: the table 000055 built, and the row's restored column holds an empty string,
-	// never the hash it held before.
+	// 3. Roll back: the row survives and its restored column holds an empty string, never the hash
+	// it held before.
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDropPreRegistrationPasswordHash000056),
 		"roll back 000056 on %s", dbType())
-
-	assert.Equalf(t, before, dumpTable(t, h, "pre_registrations"),
-		"000056's down must restore pre_registrations to the shape 000055 built on %s: the column's "+
-			"type, nullability and collation, no default left behind, and every index", dbType())
 
 	var restored string
 	require.NoErrorf(t, h.SQL.QueryRow(fmt.Sprintf(
@@ -113,10 +105,4 @@ func TestMigration000056_DropPreRegistrationPasswordHash(t *testing.T) {
 	require.NoErrorf(t, err, "read the pending registration back after the roll back on %s", dbType())
 	require.NotNilf(t, rolledBack, "the roll back must keep the pending registration on %s", dbType())
 	assert.Equal(t, email, rolledBack.Email)
-
-	// 4. Forward again, which is what an operator who rolled back and retried does.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, dropPreRegistrationPasswordHash000056),
-		"re-apply 000056 on %s after a down/up round trip", dbType())
-	_, thereAgain := schemadump.TableShape(dumpTable(t, h, "pre_registrations")).Column("password_hash")
-	assert.Falsef(t, thereAgain, "000056 must drop the column again after a round trip on %s", dbType())
 }

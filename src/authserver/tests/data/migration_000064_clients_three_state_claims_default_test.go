@@ -2,13 +2,10 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,12 +39,10 @@ func TestMigration000064_ClientsThreeStateClaimsDefault(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the ORM at head, then carried down to 000063 and back up, as 000061's test
-	// does and for its reason. 000064's down is a no-op, so the rows keep what the seed wrote until
-	// the up runs again.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the ORM")
-	}
+	// Migrate straight to 000064 and seed via SQL rather than walking to head and rolling back:
+	// 000064's down is a no-op, so stepping down to 000063 keeps what the seed wrote until the up
+	// runs again.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, threeStateClaimsDefault000064), "migrate to 000064 on %s", dbType())
 
 	random := fake.LetterN(6)
 	cases := []struct {
@@ -87,14 +82,12 @@ func TestMigration000064_ClientsThreeStateClaimsDefault(t *testing.T) {
 
 	ids := make([]int64, len(cases))
 	for i, c := range cases {
-		client := &record.Client{
-			ClientIdentifier:                        c.identifier,
-			Description:                             "Migration 000064 test client",
-			IncludeOpenIDConnectClaimsInAccessToken: c.accessToken,
-			IncludeOpenIDConnectClaimsInIDToken:     c.idToken,
-		}
-		require.NoErrorf(t, h.DB.CreateClient(ctx, nil, client), "seed client %s on %s", c.identifier, dbType())
-		ids[i] = client.ID
+		ids[i] = seedClient(t, h, c.identifier)
+		_, err := h.SQL.ExecContext(ctx,
+			fmt.Sprintf("UPDATE clients SET include_open_id_connect_claims_in_access_token = %s, include_open_id_connect_claims_in_id_token = %s WHERE id = %s",
+				seedBindAt(1), seedBindAt(2), seedBindAt(3)),
+			c.accessToken, c.idToken, ids[i])
+		require.NoErrorf(t, err, "set three-state claim columns for %s on %s", c.identifier, dbType())
 	}
 
 	// 3. Down to 000063 changes nothing: the seeded values are still what the seed wrote.

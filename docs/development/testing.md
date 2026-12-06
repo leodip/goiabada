@@ -57,6 +57,17 @@ an operator acts on, and never styling. Expected values come from the specificat
 or a literal, never from the code under test. Doubles stand in for boundaries Goiabada does not own,
 or for services a unit test leaves out on purpose, never to mirror the code under test.
 
+**Migration tests.** A migration's own test in `src/authserver/tests/data/` holds what only it can
+see: the way up (rows seeded before the migration and what becomes of them, the shape it adds at its
+own version, and writes and reads through the data layer at head), any check of rows across a down
+(kept, dropped, or restored), and any refusal by an up or a down. Leave catalog-only roll-back and
+re-apply checks to `TestMigrationChain_EveryDownRestoresTheCatalog`, which compares the catalog
+across every down and re-apply from the rollback floor (version 44) to head on all four engines,
+and leave the final schema shape to the four `schema.golden` files. When a migration's own test
+still rolls back for a row check or refusal, seed below head with SQL (`migration_seed_sql_test.go`)
+and roll back before walking to head, so the test does not step down through every later migration
+(#1055).
+
 **Fast by design.** No sleep and no wait on the real clock: a test sets the time the code reads, or
 controls the deadline it tests, so it neither waits nor fails when the wall clock steps (#872). A
 test whose cases share nothing calls `t.Parallel()`. A test that takes a second or more says why in a

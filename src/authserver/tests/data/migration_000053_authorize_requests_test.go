@@ -21,7 +21,10 @@ import (
 //     TEXT ceiling, which the merged query and body of a request can exceed;
 //   - handle_hash is the table's unique lookup key and expires_at has an index of its own for the
 //     sweep;
-//   - nothing else in the schema changes, and the down migration drops the table it created.
+//   - nothing else in the schema changes.
+//
+// That the down migration drops the table and 000053 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -41,13 +44,6 @@ func TestMigration000053_AuthorizeRequests(t *testing.T) {
 	assertAuthorizeRequestsShape(t, h, "after apply")
 	assert.ElementsMatch(t, append(append([]string{}, before...), "authorize_requests"), listTables(t, h),
 		"000053 must add the one table and no other")
-
-	// Down, then up again. SQL Server's and MySQL's DDL behave differently in both directions.
-	require.NoError(t, h.Migrator.Migrate(ctx, 51), "roll back to 51")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop authorize_requests and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 53), "apply 000053 again")
-	assertAuthorizeRequestsShape(t, h, "after down then up")
 }
 
 // assertAuthorizeRequestsShape holds the table to the shape the migration's comments promise.

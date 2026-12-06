@@ -151,8 +151,8 @@ func settingsRow000067() *record.Settings {
 //
 // It then runs the up file a second time over the widened columns, which is what an operator does
 // after clearing a dirty version (MySQL's DDL is not transactional, so a part-applied file is a
-// real state), and steps down and up again, the down restoring the 000066 shape exactly: on SQL
-// Server that includes the two indexes it takes off around the narrowing.
+// real state). That the down restores the 000066 shape and 000067 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Skipped on SQLite, which has no 000067.
 func TestMigration000067_WidensTheFourColumnsAndNothingElse(t *testing.T) {
@@ -184,46 +184,33 @@ func TestMigration000067_WidensTheFourColumnsAndNothingElse(t *testing.T) {
 	for _, table := range tables000067 {
 		assert.Equalf(t, widened[table], dumpTable(t, h, table), "a second run of the up file must change nothing in %s", table)
 	}
-
-	// Down restores the 000066 shape exactly, the collation pin and the indexes included, and up
-	// widens again.
-	require.NoError(t, h.Migrator.Migrate(ctx, 66), "step down to 66")
-	for _, table := range tables000067 {
-		assert.Equalf(t, before[table], dumpTable(t, h, table), "the down file must restore %s exactly", table)
-	}
-	require.NoError(t, h.Migrator.Migrate(ctx, 67), "step up to 67 again")
-	for _, table := range tables000067 {
-		assert.Equalf(t, widened[table], dumpTable(t, h, table), "%s after down and up again", table)
-	}
 }
 
 // rows000067 are the ids of the one users, pre_registrations and settings row the down case
 // writes its values into.
 type rows000067 map[string]int64
 
-// seedRows000067 creates one row in each table 000067 alters, through the data layer, whose record
-// follows head: the users columns added after 000067 are scaffolded on first, and neither 000067's
-// down nor its up touches them.
+// seedRows000067 creates one row in each table 000067 alters at 000067 via SQL rather than walking
+// to head and back (#510).
 func seedRows000067(t *testing.T, h *isolatedDB) rows000067 {
 	t.Helper()
 	ctx := context.Background()
 
-	scaffoldHeadUsersColumns(t, h)
-	user := &record.User{Subject: fake.UUID(), Username: fake.Username(), Email: fake.Email()}
-	require.NoError(t, h.DB.CreateUser(ctx, nil, user), "seed a user")
+	userID := seedUser(t, h, userSeed{Enabled: true})
 
-	preRegistration := &record.PreRegistration{
-		Email:                     fake.Email(),
-		VerificationCodeEncrypted: []byte(fake.UUID()),
-		VerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
-		VerificationCodeHash:      codeHashOf(t, fake.UUID()),
-	}
-	require.NoError(t, h.DB.CreatePreRegistration(ctx, nil, preRegistration), "seed a pre-registration")
+	codeHash := codeHashOf(t, fake.UUID())
+	_, err := h.SQL.ExecContext(ctx,
+		"INSERT INTO pre_registrations (email, verification_code_encrypted, verification_code_issued_at, verification_code_hash) VALUES ("+seedBinds(4)+")",
+		fake.Email(), []byte(fake.UUID()), time.Now().UTC().Truncate(time.Microsecond), codeHash)
+	require.NoError(t, err, "seed a pre-registration")
+	var preRegID int64
+	require.NoError(t, h.SQL.QueryRowContext(ctx,
+		"SELECT id FROM pre_registrations WHERE verification_code_hash = "+seedBindAt(1), codeHash).Scan(&preRegID),
+		"read back seeded pre-registration id")
 
-	settings := settingsRow000067()
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings), "seed a settings row")
+	settingsID := seedSettings(t, h)
 
-	return rows000067{"users": user.ID, "pre_registrations": preRegistration.ID, "settings": settings.ID}
+	return rows000067{"users": userID, "pre_registrations": preRegID, "settings": settingsID}
 }
 
 // write sets c to value on its seeded row, with literal SQL, since the value is what the down
@@ -282,11 +269,8 @@ func TestMigration000067_DownRefusesAnAddressThatNoLongerFits(t *testing.T) {
 	skipWithout000067(t)
 	ctx := context.Background()
 	h := newIsolatedDB(t)
-	// Seeded through the data layer at head, then carried down to 67: the data layer writes every
-	// column the record carries, a column a later migration adds to settings included (000079).
-	migrateToHead000063(t, h)
-	rows := seedRows000067(t, h)
 	require.NoError(t, h.Migrator.Migrate(ctx, 67), "migrate to 67")
+	rows := seedRows000067(t, h)
 	widened := dumpTables000067(t, h)
 
 	tooLong := strings.Repeat("x", 65)

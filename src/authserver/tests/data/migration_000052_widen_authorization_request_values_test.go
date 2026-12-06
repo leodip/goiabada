@@ -82,8 +82,8 @@ func widened000052(t *testing.T, before map[string]tableShape) map[string]tableS
 //
 // It then runs the up file a second time over the widened columns, which is what an operator does
 // after clearing a dirty version (MySQL's DDL is not transactional, so a part-applied file is a
-// real state), and steps down and up again. On one isolated database in that order, because
-// creating an isolated database is the expensive part on SQL Server.
+// real state). That the down restores the 000051 shape and 000052 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Skipped on SQLite, which has no 000052.
 func TestMigration000052_WidensTheFiveColumnsAndNothingElse(t *testing.T) {
@@ -116,16 +116,6 @@ func TestMigration000052_WidensTheFiveColumnsAndNothingElse(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(ctx, 52), "the up file must run again over the widened columns")
 	for _, table := range tables000052 {
 		assert.Equalf(t, widened[table], dumpTable(t, h, table), "a second run of the up file must change nothing in %s", table)
-	}
-
-	// Down restores the 000051 shape exactly, the collation pin included, and up widens again.
-	require.NoError(t, h.Migrator.Migrate(ctx, 51), "step down to 51")
-	for _, table := range tables000052 {
-		assert.Equalf(t, before[table], dumpTable(t, h, table), "the down file must restore %s exactly", table)
-	}
-	require.NoError(t, h.Migrator.Migrate(ctx, 52), "step up to 52 again")
-	for _, table := range tables000052 {
-		assert.Equalf(t, widened[table], dumpTable(t, h, table), "%s after down and up again", table)
 	}
 }
 

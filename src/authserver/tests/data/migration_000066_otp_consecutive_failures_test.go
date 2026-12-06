@@ -27,9 +27,9 @@ import (
 //     authenticator at the deployment.
 //  3. A users row that predates the column reads 0 afterwards, which is property 2 proved
 //     on the engine rather than in the DDL.
-//  4. The down migration works and re-applying is clean. This is where SQL Server's hazard
-//     lives: it refuses to drop a column while a default constraint depends on it, so
-//     000066 names its constraint and the down migration drops it by name.
+//
+// That the down migration drops the column and 000066 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -53,20 +53,11 @@ func TestMigration000066_OTPConsecutiveFailures(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 66), "apply 000066")
 
 	// 2. NOT NULL, defaulting to 0.
-	assertOTPConsecutiveFailuresShape000066(t, h, "after apply")
+	assertOTPConsecutiveFailuresShape000066(t, h)
 
 	// 3. A row that predates the column lands at 0, meaning no failed attempt counted.
 	assert.EqualValues(t, 0, readUserOTPConsecutiveFailures000066(t, h, userID),
 		"a users row that predates the column must land at 0")
-
-	// 4. Down, then up again. Nothing else in the suite executes a down migration for
-	// this number, and this one carries mssql's named-constraint drop.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 65), "roll back 000066")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 66), "re-apply 000066")
-
-	assert.EqualValues(t, 0, readUserOTPConsecutiveFailures000066(t, h, userID),
-		"count after the down/up round trip")
-	assertOTPConsecutiveFailuresShape000066(t, h, "after down/up round trip")
 }
 
 // seedPreMigration000066User inserts a minimal users row with literal SQL, covering
@@ -105,13 +96,13 @@ func readUserOTPConsecutiveFailures000066(t *testing.T, h *isolatedDB, userID in
 	return count
 }
 
-func assertOTPConsecutiveFailuresShape000066(t *testing.T, h *isolatedDB, phase string) {
+func assertOTPConsecutiveFailuresShape000066(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	exists, notNull, def := otpConsecutiveFailuresShape000066(t, h)
-	require.Truef(t, exists, "[%s] users.otp_consecutive_failures must exist", phase)
-	assert.Truef(t, notNull, "[%s] users.otp_consecutive_failures must be NOT NULL", phase)
+	require.True(t, exists, "users.otp_consecutive_failures must exist")
+	assert.True(t, notNull, "users.otp_consecutive_failures must be NOT NULL")
 	assert.Equalf(t, "0", def,
-		"[%s] users.otp_consecutive_failures must default to 0, got %q", phase, def)
+		"users.otp_consecutive_failures must default to 0, got %q", def)
 }
 
 // otpConsecutiveFailuresShape000066 reports whether users.otp_consecutive_failures

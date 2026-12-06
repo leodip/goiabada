@@ -274,6 +274,39 @@ func seedWebOrigin(t *testing.T, h *isolatedDB, clientID int64, origin string) i
 	return id
 }
 
+// seedSettings writes a settings row naming only the columns every version from 000003 onwards
+// carries and answers its id. Every column scanned into a non-nullable Go field by GetSettingsByID
+// is populated so a test that later migrates to head can read the row back through the data layer.
+func seedSettings(t *testing.T, h *isolatedDB) int64 {
+	t.Helper()
+
+	cols := []string{
+		"app_name", "issuer", "ui_theme", "password_policy",
+		"self_registration_enabled", "self_registration_requires_email_verification",
+		"token_expiration_in_seconds",
+		"refresh_token_offline_idle_timeout_in_seconds", "refresh_token_offline_max_lifetime_in_seconds",
+		"user_session_idle_timeout_in_seconds", "user_session_max_lifetime_in_seconds",
+		"include_open_id_connect_claims_in_access_token", "aes_encryption_key",
+		"smtp_host", "smtp_port", "smtp_username", "smtp_password_encrypted",
+		"smtp_from_name", "smtp_from_email", "smtp_encryption", "smtp_enabled",
+	}
+	values := []any{
+		"Migration test", "https://migration.test", "", 0,
+		false, false,
+		300,
+		86400, 604800,
+		7200, 86400,
+		false, []byte("testaes"),
+		"", 0, "", []byte{},
+		"", "", "", false,
+	}
+	insert := "INSERT INTO settings (" + strings.Join(cols, ", ") + ") VALUES (" + seedBinds(len(values)) + ")"
+	_, err := h.SQL.ExecContext(context.Background(), insert, values...)
+	require.NoError(t, err, "seed settings row")
+
+	return seedMaxID(t, h, "settings", "1 = 1")
+}
+
 // seedIDByIdentifier reads the one row a fresh identifier has back.
 func seedIDByIdentifier(t *testing.T, h *isolatedDB, table, column, identifier string) int64 {
 	t.Helper()
