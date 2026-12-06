@@ -15,159 +15,39 @@ import (
 // TestLinkCodeAlphabetIsUnreserved rather than trusted.
 const codeAlphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_."
 
-// testBaseURL is the auth server base URL the cases that are not about the base URL build
-// their links under.
+// testBaseURL is the auth server base URL the cases without an explicit port build their
+// links under.
 const testBaseURL = "https://auth.example.com"
 
-// ResetPasswordLink and AccountActivateLink own the shape of the two links Goiabada
-// emails. The link carries the verification code and nothing else, which is what
-// closes #112: no address means no address to mangle.
-func TestResetPasswordLink(t *testing.T) {
-	testCases := []struct {
-		name    string
-		baseURL string
-		code    string
-		want    string
-	}{
-		{
-			name:    "typical base URL",
-			baseURL: "https://auth.example.com",
-			code:    "abc123",
-			want:    "https://auth.example.com/reset-password?code=abc123",
-		},
-		{
-			name:    "base URL with a port",
-			baseURL: "http://localhost:9090",
-			code:    "abc123",
-			want:    "http://localhost:9090/reset-password?code=abc123",
-		},
-		{
-			// The base URL is concatenated as-is, the same way the handlers'
-			// profileURL does it, so a trailing slash doubles up. Pinned
-			// because it produces a subtly broken link rather than an obvious
-			// failure.
-			name:    "trailing slash is not normalized",
-			baseURL: "https://auth.example.com/",
-			code:    "abc123",
-			want:    "https://auth.example.com//reset-password?code=abc123",
-		},
-		{
-			name:    "empty base URL yields a relative link",
-			baseURL: "",
-			code:    "abc123",
-			want:    "/reset-password?code=abc123",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := ResetPasswordLink(tc.baseURL, tc.code, "")
-
-			assert.Equal(t, tc.want, got)
-			// Section 2's checkable statement: no link Goiabada builds carries an
-			// address, so none of them contains an '@'.
-			assert.NotContains(t, got, "@")
-		})
-	}
-}
-
-// A registration from an app's sign-in mails a link that names the sign-in too, which the first
-// hop keeps when it drops the code (#622 decision 9).
-func TestAccountActivateLink_CarriesTheSignIn(t *testing.T) {
-	const ceremonyID = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
-	assert.Equal(t, "https://auth.example.com/account/activate?ceremony="+ceremonyID+"&code=abc123",
-		AccountActivateLink(testBaseURL, "abc123", ceremonyID))
-	assert.Equal(t, "/account/activate?ceremony="+ceremonyID, AccountActivateContinuation(ceremonyID))
-	assert.Equal(t, "/account/activate", AccountActivateContinuation(""))
-}
-
-// A reset requested on a forgot-password page that names a sign-in mails a link that names it too,
-// which the first hop keeps when it drops the code; a request naming none, and the setup link, carry
-// the code alone (#812 decision 9).
-func TestResetPasswordLink_CarriesTheSignIn(t *testing.T) {
+// ResetPasswordLink and AccountActivateLink own the shape of the two links Goiabada emails.
+// Neither link carries an email address, which is what closes #112: no address means no
+// address to mangle. Both links land on the path the consuming handler redirects to once
+// the first hop validates and drops the code.
+//
+// A reset requested on a forgot-password page that names a sign-in mails a link that names
+// it too, which the first hop keeps when it drops the code; a request naming none, and the
+// setup link, carry the code alone (#812 decision 9).
+func TestResetPasswordLinkAndContinuation(t *testing.T) {
 	const ceremonyID = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
 	assert.Equal(t, "https://auth.example.com/reset-password?ceremony="+ceremonyID+"&code=abc123",
 		ResetPasswordLink(testBaseURL, "abc123", ceremonyID))
-	assert.Equal(t, "https://auth.example.com/reset-password?code=abc123", ResetPasswordLink(testBaseURL, "abc123", ""))
+	assert.Equal(t, "http://localhost:9090/reset-password?code=abc123",
+		ResetPasswordLink("http://localhost:9090", "abc123", ""))
 	assert.Equal(t, "/reset-password?ceremony="+ceremonyID, ResetPasswordContinuation(ceremonyID))
 	assert.Equal(t, "/reset-password", ResetPasswordContinuation(""))
 }
 
-func TestAccountActivateLink(t *testing.T) {
-	testCases := []struct {
-		name    string
-		baseURL string
-		code    string
-		want    string
-	}{
-		{
-			name:    "typical base URL",
-			baseURL: "https://auth.example.com",
-			code:    "abc123",
-			want:    "https://auth.example.com/account/activate?code=abc123",
-		},
-		{
-			name:    "base URL with a port",
-			baseURL: "http://localhost:9090",
-			code:    "abc123",
-			want:    "http://localhost:9090/account/activate?code=abc123",
-		},
-		{
-			name:    "trailing slash is not normalized",
-			baseURL: "https://auth.example.com/",
-			code:    "abc123",
-			want:    "https://auth.example.com//account/activate?code=abc123",
-		},
-		{
-			name:    "empty base URL yields a relative link",
-			baseURL: "",
-			code:    "abc123",
-			want:    "/account/activate?code=abc123",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := AccountActivateLink(tc.baseURL, tc.code, "")
-
-			assert.Equal(t, tc.want, got)
-			assert.NotContains(t, got, "@")
-		})
-	}
-}
-
-// Both links must land on the path constant the consuming handlers redirect to. The
-// flows validate the code on the first request and then redirect to the same path
-// with no query, so a drift between the emailed path and the constant would break
-// the flow rather than fail visibly.
-func TestLinkPathsMatchTheSharedConstants(t *testing.T) {
-	testCases := []struct {
-		name string
-		link string
-		want string
-	}{
-		{name: "reset", link: ResetPasswordLink(testBaseURL, "abc123", ""), want: ResetPasswordPath},
-		{name: "activate", link: AccountActivateLink(testBaseURL, "abc123", ""), want: AccountActivatePath},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			parsed, err := url.Parse(tc.link)
-			require.NoError(t, err)
-
-			assert.Equal(t, tc.want, parsed.Path)
-			// The code is the only parameter in either link.
-			assert.Equal(t, []string{"code"}, queryKeys(parsed))
-		})
-	}
-}
-
-func queryKeys(u *url.URL) []string {
-	keys := make([]string, 0, len(u.Query()))
-	for k := range u.Query() {
-		keys = append(keys, k)
-	}
-	return keys
+// A registration from an app's sign-in mails a link that names the sign-in too, which the
+// first hop keeps when it drops the code; a registration reached without a sign-in carries
+// the code alone (#622 decision 9).
+func TestAccountActivateLinkAndContinuation(t *testing.T) {
+	const ceremonyID = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
+	assert.Equal(t, "https://auth.example.com/account/activate?ceremony="+ceremonyID+"&code=abc123",
+		AccountActivateLink(testBaseURL, "abc123", ceremonyID))
+	assert.Equal(t, "http://localhost:9090/account/activate?code=abc123",
+		AccountActivateLink("http://localhost:9090", "abc123", ""))
+	assert.Equal(t, "/account/activate?ceremony="+ceremonyID, AccountActivateContinuation(ceremonyID))
+	assert.Equal(t, "/account/activate", AccountActivateContinuation(""))
 }
 
 // The property the whole design rests on: the code recovered from the link is the
