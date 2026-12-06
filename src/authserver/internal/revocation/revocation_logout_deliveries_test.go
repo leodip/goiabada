@@ -3,6 +3,7 @@ package revocation
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
@@ -310,4 +311,26 @@ func TestUserWideDeliveries_ReadsTheUsersSessionsAndGrants(t *testing.T) {
 		subOnly(onExpired),
 		subOnly(grantOnly),
 	}, deliveries)
+}
+
+func TestLiveUnder(t *testing.T) {
+	now := time.Now().UTC()
+	live := LiveUnder(600, 3600)
+
+	active := &record.UserSession{
+		Started:      now.Add(-5 * time.Minute),
+		LastAccessed: now.Add(-1 * time.Minute),
+	}
+	idleExpired := &record.UserSession{
+		Started:      now.Add(-20 * time.Minute),
+		LastAccessed: now.Add(-15 * time.Minute),
+	}
+	maxExpired := &record.UserSession{
+		Started:      now.Add(-2 * time.Hour),
+		LastAccessed: now.Add(-1 * time.Minute),
+	}
+
+	assert.True(t, live(active))
+	assert.False(t, live(idleExpired))
+	assert.False(t, live(maxExpired))
 }

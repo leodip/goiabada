@@ -822,10 +822,10 @@ func TestUserHasScopePermission_CarriesTheCallersContextToEveryRead(t *testing.T
 	mockDB.On("GetUserByID", callersContext, mock.Anything, user.ID).Return(user, nil).Once()
 	mockDB.On("UserLoadPermissions", callersContext, mock.Anything, user).Return(nil).Once()
 	mockDB.On("UserLoadGroups", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").
+	mockDB.On("GroupsLoadPermissions", callersContext, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("GetResourceByResourceIdentifier", callersContext, mock.Anything, "backend-svc").
 		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).
+	mockDB.On("GetPermissionsByResourceID", callersContext, mock.Anything, int64(10)).
 		Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
 
 	granted, err := pc.UserHasScopePermission(ctx, 1, "backend-svc:read")
@@ -852,10 +852,10 @@ func TestFilterOutScopesWhereUserIsNotAuthorized_CarriesTheCallersContextAndSkip
 	mockDB.On("GetUserByID", callersContext, mock.Anything, user.ID).Return(user, nil).Once()
 	mockDB.On("UserLoadPermissions", callersContext, mock.Anything, user).Return(nil).Once()
 	mockDB.On("UserLoadGroups", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").
+	mockDB.On("GroupsLoadPermissions", callersContext, mock.Anything, mock.Anything).Return(nil).Once()
+	mockDB.On("GetResourceByResourceIdentifier", callersContext, mock.Anything, "backend-svc").
 		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).
+	mockDB.On("GetPermissionsByResourceID", callersContext, mock.Anything, int64(10)).
 		Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
 
 	filtered, err := pc.FilterOutScopesWhereUserIsNotAuthorized(ctx, "openid backend-svc:read", user)

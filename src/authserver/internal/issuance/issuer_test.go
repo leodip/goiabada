@@ -35,35 +35,40 @@ func getTestPublicKey(t *testing.T) []byte {
 	return publicKeyBytes
 }
 
-// assertTimeClaimWithinRange holds a time claim to expectedDuration past the moment it was set from,
-// a clock reading taken between testStart, read before the test built or issued anything, and this
-// call. Claims are whole seconds, so the claim is no earlier than testStart plus expectedDuration,
-// truncated to the second, and no later than now plus expectedDuration.
-func assertTimeClaimWithinRange(t *testing.T, claims jwt.MapClaims, claimName string, expectedDuration time.Duration, testStart time.Time, message string) {
-	t.Helper()
-	assert.Contains(t, claims, claimName)
-	claimUnix := claims[claimName].(float64)
-	claimTime := time.Unix(int64(claimUnix), 0)
+// fixedIssuanceNow is a deterministic instant with a non-zero sub-second component so tests can
+// pin TokenIssuer.now and assert both exact sub-second timestamps (such as IssuedAt) and
+// whole-second JWT claims (iat, nbf, exp) without reading the wall clock (#872).
+var fixedIssuanceNow = time.Date(2026, 6, 15, 12, 30, 45, 500_000_000, time.UTC)
 
-	assert.WithinRange(t, claimTime, testStart.Add(expectedDuration).Truncate(time.Second),
-		time.Now().UTC().Add(expectedDuration), message)
+func pinIssuerClock(ti *TokenIssuer, at time.Time) {
+	ti.now = func() time.Time { return at }
 }
 
-// assertCountdown holds a count of whole seconds left until a deadline full seconds past from,
-// taken at a moment between from and to. It is no more than full, and short of it by no more than
-// the whole seconds from to to, plus one for the truncation.
-func assertCountdown(t *testing.T, got, full int64, from, to time.Time, msg string) {
+func assertTimeClaimEqual(t *testing.T, claims jwt.MapClaims, claimName string, want time.Time, message string) {
 	t.Helper()
-	elapsed := int64(to.Sub(from) / time.Second)
-	assert.GreaterOrEqual(t, got, full-elapsed-1, msg)
-	assert.LessOrEqual(t, got, full, msg)
+	require.Contains(t, claims, claimName, message)
+	claimUnix, ok := claims[claimName].(float64)
+	require.True(t, ok, "%s should be a numeric Unix timestamp", claimName)
+	assert.Equal(t, want.Unix(), int64(claimUnix), message)
 }
 
 func verifyAndDecodeToken(t *testing.T, tokenString string, publicKeyBytes []byte) jwt.MapClaims {
+	t.Helper()
 	claims := jwt.MapClaims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
 		return jwt.ParseRSAPublicKeyFromPEM(publicKeyBytes)
 	}, jwt.WithExpirationRequired())
+	require.NoError(t, err)
+	assert.True(t, token.Valid)
+	return claims
+}
+
+func verifyAndDecodeTokenAt(t *testing.T, tokenString string, publicKeyBytes []byte, at time.Time) jwt.MapClaims {
+	t.Helper()
+	claims := jwt.MapClaims{}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+		return jwt.ParseRSAPublicKeyFromPEM(publicKeyBytes)
+	}, jwt.WithExpirationRequired(), jwt.WithTimeFunc(func() time.Time { return at }))
 	require.NoError(t, err)
 	assert.True(t, token.Valid)
 	return claims

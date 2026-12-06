@@ -19,11 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewKeyGenerator(t *testing.T) {
-	generator := NewKeyGenerator()
-	assert.NotNil(t, generator, "NewKeyGenerator should return a non-nil generator")
-}
-
 func TestGenerateKeyURL(t *testing.T) {
 	generator := NewKeyGenerator()
 

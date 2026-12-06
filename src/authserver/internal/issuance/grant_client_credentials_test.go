@@ -14,9 +14,10 @@ import (
 )
 
 func TestIssueClientCredentialsGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                   "https://test-issuer.com",
@@ -104,7 +105,7 @@ func TestIssueClientCredentialsGrant(t *testing.T) {
 			assert.Empty(t, response.RefreshToken)
 			assert.Equal(t, tt.scope, response.Scope)
 
-			claims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+			claims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 
 			assert.Equal(t, settings.Issuer, claims["iss"])
 			assert.Equal(t, tt.client.ClientIdentifier, claims["sub"])
@@ -112,9 +113,9 @@ func TestIssueClientCredentialsGrant(t *testing.T) {
 			assert.Equal(t, "Bearer", claims["typ"])
 			assert.Equal(t, tt.scope, claims["scope"])
 
-			assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-			assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-			assertTimeClaimWithinRange(t, claims, "exp", time.Duration(tt.expectedLifetime)*time.Second, testStart,
+			assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+			assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+			assertTimeClaimEqual(t, claims, "exp", now.Add(time.Duration(tt.expectedLifetime)*time.Second),
 				"exp should be the expected lifetime from now")
 
 			_, err = uuidtest.Parse(claims["jti"].(string))

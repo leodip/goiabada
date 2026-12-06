@@ -81,9 +81,10 @@ func TestIssuePasswordGrant_OfflineLifetimes(t *testing.T) {
 				Run(func(args mock.Arguments) { written = args.Get(2).(*record.RefreshToken) }).
 				Return(nil).Once()
 
-			before := time.Now().UTC()
+			now := fixedIssuanceNow
+			pinIssuerClock(issuer, now)
+
 			response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
-			after := time.Now().UTC()
 
 			require.NoError(t, err)
 			require.NotNil(t, response)
@@ -91,11 +92,12 @@ func TestIssuePasswordGrant_OfflineLifetimes(t *testing.T) {
 
 			assert.Equal(t, tt.wantExpiresSeconds, response.RefreshExpiresIn)
 
-			claims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+			claims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 			iat := int64(claims["iat"].(float64))
 			expiresAtClaim := int64(claims["exp"].(float64))
 			maxLifetimeClaim := int64(claims["offline_access_max_lifetime"].(float64))
 
+			assert.Equal(t, now.Unix(), iat)
 			assert.Equal(t, iat+tt.wantExpiresSeconds, expiresAtClaim)
 			assert.Equal(t, iat+tt.wantMaxSeconds, maxLifetimeClaim)
 
@@ -103,7 +105,7 @@ func TestIssuePasswordGrant_OfflineLifetimes(t *testing.T) {
 			assert.Equal(t, time.Unix(expiresAtClaim, 0), written.ExpiresAt.Time)
 			assert.True(t, written.MaxLifetime.Valid)
 			assert.Equal(t, time.Unix(maxLifetimeClaim, 0), written.MaxLifetime.Time)
-			assert.WithinRange(t, written.IssuedAt.Time, before, after)
+			assert.True(t, now.Equal(written.IssuedAt.Time), "IssuedAt should match the pinned clock")
 
 			db.AssertExpectations(t)
 		})

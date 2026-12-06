@@ -1531,3 +1531,97 @@ func TestReasons_AreStoredData(t *testing.T) {
 	assert.Equal(t, "client_disconnected", ReasonClientDisconnected)
 	assert.Equal(t, "client_signed_out", ReasonClientSignedOut)
 }
+
+func TestRevokeUserAuthStateTx(t *testing.T) {
+	boom := errors.New("write failed")
+
+	t.Run("runs write then sweep in one transaction", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		var order []string
+		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
+			Run(func(mock.Arguments) { order = append(order, "sweep") }).
+			Return(revokeNewGeneration, nil).Once()
+		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]record.UserSession{}, nil).Once()
+		db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]*record.RefreshToken{}, nil).Once()
+		db.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, revokeNewGeneration).
+			Return(nil).Once()
+
+		result, err := RevokeUserAuthStateTx(context.Background(), db, revokeUserID, "", LogoutNotice{},
+			func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "write")
+				return nil
+			})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"write", "sweep"}, order)
+		assert.Equal(t, revokeNewGeneration, result.NewGeneration)
+		assert.Equal(t, revokeOldGeneration, result.OldGeneration)
+	})
+
+	t.Run("write failure aborts before sweep and returns zero result", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+
+		result, err := RevokeUserAuthStateTx(context.Background(), db, revokeUserID, "", LogoutNotice{},
+			func(*sql.Tx) error { return boom })
+		require.ErrorIs(t, err, boom)
+		assert.Equal(t, UserAuthStateResult{}, result)
+		assertNotAttempted(t, db, "IncrementUserAuthStateGeneration")
+	})
+
+	t.Run("commit failure returns zero result", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransactionThenFail(db, revokeTx, boom)
+		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
+			Return(revokeNewGeneration, nil).Once()
+		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]record.UserSession{}, nil).Once()
+		db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]*record.RefreshToken{}, nil).Once()
+		db.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, revokeNewGeneration).
+			Return(nil).Once()
+
+		result, err := RevokeUserAuthStateTx(context.Background(), db, revokeUserID, "", LogoutNotice{},
+			func(*sql.Tx) error { return nil })
+		require.ErrorIs(t, err, boom)
+		assert.Equal(t, UserAuthStateResult{}, result)
+	})
+}
+
+func TestLogRevokedClientGrantsAndTerminatedSession_Payload(t *testing.T) {
+	t.Run("revoked_client_grants", func(t *testing.T) {
+		recorder := &reuseAuditRecorder{}
+		LogRevokedClientGrants(context.Background(), recorder, revokeClientID, ReasonClientBecamePublic, "admin-sub",
+			ClientGrantResult{RevokedCodeCount: 2, RevokedRefreshTokenJTIs: []string{"rt-1"}})
+
+		require.Equal(t, 1, recorder.calls)
+		assert.Equal(t, "revoked_client_grants", recorder.event)
+		assert.Equal(t, map[string]interface{}{
+			"client_id":                  revokeClientID,
+			"reason":                     "client_became_public",
+			"logged_in_user":             "admin-sub",
+			"revoked_code_count":         int64(2),
+			"revoked_refresh_token_jtis": []string{"rt-1"},
+		}, recorder.details)
+	})
+
+	t.Run("terminated_user_session", func(t *testing.T) {
+		recorder := &reuseAuditRecorder{}
+		LogTerminatedUserSession(context.Background(), recorder, terminatedSession(), "actor-sub",
+			TerminationResult{RevokedCodeCount: 1, RevokedRefreshTokenJTIs: []string{"rt-2"}})
+
+		require.Equal(t, 1, recorder.calls)
+		assert.Equal(t, "terminated_user_session", recorder.event)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":                    revokeUserID,
+			"user_session_id":            terminateSessionID,
+			"session_identifier":         terminateSid,
+			"logged_in_user":             "actor-sub",
+			"revoked_code_count":         int64(1),
+			"revoked_refresh_token_jtis": []string{"rt-2"},
+		}, recorder.details)
+	})
+}

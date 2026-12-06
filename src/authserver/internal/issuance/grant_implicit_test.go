@@ -2,7 +2,9 @@ package issuance
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -260,8 +262,10 @@ func TestIssueImplicitTx_BothTokens(t *testing.T) {
 	atHash := idClaims["at_hash"].(string)
 	assert.NotEmpty(t, atHash)
 
-	// Verify at_hash is correct
-	expectedAtHash := tokenIssuer.calculateAtHash(response.AccessToken)
+	// Verify at_hash independently per OIDC Core 1.0 section 3.2.2.10:
+	// base64url without padding of the left-most 128 bits of SHA-256(access_token).
+	sum := sha256.Sum256([]byte(response.AccessToken))
+	expectedAtHash := base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
 	assert.Equal(t, expectedAtHash, atHash)
 
 	mockDB.AssertExpectations(t)

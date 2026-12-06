@@ -19,7 +19,7 @@ import (
 )
 
 func TestGenerateRefreshToken_Offline(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -29,7 +29,6 @@ func TestGenerateRefreshToken_Offline(t *testing.T) {
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -70,7 +69,7 @@ func TestGenerateRefreshToken_Offline(t *testing.T) {
 	assert.NotEmpty(t, refreshToken)
 	assert.Equal(t, int64(7200), refreshExpiresIn)
 
-	claims := verifyAndDecodeToken(t, refreshToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, refreshToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, settings.Issuer, claims["aud"])
@@ -78,10 +77,10 @@ func TestGenerateRefreshToken_Offline(t *testing.T) {
 	assert.Equal(t, "Offline", claims["typ"])
 	assert.Equal(t, code.Scope, claims["scope"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 7200*time.Second, testStart, "exp should be 7200 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "offline_access_max_lifetime", 172800*time.Second, testStart, "offline_access_max_lifetime should be 172800 seconds from now")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(7200*time.Second), "exp should be 7200 seconds from now")
+	assertTimeClaimEqual(t, claims, "offline_access_max_lifetime", now.Add(172800*time.Second), "offline_access_max_lifetime should be 172800 seconds from now")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -90,7 +89,7 @@ func TestGenerateRefreshToken_Offline(t *testing.T) {
 }
 
 func TestGenerateRefreshToken_Refresh(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -100,7 +99,6 @@ func TestGenerateRefreshToken_Refresh(t *testing.T) {
 		UserSessionMaxLifetimeInSeconds: 43200,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-456"
 
@@ -145,7 +143,7 @@ func TestGenerateRefreshToken_Refresh(t *testing.T) {
 	assert.NotEmpty(t, refreshToken)
 	assert.Equal(t, int64(1800), refreshExpiresIn)
 
-	claims := verifyAndDecodeToken(t, refreshToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, refreshToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, settings.Issuer, claims["aud"])
@@ -154,9 +152,9 @@ func TestGenerateRefreshToken_Refresh(t *testing.T) {
 	assert.Equal(t, code.Scope, claims["scope"])
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 1800*time.Second, testStart, "exp should be 1800 seconds from now")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(1800*time.Second), "exp should be 1800 seconds from now")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -165,7 +163,7 @@ func TestGenerateRefreshToken_Refresh(t *testing.T) {
 }
 
 func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -175,7 +173,6 @@ func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-789"
 
@@ -221,7 +218,7 @@ func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 	assert.NotEmpty(t, refreshToken)
 	assert.Equal(t, int64(3600), refreshExpiresIn)
 
-	claims := verifyAndDecodeToken(t, refreshToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, refreshToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, settings.Issuer, claims["aud"])
@@ -229,10 +226,10 @@ func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 	assert.Equal(t, "Offline", claims["typ"])
 	assert.Equal(t, code.Scope, claims["scope"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 3600*time.Second, testStart, "exp should be 3600 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "offline_access_max_lifetime", 24*time.Hour, testStart, "offline_access_max_lifetime should match existing refresh token")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(3600*time.Second), "exp should be 3600 seconds from now")
+	assertTimeClaimEqual(t, claims, "offline_access_max_lifetime", now.Add(24*time.Hour), "offline_access_max_lifetime should match existing refresh token")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -246,7 +243,7 @@ func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 }
 
 func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
-	testStart := time.Now().UTC()
+	initialTime := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -256,7 +253,6 @@ func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400, // 24 hours
 	}
 
-	initialTime := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-max-lifetime"
 
@@ -310,11 +306,11 @@ func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, refreshToken)
 
-	// The remaining time should be close to 1 hour (3600 seconds)
+	// The remaining time is exactly 1 hour (3600 seconds)
 	expectedRemainingTime := int64(3600)
-	assert.InDelta(t, expectedRemainingTime, refreshExpiresIn, 5, "refreshExpiresIn should be close to the remaining time in the max lifetime")
+	assert.Equal(t, expectedRemainingTime, refreshExpiresIn, "refreshExpiresIn should equal the remaining time in the max lifetime")
 
-	claims := verifyAndDecodeToken(t, refreshToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, refreshToken, publicKeyBytes, initialTime)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, settings.Issuer, claims["aud"])
@@ -322,10 +318,10 @@ func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
 	assert.Equal(t, "Offline", claims["typ"])
 	assert.Equal(t, code.Scope, claims["scope"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", time.Duration(expectedRemainingTime)*time.Second, testStart, "exp should be close to the remaining time in the max lifetime")
-	assertTimeClaimWithinRange(t, claims, "offline_access_max_lifetime", time.Duration(expectedRemainingTime)*time.Second, testStart, "offline_access_max_lifetime is not correct")
+	assertTimeClaimEqual(t, claims, "iat", initialTime, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", initialTime, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", initialTime.Add(time.Duration(expectedRemainingTime)*time.Second), "exp should match the remaining time in the max lifetime")
+	assertTimeClaimEqual(t, claims, "offline_access_max_lifetime", initialTime.Add(time.Duration(expectedRemainingTime)*time.Second), "offline_access_max_lifetime is not correct")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)

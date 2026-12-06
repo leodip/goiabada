@@ -43,33 +43,50 @@ func assertBoundTokenResponse(t *testing.T, response *oauth.TokenResponse) {
 	}
 }
 
+func assertBoundTokenResponseAt(t *testing.T, response *oauth.TokenResponse, at time.Time) {
+	t.Helper()
+	assert.Equal(t, "DPoP", response.TokenType)
+
+	claims := verifyAndDecodeTokenAt(t, response.AccessToken, getTestPublicKey(t), at)
+	assert.Equal(t, map[string]interface{}{"jkt": boundThumbprint}, claims["cnf"], "cnf.jkt is the key's thumbprint")
+	assert.Equal(t, "Bearer", claims["typ"], "the body's typ is the access-token label, bound or not")
+
+	for name, token := range map[string]string{"ID": response.IDToken, "refresh": response.RefreshToken} {
+		if token == "" {
+			continue
+		}
+		assert.NotContains(t, verifyAndDecodeTokenAt(t, token, getTestPublicKey(t), at), "cnf", "the %s token carries no cnf", name)
+	}
+}
+
 func TestBoundAccessToken_AuthorizationCodeGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	code := sessionBoundCode(testStart)
+	pinIssuerClock(tokenIssuer, now)
+	code := sessionBoundCode(now)
 
 	mockDB.On("MarkCodeAsUsed", mock.Anything, mock.Anything, code.ID).Return(true, nil)
 	mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
-		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
+		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
 	response, err := tokenIssuer.IssueAuthorizationCodeGrant(context.Background(), rfc9068Settings(), code, boundThumbprint)
 	require.NoError(t, err)
 
-	assertBoundTokenResponse(t, response)
+	assertBoundTokenResponseAt(t, response, now)
 	require.NotEmpty(t, response.IDToken)
 	require.NotEmpty(t, response.RefreshToken)
-	assertWholeAccessToken(t, response.AccessToken, testStart, 600, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 600, map[string]interface{}{
 		"iss":                   "https://test-issuer.com",
 		"sub":                   code.User.Subject,
 		"client_id":             "web-app",
 		"client_internal_id":    float64(1),
 		"grant_id":              row.FirstRefreshTokenJTI,
-		"auth_time":             float64(testStart.Add(-5 * time.Minute).Unix()),
+		"auth_time":             float64(now.Add(-5 * time.Minute).Unix()),
 		"acr":                   "urn:goiabada:level1",
 		"amr":                   []interface{}{"pwd"},
 		"auth_state_generation": float64(0),
@@ -154,9 +171,10 @@ func TestBoundAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 }
 
 func TestBoundAccessToken_ClientCredentialsGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
@@ -166,8 +184,8 @@ func TestBoundAccessToken_ClientCredentialsGrant(t *testing.T) {
 		&record.Client{ID: 4, ClientIdentifier: "billing-service"}, "product-api:read", boundThumbprint)
 	require.NoError(t, err)
 
-	assertBoundTokenResponse(t, response)
-	assertWholeAccessToken(t, response.AccessToken, testStart, 600, map[string]interface{}{
+	assertBoundTokenResponseAt(t, response, now)
+	assertWholeAccessToken(t, response.AccessToken, now, 600, map[string]interface{}{
 		"iss":                "https://test-issuer.com",
 		"sub":                "billing-service",
 		"client_id":          "billing-service",

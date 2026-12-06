@@ -3,6 +3,7 @@ package issuance
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -53,6 +54,14 @@ type TokenIssuer struct {
 	adminConsoleBaseURL string
 	dataCipher          *encryption.DataCipher
 	sessions            sessionBumper
+	now                 func() time.Time
+}
+
+func (ti *TokenIssuer) currentTime() time.Time {
+	if ti.now != nil {
+		return ti.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func NewTokenIssuer(database tokenIssuerDatabase, baseURL string, adminConsoleBaseURL string,

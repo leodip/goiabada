@@ -784,3 +784,25 @@ func TestCheck_RunsTheSharedStructuralCheck(t *testing.T) {
 		requireInvalid(t, c, tokenRequest(signRaw(t, k, strings.Replace(header, `"dpop+jwt"`, `"at+jwt"`, 1), claims)))
 	})
 }
+
+func TestRequestPath(t *testing.T) {
+	tests := []struct {
+		name       string
+		requestURI string
+		routedPath string
+		want       string
+	}{
+		{"empty requestURI falls back to routed path", "", "/auth/token", "/auth/token"},
+		{"origin-form preserves trailing slash and strips query", "/auth/token/?grant_type=code", "/auth/token", "/auth/token/"},
+		{"origin-form preserves percent-encoding", "/api/v1/users/a%2Fb?fields=id", "/api/v1/users/a/b", "/api/v1/users/a%2Fb"},
+		{"absolute-form extracts escaped path", "https://auth.example.com/auth/token/?x=1", "/auth/token", "/auth/token/"},
+		{"authority-only absolute-form falls back to routed path", "https://auth.example.com", "/", "/"},
+		{"opaque target falls back to routed path", "mailto:user@example.com", "/fallback", "/fallback"},
+		{"unparseable requestURI falls back to routed path", "://bad", "/fallback", "/fallback"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, dpop.RequestPath(tc.requestURI, tc.routedPath))
+		})
+	}
+}

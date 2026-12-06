@@ -3,7 +3,6 @@ package issuance
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -23,7 +22,7 @@ import (
 )
 
 func TestGenerateAccessToken(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -33,7 +32,6 @@ func TestGenerateAccessToken(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: true,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -80,7 +78,7 @@ func TestGenerateAccessToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
-	claims := verifyAndDecodeToken(t, accessToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, accessToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -91,10 +89,10 @@ func TestGenerateAccessToken(t *testing.T) {
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 	assert.Equal(t, "Bearer", claims["typ"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 900*time.Second, testStart, "exp should be 900 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -108,11 +106,11 @@ func TestGenerateAccessToken(t *testing.T) {
 	assert.Equal(t, user.EmailVerified, claims["email_verified"])
 	assert.Equal(t, "openid profile email", claims["scope"])
 
-	assertTimeClaimWithinRange(t, claims, "updated_at", -1*time.Hour, testStart, "updated_at should be 1 hour ago")
+	assertTimeClaimEqual(t, claims, "updated_at", now.Add(-1*time.Hour), "updated_at should be 1 hour ago")
 }
 
 func TestGenerateAccessToken_CustomScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -122,7 +120,6 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: false,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-456"
 
@@ -159,7 +156,7 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
-	claims := verifyAndDecodeToken(t, accessToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, accessToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -170,10 +167,10 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 	assert.Equal(t, "Bearer", claims["typ"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -600*time.Second, testStart, "auth_time should be 600 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-600*time.Second), "auth_time should be 600 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -187,7 +184,7 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 }
 
 func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -197,7 +194,6 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: true,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-789"
 
@@ -254,7 +250,7 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
-	claims := verifyAndDecodeToken(t, accessToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, accessToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -265,10 +261,10 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 	assert.Equal(t, "Bearer", claims["typ"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 1200*time.Second, testStart, "exp should be 1200 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -900*time.Second, testStart, "auth_time should be 900 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(1200*time.Second), "exp should be 1200 seconds from now")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-900*time.Second), "auth_time should be 900 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -283,7 +279,7 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 
 	assert.Equal(t, "openid profile email groups attributes", claims["scope"])
 
-	assertTimeClaimWithinRange(t, claims, "updated_at", -2*time.Hour, testStart, "updated_at should be 2 hours ago")
+	assertTimeClaimEqual(t, claims, "updated_at", now.Add(-2*time.Hour), "updated_at should be 2 hours ago")
 
 	// Check groups claim
 	groups, ok := claims["groups"].([]interface{})
@@ -346,7 +342,7 @@ func TestGenerateAccessToken_InvalidScope(t *testing.T) {
 }
 
 func TestGenerateIDToken_FullScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -356,7 +352,6 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 		IncludeOpenIDConnectClaimsInIDToken: true,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -427,7 +422,7 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
-	claims := verifyAndDecodeToken(t, idToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, idToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -437,10 +432,10 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), claims["amr"])
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -477,11 +472,11 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 	assert.Equal(t, "value1", attributes["attr1"])
 	assert.NotContains(t, attributes, "attr2")
 
-	assertTimeClaimWithinRange(t, claims, "updated_at", -1*time.Hour, testStart, "updated_at should be 1 hour ago")
+	assertTimeClaimEqual(t, claims, "updated_at", now.Add(-1*time.Hour), "updated_at should be 1 hour ago")
 }
 
 func TestGenerateIDToken_MinimalScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -490,7 +485,6 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 		TokenExpirationInSeconds: 300,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-456"
 
@@ -527,7 +521,7 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
-	claims := verifyAndDecodeToken(t, idToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, idToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -537,10 +531,10 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), claims["amr"])
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 300*time.Second, testStart, "exp should be 300 seconds from now")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -60*time.Second, testStart, "auth_time should be 60 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(300*time.Second), "exp should be 300 seconds from now")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-60*time.Second), "auth_time should be 60 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -554,7 +548,7 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 }
 
 func TestGenerateIDToken_ClientOverride(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
@@ -564,7 +558,6 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 		IncludeOpenIDConnectClaimsInIDToken: true,
 	}
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-789"
 
@@ -610,7 +603,7 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
-	claims := verifyAndDecodeToken(t, idToken, publicKeyBytes)
+	claims := verifyAndDecodeTokenAt(t, idToken, publicKeyBytes, now)
 
 	assert.Equal(t, settings.Issuer, claims["iss"])
 	assert.Equal(t, user.Subject, claims["sub"])
@@ -620,10 +613,10 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), claims["amr"])
 	assert.Equal(t, sessionIdentifier, claims["sid"])
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, claims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, claims, "exp", 1200*time.Second, testStart, "exp should be 1200 seconds from now (client override)")
-	assertTimeClaimWithinRange(t, claims, "auth_time", -120*time.Second, testStart, "auth_time should be 120 seconds ago")
+	assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, claims, "exp", now.Add(1200*time.Second), "exp should be 1200 seconds from now (client override)")
+	assertTimeClaimEqual(t, claims, "auth_time", now.Add(-120*time.Second), "auth_time should be 120 seconds ago")
 
 	_, err = uuidtest.Parse(claims["jti"].(string))
 	require.NoError(t, err)
@@ -636,7 +629,7 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 	assert.Equal(t, user.Email, claims["email"])
 	assert.Equal(t, user.EmailVerified, claims["email_verified"])
 
-	assertTimeClaimWithinRange(t, claims, "updated_at", -30*time.Minute, testStart, "updated_at should be 30 minutes ago")
+	assertTimeClaimEqual(t, claims, "updated_at", now.Add(-30*time.Minute), "updated_at should be 30 minutes ago")
 }
 
 // The one lifetime rule every grant reads (#437 decision 11): a client's positive lifetime wins,
@@ -708,23 +701,6 @@ func TestCalculateAtHash(t *testing.T) {
 	}
 }
 
-func TestCalculateAtHash_MatchesOIDCSpec(t *testing.T) {
-	// This test verifies the at_hash calculation follows OIDC Core 3.2.2.10
-	// at_hash = base64url(left_half(SHA256(access_token)))
-	tokenIssuer := &TokenIssuer{}
-
-	// Use a known access token to verify the calculation
-	accessToken := "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y"
-
-	atHash := tokenIssuer.calculateAtHash(accessToken)
-
-	// The at_hash should be 16 bytes (128 bits) when decoded
-	// SHA256 produces 32 bytes, left half is 16 bytes
-	decoded, err := base64.RawURLEncoding.DecodeString(atHash)
-	require.NoError(t, err)
-	assert.Len(t, decoded, 16, "at_hash should be 16 bytes (left half of SHA256)")
-}
-
 // TestAuthMethodsToArray tests the authMethodsToArray helper function
 // which converts space-separated auth methods to a JSON array per OIDC Core 1.0 Section 2
 func TestAuthMethodsToArray(t *testing.T) {
@@ -778,36 +754,35 @@ func TestAuthMethodsToArray(t *testing.T) {
 			authMethods: "pwd otp sms",
 			expected:    []string{"pwd", "otp", "sms"},
 		},
+		{
+			name:        "whitespace only returns empty array",
+			authMethods: "   ",
+			expected:    []string{},
+		},
+		{
+			name:        "newlines and tabs",
+			authMethods: "pwd\n\totp",
+			expected:    []string{"pwd", "otp"},
+		},
+		{
+			name:        "mixed whitespace variations",
+			authMethods: " \t pwd \n otp \t ",
+			expected:    []string{"pwd", "otp"},
+		},
+		{
+			name:        "single newline",
+			authMethods: "\n",
+			expected:    []string{},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := authMethodsToArray(tt.authMethods)
+			assert.NotNil(t, result, "amr should be a JSON array, never nil")
 			assert.Equal(t, tt.expected, result)
 		})
 	}
-}
-
-// TestAuthMethodsToArray_OIDCCompliance verifies OIDC Core 1.0 Section 2 compliance
-// The amr claim MUST be a JSON array of strings identifying authentication methods
-func TestAuthMethodsToArray_OIDCCompliance(t *testing.T) {
-	// Test that the result is always a slice (array), never nil
-	t.Run("empty input returns empty slice not nil", func(t *testing.T) {
-		result := authMethodsToArray("")
-		assert.NotNil(t, result, "amr should be an empty array, not nil")
-		assert.Empty(t, result)
-	})
-
-	// Test common authentication scenarios
-	t.Run("password-only authentication", func(t *testing.T) {
-		result := authMethodsToArray("pwd")
-		assert.Equal(t, []string{"pwd"}, result)
-	})
-
-	t.Run("password plus OTP (MFA)", func(t *testing.T) {
-		result := authMethodsToArray("pwd otp")
-		assert.Equal(t, []string{"pwd", "otp"}, result)
-	})
 }
 
 // TestAMR_IsArrayType_InGeneratedTokens verifies that AMR claim in JWT is always an array type.
@@ -1190,30 +1165,6 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
-// TestAMR_EdgeCases tests edge cases for authMethodsToArray
-func TestAMR_EdgeCases(t *testing.T) {
-	t.Run("whitespace only returns empty array", func(t *testing.T) {
-		result := authMethodsToArray("   ")
-		assert.Equal(t, []string{}, result)
-		assert.NotNil(t, result)
-	})
-
-	t.Run("newlines and tabs", func(t *testing.T) {
-		result := authMethodsToArray("pwd\n\totp")
-		assert.Equal(t, []string{"pwd", "otp"}, result)
-	})
-
-	t.Run("mixed whitespace variations", func(t *testing.T) {
-		result := authMethodsToArray(" \t pwd \n otp \t ")
-		assert.Equal(t, []string{"pwd", "otp"}, result)
-	})
-
-	t.Run("single newline", func(t *testing.T) {
-		result := authMethodsToArray("\n")
-		assert.Equal(t, []string{}, result)
-	})
-}
-
 // =============================================================================
 // Tests for unified core token generation functions
 // =============================================================================
@@ -1244,8 +1195,8 @@ func TestCreateTokenInputFromCode(t *testing.T) {
 
 	input := tokenIssuer.createTokenInputFromCode(code)
 
-	assert.Equal(t, &code.User, input.User)
-	assert.Equal(t, &code.Client, input.Client)
+	assert.Same(t, &code.User, input.User)
+	assert.Same(t, &code.Client, input.Client)
 	assert.Equal(t, code.Scope, input.Scope)
 	assert.Equal(t, code.ACRLevel, input.ACRLevel)
 	assert.Equal(t, []string{"pwd", "otp"}, input.AuthMethods)
@@ -1631,47 +1582,6 @@ func TestGenerateIDTokenCore_GroupsAndAttributes(t *testing.T) {
 	assert.Equal(t, "value1", attrs["attr1"])
 	_, hasAttr2 := attrs["attr2"]
 	assert.False(t, hasAttr2)
-}
-
-// TestTokenGenerationInput_AllFieldsCopied ensures all fields are properly copied by factory functions
-func TestTokenGenerationInput_AllFieldsCopied(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-
-	now := time.Now().UTC()
-	authTime := now.Add(-10 * time.Minute)
-	userSubject := fake.UUID()
-
-	// Test with Code - ensure all fields transferred
-	code := &record.Code{
-		Scope:             "openid profile email groups attributes",
-		ACRLevel:          "urn:goiabada:level2_mandatory",
-		AuthMethods:       "pwd otp",
-		AuthenticatedAt:   authTime,
-		SessionIdentifier: "session-xyz",
-		Nonce:             "nonce-123",
-		User: record.User{
-			ID:      42,
-			Subject: userSubject,
-		},
-		Client: record.Client{
-			ID:               99,
-			ClientIdentifier: "full-test-client",
-		},
-	}
-
-	input := tokenIssuer.createTokenInputFromCode(code)
-
-	// Verify all fields
-	assert.Same(t, &code.User, input.User, "User pointer should be same")
-	assert.Same(t, &code.Client, input.Client, "Client pointer should be same")
-	assert.Equal(t, code.Scope, input.Scope)
-	assert.Equal(t, code.ACRLevel, input.ACRLevel)
-	assert.Equal(t, []string{"pwd", "otp"}, input.AuthMethods)
-	assert.Equal(t, code.AuthenticatedAt, input.AuthenticatedAt)
-	assert.Equal(t, code.SessionIdentifier, input.SessionIdentifier)
-	assert.Equal(t, code.Nonce, input.Nonce)
-	assert.Empty(t, input.AccessToken)
 }
 
 // TestGenerateAccessTokenCore_ClientOverrideExpiration tests client-specific token expiration

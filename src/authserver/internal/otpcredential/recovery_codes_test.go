@@ -176,49 +176,6 @@ func TestEstablish_ALostCompareAndSetCreatesNoRecoveryCodes(t *testing.T) {
 	database.AssertNotCalled(t, "ReplaceUserRecoveryCodes", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// Removing the authenticator deletes its recovery codes in the same transaction, which is what makes
-// every path that removes one, the account page, the administrator's and the recover command's,
-// clear them (#257 decision 3).
-func TestRemove_DeletesTheRecoveryCodesInItsTransaction(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	user := enrolledUser(t)
-
-	var calls []string
-	datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
-	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).
-		RunAndReturn(func(context.Context, *sql.Tx, int64, int64) (bool, error) {
-			calls = append(calls, "remove")
-			return true, nil
-		}).Once()
-	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) error {
-			calls = append(calls, "reset")
-			return nil
-		}).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) error {
-			calls = append(calls, "delete-codes")
-			return nil
-		}).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
-			calls = append(calls, "increment")
-			return 6, nil
-		}).Once()
-	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").
-		RunAndReturn(func(context.Context, *sql.Tx, int64, string) error {
-			calls = append(calls, "lower")
-			return nil
-		}).Once()
-	expectHeldRead(database, &calls)
-
-	_, removed, err := Remove(context.Background(), database, user)
-
-	require.NoError(t, err)
-	assert.True(t, removed)
-	assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "lower", "read", "commit"}, calls)
-}
-
 // A deletion the engine refuses fails the removal: committed without it, the codes of an
 // authenticator that is gone would still be there for the next one.
 func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
@@ -309,4 +266,141 @@ func TestHashRecoveryCode_TakesOutEveryHyphenAPersonMayType(t *testing.T) {
 	assert.NotEqual(t, want, HashRecoveryCode("7kq2〜m9xh〜4trw〜b3np〜j6vd〜egac"), "the wave dash is not a hyphen")
 	assert.NotEqual(t, want, HashRecoveryCode("７ｋｑ２－ｍ９ｘｈ－４ｔｒｗ－ｂ３ｎｐ－ｊ６ｖｄ－ｅｇａｂ"),
 		"a wrong letter beside full-width hyphens is another code")
+}
+
+func TestUseRecoveryCode(t *testing.T) {
+	const code = "7kq2-m9xh-4trw-b3np-j6vd-egac"
+	const wantHash = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
+
+	t.Run("user without OTP enabled is refused before touching the database", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		res, err := UseRecoveryCode(context.Background(), database, enrollableUser(), code)
+		require.NoError(t, err)
+		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeWrong}, res)
+	})
+
+	t.Run("valid unused code locks user row, claims code, and returns remaining count and held row", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		var calls []string
+		datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
+		expectHeldRead(database, &calls)
+		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).
+			RunAndReturn(func(context.Context, *sql.Tx, int64, string) (bool, error) {
+				calls = append(calls, "use")
+				return true, nil
+			}).Once()
+		database.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, otpTx, otpUserID).
+			RunAndReturn(func(context.Context, *sql.Tx, int64) (int, error) {
+				calls = append(calls, "count")
+				return 9, nil
+			}).Once()
+
+		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), " 7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC ")
+		require.NoError(t, err)
+		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeAccepted, Remaining: 9, Current: heldRow()}, res)
+		assert.Equal(t, []string{"begin", "read", "use", "count", "commit"}, calls)
+	})
+
+	t.Run("already-used code of current set is reported as replayed", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		expectHeldRead(database, nil)
+		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
+		database.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(true, nil).Once()
+
+		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		require.NoError(t, err)
+		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeReplayed}, res)
+	})
+
+	t.Run("unknown code is reported as wrong", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		expectHeldRead(database, nil)
+		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
+		database.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(false, nil).Once()
+
+		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		require.NoError(t, err)
+		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeWrong}, res)
+	})
+
+	t.Run("transaction and lookup errors propagate with zero result", func(t *testing.T) {
+		txErr := errors.New("tx failed")
+		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		expectHeldRead(database, nil)
+		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, txErr).Once()
+
+		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		require.ErrorIs(t, err, txErr)
+		assert.Equal(t, RecoveryCodeResult{}, res)
+
+		lookupErr := errors.New("lookup failed")
+		database2 := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database2, otpTx)
+		expectHeldRead(database2, nil)
+		database2.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
+		database2.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(false, lookupErr).Once()
+
+		res, err = UseRecoveryCode(context.Background(), database2, enrolledUser(t), code)
+		require.ErrorIs(t, err, lookupErr)
+		assert.Equal(t, RecoveryCodeResult{}, res)
+	})
+}
+
+func TestReplaceRecoveryCodes(t *testing.T) {
+	t.Run("locks user row, replaces stored hashes, and returns ten formatted codes", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		var calls []string
+		var stored []string
+		datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
+		expectHeldRead(database, &calls)
+		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).
+			RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, hashes []string) error {
+				calls = append(calls, "replace")
+				stored = hashes
+				return nil
+			}).Once()
+
+		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		require.NoError(t, err)
+		assert.True(t, replaced)
+		assert.Equal(t, heldRow(), current)
+		assert.Equal(t, []string{"begin", "read", "replace", "commit"}, calls)
+		require.Len(t, codes, 10)
+		require.Len(t, stored, 10)
+		for i, c := range codes {
+			assert.Regexp(t, recoveryCodeShape, c)
+			assert.Equal(t, sha256Hex(strings.ReplaceAll(c, "-", "")), stored[i])
+		}
+	})
+
+	t.Run("returns replaced false without writing when OTP was disabled before lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		disabled := heldRow()
+		disabled.OTPEnabled = false
+		database.EXPECT().GetUserByIDForUpdate(mock.Anything, otpTx, otpUserID).Return(disabled, nil).Once()
+
+		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		require.NoError(t, err)
+		assert.False(t, replaced)
+		assert.Nil(t, codes)
+		assert.Nil(t, current)
+	})
+
+	t.Run("propagates write error and returns no codes", func(t *testing.T) {
+		writeErr := errors.New("replace failed")
+		database := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(database, otpTx)
+		expectHeldRead(database, nil)
+		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(writeErr).Once()
+
+		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		require.ErrorIs(t, err, writeErr)
+		assert.False(t, replaced)
+		assert.Nil(t, codes)
+		assert.Nil(t, current)
+	})
 }

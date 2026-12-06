@@ -42,6 +42,7 @@ func TestRecord_CreatesAConsentWhenNoneIsStored(t *testing.T) {
 	before := time.Now().UTC()
 	consent, err := Record(context.Background(), db, consentUserID, consentClientID, "openid profile")
 	require.NoError(t, err)
+	after := time.Now().UTC()
 	require.NoError(t, stub.BodyErr)
 
 	assert.Same(t, created, consent, "the row returned is the row written")
@@ -50,7 +51,10 @@ func TestRecord_CreatesAConsentWhenNoneIsStored(t *testing.T) {
 	assert.Equal(t, consentClientID, consent.ClientID)
 	assert.Equal(t, "openid profile", consent.Scope)
 	require.True(t, consent.GrantedAt.Valid, "a new consent records when it was granted")
-	assert.False(t, consent.GrantedAt.Time.Before(before))
+	// Decision 6 rule 3 (#872): Record is a package-level function reading time.Now().UTC(),
+	// so allow a 1-minute tolerance for wall-clock steps either side.
+	assert.False(t, consent.GrantedAt.Time.Before(before.Add(-time.Minute)))
+	assert.False(t, consent.GrantedAt.Time.After(after.Add(time.Minute)))
 	assert.Equal(t, time.UTC, consent.GrantedAt.Time.Location())
 	db.AssertNotCalled(t, "UpdateUserConsent", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -71,13 +75,17 @@ func TestRecord_ReplacesAStoredConsentWholeAndRefreshesItsDate(t *testing.T) {
 	before := time.Now().UTC()
 	consent, err := Record(context.Background(), db, consentUserID, consentClientID, "email")
 	require.NoError(t, err)
+	after := time.Now().UTC()
 	require.NoError(t, stub.BodyErr)
 
 	assert.Same(t, stored, consent)
 	assert.Equal(t, int64(5), consent.ID, "the stored row is rewritten, not a second one created")
 	assert.Equal(t, "email", consent.Scope, "the scope is replaced, not appended to")
 	require.True(t, consent.GrantedAt.Valid)
-	assert.False(t, consent.GrantedAt.Time.Before(before), "a rewrite records this save's time, not the first grant's")
+	// Decision 6 rule 3 (#872): Record is a package-level function reading time.Now().UTC(),
+	// so allow a 1-minute tolerance for wall-clock steps either side.
+	assert.False(t, consent.GrantedAt.Time.Before(before.Add(-time.Minute)), "a rewrite records this save's time, not the first grant's")
+	assert.False(t, consent.GrantedAt.Time.After(after.Add(time.Minute)))
 	assert.True(t, consent.GrantedAt.Time.After(grantedAt.Time))
 	assert.Equal(t, time.UTC, consent.GrantedAt.Time.Location())
 	db.AssertNotCalled(t, "CreateUserConsent", mock.Anything, mock.Anything, mock.Anything)

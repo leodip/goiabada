@@ -601,3 +601,89 @@ func TestSendAndWait_StartsEveryDeliveryAtOnceAndReportsEachAsItFinishes(t *test
 	}
 	assert.Equal(t, map[interface{}]interface{}{int64(1): "delivered", int64(2): "refused"}, outcomes)
 }
+
+func TestSessionDeliveries(t *testing.T) {
+	session := &record.UserSession{
+		ID:                99,
+		UserID:            42,
+		SessionIdentifier: "c0ffee00-1111-4222-8333-444455556666",
+	}
+	const subject = "5b9f4d3e-6c1a-4b7e-9a2d-0f3c8e1b2a44"
+
+	t.Run("builds deliveries only for session clients with a back-channel logout URI", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		db.On("GetCommittedUserSessionClients", mock.Anything, mock.Anything, int64(99)).Return([]record.UserSessionClient{
+			{
+				Client: record.Client{
+					ID:                   1,
+					ClientIdentifier:     "no-bcl",
+					BackchannelLogoutURI: "",
+				},
+			},
+			{
+				Client: record.Client{
+					ID:                   2,
+					ClientIdentifier:     "admin-confidential",
+					BackchannelLogoutURI: "http://internal.example/bcl",
+					IsPublic:             false,
+					CreatedViaDCR:        false,
+				},
+			},
+			{
+				Client: record.Client{
+					ID:                   3,
+					ClientIdentifier:     "dcr-public",
+					BackchannelLogoutURI: "https://rp.example/bcl",
+					IsPublic:             true,
+					CreatedViaDCR:        true,
+				},
+			},
+		}, nil)
+
+		deliveries, err := SessionDeliveries(context.Background(), db, nil, session, subject)
+		require.NoError(t, err)
+		assert.Equal(t, []Delivery{
+			{
+				ClientID:          2,
+				ClientIdentifier:  "admin-confidential",
+				URI:               "http://internal.example/bcl",
+				IsPublic:          false,
+				CreatedViaDCR:     false,
+				UserID:            42,
+				Subject:           subject,
+				SessionIdentifier: session.SessionIdentifier,
+			},
+			{
+				ClientID:          3,
+				ClientIdentifier:  "dcr-public",
+				URI:               "https://rp.example/bcl",
+				IsPublic:          true,
+				CreatedViaDCR:     true,
+				UserID:            42,
+				Subject:           subject,
+				SessionIdentifier: session.SessionIdentifier,
+			},
+		}, deliveries)
+	})
+
+	t.Run("returns nil when no client registered a URI", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		db.On("GetCommittedUserSessionClients", mock.Anything, mock.Anything, int64(99)).Return([]record.UserSessionClient{
+			{Client: record.Client{ID: 1, ClientIdentifier: "no-bcl"}},
+		}, nil)
+
+		deliveries, err := SessionDeliveries(context.Background(), db, nil, session, subject)
+		require.NoError(t, err)
+		assert.Nil(t, deliveries)
+	})
+
+	t.Run("propagates database errors", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		dbErr := assert.AnError
+		db.On("GetCommittedUserSessionClients", mock.Anything, mock.Anything, int64(99)).Return(nil, dbErr)
+
+		deliveries, err := SessionDeliveries(context.Background(), db, nil, session, subject)
+		require.ErrorIs(t, err, dbErr)
+		assert.Nil(t, deliveries)
+	})
+}

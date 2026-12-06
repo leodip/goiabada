@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
@@ -31,7 +30,7 @@ func (t *TokenIssuer) IssueClientCredentialsGrant(ctx context.Context, settings 
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 	claims := make(jwt.MapClaims)
 	scopes := strings.Split(scope, " ")
 
