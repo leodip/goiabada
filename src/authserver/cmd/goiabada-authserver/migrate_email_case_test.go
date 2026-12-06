@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 )
 
 // beforeLowercaseEmails is the version this command steps up FROM in these tests: the one below
@@ -48,8 +52,8 @@ func seedEmail(t *testing.T, sqlDB *sql.DB, id int64, email string) {
 // So the assertions are the three halves of "left alone" rather than just the exit code: the
 // recorded version did not move, the database is not dirty, and the message names the rows.
 func TestMigrateTo_RefusesAnEmailCaseCollisionAndLeavesTheSchemaAlone(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Migrate(context.Background(), beforeLowercaseEmails), "step up to the version below 000047")
+	t.Parallel()
+	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails)
 
 	seedEmail(t, sqlDB, 1, "Alice@example.com")
 	seedEmail(t, sqlDB, 2, "alice@example.com")
@@ -78,8 +82,8 @@ func TestMigrateTo_RefusesAnEmailCaseCollisionAndLeavesTheSchemaAlone(t *testing
 // It is the one hazard whose absence would be silent. A collision announces itself by failing the
 // UNIQUE index; this one does not announce itself at all.
 func TestMigrateTo_RefusesAnAddressSQLiteWillNotLowercase(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Migrate(context.Background(), beforeLowercaseEmails))
+	t.Parallel()
+	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails)
 
 	seedEmail(t, sqlDB, 1, "Ädmin@example.com")
 
@@ -102,8 +106,8 @@ func TestMigrateTo_RefusesAnAddressSQLiteWillNotLowercase(t *testing.T) {
 // mixed-case ASCII address with no twin is exactly what the migration exists to repair, and it
 // must go through and be repaired.
 func TestMigrateTo_LowercasesAndDoesNotRefuseWhatItCanRepair(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Migrate(context.Background(), beforeLowercaseEmails))
+	t.Parallel()
+	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails)
 
 	seedEmail(t, sqlDB, 1, "Legacy.User@Example.COM")
 	seedEmail(t, sqlDB, 2, "already@example.com")
@@ -128,8 +132,8 @@ func TestMigrateTo_LowercasesAndDoesNotRefuseWhatItCanRepair(t *testing.T) {
 // every other invocation. The seeded collision would refuse if the pre-flight ran, so the step
 // succeeding is what says it did not.
 func TestMigrateTo_DoesNotCheckAStepThatDoesNotCross000047(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Migrate(context.Background(), beforeLowercaseEmails-1))
+	t.Parallel()
+	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails-1)
 
 	seedEmail(t, sqlDB, 1, "Alice@example.com")
 	seedEmail(t, sqlDB, 2, "alice@example.com")
@@ -149,8 +153,8 @@ func TestMigrateTo_DoesNotCheckAStepThatDoesNotCross000047(t *testing.T) {
 // the database the other verb refuses. It is the first thing an operator runs after meeting the
 // refusal, and a check that fired here would leave them unable to see where the schema stands.
 func TestMigrateVersion_AnswersOverACollision(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Migrate(context.Background(), beforeLowercaseEmails))
+	t.Parallel()
+	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails)
 
 	seedEmail(t, sqlDB, 1, "Alice@example.com")
 	seedEmail(t, sqlDB, 2, "alice@example.com")
@@ -167,6 +171,7 @@ func TestMigrateVersion_AnswersOverACollision(t *testing.T) {
 // fresh install would refuse to start. The database is taken all the way to head from nothing,
 // which is what every fresh install does.
 func TestMigrateTo_SkipsANeverMigratedDatabase(t *testing.T) {
+	t.Parallel()
 	db, m, _ := newTestMigrator(t)
 
 	_, _, err := m.Version(context.Background())
@@ -186,4 +191,93 @@ func storedEmail(t *testing.T, sqlDB *sql.DB, id int64) string {
 	var email string
 	require.NoError(t, sqlDB.QueryRow(`SELECT email FROM users WHERE id = ?`, id).Scan(&email))
 	return email
+}
+
+type versionSnapshot struct {
+	mu    sync.Mutex
+	bytes []byte
+}
+
+var migratedVersions = struct {
+	mu      sync.Mutex
+	entries map[int]*versionSnapshot
+}{
+	entries: make(map[int]*versionSnapshot),
+}
+
+func migratedBytesAt(t *testing.T, targetVersion int) []byte {
+	t.Helper()
+
+	migratedVersions.mu.Lock()
+	entry, ok := migratedVersions.entries[targetVersion]
+	if !ok {
+		entry = &versionSnapshot{}
+		migratedVersions.entries[targetVersion] = entry
+	}
+	migratedVersions.mu.Unlock()
+
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.bytes != nil {
+		return entry.bytes
+	}
+
+	seedPath := filepath.Join(t.TempDir(), "migrated_at.db")
+	seedDB, err := sqlitedb.New(context.Background(), "file:"+seedPath, false)
+	require.NoError(t, err)
+	seedMigrator, err := seedDB.NewMigrator(context.Background(), nil)
+	if err != nil {
+		_ = seedDB.Close()
+		require.NoError(t, err)
+	}
+	if err = seedMigrator.Migrate(context.Background(), targetVersion); err != nil {
+		_ = seedDB.Close()
+		require.NoError(t, err)
+	}
+	require.NoError(t, seedDB.Close())
+	left, statErr := describeFilesLeftBesideTheDatabase(seedPath)
+	require.NoError(t, statErr)
+	require.Empty(t, left, "migrated snapshot must be checkpointed into one file")
+	data, err := os.ReadFile(seedPath)
+	require.NoError(t, err)
+	entry.bytes = data
+	return data
+}
+
+// newTestMigratorAt gives each test its own SQLite file database already migrated to targetVersion,
+// caching one checkpointed snapshot per target version so tests whose subject is a step from that
+// version do not each replay the earlier migrations from an empty file.
+func newTestMigratorAt(t *testing.T, targetVersion int) (*sqlitedb.Database, *migrator.Migrator, *sql.DB) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "migrate_test.db")
+	require.NoError(t, os.WriteFile(path, migratedBytesAt(t, targetVersion), 0o600))
+	db, err := sqlitedb.New(context.Background(), "file:"+path, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.DB.Close() })
+
+	m, err := db.NewMigrator(context.Background(), nil)
+	require.NoError(t, err)
+	return db, m, db.DB
+}
+
+func TestNewTestMigratorAt_WritesIndependentCopiesAtTargetVersion(t *testing.T) {
+	t.Parallel()
+
+	_, m1, sqlDB1 := newTestMigratorAt(t, beforeLowercaseEmails)
+	version, dirty, err := m1.Version(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, beforeLowercaseEmails, version)
+	assert.False(t, dirty)
+	seedEmail(t, sqlDB1, 1, "Isolated@example.com")
+
+	_, m2, sqlDB2 := newTestMigratorAt(t, beforeLowercaseEmails)
+	version, dirty, err = m2.Version(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, beforeLowercaseEmails, version)
+	assert.False(t, dirty)
+
+	var count int
+	require.NoError(t, sqlDB2.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count))
+	assert.Zero(t, count, "a row written to one copy must not appear in another")
 }

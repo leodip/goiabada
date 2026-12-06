@@ -24,7 +24,7 @@ import (
 
 // The metrics listener at the process (#400 decision 3): main reads the three settings, Start
 // serves the listener beside the others, a scrape reaches it, and on SIGTERM it drains with them.
-// The child is the real main over a fresh SQLite file it migrates and seeds.
+// The child is the real main over a pre-seeded SQLite copy.
 
 // mainChild is a running main whose records arrive as it writes them.
 type mainChild struct {
@@ -52,8 +52,11 @@ func (c *mainChild) reaped() error {
 func startMetricsChild(t *testing.T, ctx context.Context, httpPort, metricsPort int, enabled string) *mainChild {
 	t.Helper()
 
+	dbPath := filepath.Join(t.TempDir(), "m.db")
+	writeSeededDatabase(t, dbPath)
+
 	env := []string{
-		"GOIABADA_DB_DSN=file:" + filepath.Join(t.TempDir(), "m.db"),
+		"GOIABADA_DB_DSN=file:" + dbPath,
 		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
 		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(httpPort),
 		"GOIABADA_AUTHSERVER_LISTEN_HOST_METRICS=127.0.0.1",
@@ -163,9 +166,11 @@ func TestStartMainChild_ReapsAChildTheTestLeavesBeforeWaiting(t *testing.T) {
 
 	var child *mainChild
 	t.Run("leaves while the child serves", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "early.db")
+		writeSeededDatabase(t, dbPath)
 		port := strconv.Itoa(freePort(t))
 		child = startMainChild(t, ctx, []string{
-			"GOIABADA_DB_DSN=file:" + filepath.Join(t.TempDir(), "early.db"),
+			"GOIABADA_DB_DSN=file:" + dbPath,
 			"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
 			"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + port,
 		})

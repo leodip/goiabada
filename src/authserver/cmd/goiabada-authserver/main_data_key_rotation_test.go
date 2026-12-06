@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb/sqlitedbtest"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/core/builtin"
 )
@@ -33,6 +34,7 @@ func TestMain_TheDataKeyRotatesThroughOrdinaryRestarts(t *testing.T) {
 	oldKey := bytes.Repeat([]byte{0x3c}, 32)
 	newKey := bytes.Repeat([]byte{0xc3}, 32)
 	path := filepath.Join(t.TempDir(), "rotation.db")
+	sqlitedbtest.WriteMigrated(t, path)
 	current := func(key []byte) string { return "GOIABADA_AES_ENCRYPTION_KEY=" + hex.EncodeToString(key) }
 	previous := func(key []byte) string { return "GOIABADA_AES_ENCRYPTION_KEY_PREVIOUS=" + hex.EncodeToString(key) }
 

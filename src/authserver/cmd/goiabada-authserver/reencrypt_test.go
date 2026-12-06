@@ -815,10 +815,12 @@ func TestReencryptCommand_AStopSignalEndsItBetweenValues(t *testing.T) {
 // the flags after it, or drops either data key on its way to the command; every function below it
 // can be right while that wiring is wrong.
 func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
+	t.Parallel()
 	newKey := "GOIABADA_AES_ENCRYPTION_KEY=" + hex.EncodeToString(reencryptNewKey)
 	oldKeyAsPrevious := "GOIABADA_AES_ENCRYPTION_KEY_PREVIOUS=" + hex.EncodeToString(reencryptOldKey)
 
 	t.Run("the swap, then the previous key removed", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db := newReencryptDatabaseAt(t, target, allUnder(reencryptOldKey))
@@ -842,6 +844,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("the previous key removed too soon", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db := newReencryptDatabaseAt(t, target, allUnder(reencryptOldKey))
@@ -855,6 +858,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("a stray argument opens nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 
@@ -869,6 +873,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("the published sample key opens nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 

@@ -163,6 +163,7 @@ func httpsNamed(host, port string) []string {
 // HTTP listener, a wildcard host called on loopback and any other host as configured, silent and
 // exit 0, under an environment the server itself would refuse to start with.
 func TestMain_HealthcheckAsksTheHTTPListener(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, network, host, called string
 	}{
@@ -173,6 +174,7 @@ func TestMain_HealthcheckAsksTheHTTPListener(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if tc.network == "tcp6" {
 				hostporttest.SkipWithoutIPv6Loopback(t)
 			}
@@ -193,6 +195,7 @@ func TestMain_HealthcheckAsksTheHTTPListener(t *testing.T) {
 // HTTP one is off, by an empty host or a port of 0, its self-signed certificate unverified and its
 // named files never read.
 func TestMain_HealthcheckAsksTheHTTPSListenerWhenHTTPIsOff(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		off  []string
@@ -202,6 +205,7 @@ func TestMain_HealthcheckAsksTheHTTPSListenerWhenHTTPIsOff(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stub := newHealthStub(t, "tcp4", true, healthy)
 
 			run := runHealthcheck(t, append(tc.off, httpsNamed("0.0.0.0", stub.port())...), "healthcheck")
@@ -251,6 +255,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 	})
 
 	t.Run("an answer other than 200", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, "tcp4", false, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		})
@@ -263,6 +268,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 	})
 
 	t.Run("a 204 is not a 200", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, "tcp4", false, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		})
@@ -275,6 +281,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 
 	// The redirect points back at the stub itself, so a check that followed it would be seen.
 	t.Run("a redirect, not followed", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, "tcp4", false, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/health" {
 				http.Redirect(w, r, "/elsewhere", http.StatusFound)
@@ -292,6 +299,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 	})
 
 	t.Run("a server that accepts and never answers, bounded by 3 seconds", func(t *testing.T) {
+		t.Parallel()
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = listener.Close() })
@@ -335,6 +343,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 	})
 
 	t.Run("neither listener enabled", func(t *testing.T) {
+		t.Parallel()
 		run := runHealthcheck(t, []string{"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0"}, "healthcheck")
 
 		assert.Equal(t, 1, run.code)
@@ -344,6 +353,7 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 
 	// An HTTPS listener lacking only its key is off, as the server's own rule has it.
 	t.Run("an HTTPS listener with no key named is off", func(t *testing.T) {
+		t.Parallel()
 		https := newHealthStub(t, "tcp4", true, healthy)
 		env := append([]string{"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0"}, httpsNamed("0.0.0.0", https.port())...)
 		env = append(env, "GOIABADA_AUTHSERVER_KEYFILE=")
@@ -359,7 +369,9 @@ func TestMain_HealthcheckReportsAnUnhealthyListener(t *testing.T) {
 // TestMain_HealthcheckRefusesAMalformedListenerVariable: a listener setting that does not parse is
 // a malformed variable, one line on stderr naming each and exit 2, as at the server's start.
 func TestMain_HealthcheckRefusesAMalformedListenerVariable(t *testing.T) {
+	t.Parallel()
 	t.Run("one", func(t *testing.T) {
+		t.Parallel()
 		run := runHealthcheck(t, []string{"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=90x0"}, "healthcheck")
 
 		assert.Equal(t, 2, run.code)
@@ -368,6 +380,7 @@ func TestMain_HealthcheckRefusesAMalformedListenerVariable(t *testing.T) {
 	})
 
 	t.Run("both, the HTTPS one read though the HTTP listener would be used", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, "tcp4", false, healthy)
 		env := append(httpOnly("0.0.0.0", stub.port()), "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS=94x3",
 			"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=90x0")
@@ -384,7 +397,9 @@ func TestMain_HealthcheckRefusesAMalformedListenerVariable(t *testing.T) {
 // TestMain_HealthcheckTakesNoArguments is decision 3: an argument after the command, or a flag
 // before it, is refused with exit 2 in one line, and nothing is asked.
 func TestMain_HealthcheckTakesNoArguments(t *testing.T) {
+	t.Parallel()
 	t.Run("after it", func(t *testing.T) {
+		t.Parallel()
 		for _, args := range [][]string{
 			{"healthcheck", "extra"},
 			{"healthcheck", "--authserver-listen-port-http=9090"},
@@ -404,6 +419,7 @@ func TestMain_HealthcheckTakesNoArguments(t *testing.T) {
 	// under the environment the server refuses at start and a log level its handler cannot use:
 	// neither TZ, the configuration nor the log handler answers for the misplaced command.
 	t.Run("before it", func(t *testing.T) {
+		t.Parallel()
 		for _, args := range [][]string{
 			{"--authserver-log-level=debug", "healthcheck"},
 			{"--authserver-log-sql", "healthcheck"},
@@ -426,6 +442,7 @@ func TestMain_HealthcheckTakesNoArguments(t *testing.T) {
 // refused by the flag parse alone, under the environment the server refuses at start, so the
 // refusal names the word rather than a setting it has nothing to do with (#808 decision 3).
 func TestMain_RefusesAWordThatNamesNoCommandBeforeTheConfiguration(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"serve"},
 		{"--authserver-log-level=debug", "serve"},

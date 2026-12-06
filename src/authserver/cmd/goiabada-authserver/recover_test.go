@@ -554,6 +554,7 @@ func TestRecover_FindsTheUserByATrimmedLowercasedAddress(t *testing.T) {
 // --password-stdin alike, and hashed as typed; only an empty password is refused before the policy
 // (#719).
 func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
+	t.Parallel()
 	const policyRefusal = "the password is refused by the stored password policy"
 	for _, tc := range []struct {
 		name     string
@@ -575,6 +576,7 @@ func TestRecover_HoldsThePasswordToTheStoredPolicy(t *testing.T) {
 		{"spaces around a real password from stdin", record.PasswordPolicyLow, " \tabcdefghij\t ", " \tabcdefghij\t \n", true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			db, _ := newRecoverDatabase(t)
 			ctx := context.Background()
 			settings, err := db.GetSettingsByID(ctx, nil, 1)

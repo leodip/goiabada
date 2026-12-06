@@ -28,6 +28,7 @@ import (
 // The engine is PostgreSQL on a port nothing listens on, so a child that got past the load exits
 // 1 at the connection instead: the code and the exact line are what fail.
 func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "absent.pem")
 	clientCert, clientKey := writeTestClientPair(t)
 	postgres := []string{
@@ -102,6 +103,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			decoy := filepath.Join(t.TempDir(), "d.db")
 
 			code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...), tc.env...), tc.args...)
@@ -112,6 +114,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 	}
 
 	t.Run("a malformed mode given after migrate", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 
 		code, stderr := runMainProcessWith(t, decoy, postgres, "migrate", "--db-tls-mode=strict", "version")
@@ -123,6 +126,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 	})
 
 	t.Run("a client certificate on SQL Server, whose driver takes none", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 		env := []string{"GOIABADA_DB_TYPE=mssql", "GOIABADA_DB_HOST=127.0.0.1", "GOIABADA_DB_PORT=1",
 			"GOIABADA_DB_CREATE=false", "GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
@@ -137,6 +141,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 	})
 
 	t.Run("the pair, the override and verify-full reach the dial together", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 
 		code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...),
@@ -155,6 +160,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 // case reaches the database: PostgreSQL's dial fails on a port nothing listens on, and SQLite's
 // decoy answers `migrate version`.
 func TestMain_MigrateHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
+	t.Parallel()
 	ca := writeTestAuthority(t)
 	missing := filepath.Join(t.TempDir(), "absent.pem")
 	postgres := []string{
@@ -191,6 +197,7 @@ func TestMain_MigrateHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			decoy := filepath.Join(t.TempDir(), "d.db")
 
 			code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...), tc.env...), tc.args...)
@@ -201,6 +208,7 @@ func TestMain_MigrateHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 	}
 
 	t.Run("the merged configuration is still held to the rules", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 
 		code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...),
@@ -220,6 +228,7 @@ func TestMain_MigrateHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 // is not refused for it (#498 review F8). Each case reaches the database: PostgreSQL's dial fails
 // on a port nothing listens on, and SQLite's decoy, never migrated, is refused for its schema.
 func TestMain_RecoverHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
+	t.Parallel()
 	ca := writeTestAuthority(t)
 	missing := filepath.Join(t.TempDir(), "absent.pem")
 	postgres := []string{
@@ -263,6 +272,7 @@ func TestMain_RecoverHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			decoy := filepath.Join(t.TempDir(), "d.db")
 
 			code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...), tc.env...),
@@ -275,6 +285,7 @@ func TestMain_RecoverHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 	}
 
 	t.Run("the merged configuration is still held to the rules", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 
 		code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...),
