@@ -19,7 +19,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
-	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -71,38 +70,6 @@ func setTokenContext(req *http.Request, sub string) *http.Request {
 	}
 	ctx := reqctx.WithValidatedToken(req.Context(), jwtToken)
 	return req.WithContext(ctx)
-}
-
-func TestHandleAccountProfilePictureGet_NoToken(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-
-	handler := HandleAccountProfilePictureGet(database, testBaseURL)
-
-	req, _ := http.NewRequest("GET", "/api/v1/account/profile-picture", nil)
-	rr := httptest.NewRecorder()
-	capture := logtest.CaptureSlog(t)
-
-	handler.ServeHTTP(rr, req)
-
-	// The bearer middleware refuses a request with no token before it gets here, so reaching the
-	// handler without one is a route mounted without it (#522 decision 4).
-	assertWiringFault(t, rr, capture)
-}
-
-func TestHandleAccountProfilePictureGet_EmptySub(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-
-	handler := HandleAccountProfilePictureGet(database, testBaseURL)
-
-	req, _ := http.NewRequest("GET", "/api/v1/account/profile-picture", nil)
-	req = setTokenContext(req, "")
-	rr := httptest.NewRecorder()
-	capture := logtest.CaptureSlog(t)
-
-	handler.ServeHTTP(rr, req)
-
-	// The bearer middleware refuses an empty subject with INVALID_TOKEN before it gets here.
-	assertWiringFault(t, rr, capture)
 }
 
 func TestHandleAccountProfilePictureGet_UserNotFound(t *testing.T) {
@@ -167,21 +134,6 @@ func TestHandleAccountProfilePictureGet_NoPicture(t *testing.T) {
 	assert.JSONEq(t, `{"hasPicture":false}`, rr.Body.String())
 
 	database.AssertExpectations(t)
-}
-
-func TestHandleAccountProfilePicturePost_NoToken(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-
-	handler := HandleAccountProfilePicturePost(database, auditLogger, testBaseURL, testMaxUploadBytes)
-
-	req, _ := http.NewRequest("POST", "/api/v1/account/profile-picture", nil)
-	rr := httptest.NewRecorder()
-	capture := logtest.CaptureSlog(t)
-
-	handler.ServeHTTP(rr, req)
-
-	assertWiringFault(t, rr, capture)
 }
 
 func TestHandleAccountProfilePicturePost_UserNotFound(t *testing.T) {
@@ -393,21 +345,6 @@ func TestHandleAccountProfilePicturePost_UpdateExisting(t *testing.T) {
 
 	database.AssertExpectations(t)
 	auditLogger.AssertExpectations(t)
-}
-
-func TestHandleAccountProfilePictureDelete_NoToken(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-
-	handler := HandleAccountProfilePictureDelete(database, auditLogger)
-
-	req, _ := http.NewRequest("DELETE", "/api/v1/account/profile-picture", nil)
-	rr := httptest.NewRecorder()
-	capture := logtest.CaptureSlog(t)
-
-	handler.ServeHTTP(rr, req)
-
-	assertWiringFault(t, rr, capture)
 }
 
 func TestHandleAccountProfilePictureDelete_UserNotFound(t *testing.T) {

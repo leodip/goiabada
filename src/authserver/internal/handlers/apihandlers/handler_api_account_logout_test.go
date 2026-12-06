@@ -288,21 +288,6 @@ func TestHandleAccountLogoutRequestPost_ASessionLookupFailureAnswers500(t *testi
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// logout/session-401, missing arm: a sid naming no live session stays 401.
-func TestHandleAccountLogoutRequestPost_AMissingSessionIsStill401(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	stubResolvedClient(database)
-	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, logoutSid).
-		Return(nil, nil).Once()
-
-	capture := logtest.CaptureSlog(t)
-	rr := httptest.NewRecorder()
-	HandleAccountLogoutRequestPost(database, testDataCipher, testBaseURL).ServeHTTP(rr, logoutRequest(t, logoutClientIdent))
-
-	requireRefused(t, rr, capture, http.StatusUnauthorized, "INVALID_SESSION")
-	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
-}
-
 // Every 401 the logout request answers itself carries both challenges, Bearer first and DPoP
 // second, the error invalid_token in the scheme the token was presented with, as every 401 of the
 // API does (RFC 9110 section 15.5.2, #42 decision 10): a token with no sid, a sid naming no session,

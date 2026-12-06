@@ -335,11 +335,25 @@ func TestHandleUserConsentDelete_TellsTheClientAfterTheCommit(t *testing.T) {
 	assert.Equal(t, "https://issuer.example", logoutTokens.issuer)
 }
 
-// A DELETE answered 404 because its transaction changed nothing sends nothing (#135 decision 2).
+// A DELETE answered 404 because its transaction changed nothing tells nobody, though the client has
+// a back-channel logout URI (#135 decision 2).
 func TestHandleUserConsentDelete_A404TellsNobody(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	req := adminConsentDeleteRaced(database)
+
+	req, _ := http.NewRequest("DELETE", "/api/v1/admin/user-consents/5", nil)
+	req.SetPathValue("id", "5")
+	req = withSessionSettings(setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": "admin-subject-1"}))
+	database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
+		Return(&record.UserConsent{ID: 5, UserID: 7, ClientID: 3}, nil).Once()
+	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	database.On("GetClientsByIDs", mock.Anything, consentWithdrawalTx, []int64{3}).
+		Return([]record.Client{{ID: 3, ClientIdentifier: "web", BackchannelLogoutURI: "https://web.example/bc"}}, nil).Once()
+	database.On("GetUserByID", mock.Anything, consentWithdrawalTx, int64(7)).
+		Return(&record.User{ID: 7, Subject: "subject-of-7"}, nil).Once()
+	database.On("DeleteUserConsent", mock.Anything, consentWithdrawalTx, int64(5)).Return(false, nil).Once()
+	database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, consentWithdrawalTx, int64(7), int64(3)).
+		Return(int64(0), nil).Once()
 	database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, consentWithdrawalTx, int64(7), int64(3)).
 		Return([]*record.RefreshToken{}, nil).Once()
 
@@ -349,4 +363,5 @@ func TestHandleUserConsentDelete_A404TellsNobody(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 	assert.Empty(t, logoutTokens.sent)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }

@@ -27,11 +27,20 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		"HandleAccountAddressPut": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountAddressPut(datamocks.NewDatabase(t), nil, handlersmocks.NewAuditLogger(t))
 		},
+		"HandleAccountConnectedClientsGet": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountConnectedClientsGet(datamocks.NewDatabase(t))
+		},
+		"HandleAccountConnectedClientDelete": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountConnectedClientDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
+		},
 		"HandleAccountConsentsGet": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountConsentsGet(datamocks.NewDatabase(t))
 		},
 		"HandleAccountConsentDelete": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountConsentDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
+		},
+		"HandleAccountDeletionPost": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountDeletionPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 		},
 		"HandleAccountEmailPut": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), datamocks.NewDatabase(t), nil,
@@ -46,6 +55,12 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		},
 		"HandleAccountEmailVerificationPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailVerificationPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, nil)
+		},
+		"HandleAccountExportGet": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountExportGet(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), testBaseURL)
+		},
+		"HandleAccountLegalDocumentAcceptancesGet": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountLegalDocumentAcceptancesGet(datamocks.NewDatabase(t), testBaseURL)
 		},
 		"HandleAccountLogoutRequestPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountLogoutRequestPost(datamocks.NewDatabase(t), testDataCipher, testBaseURL)
@@ -77,6 +92,12 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		"HandleAccountProfilePictureGet": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountProfilePictureGet(datamocks.NewDatabase(t), testBaseURL)
 		},
+		"HandleAccountRecoveryCodesGet": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountRecoveryCodesGet(datamocks.NewDatabase(t))
+		},
+		"HandleAccountRecoveryCodesPost": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountRecoveryCodesPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, heldNotifier(t, &heldJobs{}))
+		},
 		"HandleAccountSessionsGet": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountSessionsGet(datamocks.NewDatabase(t))
 		},
@@ -84,8 +105,8 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountSessionDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
 		},
 	}
-	// The account API is these nineteen handlers, one per route in routes.go's /api/v1/account group.
-	require.Len(t, handlers, 19)
+	// The account API is these twenty-six handlers, one per route in routes.go's /api/v1/account group.
+	require.Len(t, handlers, 26)
 
 	callers := map[string]func(r *http.Request) *http.Request{
 		"no validated token": func(r *http.Request) *http.Request { return r },

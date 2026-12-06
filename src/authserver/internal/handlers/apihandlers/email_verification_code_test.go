@@ -65,3 +65,43 @@ func TestGenerateEmailVerificationCode_Distribution(t *testing.T) {
 	assertEven("letter", letters, 26)
 	assertEven("digit", digits, 10)
 }
+
+// TestOpenEmailVerificationCode_RefusesEmptyAndMalformedPendingPayloads pins the sealed-payload
+// parser (#947 decision 13, #219): a bare code opens for the current address, a sealed pending
+// payload opens with both its address and code, and an empty or malformed pending payload returns
+// ok=false so it can never match an empty or misdirected submission.
+func TestOpenEmailVerificationCode_RefusesEmptyAndMalformedPendingPayloads(t *testing.T) {
+	t.Run("bare code", func(t *testing.T) {
+		code, addr, forPending, ok := openEmailVerificationCode("ABCD1234")
+		if !ok || forPending || addr != "" || code != "ABCD1234" {
+			t.Fatalf("got (%q, %q, %v, %v), want (%q, %q, false, true)", code, addr, forPending, ok, "ABCD1234", "")
+		}
+	})
+
+	t.Run("sealed pending payload", func(t *testing.T) {
+		sealed := sealPendingEmailVerificationCode("ABCD1234", "new@example.com")
+		code, addr, forPending, ok := openEmailVerificationCode(sealed)
+		if !ok || !forPending || addr != "new@example.com" || code != "ABCD1234" {
+			t.Fatalf("got (%q, %q, %v, %v), want (%q, %q, true, true)", code, addr, forPending, ok, "ABCD1234", "new@example.com")
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		plaintext string
+	}{
+		{"empty", ""},
+		{"pending prefix alone", "pending:"},
+		{"pending without newline", "pending:new@example.com"},
+		{"pending with empty address", "pending:\nABCD1234"},
+		{"pending with empty code", "pending:new@example.com\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, addr, forPending, ok := openEmailVerificationCode(tc.plaintext)
+			if ok || forPending || code != "" || addr != "" {
+				t.Fatalf("openEmailVerificationCode(%q) = (%q, %q, %v, %v), want (\"\", \"\", false, false)",
+					tc.plaintext, code, addr, forPending, ok)
+			}
+		})
+	}
+}

@@ -367,12 +367,12 @@ func TestHandleAccountEmailVerificationSendPost_TheCooldownIsTheAccounts(t *test
 		{"a code still pending", pending},
 		{"no code pending, as an email change or a verification leaves it", nil},
 	} {
-		t.Run("a code issued four minutes ago refuses the send, with "+tc.name, func(t *testing.T) {
+		t.Run("a code issued two minutes ago refuses the send, with "+tc.name, func(t *testing.T) {
 			// Past the minute the cooldown used to be, so this is the five minutes refusing.
 			before := time.Now().UTC()
 			user := &record.User{ID: 7, Subject: verificationSubject, Email: "anyone@example.com",
 				EmailVerificationCodeEncrypted: tc.code,
-				EmailVerificationCodeIssuedAt:  sql.NullTime{Time: before.Add(-4 * time.Minute), Valid: true}}
+				EmailVerificationCodeIssuedAt:  sql.NullTime{Time: before.Add(-2 * time.Minute), Valid: true}}
 
 			// The renderer, the sender and the logger expect nothing, so a send fails the case.
 			database := datamocks.NewDatabase(t)
@@ -382,7 +382,7 @@ func TestHandleAccountEmailVerificationSendPost_TheCooldownIsTheAccounts(t *test
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
 			assert.True(t, resp.TooManyRequests)
-			assertWaitLeft(t, resp.WaitInSeconds, 60, before, "the wait is what is left of the five minutes")
+			assertWaitLeft(t, resp.WaitInSeconds, 180, before, "the wait is what is left of the five minutes")
 			assert.False(t, resp.EmailVerificationSent)
 		})
 	}
@@ -456,7 +456,8 @@ func TestHandleAccountEmailVerificationSendPost_ClaimsTheCodeInOneConditionalWri
 	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.WithinRange(t, issuedAt, before, after, "the code is stamped during the request")
+	// Allow a wall-clock step of up to a minute either way (#872); the lifetime below is exact.
+	assert.WithinRange(t, issuedAt, before.Add(-time.Minute), after.Add(time.Minute), "the code is stamped during the request")
 	assert.Equal(t, issuedAt.Add(-5*time.Minute), issuedNotAfter, "the cutoff is one code lifetime before the issue")
 	decrypted, err := testDataCipher.Decrypt(stored)
 	require.NoError(t, err)
@@ -465,13 +466,14 @@ func TestHandleAccountEmailVerificationSendPost_ClaimsTheCodeInOneConditionalWri
 }
 
 // assertWaitLeft holds a cooldown answer to the seconds left of a wait that was full seconds long
-// at from, read by the handler between from and now and rounded up. It is no more than full, and
-// short of it by no more than the whole seconds since from.
+// at from, read by the handler between from and now and rounded up, allowing up to a minute of
+// wall-clock step either way (#872).
 func assertWaitLeft(t *testing.T, got, full int, from time.Time, msg string) {
 	t.Helper()
-	elapsed := int(time.Since(from) / time.Second)
-	assert.GreaterOrEqual(t, got, full-elapsed, msg)
-	assert.LessOrEqual(t, got, full, msg)
+	const wallClockSlack = 60
+	elapsed := max(0, int(time.Since(from)/time.Second))
+	assert.GreaterOrEqual(t, got, full-elapsed-wallClockSlack, msg)
+	assert.LessOrEqual(t, got, full+wallClockSlack, msg)
 }
 
 // TestHandleAccountEmailVerificationSendPost_ALostClaimSendsNothing is the other side of
@@ -1070,7 +1072,7 @@ func TestHandleAccountEmailVerificationSendPost_PendingEmailChange(t *testing.T)
 		before := time.Now().UTC()
 		database := datamocks.NewDatabase(t)
 		user := pendingChangeUser(t, true, testDataCipher)
-		user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: before.Add(-4 * time.Minute), Valid: true}
+		user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: before.Add(-2 * time.Minute), Valid: true}
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
 
 		rr := sendVerification(t, database, handlersmocks.NewPageRenderer(t),
@@ -1082,7 +1084,7 @@ func TestHandleAccountEmailVerificationSendPost_PendingEmailChange(t *testing.T)
 		assert.True(t, resp.TooManyRequests)
 		assert.False(t, resp.EmailVerified)
 		assert.False(t, resp.EmailVerificationSent)
-		assertWaitLeft(t, resp.WaitInSeconds, 60, before, "the wait is what is left of the five minutes")
+		assertWaitLeft(t, resp.WaitInSeconds, 180, before, "the wait is what is left of the five minutes")
 		database.AssertNotCalled(t, "TryStorePendingEmailVerificationCode", mock.Anything, mock.Anything,
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})

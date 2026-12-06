@@ -742,9 +742,10 @@ func TestHandleUserCreatePost_InsertsTheUserHoldingItsResetCode(t *testing.T) {
 		"the inserted hash must be the hash of the code that was issued")
 	require.True(t, input.ForgotPasswordCodeIssuedAt.Valid,
 		"a code with no issued-at is refused by the reset page as expired")
-	assert.False(t, input.ForgotPasswordCodeIssuedAt.Time.Before(before),
+	// Allow a wall-clock step of up to a minute either way (#872).
+	assert.False(t, input.ForgotPasswordCodeIssuedAt.Time.Before(before.Add(-time.Minute)),
 		"the code is issued by this request")
-	assert.False(t, input.ForgotPasswordCodeIssuedAt.Time.After(after))
+	assert.False(t, input.ForgotPasswordCodeIssuedAt.Time.After(after.Add(time.Minute)))
 
 	// This site's only job is to hand the issued code to the shared builder; the link's shape
 	// and the absence of an address in it belong to ResetPasswordLink's own tests (#112

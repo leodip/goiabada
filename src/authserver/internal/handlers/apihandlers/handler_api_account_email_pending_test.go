@@ -92,10 +92,11 @@ func TestHandleAccountEmailPendingDelete_CancelsActivePendingChange(t *testing.T
 			require.NotNil(t, resp.User.UpdatedAt)
 			assert.True(t, persistedUpdatedAt.Equal(*resp.User.UpdatedAt), "response updatedAt must match the persisted timestamp")
 
-			assert.False(t, capturedLapsedBefore.Before(before.Add(-24*time.Hour)),
-				"lapsedBefore %v is older than 24 hours before request start %v", capturedLapsedBefore, before)
-			assert.False(t, capturedLapsedBefore.After(after.Add(-24*time.Hour)),
-				"lapsedBefore %v is newer than 24 hours before request end %v", capturedLapsedBefore, after)
+			// Allow a wall-clock step of up to a minute either way (#872).
+			assert.False(t, capturedLapsedBefore.Before(before.Add(-24*time.Hour-time.Minute)),
+				"lapsedBefore %v is more than a minute older than 24 hours before request start %v", capturedLapsedBefore, before)
+			assert.False(t, capturedLapsedBefore.After(after.Add(-24*time.Hour+time.Minute)),
+				"lapsedBefore %v is more than a minute newer than 24 hours before request end %v", capturedLapsedBefore, after)
 
 			assert.Equal(t, map[string]interface{}{
 				"user_id":        int64(42),

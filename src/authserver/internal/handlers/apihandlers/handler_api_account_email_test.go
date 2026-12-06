@@ -157,7 +157,10 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 
 	priorCode := []byte("prior-code-ciphertext")
 	// Inside the 5-minute resend cooldown: asking must still store and mail immediately (decision 7).
-	priorIssuedAt := time.Now().UTC().Add(-time.Minute)
+	// Two minutes ago stays inside the cooldown while leaving a minute of headroom for a wall-clock
+	// step backwards (#872).
+	before := time.Now().UTC().Truncate(time.Microsecond)
+	priorIssuedAt := before.Add(-2 * time.Minute)
 	user := accountEmailTestUser(t)
 	user.EmailVerificationCodeEncrypted = priorCode
 	user.EmailVerificationCodeIssuedAt = sql.NullTime{Time: priorIssuedAt, Valid: true}
@@ -167,7 +170,6 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 	var storedCiphertext []byte
 	var storedIssuedAt time.Time
 	persistedUpdatedAt := time.Date(2026, 12, 3, 15, 0, 0, 123456000, time.UTC)
-	before := time.Now().UTC().Truncate(time.Microsecond)
 	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
 		"old@example.com", true, user.PasswordHash, sql.NullString{}, priorCode, "new@example.com",
 		mock.Anything, mock.Anything).
@@ -204,6 +206,7 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
 			Email: "  New@Example.COM ", CurrentPassword: accountEmailTestPassword,
 		}))
+	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var resp api.UpdateUserResponse
@@ -215,8 +218,10 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 	assert.True(t, persistedUpdatedAt.Equal(*resp.User.UpdatedAt), "response updatedAt must match the persisted timestamp")
 	assert.Equal(t, 0, credentials.failures, "the right password spends nothing")
 
-	// Restarted cooldown: issuedAt is fresh, past the prior timestamp.
-	assert.False(t, storedIssuedAt.Before(before), "issuedAt must be fresh")
+	// Restarted cooldown: issuedAt is fresh (allowing a minute of wall-clock slack, #872) and past
+	// the prior timestamp.
+	assert.False(t, storedIssuedAt.Before(before.Add(-time.Minute)), "issuedAt must be fresh")
+	assert.False(t, storedIssuedAt.After(after.Add(time.Minute)), "issuedAt must not be in the future")
 	assert.True(t, storedIssuedAt.After(priorIssuedAt), "asking restarts the resend cooldown")
 
 	// Decision 13: the encrypted value stored in the column is sealed with the pending address,
