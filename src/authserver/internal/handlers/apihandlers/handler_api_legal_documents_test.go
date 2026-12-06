@@ -370,6 +370,7 @@ func TestLegalDocumentPublish_FreezesTheDraftAsTheNextVersion(t *testing.T) {
 
 	before := time.Now().UTC()
 	status, body := serveLegal(HandleLegalDocumentPublishPost(database, auditLogger), legalRequest(t, http.MethodPost, nil, "id", "5"))
+	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusOK, status)
 	require.NotNil(t, published)
@@ -377,7 +378,9 @@ func TestLegalDocumentPublish_FreezesTheDraftAsTheNextVersion(t *testing.T) {
 	assert.Equal(t, 3, published.VersionNumber, "after versions 1 and 2 comes 3")
 	assert.Equal(t, "Terms of use", published.Title)
 	assert.Equal(t, "# Terms", published.Markdown)
-	assert.False(t, published.PublishedAt.Before(before.Truncate(time.Second)), "published now")
+	// Allow a wall-clock step of up to a minute either way (#872).
+	assert.False(t, published.PublishedAt.Before(before.Add(-time.Minute)), "published now")
+	assert.False(t, published.PublishedAt.After(after.Add(time.Minute)), "published now")
 	assert.False(t, cleared.HasDraft(), "the draft is consumed")
 	assert.Nil(t, body["draft"])
 	document := body["legalDocument"].(map[string]any)
