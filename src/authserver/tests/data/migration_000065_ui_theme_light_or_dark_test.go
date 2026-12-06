@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/bootstrap"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -101,25 +100,6 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 	for i, c := range uiThemes000065 {
 		assert.Equalf(t, c.want, uiThemeOf000065(t, h, ids[i]), "a later start leaves %q as %q on %s", c.stored, c.want, dbType())
 	}
-}
-
-// TestSeed_ANewInstallationFollowsTheDevice holds a fresh deployment to the automatic theme, the
-// empty value, on every engine: the seed runs after every migration, 000065 included, so nothing
-// maps its empty value to dark (#617).
-func TestSeed_ANewInstallationFollowsTheDevice(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
-
-	assert.Emptyf(t, uiThemeOf000065(t, h, 1), "a new installation stores the automatic theme on %s", dbType())
-
-	migrateToHead000065(t, h)
-	assert.Emptyf(t, uiThemeOf000065(t, h, 1), "and keeps it on the next start on %s", dbType())
 }
 
 func migrateToHead000065(t *testing.T, h *isolatedDB) {

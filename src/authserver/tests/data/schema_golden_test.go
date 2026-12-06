@@ -24,6 +24,9 @@ import (
 // The comparison is against the ENCODED form rather than against the parsed shape, on
 // purpose: the committed bytes are what a reviewer reads in the pull request, so the thing
 // asserted equal is the thing they are looking at.
+//
+// Takes ~3-5 s on MySQL and SQL Server because it creates and migrates a fresh isolated database
+// to head and dumps the entire catalog for byte-for-byte comparison with the committed golden file.
 func TestSchemaGolden_MatchesTheCommittedFile(t *testing.T) {
 	t.Parallel()
 

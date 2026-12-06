@@ -29,6 +29,9 @@ import (
 //     to the nearest: the runner refuses a target its source does not carry. 000035 is
 //     the last version all four engines share.
 //
+// Takes ~1-3 s on PostgreSQL and SQL Server because it creates an isolated database, migrates to
+// version 35, dumps all 26 tables' catalog metadata once, and creates two probe tables.
+//
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
 //	--run TestDumpTable_ReadsTheCatalog
@@ -133,9 +136,11 @@ func TestDumpTable_ReadsTheCatalog(t *testing.T) {
 
 	// The two projections #284 added that sweep the WHOLE schema run before anything below
 	// creates a probe table, and the order is load-bearing: both count what the migrations
-	// built, and a table this test made itself would be counted with them.
-	assertEnumerationReachesEveryTable(t, h)
-	assertGenerationProjection(t, h, refreshTokens)
+	// built, and a table this test made itself would be counted with them. Dump once and hand
+	// that snapshot to both checks.
+	schema := dumpSchema(t, h)
+	assertEnumerationReachesEveryTable(t, h, schema)
+	assertGenerationProjection(t, refreshTokens, schema)
 
 	// These two build a table each, so they come last.
 	assertCollationProjectionIsNotAConstant(t, h)
@@ -157,7 +162,7 @@ const tablesAt000035 = 26
 // the dump is of a whole schema rather than a named table. A branch listing the wrong catalog
 // returns nothing and is refused; one listing too much, views on MySQL or the internal
 // sqlite_% tables on SQLite, fails the count.
-func assertEnumerationReachesEveryTable(t *testing.T, h *isolatedDB) {
+func assertEnumerationReachesEveryTable(t *testing.T, h *isolatedDB, schema schemadump.Schema) {
 	t.Helper()
 
 	names := listTables(t, h)
@@ -174,7 +179,7 @@ func assertEnumerationReachesEveryTable(t *testing.T, h *isolatedDB) {
 			"SQLite's internal tables are not part of the schema and must not be enumerated on %s", dbType())
 	}
 
-	assert.Lenf(t, dumpSchema(t, h), len(names),
+	assert.Lenf(t, schema, len(names),
 		"Dump must reach every table Tables enumerates on %s", dbType())
 }
 
@@ -241,7 +246,7 @@ func assertOriginProjectionIsNotAConstant(t *testing.T, h *isolatedDB) {
 // Then the claim the four golden files are expected to agree on with no allowlist rule: every
 // application table's id is auto-numbered on every engine. schema_migrations is the one table
 // with no id at all, which was golang-migrate's shape and is not Goiabada's.
-func assertGenerationProjection(t *testing.T, h *isolatedDB, refreshTokens tableShape) {
+func assertGenerationProjection(t *testing.T, refreshTokens tableShape, schema schemadump.Schema) {
 	t.Helper()
 
 	assert.Truef(t, refreshTokens.column(t, "id").Generated,
@@ -251,7 +256,7 @@ func assertGenerationProjection(t *testing.T, h *isolatedDB, refreshTokens table
 		"refresh_tokens.refresh_token_jti is not auto-numbered on any engine, so a projection returning a constant fails here")
 
 	seen := 0
-	for _, entry := range dumpSchema(t, h) {
+	for _, entry := range schema {
 		if entry.Name == "schema_migrations" {
 			continue
 		}

@@ -234,6 +234,9 @@ func assertNoneOpen(t *testing.T, db data.Database, n nineSecrets, cipher *encry
 // The phase matrix (#492 decision 9). At each rollout the two configurations that run side by side
 // each open every kind of stored secret the other seals, and after the sweep the new key alone opens
 // every value and the old key alone opens none.
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
 func TestReencryptStoredSecrets_PhaseMatrix(t *testing.T) {
 	t.Parallel()
 	h := migratedIsolatedDB(t)
@@ -318,15 +321,29 @@ func TestReencryptStoredSecrets_ReportsAndLeavesWhatNeitherKeyOpens_TheSigningKe
 	assert.Equal(t, "a readable client secret", opened)
 }
 
-// Run with no previous key, or with the previous key equal to the current one, the sweep is a check:
-// it writes nothing, counts what the current key opens and reports the rest (#492 decision 5).
-func TestReencryptStoredSecrets_WithNoPreviousKeyWritesNothing(t *testing.T) {
+// Run with no previous key, with the previous key equal to the current one (#492 decision 5), or
+// with a current or previous key of the wrong length, the sweep writes nothing: check-only runs
+// count what the current key opens and report the rest, and wrong-length keys are refused before
+// anything is read. All four subtests are read-only against the same populated isolated database.
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
+func TestReencryptStoredSecrets_WithNoPreviousKeyOrWrongKeyLengthWritesNothing(t *testing.T) {
 	t.Parallel()
 	h := migratedIsolatedDB(t)
 
 	underNew := storeNine(t, h.DB, newKeyAlone, record.KeyStateCurrent, "under-new")
 	underOld := storeNine(t, h.DB, oldKeyAlone, record.KeyStateNext, "under-old")
 	beforeNew, beforeOld := underNew.read(t, h.DB), underOld.read(t, h.DB)
+
+	assertUnchanged := func(t *testing.T) {
+		t.Helper()
+		afterNew, afterOld := underNew.read(t, h.DB), underOld.read(t, h.DB)
+		for _, kind := range nineKinds {
+			assert.Truef(t, bytes.Equal(beforeNew[kind], afterNew[kind]), "%s under the current key was rewritten", kind)
+			assert.Truef(t, bytes.Equal(beforeOld[kind], afterOld[kind]), "%s under the old key was rewritten", kind)
+		}
+	}
 
 	for _, tc := range []struct {
 		name        string
@@ -346,168 +363,9 @@ func TestReencryptStoredSecrets_WithNoPreviousKeyWritesNothing(t *testing.T) {
 				wantUnreadable = append(wantUnreadable, underOld.where(kind))
 			}
 			assert.ElementsMatch(t, wantUnreadable, named, "the values under the old key open under no key given")
-
-			afterNew, afterOld := underNew.read(t, h.DB), underOld.read(t, h.DB)
-			for _, kind := range nineKinds {
-				assert.Truef(t, bytes.Equal(beforeNew[kind], afterNew[kind]), "%s under the current key was rewritten", kind)
-				assert.Truef(t, bytes.Equal(beforeOld[kind], afterOld[kind]), "%s under the old key was rewritten", kind)
-			}
+			assertUnchanged(t)
 		})
 	}
-}
-
-// The sweep reads a table in bounded batches, and reaches every row however many batches that
-// takes. 250 clients are more than two of its batches of 100 (commondb's reencryptionBatchSize).
-func TestReencryptStoredSecrets_ReachesEveryRowAcrossBatches(t *testing.T) {
-	t.Parallel()
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	const clients = 250
-	ids := make([]int64, 0, clients)
-	for i := range clients {
-		sealed, err := oldKeyAlone.Encrypt("client secret " + strconv.Itoa(i))
-		require.NoError(t, err)
-		client := &record.Client{ClientIdentifier: "c-" + fake.UUID(), ClientSecretEncrypted: sealed}
-		require.NoError(t, h.DB.CreateClient(ctx, nil, client))
-		ids = append(ids, client.ID)
-	}
-
-	report := sweep(t, h.DB)
-
-	assert.Equal(t, record.Reencryption{Reencrypted: clients}, report)
-	for i, id := range ids {
-		client, err := h.DB.GetClientByID(ctx, nil, id)
-		require.NoError(t, err)
-		opened, err := newKeyAlone.Decrypt(client.ClientSecretEncrypted)
-		if assert.NoErrorf(t, err, "client %d is not under the new key", i) {
-			assert.Equal(t, "client secret "+strconv.Itoa(i), opened)
-		}
-	}
-}
-
-// A sweep stopped part of the way, its context cancelled while it waits for a row a server holds,
-// answers the cancellation, and the next run carries on and finishes: every value ends under the new
-// key (#492 decision 4).
-func TestReencryptStoredSecrets_InterruptedAndRunAgainFinishes(t *testing.T) {
-	t.Parallel()
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	set := storeNine(t, h.DB, oldKeyAlone, record.KeyStateCurrent, "interrupted")
-
-	// A server holds the user's row, which the sweep reaches after the settings and the client.
-	held := beginTxOn(t, h.DB)
-	require.NoError(t, h.DB.AcquireUserRow(ctx, held, set.userID))
-
-	sweepCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan error, 1)
-	var first record.Reencryption
-	go func() {
-		var err error
-		first, err = h.DB.ReencryptStoredSecrets(sweepCtx, sweepNewKey, sweepOldKey, nil)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("the sweep finished while a server held a row it re-encrypts (err %v)", err)
-	case <-time.After(500 * time.Millisecond):
-	}
-	cancel()
-	select {
-	case err := <-done:
-		require.ErrorIs(t, err, context.Canceled, "a cancelled sweep answers its cancellation")
-	case <-time.After(30 * time.Second):
-		t.Fatal("the cancelled sweep never returned")
-	}
-	require.NoError(t, h.DB.CommitTransaction(ctx, held))
-	assert.Less(t, first.Reencrypted, 9, "the cancelled sweep did not reach the end")
-
-	second := sweep(t, h.DB)
-
-	assert.Zero(t, second.Unreadable)
-	assert.Equal(t, 9, second.Reencrypted+second.AlreadyCurrent, "the second run reaches every value")
-	assertNineOpen(t, h.DB, set, newKeyAlone, "the new key alone")
-}
-
-// A server's write that lands while the sweep waits for the row, leaving the bytes the sweep read
-// with a zero byte after them, is a change: the sweep's conditional write misses and leaves the
-// server's bytes as they are. SQL Server compares two VARBINARY values equal when they differ only
-// in trailing zero bytes, so this is the case its statement must tell apart by length (#492
-// decision 4).
-func TestReencryptStoredSecrets_ATrailingZeroByteIsAChange(t *testing.T) {
-	t.Parallel()
-	runTrailingZeroByteIsAChange(t, migratedIsolatedDB(t).DB)
-}
-
-// TestReencryptStoredSecrets_ATrailingZeroByteIsAChange_RCSI is the same case on a SQL Server
-// database with READ_COMMITTED_SNAPSHOT on, the one where the sweep's batch read does not wait for
-// the row the server holds: it reads the bytes as last committed, and its write, waiting for the
-// row, then finds the server's. On the tier's own database the read waits instead, and reads the
-// server's bytes. It skips on the other three engines. The database is shared, so the case looks
-// only at its own client.
-func TestReencryptStoredSecrets_ATrailingZeroByteIsAChange_RCSI(t *testing.T) {
-	runTrailingZeroByteIsAChange(t, rcsiDatabase(t).primary)
-}
-
-func runTrailingZeroByteIsAChange(t *testing.T, db data.Database) {
-	ctx := context.Background()
-
-	sealed, err := oldKeyAlone.Encrypt("the client's secret")
-	require.NoError(t, err)
-	client := &record.Client{ClientIdentifier: "c-" + fake.UUID(), ClientSecretEncrypted: sealed}
-	require.NoError(t, db.CreateClient(ctx, nil, client))
-
-	// A server holds the client's row, so the sweep waits to write it.
-	held := beginTxOn(t, db)
-	require.NoError(t, db.AcquireClientRow(ctx, held, client.ID))
-	type outcome struct {
-		named []record.StoredSecret
-		err   error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		var o outcome
-		_, o.err = db.ReencryptStoredSecrets(ctx, sweepNewKey, sweepOldKey, func(value record.StoredSecret) {
-			o.named = append(o.named, value)
-		})
-		done <- o
-	}()
-	select {
-	case o := <-done:
-		t.Fatalf("the sweep finished while a server held the row it re-encrypts (err %v)", o.err)
-	case <-time.After(500 * time.Millisecond):
-	}
-
-	// The server writes the bytes the sweep read with a zero byte after them, and commits.
-	changed := append(append([]byte(nil), sealed...), 0)
-	stored, err := db.GetClientByID(ctx, held, client.ID)
-	require.NoError(t, err)
-	stored.ClientSecretEncrypted = changed
-	require.NoError(t, db.UpdateClient(ctx, held, stored))
-	require.NoError(t, db.CommitTransaction(ctx, held))
-
-	var o outcome
-	select {
-	case o = <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the sweep never returned after the server committed")
-	}
-	require.NoError(t, o.err)
-	assert.Contains(t, o.named, record.StoredSecret{Table: "clients", Column: "client_secret_encrypted", ID: client.ID},
-		"the server's bytes open under neither key, and are reported")
-
-	after, err := db.GetClientByID(ctx, nil, client.ID)
-	require.NoError(t, err)
-	assert.Equal(t, changed, after.ClientSecretEncrypted, "the server's bytes are left as the server wrote them")
-}
-
-// A current key or a previous key of the wrong length is refused before anything is read.
-func TestReencryptStoredSecrets_RefusesKeysOfTheWrongLength(t *testing.T) {
-	t.Parallel()
-	h := migratedIsolatedDB(t)
-	set := storeNine(t, h.DB, oldKeyAlone, record.KeyStateCurrent, "refused")
 
 	for _, tc := range []struct {
 		name                    string
@@ -523,9 +381,168 @@ func TestReencryptStoredSecrets_RefusesKeysOfTheWrongLength(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 			assert.Equal(t, record.Reencryption{}, report)
-			assertNineOpen(t, h.DB, set, oldKeyAlone, "the old key alone")
+			assertUnchanged(t)
+			assertNineOpen(t, h.DB, underOld, oldKeyAlone, "the old key alone")
 		})
 	}
+}
+
+// The sweep reads a table in bounded batches, and reaches every row however many batches that
+// takes. 201 clients cross two batch boundaries of 100 (commondb's reencryptionBatchSize: three
+// batches of 100, 100, and 1).
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database and the sweep commits 201 per-value re-encryption transactions.
+func TestReencryptStoredSecrets_ReachesEveryRowAcrossBatches(t *testing.T) {
+	t.Parallel()
+	h := migratedIsolatedDB(t)
+	ctx := context.Background()
+
+	const clients = 201
+	wantByID := make(map[int64]string, clients)
+	require.NoError(t, h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		for i := range clients {
+			plaintext := "client secret " + strconv.Itoa(i)
+			sealed, err := oldKeyAlone.Encrypt(plaintext)
+			if err != nil {
+				return err
+			}
+			client := &record.Client{ClientIdentifier: "c-" + fake.UUID(), ClientSecretEncrypted: sealed}
+			if err := h.DB.CreateClient(ctx, tx, client); err != nil {
+				return err
+			}
+			wantByID[client.ID] = plaintext
+		}
+		return nil
+	}))
+
+	report := sweep(t, h.DB)
+
+	assert.Equal(t, record.Reencryption{Reencrypted: clients}, report)
+	stored, err := h.DB.GetAllClients(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, stored, clients)
+	for _, client := range stored {
+		want, ok := wantByID[client.ID]
+		require.Truef(t, ok, "unexpected client id %d", client.ID)
+		opened, decErr := newKeyAlone.Decrypt(client.ClientSecretEncrypted)
+		if assert.NoErrorf(t, decErr, "client %d is not under the new key", client.ID) {
+			assert.Equal(t, want, opened)
+		}
+	}
+}
+
+// A sweep stopped part of the way, its context cancelled while it waits for a row a server holds,
+// answers the cancellation, and the next run carries on and finishes: every value ends under the new
+// key (#492 decision 4).
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
+func TestReencryptStoredSecrets_InterruptedAndRunAgainFinishes(t *testing.T) {
+	t.Parallel()
+	h := migratedIsolatedDB(t)
+	ctx := context.Background()
+
+	set := storeNine(t, h.DB, oldKeyAlone, record.KeyStateCurrent, "interrupted")
+
+	// A server holds the user's row, which the sweep reaches after the settings and the client.
+	held := beginTxOn(t, h.DB)
+	require.NoError(t, h.DB.AcquireUserRow(ctx, held, set.userID))
+
+	sweepCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type sweepResult struct {
+		report record.Reencryption
+		err    error
+	}
+	pending := goBlockedOn(t, "the sweep", h.SQL, held, func(reached func()) sweepResult {
+		reached()
+		report, err := h.DB.ReencryptStoredSecrets(sweepCtx, sweepNewKey, sweepOldKey, nil)
+		return sweepResult{report: report, err: err}
+	})
+	pending.requireBlocked(t)
+	pending.requireStillWaiting(t)
+
+	cancel()
+	first := pending.await(t)
+	require.ErrorIs(t, first.err, context.Canceled, "a cancelled sweep answers its cancellation")
+	require.NoError(t, h.DB.CommitTransaction(ctx, held))
+	assert.Less(t, first.report.Reencrypted, 9, "the cancelled sweep did not reach the end")
+
+	second := sweep(t, h.DB)
+
+	assert.Zero(t, second.Unreadable)
+	assert.Equal(t, 9, second.Reencrypted+second.AlreadyCurrent, "the second run reaches every value")
+	assertNineOpen(t, h.DB, set, newKeyAlone, "the new key alone")
+}
+
+// A server's write that lands while the sweep waits for the row, leaving the bytes the sweep read
+// with a zero byte after them, is a change: the sweep's conditional write misses and leaves the
+// server's bytes as they are. SQL Server compares two VARBINARY values equal when they differ only
+// in trailing zero bytes, so this is the case its statement must tell apart by length (#492
+// decision 4).
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
+func TestReencryptStoredSecrets_ATrailingZeroByteIsAChange(t *testing.T) {
+	t.Parallel()
+	h := migratedIsolatedDB(t)
+	runTrailingZeroByteIsAChange(t, h.DB, h.SQL)
+}
+
+// TestReencryptStoredSecrets_ATrailingZeroByteIsAChange_RCSI is the same case on a SQL Server
+// database with READ_COMMITTED_SNAPSHOT on, the one where the sweep's batch read does not wait for
+// the row the server holds: it reads the bytes as last committed, and its write, waiting for the
+// row, then finds the server's. On the tier's own database the read waits instead, and reads the
+// server's bytes. It skips on the other three engines. The database is shared, so the case looks
+// only at its own client.
+func TestReencryptStoredSecrets_ATrailingZeroByteIsAChange_RCSI(t *testing.T) {
+	f := rcsiDatabase(t)
+	runTrailingZeroByteIsAChange(t, f.primary, f.primary.DB)
+}
+
+func runTrailingZeroByteIsAChange(t *testing.T, db data.Database, pool *sql.DB) {
+	ctx := context.Background()
+
+	sealed, err := oldKeyAlone.Encrypt("the client's secret")
+	require.NoError(t, err)
+	client := &record.Client{ClientIdentifier: "c-" + fake.UUID(), ClientSecretEncrypted: sealed}
+	require.NoError(t, db.CreateClient(ctx, nil, client))
+
+	// A server holds the client's row, so the sweep waits to write it.
+	held := beginTxOn(t, db)
+	require.NoError(t, db.AcquireClientRow(ctx, held, client.ID))
+	type outcome struct {
+		named []record.StoredSecret
+		err   error
+	}
+	pending := goBlockedOn(t, "the sweep", pool, held, func(reached func()) outcome {
+		reached()
+		var o outcome
+		_, o.err = db.ReencryptStoredSecrets(ctx, sweepNewKey, sweepOldKey, func(value record.StoredSecret) {
+			o.named = append(o.named, value)
+		})
+		return o
+	})
+	pending.requireBlocked(t)
+	pending.requireStillWaiting(t)
+
+	// The server writes the bytes the sweep read with a zero byte after them, and commits.
+	changed := append(append([]byte(nil), sealed...), 0)
+	stored, err := db.GetClientByID(ctx, held, client.ID)
+	require.NoError(t, err)
+	stored.ClientSecretEncrypted = changed
+	require.NoError(t, db.UpdateClient(ctx, held, stored))
+	require.NoError(t, db.CommitTransaction(ctx, held))
+
+	o := pending.await(t)
+	require.NoError(t, o.err)
+	assert.Contains(t, o.named, record.StoredSecret{Table: "clients", Column: "client_secret_encrypted", ID: client.ID},
+		"the server's bytes open under neither key, and are reported")
+
+	after, err := db.GetClientByID(ctx, nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, changed, after.ClientSecretEncrypted, "the server's bytes are left as the server wrote them")
 }
 
 // A data-key rotation leaves settings.aes_encryption_key untouched (#897): the column is the
@@ -541,6 +558,9 @@ func TestReencryptStoredSecrets_RefusesKeysOfTheWrongLength(t *testing.T) {
 //
 // Each row also holds an SMTP password and Turnstile secret key under the previous key, so the
 // sweep writes both rows while leaving aes_encryption_key alone.
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
 func TestReencryptStoredSecrets_LeavesSettingsAESEncryptionKeyAlone(t *testing.T) {
 	t.Parallel()
 	h := migratedIsolatedDB(t)
@@ -989,6 +1009,9 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 // keeps the repaired credential rather than writing back the stale bytes its request read, which
 // would leave a value no key opens after the sweep saw it under the new key (#492 decisions 4 and
 // 10). Turning the Turnstile challenge off still goes through.
+//
+// Takes ~1-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a fresh
+// isolated database so the sweep scans only this test's rows.
 func TestReencryptStoredSecrets_ASettingsSaveKeepsACredentialTheSweepRepaired(t *testing.T) {
 	t.Parallel()
 	h := migratedIsolatedDB(t)

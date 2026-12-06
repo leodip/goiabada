@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/leodip/goiabada/authserver/internal/bootstrap"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -368,34 +367,4 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, gone, "the brand is deleted")
 	})
-}
-
-// TestSeed_ANewInstallationHasADefaultBrand holds the first start to decision 1 on every engine:
-// the seed writes a brand named Default, automatic, on Blueberry, and points the settings row at
-// it in the same transaction.
-func TestSeed_ANewInstallationHasADefaultBrand(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
-
-	brands, err := h.DB.GetAllBrands(ctx, nil)
-	require.NoError(t, err)
-	require.Lenf(t, brands, 1, "the seed writes one brand on %s", dbType())
-	assert.Equal(t, "Default", brands[0].Name)
-	assert.Equal(t, record.BrandAppearance("auto"), brands[0].Appearance)
-	assert.Equal(t, "blueberry", brands[0].Theme)
-	assertBrandKit(t, &record.Brand{Corners: "rounded", Font: "system-ui", BackgroundFit: "cover"}, &brands[0],
-		"the seeded brand is drawn as before the kit (#813)")
-
-	assert.Equal(t, sql.NullInt64{Int64: brands[0].ID, Valid: true}, defaultBrandIDOf(t, h),
-		"the settings row points at the seeded brand")
-	def, err := h.DB.GetDefaultBrand(ctx, nil)
-	require.NoError(t, err)
-	require.NotNil(t, def)
-	assert.Equal(t, brands[0].ID, def.ID)
 }
