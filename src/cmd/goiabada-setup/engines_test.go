@@ -2,7 +2,6 @@ package main
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -148,15 +147,6 @@ func TestEngines_EveryNameAliasAndNumberResolvesToItsRow(t *testing.T) {
 	for _, value := range []string{"", "5", "0", "oracle", "sqlite3"} {
 		if got, ok := resolveEngine(value); ok {
 			t.Errorf("resolveEngine(%q) = %s, want no engine", value, got.name)
-		}
-	}
-}
-
-// The menu prints each engine's number, and the numbers are the menu's order.
-func TestEngines_NumbersAreMenuPositions(t *testing.T) {
-	for i, e := range engines {
-		if want := strconv.Itoa(i + 1); e.number != want {
-			t.Errorf("%s is number %s at menu position %s", e.name, e.number, want)
 		}
 	}
 }

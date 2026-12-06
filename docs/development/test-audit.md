@@ -1015,7 +1015,7 @@ Every unit package — and every file inside `src/authserver/internal/handlers` 
 | Assignment | Area | Files (`30b99adef`) | Lines (`30b99adef`) | Tests (`30b99adef`) | Tests after #1053 |
 |---|---|---:|---:|---:|---:|
 | `slice-2` | Core (`src/core/...` outside `guard` and 4 support packages) | 106 | 22,711 | 709 | 695 |
-| `slice-3` | Setup wizard (`src/cmd/goiabada-setup`) | 32 | 13,305 | 249 | Pending |
+| `slice-3` | Setup wizard (`src/cmd/goiabada-setup`) | 32 | 13,305 | 249 | 248 |
 | `slice-4` | Auth server commands, embedded web files, and first start (`cmd/`, `web/`, `bootstrap`, `sessionkeys`, `rsakey`) | 37 | 13,715 | 248 | Pending |
 | `slice-5` | Auth server server, configuration, and liveness (`server`, `config`, `liveness`) | 54 | 17,076 | 231 | Pending |
 | `slice-6` | Auth server data layer, records, encryption, and cleanup worker (`data/...`, `record`, `encryption`, `cleanup`, `uuid`, `fake`, `testutil/mailpit`) | 75 | 19,361 | 405 | Pending |
@@ -1369,6 +1369,27 @@ Under decision 2, **1,384** top-level tests across **270** files (**253** whole 
   - `core/sessionstore` unit tests already exhaustively cover encryption, key rotation, AAD/domain separation, cookie attributes, refresh deferral, conditional retry/cleanup, and the HTTP/HTTPS cutover matrix in memory; data and integration tiers (#1055, #1056) only need to test real SQL/HTTP backend persistence, locking, and wire envelopes rather than re-verifying store crypto/cookie logic.
   - `core/oauth` unit tests hold RFC 7636 PKCE, RFC 6749 error conformance/details, RFC 7515/7519 compact JWS structure, and space-delimited parameter grammar in full; higher tiers only need endpoint wiring.
   - Seven slow `core/i18n` tests (1.6s–6.55s in CI race due to repeated TOML catalog loading) are left to slice 22 (decision 7); `TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB` (48.29s) stays whole per decision 7.
+
+##### `slice-3` — Setup wizard (`src/cmd/goiabada-setup`)
+
+- **Counts:** 32 files -> 32 files (31 declaring tests plus the `config_test.go` helper file; `compose_test.go` also holds 1 guard test left to `#1049`); 249 top-level tests -> 248 (`240` kept, `2` merged, `7` rewritten, `1` added). Zero tests use `testify/mock`, and zero tests compare wall-clock timestamps under decision 6 (`#872`; `dbcheck_test.go:436` checks a monotonic `context.WithTimeout` deadline with `time.Until`).
+- **Merges (2 proven duplicates, decision 3):**
+  - `src/cmd/goiabada-setup/engines_test.go`: `TestEngines_NumbersAreMenuPositions` -> `TestDeployments_EachEngineMenuIsNumberedWithoutAGap` (`src/cmd/goiabada-setup/deployment_test.go`), removing the unused `strconv` import.
+  - `src/cmd/goiabada-setup/output_test.go`: `TestGeneratedConfiguration_NamesEachDeploymentTypesFile` -> `TestEveryConfiguration_KeepsItsSecretsInAFileOfTheirOwn` (`src/cmd/goiabada-setup/secrets_file_test.go`), removing the unused `strings` import.
+- **Rewrites and gap closures (decision 4):**
+  - `TestGeneratePassword_SixteenLettersAndDigitsOfThreeClasses` and `TestGenerateSecret_LettersAndDigitsOfTheLengthAsked` (`src/cmd/goiabada-setup/secrets_test.go`): replaced product constants `generatedPasswordLength` and `generatedAlphabet` with independent literals (`16` and `"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"`).
+  - `TestWizard_AsksTheTLSMode` and `TestWizard_TheClientCertificateAndHostNameFlagsAnswerTheQuestions` (`src/cmd/goiabada-setup/dbtls_wizard_test.go`): replaced product-constant assertions (`tlsModeDescription("verify-full", "postgres")+verifyFullOverrideMenuNote` and `verifyFullOverrideDescription`) with independent literals.
+  - `TestAnswers_RefusesAFileItCouldMisread` (`src/cmd/goiabada-setup/answers_test.go`): added 3 untrusted-input cases (invalid YAML syntax, non-scalar YAML key `[a]: b`, and oversized `>1 MiB` answers file), raising `readAnswers` coverage from `87.8%` to `95.1%`.
+  - `TestVerifyChainOnly_ChecksTheChainAndNotTheHost` (`src/cmd/goiabada-setup/dbtls_test.go`): added a 2-certificate intermediate-CA chain case closing the uncovered `cs.PeerCertificates[1:]` intermediate pool in `verifyChainOnly` (`dbtls.go:265`, now `100.0%`).
+  - `TestReadCAFile_KeepsTheCertificatesAlone` (`src/cmd/goiabada-setup/dbtls_wizard_test.go`): added a corrupt `CERTIFICATE` PEM block beside the valid CA and a corrupt-only refusal check, closing `x509.ParseCertificate` rejection in `pemCertificates` (`dbtls.go:129`, now `100.0%`).
+  - `TestValidateNamesAndPort` (`src/cmd/goiabada-setup/validate_test.go`, added): added boundary and refusal tests for `validateNamespace`, `validateObjectName`, `validateDatabaseName`, and `validatePort` (all four now `100.0%`).
+- **Open gaps left recorded:**
+  - `validatePort` (`src/cmd/goiabada-setup/validate.go:222`) accumulates digits into `int` without overflow checking (a 20+ digit string can wrap into `1..65535`), and `validateObjectName` (`validate.go:268`) checks total 253-character length and non-empty dot parts without checking per-label 63-character RFC 1123 limits; both are left untouched here because #1053 changes no product behavior.
+  - `main.go` (`main`/`run`), `prompt.go` (`newPrompter`/`newTerminalPrompter`), and `dbcheck.go` (`sqlConn.count` and non-MySQL branches of `openSQL`) require a live TTY or real SQL driver connections; `readClientCertificate`'s half-pair guard (`dbtls.go:188`) is pre-checked by `clientCertificateFromFlags` in `wizard.go:1484`.
+- **Uncovered statements from removals:** none — both removed tests were proven duplicates against surviving tests with zero lost coverage blocks, and module statement coverage rose from `96.1%` to `96.5%`.
+- **Cross-tier observations (for #1055, #1056, #1057) and slice 22:**
+  - `src/cmd/goiabada-setup` has no `-race` CI job and runs whole in ~3.5 s locally (4.8 s in baseline CI), so no test in this module requires slice 22 timing work.
+  - `testdata/connection-strings.json` and `TestConnectionStrings_TheDriverReadsTheCaseBack` pin DSN and TLS semantics across MySQL, PostgreSQL, and SQL Server drivers in parity with the auth server's data-layer DSN tests (#1055).
 
 ## Commands to reproduce this baseline
 

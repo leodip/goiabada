@@ -106,6 +106,7 @@ func TestMysqlConnection_EveryModeChecksWhatItSays(t *testing.T) {
 func TestVerifyChainOnly_ChecksTheChainAndNotTheHost(t *testing.T) {
 	const host = "db.example.com"
 	ours := newTestAuthority(t, "ours")
+	oursIntermediate := ours.issueIntermediate(t, "ours-intermediate")
 	theirs := newTestAuthority(t, "theirs")
 
 	tests := []struct {
@@ -117,6 +118,7 @@ func TestVerifyChainOnly_ChecksTheChainAndNotTheHost(t *testing.T) {
 		{"our authority's certificate for the host dialled", ours.pool(), ours.issue(t, host), true},
 		{"our authority's certificate for another host", ours.pool(), ours.issue(t, "other.example.com"), true},
 		{"our authority's certificate for an IP address", ours.pool(), ours.issue(t, "192.0.2.10"), true},
+		{"our intermediate authority's chain for another host", ours.pool(), oursIntermediate.issueChain(t, "other.example.com"), true},
 		{"another authority's certificate for the host dialled", ours.pool(), theirs.issue(t, host), false},
 		{"our authority's certificate, with the system's roots", nil, ours.issue(t, host), false},
 	}
@@ -207,6 +209,39 @@ func (a testAuthority) issue(t *testing.T, host string) tls.Certificate {
 		t.Fatal(err)
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// issueIntermediate signs an intermediate CA certificate under a.
+func (a testAuthority) issueIntermediate(t *testing.T, name string) testAuthority {
+	t.Helper()
+	key := testKey(t)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(time.Now().UnixNano()),
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, a.cert, &key.PublicKey, a.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testAuthority{cert: cert, key: key}
+}
+
+// issueChain signs a server certificate for host and returns the leaf followed by a's own
+// certificate so the server sends the intermediate alongside the leaf.
+func (a testAuthority) issueChain(t *testing.T, host string) tls.Certificate {
+	t.Helper()
+	leaf := a.issue(t, host)
+	leaf.Certificate = append(leaf.Certificate, a.cert.Raw)
+	return leaf
 }
 
 func testKey(t *testing.T) *ecdsa.PrivateKey {

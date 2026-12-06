@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -145,37 +144,4 @@ func entryNames(entries []os.DirEntry) []string {
 		names = append(names, entry.Name())
 	}
 	return names
-}
-
-// main has one write, of whatever this returns, so each deployment type reaching writePrivateFile
-// comes down to each type's file coming from here.
-func TestGeneratedConfiguration_NamesEachDeploymentTypesFile(t *testing.T) {
-	config := testConfig()
-
-	testCases := []struct {
-		deployment   deploymentType
-		wantFilename string
-		generator    func(*Config, outputPaths) string
-	}{
-		{deployment: deploymentLocal, wantFilename: "docker-compose.yml", generator: generateDockerCompose},
-		{deployment: deploymentProduction, wantFilename: "docker-compose.yml", generator: generateDockerCompose},
-		{deployment: deploymentKubernetes, wantFilename: "goiabada-k8s.yaml", generator: generateKubernetesManifests},
-		{deployment: deploymentNative, wantFilename: "goiabada.env", generator: generateEnvFile},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(deployments[testCase.deployment].name, func(t *testing.T) {
-			config.Deployment = deployments[testCase.deployment]
-			description, secrets := generatedConfiguration(config)
-			if description.name != testCase.wantFilename {
-				t.Errorf("file name is %q, want %q", description.name, testCase.wantFilename)
-			}
-			if description.content != testCase.generator(config, config.Deployment.defaultPaths()) {
-				t.Errorf("content is not %s's generator output", testCase.wantFilename)
-			}
-			if !strings.Contains(secrets.content, "admin-password") {
-				t.Errorf("%s carries no admin password, so it is not the file whose mode matters", secrets.name)
-			}
-		})
-	}
 }

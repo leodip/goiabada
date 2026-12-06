@@ -175,7 +175,7 @@ func TestWizard_AsksTheTLSMode(t *testing.T) {
 				}
 			}
 			// verify-full's line says the certificate may name the host name asked after it (#546).
-			if !strings.Contains(out.String(), ". verify-full: "+tlsModeDescription("verify-full", "postgres")+verifyFullOverrideMenuNote+"\n") {
+			if !strings.Contains(out.String(), ". verify-full: verify-ca, and the certificate must name the host the auth server connects to, or the host name you give after it\n") {
 				t.Errorf("the menu's verify-full line does not mention the host name override:\n%s", out)
 			}
 		})
@@ -212,7 +212,8 @@ func TestWizard_ACAFileTheServerRefusesIsAskedAgain(t *testing.T) {
 func TestReadCAFile_KeepsTheCertificatesAlone(t *testing.T) {
 	ca := readTestCA(t)
 	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("not a real key")}))
-	path := writeFile(t, "bundle.pem", key+ca+"trailing words\n")
+	corruptCert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not valid DER")}))
+	path := writeFile(t, "bundle.pem", key+corruptCert+ca+"trailing words\n")
 
 	absolute, certificates, err := readCAFile(path)
 	if err != nil {
@@ -223,6 +224,11 @@ func TestReadCAFile_KeepsTheCertificatesAlone(t *testing.T) {
 	}
 	if absolute != path {
 		t.Errorf("the path is %q, want %q", absolute, path)
+	}
+
+	corruptOnly := writeFile(t, "corrupt.pem", corruptCert)
+	if _, _, err = readCAFile(corruptOnly); err == nil || !strings.Contains(err.Error(), "holds no PEM certificate") {
+		t.Errorf("readCAFile(corrupt-only) = %v, want holds no PEM certificate", err)
 	}
 
 	t.Chdir(filepath.Dir(path))
@@ -864,7 +870,7 @@ func TestWizard_TheClientCertificateAndHostNameFlagsAnswerTheQuestions(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(written), "# verify-full: "+verifyFullOverrideDescription+".\n") {
+	if !strings.Contains(string(written), "# verify-full: verify-ca, and the certificate must name GOIABADA_DB_TLS_SERVER_NAME rather than GOIABADA_DB_HOST.\n") {
 		t.Errorf("the env file's comment does not say the certificate must name the override:\n%s", written)
 	}
 	for _, said := range []string{"Database client certificate: " + certPath + " and " + keyPath, "Database certificate host name: db.internal.example.com"} {

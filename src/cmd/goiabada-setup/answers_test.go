@@ -169,6 +169,9 @@ func TestAnswers_RefusesAFileItCouldMisread(t *testing.T) {
 		{"certificates that are none", "version: 1\ntype: kubernetes\ndb-tls-ca: nothing\n", "line 3: db-tls-ca holds no PEM certificate"},
 		{"a client certificate neither true nor false", "version: 1\ntype: kubernetes\ndb-tls-client-cert: yes\n", "line 3: db-tls-client-cert is \"yes\", which is neither true nor false"},
 		{"no mapping", "- type\n", "holds no mapping of answers"},
+		{"invalid YAML", "version: 1\ntype: [unclosed\n", "is not YAML the wizard can read"},
+		{"a non-scalar key", "[a]: b\n", "line 1: a key is not a name"},
+		{"an oversized file", "version: 1\ntype: kubernetes\n# " + strings.Repeat("a", 1<<20) + "\n", "holds more than 1048576 bytes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

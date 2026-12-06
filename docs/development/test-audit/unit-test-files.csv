@@ -1273,45 +1273,45 @@ src/authserver/web/template_lint_test.go,authserver,src/authserver/web,#1049,lef
 src/authserver/web/theme_contrast_test.go,authserver,src/authserver/web,slice-4,unread,221,4,2,3,3,0,2026-10-20,2026-11-12,#617 #618 #824 #842,0,0,,0.00,0.01,0.00,0.00,,0,0
 src/authserver/web/utils_password_toggle_test.go,authserver,src/authserver/web,slice-4,unread,360,1,0,1,1,0,2026-11-03,2026-11-03,#754,0,0,,0.04,0.05,0.05,0.04,,0,0
 src/authserver/web/vendored_test.go,authserver,src/authserver/web,#1049,left to #1049,77,2,2,2,2,0,2026-10-10,2026-10-20,#617 #618,0,0,,0.02,0.04,0.02,0.02,,0,0
-src/cmd/goiabada-setup/answers_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,419,8,0,4,3,1,2026-10-25,2026-12-04,#695 #696 #1036,0,0,,0.29,N/A,0.14,N/A,,0,0
-src/cmd/goiabada-setup/compose_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,452,8,1,10,10,0,2026-10-04,2026-11-20,#820 #868,0,0,,0.01,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/config_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,37,0,0,3,3,0,2026-09-27,2026-10-25,#696,0,0,,,,,,,0,0
+src/cmd/goiabada-setup/answers_test.go,setup,src/cmd/goiabada-setup,slice-3,read,419,8,0,4,3,1,2026-10-25,2026-12-04,#695 #696 #1036,0,0,,0.29,N/A,0.14,N/A,,0,0
+src/cmd/goiabada-setup/compose_test.go,setup,src/cmd/goiabada-setup,slice-3,read,452,8,1,10,10,0,2026-10-04,2026-11-20,#820 #868,0,0,,0.01,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/config_test.go,setup,src/cmd/goiabada-setup,slice-3,read,37,0,0,3,3,0,2026-09-27,2026-10-25,#696,0,0,,,,,,,0,0
 src/cmd/goiabada-setup/db_ca_docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,85,1,1,3,2,0,2026-10-11,2026-10-27,#586,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/dbcheck_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,606,4,0,7,7,0,2026-09-27,2026-10-18,#546 #614,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/dbtls_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,433,4,0,3,3,0,2026-10-11,2026-10-11,,0,0,,0.05,N/A,0.05,N/A,,0,0
-src/cmd/goiabada-setup/dbtls_wizard_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,962,18,0,4,3,1,2026-10-11,2026-10-18,#546 #614,0,0,,0.01,N/A,0.06,N/A,,0,0
-src/cmd/goiabada-setup/deployment_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,140,6,0,4,4,0,2026-09-27,2026-10-25,#694,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/dbcheck_test.go,setup,src/cmd/goiabada-setup,slice-3,read,606,4,0,7,7,0,2026-09-27,2026-10-18,#546 #614,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/dbtls_test.go,setup,src/cmd/goiabada-setup,slice-3,read,433,4,0,3,3,0,2026-10-11,2026-10-11,,0,0,,0.05,N/A,0.05,N/A,,0,0
+src/cmd/goiabada-setup/dbtls_wizard_test.go,setup,src/cmd/goiabada-setup,slice-3,read,962,18,0,4,3,1,2026-10-11,2026-10-18,#546 #614,0,0,,0.01,N/A,0.06,N/A,,0,0
+src/cmd/goiabada-setup/deployment_test.go,setup,src/cmd/goiabada-setup,slice-3,read,140,6,0,4,4,0,2026-09-27,2026-10-25,#694,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/cmd/goiabada-setup/docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,407,10,10,6,4,0,2026-10-08,2026-12-04,#586 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/engines_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,229,6,0,5,5,0,2026-09-27,2026-10-11,,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/flags_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,110,4,0,1,1,0,2026-10-08,2026-10-08,,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/engines_test.go,setup,src/cmd/goiabada-setup,slice-3,read,229,6,0,5,5,0,2026-09-27,2026-10-11,,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/flags_test.go,setup,src/cmd/goiabada-setup,slice-3,read,110,4,0,1,1,0,2026-10-08,2026-10-08,,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/cmd/goiabada-setup/gitops_docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,440,6,6,3,2,0,2026-10-27,2026-11-21,#877,0,0,,1.01,N/A,0.68,N/A,,0,0
-src/cmd/goiabada-setup/golden_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,560,3,0,21,21,0,2026-09-27,2026-12-04,#546 #614 #693 #694 #695 #696 #699 #1036,0,0,,0.02,N/A,0.02,N/A,,0,0
-src/cmd/goiabada-setup/hostile_golden_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,331,5,0,4,4,0,2026-09-27,2026-10-10,,0,0,,0.01,N/A,0.01,N/A,,0,0
-src/cmd/goiabada-setup/images_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,284,9,0,2,2,0,2026-10-25,2026-10-26,#696,0,0,,0.02,N/A,0.01,N/A,,0,0
-src/cmd/goiabada-setup/internal_hop_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,79,1,0,2,2,0,2026-10-08,2026-10-10,,0,0,,0.01,N/A,0.01,N/A,,0,0
+src/cmd/goiabada-setup/golden_test.go,setup,src/cmd/goiabada-setup,slice-3,read,560,3,0,21,21,0,2026-09-27,2026-12-04,#546 #614 #693 #694 #695 #696 #699 #1036,0,0,,0.02,N/A,0.02,N/A,,0,0
+src/cmd/goiabada-setup/hostile_golden_test.go,setup,src/cmd/goiabada-setup,slice-3,read,331,5,0,4,4,0,2026-09-27,2026-10-10,,0,0,,0.01,N/A,0.01,N/A,,0,0
+src/cmd/goiabada-setup/images_test.go,setup,src/cmd/goiabada-setup,slice-3,read,284,9,0,2,2,0,2026-10-25,2026-10-26,#696,0,0,,0.02,N/A,0.01,N/A,,0,0
+src/cmd/goiabada-setup/internal_hop_test.go,setup,src/cmd/goiabada-setup,slice-3,read,79,1,0,2,2,0,2026-10-08,2026-10-10,,0,0,,0.01,N/A,0.01,N/A,,0,0
 src/cmd/goiabada-setup/internal_tls_docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,1036,7,7,3,3,0,2026-10-25,2026-10-26,#692 #694,0,0,,1.28,N/A,0.77,N/A,,0,0
-src/cmd/goiabada-setup/k8s_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,1048,20,0,20,20,0,2026-09-27,2026-12-04,#690 #693 #694 #695 #699 #1036,0,0,,0.02,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/k8s_test.go,setup,src/cmd/goiabada-setup,slice-3,read,1048,20,0,20,20,0,2026-09-27,2026-12-04,#690 #693 #694 #695 #699 #1036,0,0,,0.02,N/A,0.00,N/A,,0,0
 src/cmd/goiabada-setup/kustomization_docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,60,1,1,1,1,0,2026-10-27,2026-10-27,,0,0,,1.32,N/A,0.93,N/A,,0,0
-src/cmd/goiabada-setup/labels_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,328,7,0,2,2,0,2026-10-26,2026-10-27,#699,0,0,,0.06,N/A,0.03,N/A,,0,0
-src/cmd/goiabada-setup/meshports_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,135,2,0,1,1,0,2026-10-26,2026-10-26,,0,0,,0.02,N/A,0.02,N/A,,0,0
-src/cmd/goiabada-setup/metrics_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,784,13,0,7,6,1,2026-10-05,2026-10-26,#694 #695 #699,0,0,,0.09,N/A,0.07,N/A,,0,0
+src/cmd/goiabada-setup/labels_test.go,setup,src/cmd/goiabada-setup,slice-3,read,328,7,0,2,2,0,2026-10-26,2026-10-27,#699,0,0,,0.06,N/A,0.03,N/A,,0,0
+src/cmd/goiabada-setup/meshports_test.go,setup,src/cmd/goiabada-setup,slice-3,read,135,2,0,1,1,0,2026-10-26,2026-10-26,,0,0,,0.02,N/A,0.02,N/A,,0,0
+src/cmd/goiabada-setup/metrics_test.go,setup,src/cmd/goiabada-setup,slice-3,read,784,13,0,7,6,1,2026-10-05,2026-10-26,#694 #695 #699,0,0,,0.09,N/A,0.07,N/A,,0,0
 src/cmd/goiabada-setup/native_archive_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,37,1,1,1,1,0,2026-10-08,2026-10-08,,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/native_listener_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,267,4,0,2,2,0,2026-11-02,2026-12-04,#753 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/output_names_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,258,5,0,3,3,0,2026-10-05,2026-10-10,,0,0,,0.01,N/A,0.04,N/A,,0,0
-src/cmd/goiabada-setup/output_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,181,4,0,4,4,0,2026-09-27,2026-10-05,,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/plain_http_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,243,6,0,2,2,0,2026-10-31,2026-12-04,#736 #1036,0,0,,0.00,N/A,0.04,N/A,,0,0
-src/cmd/goiabada-setup/prompt_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,539,19,0,8,8,0,2026-09-27,2026-10-23,#643,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/quote_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,296,7,0,1,1,0,2026-09-27,2026-09-27,,0,0,,0.01,N/A,0.01,N/A,,0,0
-src/cmd/goiabada-setup/ratelimiter_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,133,2,0,5,5,0,2026-10-05,2026-10-25,#694,0,0,,0.06,N/A,0.04,N/A,,0,0
-src/cmd/goiabada-setup/replicas_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,142,4,0,1,1,0,2026-10-26,2026-10-26,,0,0,,0.01,N/A,0.01,N/A,,0,0
+src/cmd/goiabada-setup/native_listener_test.go,setup,src/cmd/goiabada-setup,slice-3,read,267,4,0,2,2,0,2026-11-02,2026-12-04,#753 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/output_names_test.go,setup,src/cmd/goiabada-setup,slice-3,read,258,5,0,3,3,0,2026-10-05,2026-10-10,,0,0,,0.01,N/A,0.04,N/A,,0,0
+src/cmd/goiabada-setup/output_test.go,setup,src/cmd/goiabada-setup,slice-3,read,181,4,0,4,4,0,2026-09-27,2026-10-05,,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/plain_http_test.go,setup,src/cmd/goiabada-setup,slice-3,read,243,6,0,2,2,0,2026-10-31,2026-12-04,#736 #1036,0,0,,0.00,N/A,0.04,N/A,,0,0
+src/cmd/goiabada-setup/prompt_test.go,setup,src/cmd/goiabada-setup,slice-3,read,539,19,0,8,8,0,2026-09-27,2026-10-23,#643,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/quote_test.go,setup,src/cmd/goiabada-setup,slice-3,read,296,7,0,1,1,0,2026-09-27,2026-09-27,,0,0,,0.01,N/A,0.01,N/A,,0,0
+src/cmd/goiabada-setup/ratelimiter_test.go,setup,src/cmd/goiabada-setup,slice-3,read,133,2,0,5,5,0,2026-10-05,2026-10-25,#694,0,0,,0.06,N/A,0.04,N/A,,0,0
+src/cmd/goiabada-setup/replicas_test.go,setup,src/cmd/goiabada-setup,slice-3,read,142,4,0,1,1,0,2026-10-26,2026-10-26,,0,0,,0.01,N/A,0.01,N/A,,0,0
 src/cmd/goiabada-setup/rotation_docs_test.go,setup,src/cmd/goiabada-setup,#1049,left to #1049,122,2,2,1,1,0,2026-11-21,2026-11-21,#891,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/routing_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,560,8,0,3,3,0,2026-10-25,2026-10-27,#694,0,0,,0.07,N/A,0.08,N/A,,0,0
-src/cmd/goiabada-setup/secrets_file_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,718,9,0,7,7,0,2026-10-05,2026-10-25,#695,0,0,,0.03,N/A,0.05,N/A,,0,0
-src/cmd/goiabada-setup/secrets_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,64,3,0,1,1,0,2026-09-27,2026-09-27,,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/terminal_secrets_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,231,4,0,3,3,0,2026-10-05,2026-10-09,,0,0,,0.01,N/A,0.06,N/A,,0,0
-src/cmd/goiabada-setup/trust_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,265,3,0,5,5,0,2026-10-05,2026-10-10,,0,0,,0.04,N/A,0.03,N/A,,0,0
-src/cmd/goiabada-setup/validate_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,276,8,0,4,4,0,2026-09-27,2026-12-04,#694 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/cmd/goiabada-setup/wizard_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,2195,46,0,29,29,0,2026-09-27,2026-12-04,#619 #643 #693 #694 #696 #699 #1036,0,0,,0.09,N/A,0.22,N/A,,0,0
+src/cmd/goiabada-setup/routing_test.go,setup,src/cmd/goiabada-setup,slice-3,read,560,8,0,3,3,0,2026-10-25,2026-10-27,#694,0,0,,0.07,N/A,0.08,N/A,,0,0
+src/cmd/goiabada-setup/secrets_file_test.go,setup,src/cmd/goiabada-setup,slice-3,read,718,9,0,7,7,0,2026-10-05,2026-10-25,#695,0,0,,0.03,N/A,0.05,N/A,,0,0
+src/cmd/goiabada-setup/secrets_test.go,setup,src/cmd/goiabada-setup,slice-3,read,64,3,0,1,1,0,2026-09-27,2026-09-27,,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/terminal_secrets_test.go,setup,src/cmd/goiabada-setup,slice-3,read,231,4,0,3,3,0,2026-10-05,2026-10-09,,0,0,,0.01,N/A,0.06,N/A,,0,0
+src/cmd/goiabada-setup/trust_test.go,setup,src/cmd/goiabada-setup,slice-3,read,265,3,0,5,5,0,2026-10-05,2026-10-10,,0,0,,0.04,N/A,0.03,N/A,,0,0
+src/cmd/goiabada-setup/validate_test.go,setup,src/cmd/goiabada-setup,slice-3,read,276,8,0,4,4,0,2026-09-27,2026-12-04,#694 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
+src/cmd/goiabada-setup/wizard_test.go,setup,src/cmd/goiabada-setup,slice-3,read,2195,46,0,29,29,0,2026-09-27,2026-12-04,#619 #643 #693 #694 #696 #699 #1036,0,0,,0.09,N/A,0.22,N/A,,0,0
 src/core/adminpassword/admin_password_test.go,core,src/core/adminpassword,slice-2,read,109,6,0,2,2,0,2026-10-07,2026-10-23,#643,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/api/layout_test.go,core,src/core/api,#1049,left to #1049,46,1,1,5,5,0,2026-10-03,2026-11-14,#741 #824 #859,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/api/session_wire_test.go,core,src/core/api,slice-2,read,76,1,0,2,1,0,2026-09-13,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
