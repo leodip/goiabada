@@ -126,13 +126,15 @@ func TestHandleRegisterPost_WithVerificationADeadRowIsReplacedWithAFreshLink(t *
 	h.handler.ServeHTTP(rr, req)
 	assert.Empty(t, order, "the row is replaced after the response")
 	h.jobs.runAll(t, afterresponse.ClassRegistration)
+	after := time.Now().UTC()
 
 	code, err := testDataCipher.Decrypt(codeEncrypted)
 	require.NoError(t, err)
 	assert.Len(t, code, 32)
 	assert.NotEqual(t, deadRegistrationCode, code, "the code is a fresh one")
 	assert.Equal(t, hashutil.HashString(code), codeHash, "the stored hash is of the code that was issued")
-	assert.False(t, issuedAt.Before(before), "the fresh code is issued now, so the row can complete again")
+	assert.False(t, issuedAt.Before(before.Add(-time.Minute)), "the fresh code is issued now, so the row can complete again")
+	assert.False(t, issuedAt.After(after.Add(time.Minute)), "the fresh code is issued now, so the row can complete again")
 
 	assert.Equal(t, map[string]interface{}{
 		"ip":                  testClientIP,

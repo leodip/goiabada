@@ -287,6 +287,7 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		})).Return().Once()
 
 		jobs.runAll(t, afterresponse.ClassRecovery)
+		after := time.Now().UTC()
 
 		// The hash stored beside the encrypted code is the only thing that will find this
 		// row when the link comes back, since the link carries the code and no address
@@ -298,7 +299,8 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		expectedHash := hashutil.HashString(issuedCode)
 		assert.Equal(t, expectedHash, storedHash,
 			"the stored hash must be the hash of the code that was issued")
-		assert.False(t, storedIssuedAt.Before(before.Add(-time.Second)), "the code must be stamped as issued now")
+		assert.False(t, storedIssuedAt.Before(before.Add(-time.Minute)), "the code must be stamped as issued now")
+		assert.False(t, storedIssuedAt.After(after.Add(time.Minute)), "the code must be stamped as issued now")
 		assert.Equal(t, time.UTC, storedIssuedAt.Location(), "the issued-at must be UTC, as every other stamp")
 
 		// This site's only job is to hand the issued code to the shared builder; the link's
