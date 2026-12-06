@@ -57,6 +57,8 @@ func TestLoad_TheSMTPEHLOName(t *testing.T) {
 			refusal: setting + `"192.0.2.10", an IP address: write it in brackets, as [192.0.2.10]`},
 		{name: "a general address literal", env: "[x400:c=gb]",
 			refusal: setting + `"[x400:c=gb]", a general address literal: no tag but IPv6 is registered, so write [192.0.2.10] or [IPv6:2001:db8::10]`},
+		{name: "a general address literal with underscore in tag", env: "[x_400:c=gb]",
+			refusal: setting + `"[x_400:c=gb]"` + notOne},
 		{name: "an IPv6 literal with a zone", env: "[IPv6:fe80::1%eth0]", refusal: setting + `"[IPv6:fe80::1%eth0]"` + notOne},
 		{name: "an IPv6 literal holding IPv4 alone", env: "[IPv6:192.0.2.10]", refusal: setting + `"[IPv6:192.0.2.10]"` + notOne},
 		{name: "an IPv6 literal with seven groups beside ::", env: "[IPv6:1:2:3:4:5:6:7::]", refusal: setting + `"[IPv6:1:2:3:4:5:6:7::]"` + notOne},

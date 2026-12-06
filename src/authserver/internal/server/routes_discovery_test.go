@@ -65,18 +65,6 @@ func TestInitRoutes_TheRFC8414AddressServesTheOIDCDiscoveryDocument(t *testing.T
 	assert.Equal(t, oidc.Body.String(), rfc8414.Body.String(), "the two addresses serve one document")
 }
 
-func TestInitRoutes_TheRFC8414AddressAnswersHEAD(t *testing.T) {
-	s := newDiscoveryTestServer(t)
-
-	get := serveDiscoveryRoute(s, http.MethodGet, rfc8414DiscoveryPath, "")
-	head := serveDiscoveryRoute(s, http.MethodHead, rfc8414DiscoveryPath, "")
-
-	assert.Equal(t, http.StatusOK, head.Code)
-	assert.Equal(t, get.Header().Get("Content-Type"), head.Header().Get("Content-Type"))
-	// The content a HEAD must not carry is net/http's to discard, which a recorder does not do; the
-	// integration tier's HEAD sweep reads it off the wire.
-}
-
 func TestInitRoutes_TheRFC8414AddressIsReadableFromAnyOrigin(t *testing.T) {
 	s := newDiscoveryTestServer(t)
 

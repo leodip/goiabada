@@ -889,3 +889,198 @@ func TestAccessToken_ClientRow(t *testing.T) {
 		})
 	}
 }
+
+// AccessTokenOwner identifies the client row an access token belongs to without reading token
+// state (#949 decisions 4 and 9): a current token carrying client_internal_id answers directly
+// with zero database reads (including ids above 2^53-1); a malformed or non-positive
+// client_internal_id fails closed with zero reads; an older token without client_internal_id
+// resolves via client_id and issuedToClient without consulting client.Enabled, user, session,
+// grant, or permissions; database errors propagate as faults.
+func TestAccessTokenOwner(t *testing.T) {
+	created := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC).Add(400 * time.Millisecond)
+	createdSecond := float64(created.Unix())
+	down := errors.New("the database is down")
+
+	t.Run("non-access-token header returns not found with no database read", func(t *testing.T) {
+		token := accessToken(map[string]interface{}{"client_internal_id": float64(42)})
+		token.Header = map[string]interface{}{"alg": "RS256", "typ": "JWT"}
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), datamocks.NewDatabase(t), token)
+
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("positive client_internal_id returns directly with no database read", func(t *testing.T) {
+		token := accessToken(map[string]interface{}{"client_internal_id": float64(42)})
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), datamocks.NewDatabase(t), token)
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, int64(42), ownerID)
+	})
+
+	t.Run("client_internal_id above 2^53-1 reads exact int64 from compact payload with no database read", func(t *testing.T) {
+		const largeID = int64(1)<<53 + 1
+		token := accessToken(map[string]interface{}{"client_internal_id": float64(largeID)})
+		token.TokenBase64 = compactWithPayload(`{"client_internal_id":9007199254740993}`)
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), datamocks.NewDatabase(t), token)
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, largeID, ownerID)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		claim interface{}
+	}{
+		{"zero", float64(0)},
+		{"negative", float64(-7)},
+		{"string", "42"},
+		{"non-integral", 42.5},
+		{"null", nil},
+	} {
+		t.Run("malformed or non-positive client_internal_id "+tc.name+" returns not found with no read", func(t *testing.T) {
+			token := accessToken(map[string]interface{}{"client_internal_id": tc.claim})
+
+			ownerID, found, err := AccessTokenOwner(context.Background(), datamocks.NewDatabase(t), token)
+
+			require.NoError(t, err)
+			assert.False(t, found)
+			assert.Zero(t, ownerID)
+		})
+	}
+
+	t.Run("legacy token without client_internal_id and without client_id reads nothing", func(t *testing.T) {
+		token := accessToken(map[string]interface{}{"iat": createdSecond + 1})
+		delete(token.Claims, "client_id")
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), datamocks.NewDatabase(t), token)
+
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("legacy token client lookup fault propagates", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+			Return(nil, down).Once()
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), database,
+			accessToken(map[string]interface{}{"iat": createdSecond + 1}))
+
+		require.ErrorIs(t, err, down)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("legacy token for missing client returns not found", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+			Return(nil, nil).Once()
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), database,
+			accessToken(map[string]interface{}{"iat": createdSecond + 1}))
+
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("legacy token for disabled client still identifies owner without consulting enabled flag", func(t *testing.T) {
+		disabled := &record.Client{
+			ID:               8,
+			ClientIdentifier: clientIdentifier,
+			Enabled:          false,
+			CreatedAt:        sql.NullTime{Time: created, Valid: true},
+		}
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+			Return(disabled, nil).Once()
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), database,
+			accessToken(map[string]interface{}{"iat": createdSecond + 1}))
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, int64(8), ownerID)
+	})
+
+	t.Run("legacy token issued before client creation returns not found", func(t *testing.T) {
+		recreated := &record.Client{
+			ID:               8,
+			ClientIdentifier: clientIdentifier,
+			Enabled:          true,
+			CreatedAt:        sql.NullTime{Time: created, Valid: true},
+		}
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+			Return(recreated, nil).Once()
+
+		ownerID, found, err := AccessTokenOwner(context.Background(), database,
+			accessToken(map[string]interface{}{"iat": createdSecond - 1}))
+
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Zero(t, ownerID)
+	})
+
+	t.Run("legacy token issued in creation second consults deletion record", func(t *testing.T) {
+		recreated := &record.Client{
+			ID:               8,
+			ClientIdentifier: clientIdentifier,
+			Enabled:          true,
+			CreatedAt:        sql.NullTime{Time: created, Valid: true},
+		}
+
+		t.Run("no deletion returns owner", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(recreated, nil).Once()
+			database.On("GetDeletedClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(nil, nil).Once()
+
+			ownerID, found, err := AccessTokenOwner(context.Background(), database,
+				accessToken(map[string]interface{}{"iat": createdSecond}))
+
+			require.NoError(t, err)
+			assert.True(t, found)
+			assert.Equal(t, int64(8), ownerID)
+		})
+
+		t.Run("deleted in same second returns not found", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(recreated, nil).Once()
+			database.On("GetDeletedClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(&record.DeletedClient{ClientIdentifier: clientIdentifier, DeletedAt: created.Add(-100 * time.Millisecond)}, nil).Once()
+
+			ownerID, found, err := AccessTokenOwner(context.Background(), database,
+				accessToken(map[string]interface{}{"iat": createdSecond}))
+
+			require.NoError(t, err)
+			assert.False(t, found)
+			assert.Zero(t, ownerID)
+		})
+
+		t.Run("deletion lookup fault propagates", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(recreated, nil).Once()
+			database.On("GetDeletedClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).
+				Return(nil, down).Once()
+
+			ownerID, found, err := AccessTokenOwner(context.Background(), database,
+				accessToken(map[string]interface{}{"iat": createdSecond}))
+
+			require.ErrorIs(t, err, down)
+			assert.False(t, found)
+			assert.Zero(t, ownerID)
+		})
+	})
+}

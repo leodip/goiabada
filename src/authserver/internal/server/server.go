@@ -113,6 +113,16 @@ type Server struct {
 	// accepts the nonces of the others (#42 decisions 6 and 7). Built by main, which has the
 	// decoded key.
 	tokenProofs handlers.TokenProofs
+
+	// Clock for response timestamps such as static file Expires headers; defaults to time.Now.
+	now func() time.Time
+}
+
+func (s *Server) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func NewServer(router *routing.Router, database data.Database, sessionStore *sessionstore.ConditionalStore,
@@ -1042,7 +1052,7 @@ func (s *Server) serveStaticFiles() {
 			}
 		}
 		w.Header().Set("Cache-Control", cacheControl)
-		w.Header().Set("Expires", time.Now().UTC().Add(lifetime).Format(http.TimeFormat))
+		w.Header().Set("Expires", s.currentTime().UTC().Add(lifetime).Format(http.TimeFormat))
 		w.Header().Set("Vary", "Accept-Encoding")
 
 		files.ServeHTTP(w, file)

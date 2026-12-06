@@ -24,7 +24,9 @@ var linkedStaticURL = regexp.MustCompile(`"(/static/[^"?]+)\?v=([^"&]+)"`)
 // A static file requested by the fingerprint a page links it with, which is the file's current
 // one, is cacheable for a year and immutable; the URL changes whenever the file does.
 func TestRegisterRoutes_AStaticFileByItsCurrentFingerprintIsKeptForAYear(t *testing.T) {
+	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	s := newRoutingTestServer(t, newRoutingDatabase(t))
+	s.now = func() time.Time { return fixedNow }
 
 	page := serveRouting(s, http.MethodGet, "/no/such/page", nil)
 	assertNotFoundPage(t, page)
@@ -39,7 +41,6 @@ func TestRegisterRoutes_AStaticFileByItsCurrentFingerprintIsKeptForAYear(t *test
 	for _, link := range linked {
 		target := link[1] + "?v=" + link[2]
 		t.Run(target, func(t *testing.T) {
-			before := time.Now().Truncate(time.Second)
 			rr := serveRouting(s, http.MethodGet, target, nil)
 
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -47,7 +48,7 @@ func TestRegisterRoutes_AStaticFileByItsCurrentFingerprintIsKeptForAYear(t *test
 			assert.Equal(t, []string{"Accept-Encoding"}, rr.Header().Values("Vary"))
 			expires, err := http.ParseTime(rr.Header().Get("Expires"))
 			require.NoError(t, err, "Expires is an HTTP date")
-			assert.WithinRange(t, expires, before.Add(365*24*time.Hour), time.Now().Add(365*24*time.Hour+time.Second))
+			assert.Equal(t, fixedNow.Add(365*24*time.Hour), expires)
 		})
 	}
 }
@@ -56,7 +57,9 @@ func TestRegisterRoutes_AStaticFileByItsCurrentFingerprintIsKeptForAYear(t *test
 // current file kept five minutes, and never the year: a URL holds for a year only the content it
 // names.
 func TestRegisterRoutes_AStaticFileByAnyOtherURLIsKeptForFiveMinutes(t *testing.T) {
+	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	s := newRoutingTestServer(t, newRoutingDatabase(t))
+	s.now = func() time.Time { return fixedNow }
 
 	page := serveRouting(s, http.MethodGet, "/no/such/page", nil)
 	assertNotFoundPage(t, page)
@@ -82,14 +85,13 @@ func TestRegisterRoutes_AStaticFileByAnyOtherURLIsKeptForFiveMinutes(t *testing.
 		"/static/favicon/favicon.ico",
 	} {
 		t.Run(target, func(t *testing.T) {
-			before := time.Now().Truncate(time.Second)
 			rr := serveRouting(s, http.MethodGet, target, nil)
 
 			require.Equal(t, http.StatusOK, rr.Code)
 			assert.Equal(t, staticShortCache, rr.Header().Get("Cache-Control"))
 			expires, err := http.ParseTime(rr.Header().Get("Expires"))
 			require.NoError(t, err, "Expires is an HTTP date")
-			assert.WithinRange(t, expires, before.Add(5*time.Minute), time.Now().Add(5*time.Minute+time.Second))
+			assert.Equal(t, fixedNow.Add(5*time.Minute), expires)
 		})
 	}
 

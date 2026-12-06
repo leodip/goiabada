@@ -341,6 +341,12 @@ func TestRegisterDatabaseFlags_TheTLSHelpNamesEveryMode(t *testing.T) {
 	}
 }
 
+// wantLibpqTLSSettings is the independent expected list of Goiabada's five database TLS settings
+// written out here rather than read from config.go's libpqTLSSettings constant.
+const wantLibpqTLSSettings = "GOIABADA_DB_TLS_MODE (--db-tls-mode), GOIABADA_DB_TLS_CA_FILE (--db-tls-ca-file), " +
+	"GOIABADA_DB_TLS_CLIENT_CERT_FILE (--db-tls-client-cert-file), GOIABADA_DB_TLS_CLIENT_KEY_FILE " +
+	"(--db-tls-client-key-file) and GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) decide the connection's TLS"
+
 // libpqTLSRefusals are the line each of libpq's TLS variables stops a PostgreSQL start with: the
 // variable, never its value, which for PGSSLPASSWORD is a secret, and what replaces it (#502
 // decision 5).
@@ -350,9 +356,9 @@ var libpqTLSRefusals = map[string]string{
 	"PGSSLCERT":     "PGSSLCERT is set, which the auth server no longer reads: unset it and set GOIABADA_DB_TLS_CLIENT_CERT_FILE (--db-tls-client-cert-file) instead",
 	"PGSSLKEY":      "PGSSLKEY is set, which the auth server no longer reads: unset it and set GOIABADA_DB_TLS_CLIENT_KEY_FILE (--db-tls-client-key-file) instead",
 	"PGSSLPASSWORD": "PGSSLPASSWORD is set, which the auth server no longer reads: unset it; the auth server reads no passphrase for the client key, and " +
-		libpqTLSSettings,
-	"PGSSLSNI":         "PGSSLSNI is set, which the auth server no longer reads: unset it; " + libpqTLSSettings,
-	"PGSSLNEGOTIATION": "PGSSLNEGOTIATION is set, which the auth server no longer reads: unset it; " + libpqTLSSettings,
+		wantLibpqTLSSettings,
+	"PGSSLSNI":         "PGSSLSNI is set, which the auth server no longer reads: unset it; " + wantLibpqTLSSettings,
+	"PGSSLNEGOTIATION": "PGSSLNEGOTIATION is set, which the auth server no longer reads: unset it; " + wantLibpqTLSSettings,
 }
 
 // TestLoad_RefusesLibpqsTLSVariablesOnPostgres: on PostgreSQL, any of the seven PGSSL* variables

@@ -12,6 +12,22 @@ import (
 // Seam 6: rateLimiterConfigWarnings
 // -----------------------------------------------------------------------------
 
+const (
+	wantRateLimiterNoProxyTrust = "config: GOIABADA_AUTHSERVER_RATELIMITER_ENABLED is true but " +
+		"GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS is false; if this server sits behind a reverse proxy, " +
+		"every request resolves to the proxy's address and the whole deployment shares one per-IP bucket. " +
+		"Set GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS, and GOIABADA_AUTHSERVER_TRUSTED_PROXIES with it"
+
+	wantRateLimiterSingleHopTrust = "config: GOIABADA_AUTHSERVER_RATELIMITER_ENABLED is true and " +
+		"GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS is true with no GOIABADA_AUTHSERVER_TRUSTED_PROXIES, " +
+		"so the client is the rightmost X-Forwarded-For entry. That is sound behind one reverse proxy " +
+		"that sets or appends X-Forwarded-For, as Envoy, nginx and Cloudflare do; what defeats it is a " +
+		"caller that reaches this server without passing the proxy, which then chooses the address it " +
+		"is rate-limited and audited under. Set GOIABADA_AUTHSERVER_TRUSTED_PROXIES only when a second " +
+		"proxy hop, such as a CDN or a load balancer, sits in front of the one that connects here. " +
+		"See https://goiabada.dev/deploy/client-ip-and-proxy-trust/#the-startup-warnings"
+)
+
 // TestRateLimiterConfigWarnings covers every combination of the three inputs that decides
 // anything, asserting the exact slice rather than a count, so a branch returning the other
 // message fails here rather than in a reader's log (#219).
@@ -43,14 +59,14 @@ func TestRateLimiterConfigWarnings(t *testing.T) {
 			name:              "on, with proxy headers untrusted: one bucket for the whole deployment",
 			enabled:           true,
 			trustProxyHeaders: false,
-			want:              []string{warnRateLimiterNoProxyTrust},
+			want:              []string{wantRateLimiterNoProxyTrust},
 		},
 		{
 			name:              "on, trusting proxy headers with no allowlist: the caller picks its bucket",
 			enabled:           true,
 			trustProxyHeaders: true,
 			trustedProxies:    nil,
-			want:              []string{warnRateLimiterSingleHopTrust},
+			want:              []string{wantRateLimiterSingleHopTrust},
 		},
 		{
 			name:              "on, trusting proxy headers with an allowlist: nothing to say",
@@ -75,16 +91,7 @@ func TestRateLimiterConfigWarnings(t *testing.T) {
 // Cloudflare, all of which append, and which behind Envoy is exactly the list that adopts a forged
 // entry (#396 decision 8).
 func TestRateLimiterSingleHopWarning_SaysWhenOneHopIsSound(t *testing.T) {
-	assert.Equal(t,
-		"config: GOIABADA_AUTHSERVER_RATELIMITER_ENABLED is true and "+
-			"GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS is true with no GOIABADA_AUTHSERVER_TRUSTED_PROXIES, "+
-			"so the client is the rightmost X-Forwarded-For entry. That is sound behind one reverse proxy "+
-			"that sets or appends X-Forwarded-For, as Envoy, nginx and Cloudflare do; what defeats it is a "+
-			"caller that reaches this server without passing the proxy, which then chooses the address it "+
-			"is rate-limited and audited under. Set GOIABADA_AUTHSERVER_TRUSTED_PROXIES only when a second "+
-			"proxy hop, such as a CDN or a load balancer, sits in front of the one that connects here. "+
-			"See https://goiabada.dev/deploy/client-ip-and-proxy-trust/#the-startup-warnings",
-		warnRateLimiterSingleHopTrust)
+	assert.Equal(t, wantRateLimiterSingleHopTrust, warnRateLimiterSingleHopTrust)
 }
 
 // -----------------------------------------------------------------------------
@@ -103,7 +110,7 @@ func TestEmitRateLimiterConfigWarnings(t *testing.T) {
 		emitRateLimiterConfigWarnings(true, false, nil)
 
 		assert.Equal(t, 1, strings.Count(buf.Text(), "level=WARN"))
-		assert.Contains(t, buf.Text(), warnRateLimiterNoProxyTrust)
+		assert.Contains(t, buf.Text(), wantRateLimiterNoProxyTrust)
 	})
 
 	t.Run("single-hop trust produces its own message, not the other one", func(t *testing.T) {
@@ -112,7 +119,7 @@ func TestEmitRateLimiterConfigWarnings(t *testing.T) {
 		emitRateLimiterConfigWarnings(true, true, nil)
 
 		assert.Equal(t, 1, strings.Count(buf.Text(), "level=WARN"))
-		assert.Contains(t, buf.Text(), warnRateLimiterSingleHopTrust)
+		assert.Contains(t, buf.Text(), wantRateLimiterSingleHopTrust)
 	})
 
 	t.Run("a disabled limiter writes nothing at all", func(t *testing.T) {
