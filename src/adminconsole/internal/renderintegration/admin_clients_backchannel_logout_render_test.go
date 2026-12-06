@@ -12,8 +12,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
-	"github.com/leodip/goiabada/adminconsole/internal/render"
-	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 
@@ -403,7 +401,7 @@ func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
 				BackchannelLogoutURI:     "https://app.example.com/bcl",
 			},
 		}
-		h := render.New(web.TemplateFS(), web.StaticFS())
+		h := sharedRenderer
 		sess := newRenderSessionStore(t)
 		postHandler := adminclienthandlers.HandleBackchannelLogoutPost(h, sess, apiClient, "https://console.example")
 		getHandler := adminclienthandlers.HandleBackchannelLogoutGet(h, sess, apiClient)
@@ -544,7 +542,7 @@ func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(_ context.Conte
 // in locale and returns the rendered page.
 func postBackchannelLogoutRender(t *testing.T, apiClient *backchannelLogoutPostAPI, form url.Values, locale string) string {
 	t.Helper()
-	h := render.New(web.TemplateFS(), web.StaticFS())
+	h := sharedRenderer
 	handler := adminclienthandlers.HandleBackchannelLogoutPost(h, newRenderSessionStore(t), apiClient, "https://console.example")
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),

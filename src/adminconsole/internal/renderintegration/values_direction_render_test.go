@@ -70,7 +70,7 @@ func drawConsoleValues(t *testing.T, language func(context.Context) context.Cont
 	}
 	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
 	w := httptest.NewRecorder()
-	require.NoError(t, render.New(web.TemplateFS(), web.StaticFS()).RenderTemplate(w, req, layout, page, bind))
+	require.NoError(t, sharedRenderer.RenderTemplate(w, req, layout, page, bind))
 	return w.Body.String()
 }
 
@@ -270,7 +270,7 @@ func TestRender_SettingsUnavailableShowsTheRequestIdLeftToRight(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req = req.WithContext(requestid.NewContext(attach(req.Context()), "4f1c-77aa-9e02"))
 			w := httptest.NewRecorder()
-			render.New(web.TemplateFS(), web.StaticFS()).SettingsUnavailable(w, req,
+			sharedRenderer.SettingsUnavailable(w, req,
 				"adminconsole.error.settings_unavailable_title", "adminconsole.error.settings_unavailable")
 			assert.Contains(t, w.Body.String(), `<code class="break-all font-mono text-ink" dir="ltr">4f1c-77aa-9e02</code>`)
 		})

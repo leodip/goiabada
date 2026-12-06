@@ -112,6 +112,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheCustomCSSFieldInEachLanguage(t 
 	english := renderCustomCSSForm(t, "en", "", "")
 	for _, locale := range []string{"pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		t.Run(locale, func(t *testing.T) {
+			t.Parallel()
 			form := renderCustomCSSForm(t, locale, "", "")
 			for _, id := range []string{"customCssHint", "customCssPreviewNote"} {
 				drawn := regexp.MustCompile(`<p class="field-hint" id="` + id + `">[^<]+</p>`).FindString(form)

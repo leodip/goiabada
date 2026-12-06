@@ -258,6 +258,7 @@ func TestSendEmail_AFailedHelloIsAConnectionFailure(t *testing.T) {
 	for _, mode := range modes {
 		for _, brk := range connectionBreaks {
 			t.Run(mode.name+", "+brk.name, func(t *testing.T) {
+				t.Parallel()
 				f := &fakeSMTP{ext: []string{"STARTTLS", "AUTH PLAIN"}, breakOn: "EHLO", breakHow: brk.how}
 				port := f.start(t)
 

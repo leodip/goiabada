@@ -148,6 +148,7 @@ const (
 // handshake the thing this pins. The child is a fresh process because the system roots load once
 // per process.
 func TestInternalCAFile_AppendsTheNamedCAToTheSystemRoots(t *testing.T) {
+	t.Parallel()
 	switch runtime.GOOS {
 	case "darwin", "ios", "windows", "android", "plan9":
 		t.Skipf("SSL_CERT_FILE does not replace the system roots on %s", runtime.GOOS)

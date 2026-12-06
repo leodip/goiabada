@@ -454,21 +454,24 @@ func TestGenerate_RefusesTheDownload(t *testing.T) {
 	})
 
 	// A tarball well under its own ceiling that expands past the decompressed
-	// one: gzip compresses a run of zeros about a thousandfold.
+	// one: gzip compresses a run of zeros about a thousandfold even at BestSpeed.
 	t.Run("a tarball that decompresses over its ceiling", func(t *testing.T) {
 		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		if _, err := gz.Write(make([]byte, decompressedSizeLimit+1)); err != nil {
+		gz, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := gz.Close(); err != nil {
-			t.Fatal(err)
+		if _, writeErr := gz.Write(make([]byte, decompressedSizeLimit+1)); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		if closeErr := gz.Close(); closeErr != nil {
+			t.Fatal(closeErr)
 		}
 		if int64(buf.Len()) > tarballSizeLimit {
 			t.Fatalf("the fixture is %d bytes, over the tarball ceiling it is meant to pass", buf.Len())
 		}
 
-		_, err := generate(serve(buf.Bytes()))
+		_, err = generate(serve(buf.Bytes()))
 		requireRefusal(t, err, "decompress the tarball")
 		if !errors.Is(err, boundedread.ErrResponseTooLarge) {
 			t.Errorf("error %q is not boundedread.ErrResponseTooLarge", err)

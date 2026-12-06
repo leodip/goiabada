@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -193,15 +195,18 @@ func TestDerive_RefusesAnythingButFourColors(t *testing.T) {
 // in them are outside it. The counts are the probe's: 921 sets fail some pair, 7 of them a pair with
 // a worked-out color in it, muted text on a status background each time.
 func TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB(t *testing.T) {
+	const hexDigits = "0123456789abcdef"
 	seed := uint32(2815)
 	next := func() string {
-		var b strings.Builder
-		b.WriteByte('#')
-		for range 3 {
+		var buf [7]byte
+		buf[0] = '#'
+		for i := range 3 {
 			seed = seed*1664525 + 1013904223
-			fmt.Fprintf(&b, "%02x", seed>>24)
+			b := byte(seed >> 24)
+			buf[1+2*i] = hexDigits[b>>4]
+			buf[2+2*i] = hexDigits[b&0x0f]
 		}
-		return b.String()
+		return string(buf[:])
 	}
 	passes := func(fg, bg string) bool {
 		ratio, err := ContrastRatio(fg, bg)
@@ -209,11 +214,11 @@ func TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB(t *testing.T
 		return ratio >= TextMinimum
 	}
 
-	var sets []map[string]string
+	sets := make([]map[string]string, 0, 4000)
 	for len(sets) < 4000 {
-		m := map[string]string{"canvas": next(), "surface": next(), "ink": next(), "brand": next()}
-		if passes(m["ink"], m["canvas"]) && passes(m["ink"], m["surface"]) && passes(m["brand"], m["canvas"]) && passes(m["brand"], m["surface"]) {
-			sets = append(sets, m)
+		canvas, surface, ink, brand := next(), next(), next(), next()
+		if passes(ink, canvas) && passes(ink, surface) && passes(brand, canvas) && passes(brand, surface) {
+			sets = append(sets, map[string]string{"canvas": canvas, "surface": surface, "ink": ink, "brand": brand})
 		}
 	}
 	require.Equal(t, map[string]string{"canvas": "#3524f4", "surface": "#52045f", "ink": "#d6e136", "brand": "#dafb5a"}, sets[0],
@@ -223,30 +228,64 @@ func TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB(t *testing.T
 
 	isStatus := func(token string) bool { _, ok := blueberryStatus["light"][token]; return ok }
 	isWorkedOut := func(token string) bool { return slices.Contains(workedOutTokens, token) }
+
+	workers := min(runtime.GOMAXPROCS(0), len(sets))
+	type workerResult struct {
+		anyFailing    int
+		withWorkedOut int
+		errs          []string
+	}
+	results := make([]workerResult, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		start := w * len(sets) / workers
+		end := (w + 1) * len(sets) / workers
+		wg.Go(func() {
+			var res workerResult
+			for _, entered := range sets[start:end] {
+				got, err := Derive(entered)
+				if err != nil {
+					res.errs = append(res.errs, fmt.Sprintf("%v: Derive error: %v", entered, err))
+					continue
+				}
+				for token, value := range entered {
+					if got[token] != value {
+						res.errs = append(res.errs, fmt.Sprintf("%v: %s=%q, want %q", entered, token, got[token], value))
+					}
+				}
+				failures, err := Check(got)
+				if err != nil {
+					res.errs = append(res.errs, fmt.Sprintf("%v: Check error: %v", entered, err))
+					continue
+				}
+				if len(failures) > 0 {
+					res.anyFailing++
+				}
+				touched := false
+				for _, f := range failures {
+					if !isWorkedOut(f.Foreground) && !isWorkedOut(f.Background) {
+						continue
+					}
+					touched = true
+					if !isStatus(f.Foreground) && !isStatus(f.Background) {
+						res.errs = append(res.errs, fmt.Sprintf("%v: %s on %s is %.2f:1, below %.1f:1", entered, f.Foreground, f.Background, f.Ratio, f.Minimum))
+					}
+				}
+				if touched {
+					res.withWorkedOut++
+				}
+			}
+			results[w] = res
+		})
+	}
+	wg.Wait()
+
 	anyFailing, withWorkedOut := 0, 0
-	for _, entered := range sets {
-		got, err := Derive(entered)
-		require.NoError(t, err)
-		for token, value := range entered {
-			require.Equal(t, value, got[token], "%v: %s comes back as entered", entered, token)
-		}
-		failures, err := Check(got)
-		require.NoError(t, err)
-		if len(failures) > 0 {
-			anyFailing++
-		}
-		touched := false
-		for _, f := range failures {
-			if !isWorkedOut(f.Foreground) && !isWorkedOut(f.Background) {
-				continue
-			}
-			touched = true
-			if !isStatus(f.Foreground) && !isStatus(f.Background) {
-				t.Errorf("%v: %s on %s is %.2f:1, below %.1f:1", entered, f.Foreground, f.Background, f.Ratio, f.Minimum)
-			}
-		}
-		if touched {
-			withWorkedOut++
+	for _, res := range results {
+		anyFailing += res.anyFailing
+		withWorkedOut += res.withWorkedOut
+		for _, msg := range res.errs {
+			t.Error(msg)
 		}
 	}
 	assert.Equal(t, 921, anyFailing)

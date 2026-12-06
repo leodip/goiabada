@@ -128,21 +128,32 @@ func descriptorsTo(t *testing.T, path string) int {
 // while SQLite is stepping it.
 const endlessQuery = "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c) SELECT count(*) FROM c"
 
-// interruptAQuery runs endlessQuery until its context ends, which the driver answers by
-// interrupting the connection. SQLite clears an interrupt only when the connection's next
-// statement starts, so the driver reports the connection unusable and database/sql closes it;
-// the pool's next statement runs on a connection it opens in its place. That replacement is what
-// both tests below are about, so its absence fails them rather than letting them pass on the
-// connection New set up. The deadline is five seconds so that the query has started stepping
-// before it ends, short of a stall of most of that: a context already done when the query is asked
-// for is refused before the connection is touched, and nothing is interrupted.
+// interruptAQuery runs endlessQuery in a goroutine, waits until the pool's connection is in use
+// inside the query (plus a brief stepping margin) and then cancels the context so the driver
+// interrupts the connection. SQLite clears an interrupt only when the connection's next statement
+// starts, so the driver reports the connection unusable and database/sql closes it; the pool's
+// next statement runs on a connection it opens in its place. That replacement is what both tests
+// below are about, so its absence fails them rather than letting them pass on the connection New
+// set up.
 func interruptAQuery(t *testing.T, db *Database) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var n int64
-	err := db.DB.QueryRowContext(ctx, endlessQuery).Scan(&n)
-	require.ErrorIs(t, err, context.DeadlineExceeded, "the query ends with its context")
+
+	errCh := make(chan error, 1)
+	go func() {
+		var n int64
+		errCh <- db.DB.QueryRowContext(ctx, endlessQuery).Scan(&n)
+	}()
+
+	require.Eventually(t, func() bool { return db.DB.Stats().InUse == 1 }, 5*time.Second, time.Millisecond,
+		"endlessQuery did not acquire the pool's connection")
+	// Let the driver step past statement preparation into the recursive CTE before interrupting.
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	err := <-errCh
+	require.ErrorIs(t, err, context.Canceled, "the query ends with its context")
 	require.Eventually(t, func() bool { return db.DB.Stats().OpenConnections == 0 }, 20*time.Second, 10*time.Millisecond,
 		"the interrupted connection is closed rather than kept, so the next statement opens another")
 }

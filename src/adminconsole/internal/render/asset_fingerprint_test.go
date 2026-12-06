@@ -90,6 +90,7 @@ func (f *pausedReadFS) ReadFile(name string) ([]byte, error) {
 // second waits for the first's fingerprint rather than computing it again, and both link the file
 // by it.
 func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
+	t.Parallel()
 	fsys := &pausedReadFS{
 		FS:      fstest.MapFS{"main.css": {Data: []byte("body{color:red}")}},
 		started: make(chan struct{}, 2),
@@ -109,10 +110,15 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first link did not read the file for its fingerprint")
 	}
-	wg.Go(link(1))
+	secondReady := make(chan struct{})
+	wg.Go(func() {
+		close(secondReady)
+		urls[1], failures[1] = assets.url("/static/main.css")
+	})
+	<-secondReady
 	select {
 	case <-fsys.started:
-	case <-time.After(time.Second):
+	case <-time.After(100 * time.Millisecond):
 	}
 	close(fsys.release)
 	wg.Wait()

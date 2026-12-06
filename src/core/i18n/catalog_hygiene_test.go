@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -18,19 +19,45 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+var (
+	flatCatalogMu    sync.Mutex
+	flatCatalogCache = map[string]map[string]string{}
+)
+
 // loadCatalogFlat parses an embedded catalog TOML into a flat key->value map,
 // through the loader's own parser, so the assertions below hold the embedded
 // catalogs to exactly the rules the built-in bundle is built by. The catalogs
 // use quoted dotted keys (e.g. "auth.pwd.title"), which TOML treats as literal
-// single keys, so a flat map[string]string is correct.
+// single keys, so a flat map[string]string is correct. Parsed embedded catalogs
+// are cached once per test binary and cloned on return so callers remain isolated.
 func loadCatalogFlat(t *testing.T, name string) map[string]string {
 	t.Helper()
+	flatCatalogMu.Lock()
+	cached, ok := flatCatalogCache[name]
+	flatCatalogMu.Unlock()
+	if ok {
+		return maps.Clone(cached)
+	}
 	data, err := embeddedCatalogs.ReadFile("catalogs/" + name)
 	require.NoError(t, err, "reading %s", name)
 	_, m, err := parseCatalog(name, data)
 	require.NoError(t, err, "parsing %s", name)
 	require.NotEmpty(t, m, "%s parsed to zero keys", name)
-	return m
+	flatCatalogMu.Lock()
+	flatCatalogCache[name] = m
+	flatCatalogMu.Unlock()
+	return maps.Clone(m)
+}
+
+func TestLoadCatalogFlat_ReturnsIndependentCopies(t *testing.T) {
+	first := loadCatalogFlat(t, "active.en.toml")
+	const key = "common.sentence_separator"
+	want, ok := first[key]
+	require.True(t, ok)
+	first[key] = "mutated"
+
+	second := loadCatalogFlat(t, "active.en.toml")
+	assert.Equal(t, want, second[key], "mutating one caller's map must not affect later callers")
 }
 
 // TestParseCatalog_RefusesATableValue pins decision 3 of #273: a [table]
@@ -540,6 +567,9 @@ var authServerScope = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(authserver:[A-Za-
 
 // authServerScopes answers the auth server scopes value names, each once, sorted.
 func authServerScopes(value string) []string {
+	if !strings.Contains(value, "authserver:") {
+		return nil
+	}
 	var scopes []string
 	for _, match := range authServerScope.FindAllStringSubmatch(value, -1) {
 		scopes = append(scopes, match[1])

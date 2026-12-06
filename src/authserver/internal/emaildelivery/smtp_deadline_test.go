@@ -46,6 +46,7 @@ func TestSendEmail_DeadlineDefaults(t *testing.T) {
 // A relay that stops answering ends the send at the per-command limit, long before the send's
 // budget: the reply to the end of the data never comes.
 func TestSendEmail_AStalledReplyEndsAtTheCommandLimit(t *testing.T) {
+	t.Parallel()
 
 	f := &fakeSMTP{ext: []string{"8BITMIME"}, stallAfterData: true}
 	port := f.start(t)
@@ -67,6 +68,7 @@ func TestSendEmail_AStalledReplyEndsAtTheCommandLimit(t *testing.T) {
 // A write the relay stops taking ends at the per-command limit too: the relay answers DATA and
 // then reads nothing, so the body fills the socket buffers and the write blocks.
 func TestSendEmail_AStalledWriteEndsAtTheCommandLimit(t *testing.T) {
+	t.Parallel()
 
 	f := &fakeSMTP{ext: []string{"8BITMIME"}, stopReadingAtData: true}
 	port := f.start(t)
@@ -99,6 +101,7 @@ func TestSendEmail_AStalledWriteEndsAtTheCommandLimit(t *testing.T) {
 // A relay that is slow but keeps making progress is not cut off by the per-command limit, which
 // each read renews: the EHLO reply alone takes longer than the limit, line by line.
 func TestSendEmail_SteadyProgressIsNotCutByTheCommandLimit(t *testing.T) {
+	t.Parallel()
 
 	f := &fakeSMTP{ext: paddedExtensions(12), dribble: dribble}
 	port := f.start(t)
@@ -125,6 +128,7 @@ func TestSendEmail_SteadyProgressIsNotCutByTheCommandLimit(t *testing.T) {
 // the reply to the data waits on no paced drain. The SSL/TLS row writes its body as TLS records
 // through the same deadlines.
 func TestSendEmail_ASlowButSteadyBodyIsNotCutByTheCommandLimit(t *testing.T) {
+	t.Parallel()
 
 	cert := newFakeCert(t)
 	const line = "<p>hello, this line pads the body!</p>\n"
@@ -132,6 +136,7 @@ func TestSendEmail_ASlowButSteadyBodyIsNotCutByTheCommandLimit(t *testing.T) {
 
 	for _, mode := range []string{"none", "ssltls"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			f := &fakeSMTP{
 				ext:           []string{"8BITMIME"},
 				tlsExt:        []string{"8BITMIME"},
@@ -172,6 +177,7 @@ func TestSendEmail_ASlowButSteadyBodyIsNotCutByTheCommandLimit(t *testing.T) {
 // The send's budget ends a send that keeps making progress: the dribbled conversation needs more
 // time than the budget allows, and no single read comes near the per-command limit.
 func TestSendEmail_TheSendBudgetEndsASteadySend(t *testing.T) {
+	t.Parallel()
 
 	f := &fakeSMTP{ext: paddedExtensions(12), dribble: dribble}
 	port := f.start(t)
@@ -195,6 +201,7 @@ func TestSendEmail_TheSendBudgetEndsASteadySend(t *testing.T) {
 // against it. The handshake takes 20 pauses and the conversation after it 19, under a budget of 30:
 // a budget started after the handshake would let the send finish.
 func TestSendEmail_TheSendBudgetRunsFromTheConnect(t *testing.T) {
+	t.Parallel()
 
 	cert := newFakeCert(t)
 	f := &fakeSMTP{
@@ -224,6 +231,7 @@ func TestSendEmail_TheSendBudgetRunsFromTheConnect(t *testing.T) {
 // A caller whose context ends closes the connection, so a send to a relay that has stopped answering
 // ends then rather than at either limit, and the caller's reason is on the chain.
 func TestSendEmail_ACancelledCallerEndsTheSend(t *testing.T) {
+	t.Parallel()
 
 	f := &fakeSMTP{ext: []string{"8BITMIME"}, stallAfterData: true}
 	port := f.start(t)

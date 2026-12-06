@@ -286,7 +286,10 @@ func renderEmail(t *testing.T, id string, footer bool) string {
 // renderEmailIn renders the built-in email id written in lang, as renderEmail does.
 func renderEmailIn(t *testing.T, id, lang string, footer bool) string {
 	t.Helper()
+	return renderEmailWith(t, newEmailRenderer(footer), id, lang)
+}
 
+func newEmailRenderer(footer bool) *render.Renderer {
 	brand := record.NewBrand("Shop", record.BrandAppearanceLight, "plum")
 	brand.ID = 7
 	brand.LogoAssetID = sql.NullInt64{Int64: 11, Valid: true}
@@ -300,11 +303,15 @@ func renderEmailIn(t *testing.T, id, lang string, footer bool) string {
 	brands := brandStub{brand: &brand, assets: []record.BrandAsset{
 		{ID: 11, Kind: record.BrandAssetKindLogo, ContentType: "image/png", Fingerprint: "111111111111", Width: 200, Height: 60},
 	}}
+	return render.New(web.TemplateFS(), web.StaticFS(), brands).WithBaseURL("https://auth.example.com")
+}
+
+func renderEmailWith(t *testing.T, renderer *render.Renderer, id, lang string) string {
+	t.Helper()
 
 	ctx := reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"})
 	ctx = i18n.WithLocale(ctx, true, lang, "en")
 	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
-	renderer := render.New(web.TemplateFS(), web.StaticFS(), brands).WithBaseURL("https://auth.example.com")
 	for _, email := range emailtemplate.BuiltIns() {
 		if email.ID == id {
 			message, err := renderer.RenderEmail(req, email, emailtemplate.Values{
@@ -377,10 +384,12 @@ func TestSendEmail_EveryBuiltInEmailIsSentWithItsText(t *testing.T) {
 		}
 	}
 
+	renderer := newEmailRenderer(true)
 	for _, email := range emails {
 		base, lang := email.base, email.lang
 		t.Run(base+"."+lang, func(t *testing.T) {
-			html := renderEmailIn(t, base, lang, true)
+			t.Parallel()
+			html := renderEmailWith(t, renderer, base, lang)
 			logo := logoSource.FindStringSubmatch(html)
 			require.Len(t, logo, 2)
 

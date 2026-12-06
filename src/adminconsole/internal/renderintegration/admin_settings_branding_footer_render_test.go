@@ -302,6 +302,7 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 
 	for _, id := range []string{"footerLinks-0-label", "footerLinks-1-url", "footerLinks-2-label", "supportEmail", "supportUrl", "supportPhone"} {
 		t.Run(id, func(t *testing.T) {
+			t.Parallel()
 			form := renderFooterForm(t, id)
 			marked(t, form, id)
 			shown1, _ := shownAndHiddenLanguageRows(footerRow(t, form, 1))

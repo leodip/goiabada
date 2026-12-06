@@ -12,8 +12,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
-	"github.com/leodip/goiabada/adminconsole/internal/render"
-	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 
@@ -67,7 +65,7 @@ type nameForm struct {
 }
 
 func nameForms() []nameForm {
-	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	renderer := sharedRenderer
 	return []nameForm{
 		{
 			name:   "Account > Profile",
@@ -215,6 +213,7 @@ func TestRender_NameForms_ARefusedNameTakesTheFocusInEitherOrder(t *testing.T) {
 		for _, order := range nameOrders {
 			for field, code := range refusals {
 				t.Run(page.name+", "+order.tag+", "+field, func(t *testing.T) {
+					t.Parallel()
 					refusal := &apiclient.APIError{Code: code, Message: "refused", StatusCode: http.StatusBadRequest}
 					out := serveNameForm(t, page.post(t, &nameFormAPI{refusal: refusal}), http.MethodPost, page.target,
 						order.tag, append(page.options, handlertest.WithForm(form))...)

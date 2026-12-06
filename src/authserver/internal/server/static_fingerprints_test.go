@@ -151,6 +151,7 @@ func (f *pausedReadFS) ReadFile(name string) ([]byte, error) {
 // between them: the second waits for the first's fingerprint rather than computing it again, and
 // each is answered with the file and the year.
 func TestServeStaticFiles_ConcurrentFirstRequestsReadAFileOnceForItsFingerprint(t *testing.T) {
+	t.Parallel()
 	content := []byte("body { color: blue; }")
 	fsys := &pausedReadFS{
 		FS:      fstest.MapFS{"probe.css": {Data: content}},
@@ -173,10 +174,15 @@ func TestServeStaticFiles_ConcurrentFirstRequestsReadAFileOnceForItsFingerprint(
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first request did not read the file for its fingerprint")
 	}
-	wg.Go(request)
+	secondReady := make(chan struct{})
+	wg.Go(func() {
+		close(secondReady)
+		request()
+	})
+	<-secondReady
 	select {
 	case <-fsys.started:
-	case <-time.After(time.Second):
+	case <-time.After(100 * time.Millisecond):
 	}
 	close(fsys.release)
 	wg.Wait()
