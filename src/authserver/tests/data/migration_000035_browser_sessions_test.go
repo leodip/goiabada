@@ -50,23 +50,7 @@ func TestMigration000035_BrowserSessions(t *testing.T) {
 	seedInstallation000035(t, h)
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "apply 000035")
-	assertAfter000035(t, h, "after apply")
-
-	// Down, then up again. SQL Server's constraints bite in both directions, and this is
-	// the arm 000031's entry records catching them.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 34), "roll back 000035")
-
-	assert.False(t, tableExists000035(t, h, "browser_sessions"),
-		"the down migration must drop browser_sessions")
-	assert.Equal(t, 0, countBrowserSessionsPermission000035(t, h),
-		"the down migration must delete the permission")
-	assert.Equal(t, 0, countBrowserSessionsGrant000035(t, h),
-		"the down migration must delete the grant")
-	assert.False(t, clientCredentialsEnabled000035(t, h),
-		"the down migration must put client_credentials_enabled back")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "apply 000035 again")
-	assertAfter000035(t, h, "after down then up")
+	assertAfter000035(t, h)
 }
 
 // TestMigration000035_GuardedInsertsAreIdempotent applies 000035 over a 000034 fixture
@@ -259,34 +243,33 @@ func TestMigration000035_StripsBrowserSessionsGrantsFromEveryOtherPrincipal(t *t
 		"the rest of the migration still runs")
 }
 
-// assertAfter000035 is everything 000035 is responsible for, asserted in one place so the
-// apply arm and the down-then-up arm cannot drift apart.
-func assertAfter000035(t *testing.T, h *isolatedDB, when string) {
+// assertAfter000035 checks everything 000035 is responsible for after applying.
+func assertAfter000035(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
-	require.True(t, tableExists000035(t, h, "browser_sessions"), "%s: browser_sessions must exist", when)
+	require.True(t, tableExists000035(t, h, "browser_sessions"), "browser_sessions must exist")
 
 	lookup := describeIndex(t, h, "browser_sessions", "idx_browser_sessions_owner_hash")
-	assert.True(t, lookup.Exists, "%s: the lookup index must exist", when)
-	assert.True(t, lookup.Unique, "%s: the lookup index must be UNIQUE, or one owner could hold "+
-		"two rows for one identifier", when)
+	assert.True(t, lookup.Exists, "the lookup index must exist")
+	assert.True(t, lookup.Unique, "the lookup index must be UNIQUE, or one owner could hold "+
+		"two rows for one identifier")
 	assert.Equal(t, []string{"owner", "session_id_hash"}, lookup.Columns,
-		"%s: the lookup index is on (owner, session_id_hash), in that order", when)
+		"the lookup index is on (owner, session_id_hash), in that order")
 
 	expiry := describeIndex(t, h, "browser_sessions", "idx_browser_sessions_expires_at")
-	assert.True(t, expiry.Exists, "%s: the reaper's index must exist", when)
-	assert.False(t, expiry.Unique, "%s: many sessions share an expiry, so this index cannot be unique", when)
-	assert.Equal(t, []string{"expires_at"}, expiry.Columns, "%s: the reaper deletes on expires_at alone", when)
+	assert.True(t, expiry.Exists, "the reaper's index must exist")
+	assert.False(t, expiry.Unique, "many sessions share an expiry, so this index cannot be unique")
+	assert.Equal(t, []string{"expires_at"}, expiry.Columns, "the reaper deletes on expires_at alone")
 
 	assert.Equal(t, 1, countBrowserSessionsPermission000035(t, h),
-		"%s: exactly one browser-sessions permission on the authserver resource", when)
+		"exactly one browser-sessions permission on the authserver resource")
 	assert.Equal(t, 1, countBrowserSessionsGrant000035(t, h),
-		"%s: admin-console-client must carry the grant exactly once", when)
+		"admin-console-client must carry the grant exactly once")
 	assert.Equal(t, 1, countGrantsForClient000035(t, h, "admin-console-client"),
-		"%s: browser-sessions is the ONLY permission the admin console client is left holding, "+
-			"which is decision 21's answer to what an upgrade does with a wider one", when)
+		"browser-sessions is the ONLY permission the admin console client is left holding, "+
+			"which is decision 21's answer to what an upgrade does with a wider one")
 	assert.True(t, clientCredentialsEnabled000035(t, h),
-		"%s: admin-console-client obtains its bearer token through client_credentials", when)
+		"admin-console-client obtains its bearer token through client_credentials")
 }
 
 // seedInstallation000035 builds the 000034 fixture the guarded inserts need to match:

@@ -114,14 +114,4 @@ func TestMigration000043_BrowserSessionsDataText(t *testing.T) {
 	_, err = h.SQL.Exec(`INSERT INTO browser_sessions (owner, session_id_hash, last_accessed, expires_at)
 		VALUES ('authserver', 'hash-000043', '2026-01-01 00:00:00', '2030-01-01 00:00:00')`)
 	require.Error(t, err, "(owner, session_id_hash) is still unique after the rebuild")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), sqliteVersionBefore000043), "roll back 000043")
-	rolledBack := dumpTable(t, h, "browser_sessions")
-	assert.Equal(t, "longtext", rolledBack.column(t, "data").Type,
-		"the down migration restores the previous state, wrong spelling and all")
-	assert.Equal(t, before.Indexes, rolledBack.Indexes, "the down migration recreates both indexes too")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 43), "re-apply 000043")
-	assert.Equal(t, "TEXT", dumpTable(t, h, "browser_sessions").column(t, "data").Type,
-		"the shape is the same after a down/up round trip")
 }

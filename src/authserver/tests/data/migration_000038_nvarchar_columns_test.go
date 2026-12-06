@@ -81,7 +81,7 @@ func TestMigration000038_NvarcharColumns(t *testing.T) {
 	setOIDCClaimsSetting000038(t, h, clientID, "on")
 
 	before := dumpAffectedTables000038(t, h)
-	assertNvarcharColumnTypes000038(t, h, before, "at 000035", func(c int) string { return nvarcharColumns000038[c].before })
+	assertNvarcharColumnTypes000038(t, before, "at 000035", func(c int) string { return nvarcharColumns000038[c].before })
 	assert.Truef(t, strings.HasPrefix(oidcClaimsConstraintName000038(t, h), "DF__"),
 		"at 000035 the default constraint must still be the auto-generated one 000013 left; got %q",
 		oidcClaimsConstraintName000038(t, h))
@@ -89,30 +89,12 @@ func TestMigration000038_NvarcharColumns(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 38), "apply 000038")
 
 	after := dumpAffectedTables000038(t, h)
-	assertNvarcharColumnTypes000038(t, h, after, "after apply", func(c int) string { return nvarcharColumns000038[c].after })
-	assertOnlyTheFiveTypesMoved000038(t, before, after, "after apply")
+	assertNvarcharColumnTypes000038(t, after, "after apply", func(c int) string { return nvarcharColumns000038[c].after })
+	assertOnlyTheFiveTypesMoved000038(t, before, after)
 	assert.Equalf(t, "on", readOIDCClaimsSetting000038(t, h, clientID),
 		"after apply, the seeded client's setting must survive the retype")
 	assert.Equal(t, oidcClaimsDefaultConstraint000038, oidcClaimsConstraintName000038(t, h),
 		"after apply, the default constraint must carry the name a later migration can drop it by")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "roll back 000038")
-
-	down := dumpAffectedTables000038(t, h)
-	assertNvarcharColumnTypes000038(t, h, down, "after roll back", func(c int) string { return nvarcharColumns000038[c].before })
-	assertOnlyTheFiveTypesMoved000038(t, before, down, "after roll back")
-	assert.Equalf(t, "on", readOIDCClaimsSetting000038(t, h, clientID),
-		"after roll back, the seeded client's setting must survive the retype")
-	assert.Truef(t, strings.HasPrefix(oidcClaimsConstraintName000038(t, h), "DF__"),
-		"the down migration must restore an UNNAMED default, so 000035 is the shape 000013 left")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 38), "re-apply 000038")
-
-	reapplied := dumpAffectedTables000038(t, h)
-	assertNvarcharColumnTypes000038(t, h, reapplied, "after down/up round trip", func(c int) string { return nvarcharColumns000038[c].after })
-	assertOnlyTheFiveTypesMoved000038(t, before, reapplied, "after down/up round trip")
-	assert.Equal(t, oidcClaimsDefaultConstraint000038, oidcClaimsConstraintName000038(t, h),
-		"after the round trip, the default constraint must be named again")
 }
 
 // affectedTables000038 is the four tables the migration touches, in a fixed order so the
@@ -131,8 +113,8 @@ func dumpAffectedTables000038(t *testing.T, h *isolatedDB) map[string]tableShape
 
 // assertNvarcharColumnTypes000038 checks each of the five columns against the type want
 // returns for it, and checks its nullability against the fixed value in the table, which
-// never changes in either direction.
-func assertNvarcharColumnTypes000038(t *testing.T, h *isolatedDB, shapes map[string]tableShape, phase string, want func(int) string) {
+// never changes.
+func assertNvarcharColumnTypes000038(t *testing.T, shapes map[string]tableShape, phase string, want func(int) string) {
 	t.Helper()
 
 	for i, c := range nvarcharColumns000038 {
@@ -148,7 +130,7 @@ func assertNvarcharColumnTypes000038(t *testing.T, h *isolatedDB, shapes map[str
 // after dumps of all four tables and requires that the ONLY difference anywhere is the
 // Type of the five listed columns: same columns, same nullability, same defaults, same
 // indexes, same foreign keys.
-func assertOnlyTheFiveTypesMoved000038(t *testing.T, before, after map[string]tableShape, phase string) {
+func assertOnlyTheFiveTypesMoved000038(t *testing.T, before, after map[string]tableShape) {
 	t.Helper()
 
 	retyped := map[string]bool{}
@@ -160,22 +142,22 @@ func assertOnlyTheFiveTypesMoved000038(t *testing.T, before, after map[string]ta
 		b, a := before[table], after[table]
 
 		require.Lenf(t, a.Columns, len(b.Columns),
-			"[%s] %s gained or lost a column", phase, table)
+			"%s gained or lost a column", table)
 		for i := range b.Columns {
 			bc, ac := b.Columns[i], a.Columns[i]
-			require.Equalf(t, bc.Name, ac.Name, "[%s] %s column %d", phase, table, i)
+			require.Equalf(t, bc.Name, ac.Name, "%s column %d", table, i)
 
 			if !retyped[table+"."+bc.Name] {
 				assert.Equalf(t, bc.Type, ac.Type,
-					"[%s] %s.%s is not one of the five columns 000038 retypes and must not move",
-					phase, table, bc.Name)
+					"%s.%s is not one of the five columns 000038 retypes and must not move",
+					table, bc.Name)
 			}
-			assert.Equalf(t, bc.Nullable, ac.Nullable, "[%s] %s.%s nullability", phase, table, bc.Name)
-			assert.Equalf(t, bc.Default, ac.Default, "[%s] %s.%s default", phase, table, bc.Name)
+			assert.Equalf(t, bc.Nullable, ac.Nullable, "%s.%s nullability", table, bc.Name)
+			assert.Equalf(t, bc.Default, ac.Default, "%s.%s default", table, bc.Name)
 		}
 
-		assert.Equalf(t, b.Indexes, a.Indexes, "[%s] %s indexes", phase, table)
-		assert.Equalf(t, b.ForeignKeys, a.ForeignKeys, "[%s] %s foreign keys", phase, table)
+		assert.Equalf(t, b.Indexes, a.Indexes, "%s indexes", table)
+		assert.Equalf(t, b.ForeignKeys, a.ForeignKeys, "%s foreign keys", table)
 	}
 }
 

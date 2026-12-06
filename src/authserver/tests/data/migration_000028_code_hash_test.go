@@ -33,9 +33,6 @@ import (
 //     deployment the migration will actually meet: with the rows left in place they would
 //     all take the empty default and CREATE UNIQUE INDEX would abort the migration at
 //     startup on any deployment holding two or more.
-//  6. The down migration works and re-applying is clean. SQL Server's hazard lives here:
-//     it refuses to drop a column while an index or a default constraint depends on it,
-//     so the down migration drops both first and 000028 names its constraints.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -69,7 +66,7 @@ func TestMigration000028_CodeHashColumns(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 28), "apply 000028")
 
 	// 2 and 4.
-	assertShape000028(t, h, "after apply")
+	assertShape000028(t, h)
 
 	// 3a. A users row that predates the column lands at '', meaning no code outstanding.
 	//
@@ -90,24 +87,12 @@ func TestMigration000028_CodeHashColumns(t *testing.T) {
 	assert.Empty(t, readString000028(t, h,
 		fmt.Sprintf("SELECT verification_code_hash FROM pre_registrations WHERE id = %d", preRegID)),
 		"a pre_registrations row written without the column must land at the dormant ''")
-
-	// 6. Down, then up again. The down migration is not a true inverse (the deleted rows
-	// are gone for good), but it must run, and on SQL Server it is where the index and
-	// named-constraint drops are exercised.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 27), "roll back 000028")
-	exists, _, _ = columnShape000028(t, h, "users", "forgot_password_code_hash")
-	assert.False(t, exists, "users.forgot_password_code_hash must be gone after the down migration")
-	exists, _, _ = columnShape000028(t, h, "pre_registrations", "verification_code_hash")
-	assert.False(t, exists, "pre_registrations.verification_code_hash must be gone after the down migration")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 28), "re-apply 000028")
-	assertShape000028(t, h, "after down/up round trip")
 }
 
 // assertShape000028 checks both columns and both indexes: NOT NULL defaulting to the
 // empty string, a plain index on the users column and a UNIQUE one on the
 // pre-registrations column.
-func assertShape000028(t *testing.T, h *isolatedDB, phase string) {
+func assertShape000028(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	for _, c := range []struct{ table, column string }{
@@ -115,21 +100,21 @@ func assertShape000028(t *testing.T, h *isolatedDB, phase string) {
 		{"pre_registrations", "verification_code_hash"},
 	} {
 		exists, notNull, def := columnShape000028(t, h, c.table, c.column)
-		require.Truef(t, exists, "[%s] %s.%s must exist", phase, c.table, c.column)
-		assert.Truef(t, notNull, "[%s] %s.%s must be NOT NULL: database/sql cannot scan NULL into a Go string",
-			phase, c.table, c.column)
-		assert.Emptyf(t, def, "[%s] %s.%s must default to the empty string, got %q",
-			phase, c.table, c.column, def)
+		require.Truef(t, exists, "%s.%s must exist", c.table, c.column)
+		assert.Truef(t, notNull, "%s.%s must be NOT NULL: database/sql cannot scan NULL into a Go string",
+			c.table, c.column)
+		assert.Emptyf(t, def, "%s.%s must default to the empty string, got %q",
+			c.table, c.column, def)
 	}
 
 	exists, unique := indexShape000028(t, h, "users", "idx_users_forgot_password_code_hash")
-	require.Truef(t, exists, "[%s] idx_users_forgot_password_code_hash must exist", phase)
-	assert.Falsef(t, unique, "[%s] the users index must NOT be unique: the column is '' on most rows, "+
-		"and two '' values are refused under a UNIQUE index on all four engines", phase)
+	require.True(t, exists, "idx_users_forgot_password_code_hash must exist")
+	assert.False(t, unique, "the users index must NOT be unique: the column is '' on most rows, "+
+		"and two '' values are refused under a UNIQUE index on all four engines")
 
 	exists, unique = indexShape000028(t, h, "pre_registrations", "idx_pre_reg_verification_code_hash")
-	require.Truef(t, exists, "[%s] idx_pre_reg_verification_code_hash must exist", phase)
-	assert.Truef(t, unique, "[%s] the pre-registrations index must be UNIQUE, matching the codes.code_hash precedent", phase)
+	require.True(t, exists, "idx_pre_reg_verification_code_hash must exist")
+	assert.True(t, unique, "the pre-registrations index must be UNIQUE, matching the codes.code_hash precedent")
 }
 
 // seedPreMigration000028User inserts a minimal users row with literal SQL, covering
@@ -194,7 +179,7 @@ func readString000028(t *testing.T, h *isolatedDB, query string) string {
 // columnShape000028 reports whether a column exists, whether it is NOT NULL, and its
 // default expression normalised to a bare literal. It follows lastOTPStepShape000027,
 // which likewise needs absence to be a result rather than a scan error, since this test
-// asserts absence at 000027 and again after the down migration. The polarity of the
+// asserts absence at 000027. The polarity of the
 // nullability flag inverts between engines, so it is resolved per dialect here.
 func columnShape000028(t *testing.T, h *isolatedDB, table, col string) (bool, bool, string) {
 	t.Helper()

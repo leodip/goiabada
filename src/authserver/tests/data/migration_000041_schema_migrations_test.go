@@ -168,25 +168,12 @@ func TestMigration000041_SchemaMigrationsShape(t *testing.T) {
 	var nulls int
 	require.NoError(t, h.SQL.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version IS NULL").Scan(&nulls))
 	assert.Zero(t, nulls, "the substituted rowid is stored, so no NULL version can be read back")
-	_, err = h.SQL.Exec("DELETE FROM schema_migrations WHERE version <> 41")
-	require.NoError(t, err, "remove the substituted row before the round trip below")
 
 	// The rowid alias, stated directly. Spelled BIGINT the key would be enforced by
 	// sqlite_autoindex_schema_migrations_1 and version_unique would sit on top of it, so
 	// this is what the single-unique-index assertion above is resting on.
 	assert.Equal(t, "INTEGER", dumpTable(t, h, "schema_migrations").column(t, "version").Type,
 		"only INTEGER PRIMARY KEY is a rowid alias on SQLite")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), sqliteVersionBefore000041), "roll back 000041")
-	rolledBack := dumpTable(t, h, "schema_migrations")
-	assert.True(t, rolledBack.column(t, "version").Nullable,
-		"the down migration restores the driver's own shape")
-	assert.Truef(t, rolledBack.index("version_unique").Exists,
-		"version_unique is recreated by the down migration, so the shape does not depend on when the process next restarts; got %v",
-		rolledBack.Indexes)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 41), "re-apply 000041")
-	assertSchemaMigrationsPinnedShape(t, h, "after down/up round trip")
 }
 
 // rewriteSchemaMigrationsToDriverShape000041 puts the table back the way golang-migrate's

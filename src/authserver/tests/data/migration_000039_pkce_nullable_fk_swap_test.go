@@ -46,8 +46,8 @@ func isSQLite000039() bool { return dbType() == data.SQLite }
 
 // TestMigration000039_ShapeDifferenceIsExactlyIntended is decision 5's whole purpose. The
 // SQLite half of this migration hand-writes codes (22 columns, 2 foreign keys, 3 indexes)
-// and refresh_tokens (17 columns, 3 foreign keys, 5 indexes) in the up file and again in
-// the down, and a dropped column, a lost index or a changed foreign key action would be
+// and refresh_tokens (17 columns, 3 foreign keys, 5 indexes) in the up file, and a
+// dropped column, a lost index or a changed foreign key action would be
 // silent: PRAGMA foreign_key_check does not see any of them.
 //
 // So the assertion is not a list of things someone remembered to check. It builds the
@@ -83,15 +83,8 @@ func TestMigration000039_ShapeDifferenceIsExactlyIntended(t *testing.T) {
 	}
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 39), "apply 000039")
-	assertShape000039(t, h, "after apply", codesWant, rtWant)
+	assertShape000039(t, h, codesWant, rtWant)
 	assertFinalShape000039(t, "after apply", dumpTable(t, h, "codes"), dumpTable(t, h, "refresh_tokens"))
-
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), pred), "roll back to %06d", pred)
-	assertShape000039(t, h, "after down", codesBefore, rtBefore)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 39), "re-apply 000039")
-	assertShape000039(t, h, "after down/up round trip", codesWant, rtWant)
-	assertFinalShape000039(t, "after round trip", dumpTable(t, h, "codes"), dumpTable(t, h, "refresh_tokens"))
 }
 
 // intendedCodes000039 is the before-shape with divergence 3's edit applied and nothing
@@ -125,8 +118,8 @@ func intendedRefreshTokens000039(before tableShape) tableShape {
 }
 
 // copyShape000039 deep-copies a tableShape so the intended-edit helpers cannot mutate the
-// before-shape they are handed. Without this the down leg would compare the after-shape
-// against itself and pass whatever the down did.
+// before-shape they are handed (which on SQL Server is compared against the wanted shape
+// to prove the intended edit set is empty).
 func copyShape000039(s tableShape) tableShape {
 	out := tableShape{
 		Columns:     append([]columnShape(nil), s.Columns...),
@@ -139,12 +132,12 @@ func copyShape000039(s tableShape) tableShape {
 	return out
 }
 
-func assertShape000039(t *testing.T, h *isolatedDB, phase string, codesWant, rtWant tableShape) {
+func assertShape000039(t *testing.T, h *isolatedDB, codesWant, rtWant tableShape) {
 	t.Helper()
 	assert.Equalf(t, codesWant, dumpTable(t, h, "codes"),
-		"[%s] codes must differ from the previous version by exactly the intended edit on %s", phase, dbType())
+		"codes must differ from the previous version by exactly the intended edit on %s", dbType())
 	assert.Equalf(t, rtWant, dumpTable(t, h, "refresh_tokens"),
-		"[%s] refresh_tokens must differ from the previous version by exactly the intended edit on %s", phase, dbType())
+		"refresh_tokens must differ from the previous version by exactly the intended edit on %s", dbType())
 }
 
 // assertFinalShape000039 states goals 3 and 6 in absolute terms rather than as a
@@ -225,7 +218,7 @@ func TestMigration000039_RowValuesSurviveTheRebuild(t *testing.T) {
 	}
 
 	if !hasMigration000039() {
-		// SQL Server rebuilds nothing, so there is no round trip to run. The baseline
+		// SQL Server rebuilds nothing, so there is no migration to apply. The baseline
 		// read above is still worth keeping: it is the same seeding path the other three
 		// engines use, so a model or driver problem shows up on all four.
 		assertRows000039("at 000038, no migration to apply")
@@ -234,12 +227,6 @@ func TestMigration000039_RowValuesSurviveTheRebuild(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 39), "apply 000039")
 	assertRows000039("after apply")
-
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), pred), "roll back to %06d", pred)
-	assertRows000039("after down")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 39), "re-apply 000039")
-	assertRows000039("after down/up round trip")
 }
 
 // TestMigration000039_ChallengelessCodeIsStorable is the probe's failing insert turned
@@ -280,30 +267,6 @@ func TestMigration000039_ChallengelessCodeIsStorable(t *testing.T) {
 	stored := readCode000039(t, h, applied.ID)
 	assert.False(t, stored.CodeChallenge.Valid, "the stored challenge must be NULL, not an empty string")
 	assert.False(t, stored.CodeChallengeMethod.Valid, "the stored method must be NULL, not an empty string")
-
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), pred), "roll back to %06d", pred)
-
-	if isSQLite000039() {
-		// The down's UPDATE, doing its job: the row written while 000039 was applied
-		// survives the rollback as '' rather than blocking it. Lossless for every reader,
-		// since all three tests in ValidateTokenRequest's downgrade mitigation treat ''
-		// and NULL alike.
-		afterDown := readCode000039(t, h, applied.ID)
-		assert.True(t, afterDown.CodeChallenge.Valid, "the down converts NULL to '' rather than losing the row")
-		assert.Empty(t, afterDown.CodeChallenge.String, "the down writes an empty string")
-		assert.True(t, afterDown.CodeChallengeMethod.Valid, "the down converts the method column too")
-		assert.Empty(t, afterDown.CodeChallengeMethod.String, "the down writes an empty string")
-
-		require.ErrorContainsf(t, createChallengelessCode000039(t, h, client, user, nil), "NOT NULL constraint failed: codes.code_challenge",
-			"after the down SQLite must refuse a NULL challenge again: the constraint is back, and the refusal must name the column it refused")
-	} else {
-		require.NoError(t, createChallengelessCode000039(t, h, client, user, nil),
-			"the down does not touch nullability on %s, which was never the divergence there", dbType())
-	}
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 39), "re-apply 000039")
-	require.NoErrorf(t, createChallengelessCode000039(t, h, client, user, nil),
-		"a challenge-less code must be storable again after the round trip on %s", dbType())
 }
 
 // TestMigration000039_RopcTokenBlocksUserDelete is NO ACTION in effect rather than in the

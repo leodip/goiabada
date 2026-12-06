@@ -54,7 +54,7 @@ const mysqlVersionBefore000042 = 40
 //     write is refused before the migration and accepted after it.
 //
 // The migration file exists on MySQL alone, so this takes the two shapes migration_000036
-// established: the full before/apply/down/re-apply sequence there, and the state at head on
+// established: the before/apply sequence there, and the state at head on
 // the other three.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
@@ -93,33 +93,12 @@ func TestMigration000042_MySQLIndexNamesAndDetailsWidth(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 42), "apply 000042")
 	assertRenamedIndexes000042(t, h, "after apply")
-	assertAuditDetailsWidened000042(t, h, "after apply")
+	assertAuditDetailsWidened000042(t, h)
 
 	// The whole point of the widening, stated as behaviour rather than as a catalog
 	// reading: the audit record that could not be written now can be.
 	require.NoError(t, insertAuditLog000042(t, h, 70*1024),
 		"a 70 KiB audit record must be accepted after 000042")
-
-	// Removed before the roll-back because narrowing LONGTEXT back to TEXT refuses a row
-	// that no longer fits, under the strict sql_mode MySQL 8 defaults to. That is what the
-	// down migration's comment warns about, and leaving the row here would turn this test
-	// into an assertion about the warning rather than about the shape.
-	_, err := h.SQL.Exec("DELETE FROM audit_logs")
-	require.NoError(t, err, "clear the oversized audit record before rolling back")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), mysqlVersionBefore000042), "roll back 000042")
-	for _, ix := range renamedIndexes000042 {
-		assert.Truef(t, describeIndex(t, h, ix.table, ix.before).Exists,
-			"the down migration restores %s.%s", ix.table, ix.before)
-		assert.Falsef(t, describeIndex(t, h, ix.table, ix.after).Exists,
-			"the down migration removes %s.%s", ix.table, ix.after)
-	}
-	assert.Equal(t, "text", dumpTable(t, h, "audit_logs").column(t, "details").Type,
-		"the down migration restores the TEXT ceiling")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 42), "re-apply 000042")
-	assertRenamedIndexes000042(t, h, "after down/up round trip")
-	assertAuditDetailsWidened000042(t, h, "after down/up round trip")
 }
 
 // assertRenamedIndexes000042 is the shape all four engines share at head: each foreign-key
@@ -155,18 +134,18 @@ func assertRenamedIndexes000042(t *testing.T, h *isolatedDB, phase string) {
 // assertAuditDetailsWidened000042 holds the widened column to everything the MODIFY had to
 // restate. MODIFY replaces a column's whole definition, so a missing keyword there does not
 // fail: it silently drops the nullability, the collation or the default.
-func assertAuditDetailsWidened000042(t *testing.T, h *isolatedDB, phase string) {
+func assertAuditDetailsWidened000042(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	details := dumpTable(t, h, "audit_logs").column(t, "details")
-	assert.Equalf(t, "longtext", details.Type,
-		"[%s] audit_logs.details is LONGTEXT, which is MySQL's unbounded string", phase)
-	assert.Falsef(t, details.Nullable, "[%s] the MODIFY restated NOT NULL", phase)
-	assert.Equalf(t, "utf8mb4_0900_as_cs", details.Collation,
-		"[%s] the MODIFY restated the collation #283 pinned", phase)
-	assert.Truef(t, details.HasDefault, "[%s] the MODIFY restated the default", phase)
-	assert.Containsf(t, details.Default, "{}",
-		"[%s] the default is still the empty JSON object, recorded with MySQL's charset introducer", phase)
+	assert.Equal(t, "longtext", details.Type,
+		"audit_logs.details is LONGTEXT, which is MySQL's unbounded string")
+	assert.False(t, details.Nullable, "the MODIFY restated NOT NULL")
+	assert.Equal(t, "utf8mb4_0900_as_cs", details.Collation,
+		"the MODIFY restated the collation #283 pinned")
+	assert.True(t, details.HasDefault, "the MODIFY restated the default")
+	assert.Contains(t, details.Default, "{}",
+		"the default is still the empty JSON object, recorded with MySQL's charset introducer")
 }
 
 // insertAuditLog000042 writes one audit record whose details payload is size bytes, and

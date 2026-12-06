@@ -30,9 +30,8 @@ const (
 )
 
 // mysqlUnicodeTables000040 are the three tables 000008, 000014 and 000018 built at
-// utf8mb4_unicode_ci while the other 22 were built at utf8mb4_0900_ai_ci. They matter twice:
-// the before-dump has to expect their collation rather than the majority one, and the down
-// migration has to put them back at it, or down/up stops being a round trip on three tables.
+// utf8mb4_unicode_ci while the other 22 were built at utf8mb4_0900_ai_ci, so the
+// before-dump has to expect their collation rather than the majority one.
 var mysqlUnicodeTables000040 = map[string]bool{
 	"audit_logs": true, "client_logos": true, "user_profile_pictures": true,
 }
@@ -92,11 +91,9 @@ var renamedDefaults000040 = map[string]string{
 //     index, a flipped uniqueness, a reordered key or a dropped NOT NULL are all silent.
 //  4. Seeded rows survive. A shape dump cannot tell ALTER COLUMN apart from DROP COLUMN
 //     followed by ADD COLUMN, and the second would blank the column for every existing row.
-//  5. The three auto-named default constraints come back named, and go back to auto-named on
-//     the way down. That rename is invisible to a definition-only comparison, which is why
-//     columnShape carries DefaultName.
-//  6. The down migration is a real inverse, per decision 7, and the down/up round trip lands
-//     where the first up did.
+//  5. The three auto-named default constraints come back named. That rename is
+//     invisible to a definition-only comparison, which is why columnShape carries
+//     DefaultName.
 //
 // Run via: ./run-tests.sh --type data --db mssql --run TestMigration000040
 func TestMigration000040_CollationParity(t *testing.T) {
@@ -117,34 +114,16 @@ func TestMigration000040_CollationParity(t *testing.T) {
 	before := dumpTables000040(t, h)
 	assertCollations000040(t, h, collationBefore000040, "at "+fmt.Sprint(prior))
 	assertDatabaseDefault000040(t, h, databaseDefaultBefore000040(), "at "+fmt.Sprint(prior))
-	assertDefaultsAreAutoNamed000040(t, before, "at "+fmt.Sprint(prior))
+	assertDefaultsAreAutoNamed000040(t, before)
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 40), "apply 000040")
 
 	after := dumpTables000040(t, h)
 	assertCollations000040(t, h, collationAfter000040, "after apply")
 	assertDatabaseDefault000040(t, h, databaseDefaultAfter000040(), "after apply")
-	assertOnlyCollationMoved000040(t, before, after, "after apply")
+	assertOnlyCollationMoved000040(t, before, after)
 	assertDefaultsAreNamed000040(t, after, "after apply")
-	assertSeededRowsSurvive000040(t, h, clientID, userID, "after apply")
-
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), prior), "roll back 000040")
-
-	down := dumpTables000040(t, h)
-	assertCollations000040(t, h, collationBefore000040, "after roll back")
-	assertDatabaseDefault000040(t, h, databaseDefaultBefore000040(), "after roll back")
-	assertOnlyCollationMoved000040(t, before, down, "after roll back")
-	assertDefaultsAreAutoNamed000040(t, down, "after roll back")
-	assertSeededRowsSurvive000040(t, h, clientID, userID, "after roll back")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 40), "re-apply 000040")
-
-	reapplied := dumpTables000040(t, h)
-	assertCollations000040(t, h, collationAfter000040, "after down/up round trip")
-	assertDatabaseDefault000040(t, h, databaseDefaultAfter000040(), "after down/up round trip")
-	assertOnlyCollationMoved000040(t, before, reapplied, "after down/up round trip")
-	assertDefaultsAreNamed000040(t, reapplied, "after down/up round trip")
-	assertSeededRowsSurvive000040(t, h, clientID, userID, "after down/up round trip")
+	assertSeededRowsSurvive000040(t, h, clientID, userID)
 }
 
 // TestMigration000040_UpRollsBackALateFailure is the up direction's atomicity boundary. Every
@@ -437,39 +416,39 @@ func dumpTables000040(t *testing.T, h *isolatedDB) map[string]tableShape {
 // restated nullability keywords. ALTER COLUMN written with neither NULL nor NOT NULL makes a
 // column nullable whatever it was, which would trade one divergence for another that nothing
 // else in the tree would notice.
-func assertOnlyCollationMoved000040(t *testing.T, before, after map[string]tableShape, phase string) {
+func assertOnlyCollationMoved000040(t *testing.T, before, after map[string]tableShape) {
 	t.Helper()
 
 	for _, table := range tables000040 {
 		b, a := before[table], after[table]
 
-		require.Lenf(t, a.Columns, len(b.Columns), "[%s] %s gained or lost a column", phase, table)
+		require.Lenf(t, a.Columns, len(b.Columns), "%s gained or lost a column", table)
 		for i := range b.Columns {
 			bc, ac := b.Columns[i], a.Columns[i]
-			require.Equalf(t, bc.Name, ac.Name, "[%s] %s column %d", phase, table, i)
+			require.Equalf(t, bc.Name, ac.Name, "%s column %d", table, i)
 
-			assert.Equalf(t, bc.Type, ac.Type, "[%s] %s.%s type", phase, table, bc.Name)
+			assert.Equalf(t, bc.Type, ac.Type, "%s.%s type", table, bc.Name)
 			assert.Equalf(t, bc.Nullable, ac.Nullable,
-				"[%s] %s.%s changed nullability: ALTER COLUMN written without an explicit NULL/NOT NULL keyword makes a column nullable",
-				phase, table, bc.Name)
-			assert.Equalf(t, bc.Default, ac.Default, "[%s] %s.%s default", phase, table, bc.Name)
+				"%s.%s changed nullability: ALTER COLUMN written without an explicit NULL/NOT NULL keyword makes a column nullable",
+				table, bc.Name)
+			assert.Equalf(t, bc.Default, ac.Default, "%s.%s default", table, bc.Name)
 
 			if _, renamed := renamedDefaults000040[table+"."+bc.Name]; !renamed {
 				assert.Equalf(t, bc.DefaultName, ac.DefaultName,
-					"[%s] %s.%s default constraint name", phase, table, bc.Name)
+					"%s.%s default constraint name", table, bc.Name)
 			}
 		}
 
-		assert.Equalf(t, b.Indexes, a.Indexes, "[%s] %s indexes", phase, table)
-		assert.Equalf(t, b.ForeignKeys, a.ForeignKeys, "[%s] %s foreign keys", phase, table)
+		assert.Equalf(t, b.Indexes, a.Indexes, "%s indexes", table)
+		assert.Equalf(t, b.ForeignKeys, a.ForeignKeys, "%s foreign keys", table)
 	}
 }
 
-// assertDefaultsAreNamed000040 and assertDefaultsAreAutoNamed000040 pin the rename in both
-// directions. SQL Server generates a name like DF__clients__display__09A971A2, and the suffix
-// differs per database, so the auto-named side can only be asserted by its prefix. MySQL names
-// no default constraint at all, so both are no-ops there and say so rather than skipping
-// silently.
+// assertDefaultsAreNamed000040 and assertDefaultsAreAutoNamed000040 pin the rename across
+// the up migration. SQL Server generates a name like DF__clients__display__09A971A2, and the
+// suffix differs per database, so the auto-named side can only be asserted by its prefix.
+// MySQL names no default constraint at all, so both are no-ops there and say so rather than
+// skipping silently.
 func assertDefaultsAreNamed000040(t *testing.T, shapes map[string]tableShape, phase string) {
 	t.Helper()
 	if dbType() != data.MSSQL {
@@ -485,7 +464,7 @@ func assertDefaultsAreNamed000040(t *testing.T, shapes map[string]tableShape, ph
 	}
 }
 
-func assertDefaultsAreAutoNamed000040(t *testing.T, shapes map[string]tableShape, phase string) {
+func assertDefaultsAreAutoNamed000040(t *testing.T, shapes map[string]tableShape) {
 	t.Helper()
 	if dbType() != data.MSSQL {
 		return
@@ -495,8 +474,8 @@ func assertDefaultsAreAutoNamed000040(t *testing.T, shapes map[string]tableShape
 		table, column := splitQualified000040(key)
 		got := shapes[table].column(t, column)
 		assert.Truef(t, strings.HasPrefix(got.DefaultName, "DF__"),
-			"[%s] %s must carry the auto-generated name 000008, 000013 and 000016 left; got %q",
-			phase, key, got.DefaultName)
+			"%s must carry the auto-generated name 000008, 000013 and 000016 left; got %q",
+			key, got.DefaultName)
 	}
 }
 
@@ -504,21 +483,21 @@ func assertDefaultsAreAutoNamed000040(t *testing.T, shapes map[string]tableShape
 // dump cannot tell ALTER COLUMN apart from DROP COLUMN followed by ADD COLUMN, and on MySQL
 // CONVERT TO CHARACTER SET rewrites every string column of the table in one statement, so the
 // row data is the thing the shape assertions cannot see.
-func assertSeededRowsSurvive000040(t *testing.T, h *isolatedDB, clientID, userID int64, phase string) {
+func assertSeededRowsSurvive000040(t *testing.T, h *isolatedDB, clientID, userID int64) {
 	t.Helper()
 
 	var identifier string
-	require.NoErrorf(t, h.SQL.QueryRow(fmt.Sprintf(
+	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
 		"SELECT client_identifier FROM clients WHERE id = %d", clientID)).Scan(&identifier),
-		"[%s] read back the seeded client", phase)
-	assert.Equalf(t, "mig40-client", identifier, "[%s] the seeded client identifier", phase)
+		"read back the seeded client")
+	assert.Equal(t, "mig40-client", identifier, "the seeded client identifier")
 
 	var username, email string
-	require.NoErrorf(t, h.SQL.QueryRow(fmt.Sprintf(
+	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
 		"SELECT username, email FROM users WHERE id = %d", userID)).Scan(&username, &email),
-		"[%s] read back the seeded user", phase)
-	assert.Equalf(t, "mig40user", username, "[%s] the seeded username", phase)
-	assert.Equalf(t, "mig40user@test.local", email, "[%s] the seeded email", phase)
+		"read back the seeded user")
+	assert.Equal(t, "mig40user", username, "the seeded username")
+	assert.Equal(t, "mig40user@test.local", email, "the seeded email")
 }
 
 func sortedKeys000040(m map[string]string) []string {

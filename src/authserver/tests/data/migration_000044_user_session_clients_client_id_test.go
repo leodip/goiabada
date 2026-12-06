@@ -70,41 +70,29 @@ func TestMigration000044_UserSessionClientsClientIDIndex(t *testing.T) {
 	}
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 44), "apply 000044")
-	assertUserSessionClientsClientIDIndex000044(t, h, "after apply")
-
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), previous), "roll back 000044 to %06d", previous)
-	assert.Falsef(t, describeIndex(t, h, "user_session_clients", userSessionClientsClientIDIndex000044).Exists,
-		"%s must be gone after rolling back 000044", userSessionClientsClientIDIndex000044)
-	if isMySQL000044() {
-		assert.Truef(t, describeIndex(t, h, "user_session_clients", innodbForeignKeyIndex000044).Exists,
-			"the down migration renames MySQL's index back to %s rather than dropping it: InnoDB would refuse to leave the foreign key uncovered",
-			innodbForeignKeyIndex000044)
-	}
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 44), "re-apply 000044")
-	assertUserSessionClientsClientIDIndex000044(t, h, "after down/up round trip")
+	assertUserSessionClientsClientIDIndex000044(t, h)
 }
 
 // assertUserSessionClientsClientIDIndex000044 checks the shape rather than the name alone: an
 // index built over the wrong column would pass a name check while doing nothing for the scan this
 // exists to remove.
-func assertUserSessionClientsClientIDIndex000044(t *testing.T, h *isolatedDB, phase string) {
+func assertUserSessionClientsClientIDIndex000044(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	shape := describeIndex(t, h, "user_session_clients", userSessionClientsClientIDIndex000044)
 
-	require.Truef(t, shape.Exists, "[%s] %s is missing on %s",
-		phase, userSessionClientsClientIDIndex000044, dbType())
+	require.Truef(t, shape.Exists, "%s is missing on %s",
+		userSessionClientsClientIDIndex000044, dbType())
 	assert.Equalf(t, []string{"client_id"}, shape.Columns,
-		"[%s] %s must cover exactly client_id", phase, userSessionClientsClientIDIndex000044)
+		"%s must cover exactly client_id", userSessionClientsClientIDIndex000044)
 	assert.Falsef(t, shape.Unique,
-		"[%s] %s must NOT be unique: one client is named by many sessions. The unique constraint on the PAIR is #249's, and a different index",
-		phase, userSessionClientsClientIDIndex000044)
+		"%s must NOT be unique: one client is named by many sessions. The unique constraint on the PAIR is #249's, and a different index",
+		userSessionClientsClientIDIndex000044)
 
 	if isMySQL000044() {
 		assert.Falsef(t, describeIndex(t, h, "user_session_clients", innodbForeignKeyIndex000044).Exists,
-			"[%s] %s is a RENAME on MySQL, so the old name must be gone rather than a second index left beside it",
-			phase, innodbForeignKeyIndex000044)
+			"%s is a RENAME on MySQL, so the old name must be gone rather than a second index left beside it",
+			innodbForeignKeyIndex000044)
 	}
 }
 

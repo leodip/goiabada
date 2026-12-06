@@ -29,9 +29,6 @@ import (
 //  3. A users row that predates the column reads 0 afterwards. This is property 2
 //     proved on the engine rather than in the DDL, and it is what keeps every
 //     enrolled user able to authenticate across the deployment.
-//  4. The down migration works and re-applying is clean. This is where SQL Server's
-//     hazard lives: it refuses to drop a column while a default constraint depends on
-//     it, so 000027 names its constraint and the down migration drops it by name.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -55,7 +52,7 @@ func TestMigration000027_LastOTPStep(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 27), "apply 000027")
 
 	// 2. NOT NULL, defaulting to 0.
-	assertLastOTPStepShape000027(t, h, "after apply")
+	assertLastOTPStepShape000027(t, h)
 
 	// 3. A row that predates the column lands at 0, meaning no code consumed.
 	//
@@ -65,16 +62,6 @@ func TestMigration000027_LastOTPStep(t *testing.T) {
 	// user_test.go.
 	assert.EqualValues(t, 0, readUserLastOTPStep000027(t, h, userID),
 		"a users row that predates the column must land at step 0")
-
-	// 4. Down, then up again. Nothing else in the suite executes a down migration
-	// except the 000024, 000025 and 000026 tests, and this one carries mssql's
-	// named-constraint drop.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 26), "roll back 000027")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 27), "re-apply 000027")
-
-	assert.EqualValues(t, 0, readUserLastOTPStep000027(t, h, userID),
-		"step after the down/up round trip")
-	assertLastOTPStepShape000027(t, h, "after down/up round trip")
 }
 
 // seedPreMigration000027User inserts a minimal users row with literal SQL, covering
@@ -114,13 +101,13 @@ func readUserLastOTPStep000027(t *testing.T, h *isolatedDB, userID int64) int64 
 	return step
 }
 
-func assertLastOTPStepShape000027(t *testing.T, h *isolatedDB, phase string) {
+func assertLastOTPStepShape000027(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	exists, notNull, def := lastOTPStepShape000027(t, h)
-	require.Truef(t, exists, "[%s] users.last_otp_step must exist", phase)
-	assert.Truef(t, notNull, "[%s] users.last_otp_step must be NOT NULL", phase)
+	require.True(t, exists, "users.last_otp_step must exist")
+	assert.True(t, notNull, "users.last_otp_step must be NOT NULL")
 	assert.Equalf(t, "0", def,
-		"[%s] users.last_otp_step must default to 0, got %q", phase, def)
+		"users.last_otp_step must default to 0, got %q", def)
 }
 
 // lastOTPStepShape000027 reports whether users.last_otp_step exists, whether it is

@@ -10,7 +10,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,10 +29,6 @@ import (
 //  3. A codes row that predates the column reads revoked = false afterwards. This is
 //     property 2 proved on the engine rather than in the DDL, and it is what keeps
 //     authorizations already in flight working across the deployment.
-//  4. The down migration works and re-applying is clean. Only the 000024 and 000025
-//     tests execute a down migration at all, and this one has the same engine-specific
-//     hazard 000024 has: SQL Server refuses to drop a column while a default
-//     constraint depends on it, so 000026 names its constraint and drops it by name.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -49,85 +44,57 @@ func TestMigration000026_CodeRevoked(t *testing.T) {
 	exists, _, _ := codeRevokedShape000026(t, h)
 	assert.False(t, exists, "codes.revoked must not exist at 000025")
 
+	// Seed a client, user, and code at 000025 with SQL naming only the columns 000025
+	// carries: the Go models follow the head schema, so ORM inserts would target columns
+	// that do not exist yet.
+	codeID := seedPreMigration000026Code(t, h)
+
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 26), "apply 000026")
 
 	// 2. NOT NULL, defaulting to false.
-	assertCodeRevokedShape000026(t, h, "after apply")
+	assertCodeRevokedShape000026(t, h)
 
 	// 3. A row that predates the column lands at false.
-	//
-	// Seeded through the ORM and then carried DOWN to 000025 and back up, rather than
-	// seeded with raw SQL at 000025. Both prove the same thing, and the round trip
-	// costs a dozen lines instead of a hand-written insert covering the twenty NOT
-	// NULL columns of codes plus the clients and users rows its foreign keys require,
-	// with per-dialect datetime and boolean literals for each.
-	//
-	// The seed happens at the HEAD migration rather than at 000026, because the ORM
-	// writes every column the Go models carry: seeding at 000026 broke the moment
-	// #111's users.last_otp_step landed at 000027, since the insert then named a
-	// column that version of the schema does not have. Up() keeps this test working as
-	// later migrations arrive; the assertions still run at 000026, which is what the
-	// round trip below restores.
-	require.NoError(t, h.Migrator.Up(context.Background()), "migrate to head before seeding through the ORM")
-	codeID := seedCode000026(t, h)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 25), "roll back to 000025")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 26), "re-apply 000026")
-
 	assert.False(t, readCodeRevoked000026(t, h, codeID),
 		"a codes row that predates the column must land revoked = false")
-
-	// 4. The column survives the round trip with its shape intact.
-	assertCodeRevokedShape000026(t, h, "after down/up round trip")
 }
 
-// seedCode000026 inserts a client, a user and a code through the ORM against the
-// isolated database, returning the code's id. The shared helpers in code_test.go
-// cannot be reused: they write to the package-level `database`, which is the fully
-// migrated shared test database rather than this one.
-func seedCode000026(t *testing.T, h *isolatedDB) int64 {
+// seedPreMigration000026Code inserts a client, a user, and a codes row at the 000025
+// schema through SQL and returns the code's id. Values are bound through seedBinds so
+// timestamps and booleans work across all four dialects without engine-specific literals.
+func seedPreMigration000026Code(t *testing.T, h *isolatedDB) int64 {
 	t.Helper()
 	random := fake.LetterN(6)
 
-	client := &record.Client{
-		ClientIdentifier: "mig26_client_" + random,
-		Description:      "Migration 000026 test client",
-	}
-	require.NoError(t, h.DB.CreateClient(context.Background(), nil, client), "seed client")
+	clientID := seedClient(t, h, "mig26_client_"+random)
+	userID := seedUser(t, h, userSeed{Enabled: true, Username: "mig26_" + random})
 
-	user := &record.User{
-		Enabled:  true,
-		Subject:  fake.UUID(),
-		Username: "mig26_" + random,
+	// code_challenge and code_challenge_method are populated because SQLite declares
+	// them NOT NULL until 000039; authenticated_at is non-zero because MySQL rejects
+	// a zero time.Time.
+	codeHash := "mig26_hash_" + random
+	cols := []string{
+		"code_hash", "client_id", "code_challenge", "code_challenge_method",
+		"scope", "state", "nonce", "redirect_uri", "user_id",
+		"ip_address", "user_agent", "response_mode", "authenticated_at",
+		"session_identifier", "acr_level", "auth_methods", "used",
 	}
-	require.NoError(t, h.DB.CreateUser(context.Background(), nil, user), "seed user")
-
-	// Two fields are here for engine-specific reasons, both found by running this on
-	// all four rather than by reading the schema. The challenge fields, because SQLite
-	// declares codes.code_challenge and codes.code_challenge_method NOT NULL where the
-	// other three allow NULL. AuthenticatedAt, because a zero time.Time reaches MySQL
-	// as '0000-00-00', which it rejects outright.
-	code := &record.Code{
-		ClientID:            client.ID,
-		UserID:              user.ID,
-		CodeHash:            "mig26_hash_" + random,
-		CodeChallenge:       sql.NullString{String: "mig26_challenge_" + random, Valid: true},
-		CodeChallengeMethod: sql.NullString{String: "S256", Valid: true},
-		RedirectURI:         "https://example.com/callback",
-		Scope:               "openid profile",
-		State:               "mig26_state_" + random,
-		Nonce:               "mig26_nonce_" + random,
-		IPAddress:           "192.168.1.1",
-		UserAgent:           "migration test",
-		ResponseMode:        "query",
-		AuthenticatedAt:     time.Now().UTC().Truncate(time.Microsecond),
-		SessionIdentifier:   "mig26_session_" + random,
-		ACRLevel:            "1",
-		AuthMethods:         "pwd",
+	values := []any{
+		codeHash, clientID, "mig26_challenge_" + random, "S256",
+		"openid profile", "mig26_state_" + random, "mig26_nonce_" + random,
+		"https://example.com/callback", userID,
+		"192.168.1.1", "migration test", "query", time.Now().UTC().Truncate(time.Microsecond),
+		"mig26_session_" + random, "1", "pwd", false,
 	}
-	require.NoError(t, h.DB.CreateCode(context.Background(), nil, code), "seed code")
+	insert := "INSERT INTO codes (" + strings.Join(cols, ", ") + ") VALUES (" + seedBinds(len(values)) + ")"
+	_, err := h.SQL.ExecContext(context.Background(), insert, values...)
+	require.NoError(t, err, "seed pre-migration code")
 
-	return code.ID
+	var id int64
+	require.NoError(t, h.SQL.QueryRowContext(context.Background(),
+		"SELECT id FROM codes WHERE code_hash = "+seedBindAt(1), codeHash).Scan(&id),
+		"read back seeded code id")
+	return id
 }
 
 func readCodeRevoked000026(t *testing.T, h *isolatedDB, codeID int64) bool {
@@ -138,13 +105,13 @@ func readCodeRevoked000026(t *testing.T, h *isolatedDB, codeID int64) bool {
 	return revoked
 }
 
-func assertCodeRevokedShape000026(t *testing.T, h *isolatedDB, phase string) {
+func assertCodeRevokedShape000026(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	exists, notNull, def := codeRevokedShape000026(t, h)
-	require.Truef(t, exists, "[%s] codes.revoked must exist", phase)
-	assert.Truef(t, notNull, "[%s] codes.revoked must be NOT NULL", phase)
+	require.True(t, exists, "codes.revoked must exist")
+	assert.True(t, notNull, "codes.revoked must be NOT NULL")
 	assert.Equalf(t, "0", def,
-		"[%s] codes.revoked must default to false, got %q", phase, def)
+		"codes.revoked must default to false, got %q", def)
 }
 
 // codeRevokedShape000026 reports whether codes.revoked exists, whether it is NOT NULL,

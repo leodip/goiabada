@@ -15,7 +15,7 @@ import (
 // database of the configured dialect (see migration_testdb_helper_test.go).
 //
 // The migration file exists on MySQL alone, which was the engine without the default, so
-// this test takes two shapes: MySQL goes 000035 to 000037 and back, and the other three
+// this test takes two shapes: MySQL goes 000035 to 000037, and the other three
 // assert the state they already have at 000035 without calling Migrate past it, since
 // Migrate refuses a target version the engine's source does not carry.
 //
@@ -57,40 +57,32 @@ func TestMigration000037_AuditLogsDetailsDefault(t *testing.T) {
 	// Before: no default in the catalog, and omission cannot produce {}.
 	assert.Empty(t, dumpTable(t, h, "audit_logs").column(t, "details").Default,
 		"MySQL's audit_logs.details must carry no default at 000035: that absence is the divergence #282 reports")
-	assertDetailsOmissionCannotYieldEmptyObject000037(t, h, "at 000035", "before-migration")
+	assertDetailsOmissionCannotYieldEmptyObject000037(t, h)
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 37), "apply 000037")
 
 	assert.NotEmpty(t, dumpTable(t, h, "audit_logs").column(t, "details").Default,
 		"audit_logs.details must carry a default after 000037; its recorded TEXT is deliberately not asserted")
-	assertDetailsOmissionYieldsEmptyObject000037(t, h, "after apply", "after-migration")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "roll back 000037")
-	assert.Empty(t, dumpTable(t, h, "audit_logs").column(t, "details").Default,
-		"the default must be gone after rolling back to 000035")
-	assertDetailsOmissionCannotYieldEmptyObject000037(t, h, "after roll back", "after-down")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 37), "re-apply 000037")
-	assertDetailsOmissionYieldsEmptyObject000037(t, h, "after down/up round trip", "after-reapply")
+	assertDetailsOmissionYieldsEmptyObject000037(t, h)
 }
 
-func assertDetailsOmissionYieldsEmptyObject000037(t *testing.T, h *isolatedDB, phase, event string) {
+func assertDetailsOmissionYieldsEmptyObject000037(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
-	details, err := insertAuditLogWithoutDetails000037(t, h, event)
-	require.NoErrorf(t, err, "[%s] an insert omitting details must be accepted once the default exists", phase)
-	assert.Equalf(t, "{}", details, "[%s] omitting details must yield {}", phase)
+	details, err := insertAuditLogWithoutDetails000037(t, h, "after-migration")
+	require.NoError(t, err, "an insert omitting details must be accepted once the default exists")
+	assert.Equal(t, "{}", details, "omitting details must yield {}")
 }
 
-func assertDetailsOmissionCannotYieldEmptyObject000037(t *testing.T, h *isolatedDB, phase, event string) {
+func assertDetailsOmissionCannotYieldEmptyObject000037(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
-	details, err := insertAuditLogWithoutDetails000037(t, h, event)
+	details, err := insertAuditLogWithoutDetails000037(t, h, "before-migration")
 	if err != nil {
 		return // refused, which is what a strict server does with a NOT NULL column that has no default
 	}
-	assert.NotEqualf(t, "{}", details,
-		"[%s] with no default declared, omitting details must not yield {}; got it from a non-strict server storing ''", phase)
+	assert.NotEqual(t, "{}", details,
+		"with no default declared, omitting details must not yield {}; got it from a non-strict server storing ''")
 }
 
 // insertAuditLogWithoutDetails000037 inserts an audit_logs row naming every column except

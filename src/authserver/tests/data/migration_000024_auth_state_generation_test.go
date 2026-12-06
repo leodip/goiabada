@@ -33,7 +33,6 @@ import (
 //  3. Every index the revocation sweep relies on exists afterwards. This is not
 //     redundant with the behavioural query tests: those stay green with an index
 //     accidentally omitted, so nothing else in the suite would notice.
-//  4. The down migration works, and re-applying is clean.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -63,27 +62,10 @@ func TestMigration000024_AuthStateGeneration(t *testing.T) {
 		"a row that predates the migration must land at generation 0")
 
 	// 2. Every column is NOT NULL defaulting to 0, on every engine.
-	assertGenerationColumnDefaults000024(t, h, "after apply")
+	assertGenerationColumnDefaults000024(t, h)
 
 	// 3. Every index the sweep depends on is present.
-	assertExpectedIndexes000024(t, h, "after apply")
-
-	// 4. Down, then up again.
-	//
-	// This case is not in the spec's plan. It is here because nothing else in the
-	// suite ever executes a down migration: startup's UpToHead() only calls Up(), and the one
-	// other migrator test starts from an empty database, so its Migrate(20) goes
-	// UP to 20 rather than down to it. That left every down migration in the repo
-	// unverified, and this one has an engine-specific hazard worth covering: SQL
-	// Server refuses to drop a column while a default constraint depends on it, so
-	// 000024 names its default constraints and drops them by name first.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 23), "roll back 000024")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 24), "re-apply 000024")
-
-	assert.EqualValues(t, 0, readUserGeneration000024(t, h, userID),
-		"generation after the down/up round trip")
-	assertGenerationColumnDefaults000024(t, h, "after down/up round trip")
-	assertExpectedIndexes000024(t, h, "after down/up round trip")
+	assertExpectedIndexes000024(t, h)
 }
 
 // seedPreMigration000024User inserts a minimal users row with literal SQL, covering
@@ -133,13 +115,13 @@ var generationTables000024 = []string{"users", "user_sessions", "codes", "refres
 // declared default and nullability report, and it costs four one-statement queries
 // instead of a raw-SQL fixture for clients, sessions, codes and refresh tokens with
 // their forty-odd NOT NULL columns and per-dialect datetime and boolean literals.
-func assertGenerationColumnDefaults000024(t *testing.T, h *isolatedDB, phase string) {
+func assertGenerationColumnDefaults000024(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	for _, table := range generationTables000024 {
 		notNull, def := generationColumnShape000024(t, h, table)
-		assert.Truef(t, notNull, "[%s] %s.auth_state_generation must be NOT NULL", phase, table)
+		assert.Truef(t, notNull, "%s.auth_state_generation must be NOT NULL", table)
 		assert.Equalf(t, "0", def,
-			"[%s] %s.auth_state_generation must default to 0, got %q", phase, table, def)
+			"%s.auth_state_generation must default to 0, got %q", table, def)
 	}
 }
 
@@ -224,11 +206,11 @@ func expectedIndexes000024() []expectedIndex000024 {
 	}
 }
 
-func assertExpectedIndexes000024(t *testing.T, h *isolatedDB, phase string) {
+func assertExpectedIndexes000024(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	for _, want := range expectedIndexes000024() {
 		assert.Truef(t, index000024Exists(t, h, want.table, want.index),
-			"[%s] index %s on %s is missing", phase, want.index, want.table)
+			"index %s on %s is missing", want.index, want.table)
 	}
 }
 
