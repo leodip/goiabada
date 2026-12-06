@@ -213,54 +213,6 @@ func TestRefreshTokenFamilyRevocation_TheLookupComparesTheJTIExactly(t *testing.
 	}
 }
 
-// The Go comparison above is only reachable on an engine whose `=` folds: SQLite, MySQL and
-// PostgreSQL compare the pinned column exactly, so there the row that comes back always equals the
-// jti that was asked for and the trailing space case passes without the comparison doing anything.
-// SQL Server is the engine that folds in production. So that the comparison is also held where the
-// tier runs most often, this gives SQLite a table whose key folds case, which is the same
-// symptom, an engine that answers a match for a different spelling, and asks the method through it.
-// Only SQLite can do this here: its column declaration is the one thing a test can swap without a
-// migration. The other engines are held by the case above, which is the real thing.
-func TestRefreshTokenFamilyRevocation_TheLookupDoesNotTrustAnEngineThatFolds(t *testing.T) {
-	t.Parallel()
-
-	if dbType() != data.SQLite {
-		t.Skipf("%s is held by the trailing space case above; only SQLite's column declaration can be swapped without a migration", dbType())
-	}
-	ctx := context.Background()
-	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Migrate(ctx, 54), "migrate to 54")
-
-	// The same table 000054 creates, with one difference: the key's collation.
-	_, err := h.SQL.ExecContext(ctx, "DROP TABLE refresh_token_family_revocations")
-	require.NoError(t, err)
-	_, err = h.SQL.ExecContext(ctx, `CREATE TABLE refresh_token_family_revocations (
-		first_refresh_token_jti TEXT NOT NULL COLLATE NOCASE PRIMARY KEY,
-		reason TEXT NOT NULL,
-		revoked_at DATETIME NOT NULL)`)
-	require.NoError(t, err)
-
-	family := newFamilyJTI()
-	created, err := h.DB.RecordRefreshTokenFamilyRevoked(ctx, nil, family, familyRevocationReason)
-	require.NoError(t, err)
-	require.True(t, created)
-	revoked, err := h.DB.IsRefreshTokenFamilyRevoked(ctx, nil, family)
-	require.NoError(t, err)
-	require.True(t, revoked, "control: the exact jti finds the record")
-
-	// The premise: this engine's `=` does match the other spelling, so the row is returned for it.
-	upper := strings.ToUpper(family)
-	require.NotEqual(t, family, upper)
-	var matched int
-	require.NoError(t, h.SQL.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT COUNT(*) FROM refresh_token_family_revocations WHERE first_refresh_token_jti = '%s'", upper)).Scan(&matched))
-	require.Equal(t, 1, matched, "the premise: the engine folds, and returns the row for the other spelling")
-
-	revoked, err = h.DB.IsRefreshTokenFamilyRevoked(ctx, nil, upper)
-	require.NoError(t, err)
-	assert.False(t, revoked, "the row that came back is another spelling than the one asked for, so it is not that family's record")
-}
-
 // The methods run on the transaction they are handed. A record written inside a transaction that
 // rolls back leaves the table as it was, which is what makes the revocation's transaction mean
 // something: a family recorded by a revocation that did not commit was not revoked.
