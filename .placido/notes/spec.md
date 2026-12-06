@@ -10,6 +10,11 @@
   user, never an assumption.
 - **Seams that fit this codebase:** HTTP handler tests for endpoints, the data tier
   for storage, the integration tier for whole OAuth2 and OpenID Connect flows.
+- **Each behavior's tier, in the agreement:** the Testing section names, for each
+  behavior, the one tier that guards it and why, by "Choosing a tier" in
+  `docs/development/testing.md`: the cheapest tier that can see it break, a higher one
+  only for what the lower one doubles away. Not every behavior needs a test: the ones an
+  honest mistake could break, and every refusal of input from outside.
 - **Gates:** leave every slice's `gates` empty. Placido commits a slice on the build
   and the lint, and runs `unit`, `data-sqlite` and `integration-sqlite` once for all
   slices, after the last one. A tier named on a slice runs whole in that slice: in
@@ -57,5 +62,8 @@
   and #995's interview ran five. To see how a change meets the existing tests, read
   the specs, and run in a probe at most the one or two spec files that settle a
   question; the last gate finds what is left and the run fixes it. In every interview,
-  look at `e2e/playwright/tests/`, decide which specs to add or update for this
-  change, and name them in the agreement, in the slices that change that behavior.
+  look at `e2e/playwright/tests/` for the specs this change breaks, and name them in
+  the agreement, in the slices that change that behavior. Add a spec only for what a
+  browser or the deployment alone shows (the e2e README's "What belongs in it"): a
+  protocol rule or a form's validation is the integration tier's, and one spec walks a
+  new journey once, not each of its rules.
