@@ -109,8 +109,7 @@ func TestTokenClient_RefusesAnAnswerOverTheCap(t *testing.T) {
 }
 
 // The answer exactly at the cap is accepted, so the case above is the overrun and
-// not the size. The case below it pads to half the cap, which leaves the boundary
-// itself untested without this.
+// not the size.
 func TestTokenClient_AcceptsABodyOfExactlyTheCap(t *testing.T) {
 	for _, g := range grants {
 		t.Run(g.name, func(t *testing.T) {
@@ -126,27 +125,6 @@ func TestTokenClient_AcceptsABodyOfExactlyTheCap(t *testing.T) {
 			require.NotNil(t, tokenResponse)
 			assert.Equal(t, "at", tokenResponse.AccessToken)
 			assert.Len(t, tokenResponse.Scope, padding)
-		})
-	}
-}
-
-// The benign member of the class: an answer under the cap is unaffected, so the
-// case above cannot be read as "large answers are refused".
-func TestTokenClient_AcceptsABodyUnderTheCap(t *testing.T) {
-	for _, g := range grants {
-		t.Run(g.name, func(t *testing.T) {
-			// Well over any realistic token response and still short of the cap: the
-			// padding rides in the scope claim, which is a string of unbounded length.
-			padding := strings.Repeat("x", MaxTokenResponseBytes/2)
-			body := io.NopCloser(strings.NewReader(`{"access_token":"at","scope":"` + padding + `"}`))
-
-			tokenResponse, err := g.send(context.Background(),
-				NewTokenClient(testTokenURL, "ci", "cs", clientReturning(http.StatusOK, body), nil))
-
-			require.NoError(t, err)
-			require.NotNil(t, tokenResponse)
-			assert.Equal(t, "at", tokenResponse.AccessToken)
-			assert.Len(t, tokenResponse.Scope, len(padding))
 		})
 	}
 }

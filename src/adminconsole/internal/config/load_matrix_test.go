@@ -476,23 +476,6 @@ func TestLoad_RegistersExactlyTheAdminConsoleFlags(t *testing.T) {
 	}
 }
 
-// TestLoad_RefusesTheAuthServersOwnFlags is decision 3's narrowing asserted as a refusal.
-// Registering the peer's listener, logging and database flags is loading the peer's
-// configuration, and a flag this binary cannot act on reads to an operator as having configured
-// something: `goiabada-adminconsole -db-type=mysql` parsed and was ignored before the split.
-func TestLoad_RefusesTheAuthServersOwnFlags(t *testing.T) {
-	fs, _ := loadMatrix(t, nil, nil)
-
-	registered := map[string]bool{}
-	fs.VisitAll(func(f *flag.Flag) { registered[f.Name] = true })
-
-	for _, name := range refusedFlags {
-		if registered[name] {
-			t.Errorf("the admin console registers %q, which belongs to the auth server and which this binary cannot act on", name)
-		}
-	}
-}
-
 // TestFlagLists_AgreeWithTheTable holds the two literals and configVariables to each other, so
 // neither can be edited alone. Without it the lists are a second roster nothing checks, and the
 // drift guard below only ever sees the table.

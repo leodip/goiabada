@@ -93,6 +93,16 @@ type JWT struct {
 	refreshLocks *sessionRefreshLocks
 	// refreshWait bounds how long a request waits for another request's refresh of its session.
 	refreshWait time.Duration
+	// now returns the current wall time for refresh-due checks and expiry recording; defaults to
+	// time.Now when nil so tests can pin the clock without widening NewJWT.
+	now func() time.Time
+}
+
+func (m *JWT) currentTime() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 // redirectBackMaxLen bounds the path and query the sign-in arm hands RedirToAuthorize as its
@@ -205,7 +215,7 @@ func (m *JWT) SessionHandler() func(http.Handler) http.Handler {
 			}
 
 			// Steps 4 and 5.
-			if oauthclient.RefreshDue(&tokenResponse, expiresAt, time.Now()) {
+			if oauthclient.RefreshDue(&tokenResponse, expiresAt, m.currentTime()) {
 				refreshed, answered := m.refreshUnderLock(w, r, sess)
 				if answered {
 					return
@@ -400,7 +410,7 @@ func (m *JWT) refreshToken(
 	if err != nil {
 		return nil, err, nil, nil
 	}
-	if !oauthclient.RefreshDue(&stored, expiresAt, time.Now()) {
+	if !oauthclient.RefreshDue(&stored, expiresAt, m.currentTime()) {
 		carry(sess, stored, expiresAt)
 		return &oauthclient.JWTInfo{TokenResponse: stored, IDToken: previous}, nil, nil, nil
 	}
@@ -463,7 +473,7 @@ func (m *JWT) refreshToken(
 	detachedReq := r.WithContext(ctx)
 
 	sess.Values[sessionkeys.JWT] = sessionkeys.StoreTokenResponse(accepted.TokenResponse)
-	sess.Values[sessionkeys.JWTExpiresAt] = oauthclient.ExpiresAt(&accepted.TokenResponse, time.Now())
+	sess.Values[sessionkeys.JWTExpiresAt] = oauthclient.ExpiresAt(&accepted.TokenResponse, m.currentTime())
 	err = m.sessionStore.Save(detachedReq, w, sess)
 	if err != nil {
 		return nil, nil, nil, errs.Errorf("unable to save the session: %v", err)

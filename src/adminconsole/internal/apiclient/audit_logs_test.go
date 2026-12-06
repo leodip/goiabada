@@ -96,33 +96,10 @@ func TestGetAuditLogsPaginated_BothFiltersReachTheServerEscaped(t *testing.T) {
 }
 
 // The catalog half of seam 5 (#351). The viewer's dropdown is now a value fetched over the
-// wire rather than a slice compiled in, so three things about the fetch are load-bearing: it
-// asks the right path, it carries the bearer token, and a refusal comes back as an error
-// rather than as an empty catalog. The last is what would otherwise render a dropdown with no
-// options and no explanation on a token that lost its scope.
-func TestGetAuditEventTypes_RequestsTheCatalogAndCarriesTheToken(t *testing.T) {
-	var gotPath, gotAuth string
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(api.GetAuditEventTypesResponse{
-			AuditEventTypes: []string{"created_user", "deleted_user"},
-		})
-	}))
-	defer server.Close()
-
-	client := NewAuthServerClient(server.URL, nil, nil)
-	resp, err := client.GetAuditEventTypes(context.Background(), "an-access-token")
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-
-	assert.Equal(t, "/api/v1/admin/audit-logs/event-types", gotPath)
-	assert.Equal(t, "Bearer an-access-token", gotAuth)
-	assert.Equal(t, []string{"created_user", "deleted_user"}, resp.AuditEventTypes)
-}
-
+// wire rather than a slice compiled in, so a refusal must come back as an error rather than
+// as an empty catalog: otherwise a token that lost its scope would render a dropdown with no
+// options and no explanation. Request wire shape and decoding are held by
+// TestAuthServerClient_EveryMethodPutsTheSameRequestOnTheWire.
 func TestGetAuditEventTypes_ARefusalIsAnError(t *testing.T) {
 	testCases := []struct {
 		name   string

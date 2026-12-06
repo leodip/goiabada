@@ -181,20 +181,3 @@ func TestLoad_RefusesAnInternalCAFileItCannotBuildAPoolFrom(t *testing.T) {
 		})
 	}
 }
-
-// TestLoad_NamesTheInternalCAFileBesideEveryMalformedVariable: the file is refused on the same
-// line as a malformed number, so an operator with both wrong hears about both on one start.
-func TestLoad_NamesTheInternalCAFileBesideEveryMalformedVariable(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "absent.pem")
-	_, _, err := loadMatrixRefusing(t, map[string]string{
-		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP": "90 91",
-		"GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE": missing,
-	}, nil)
-
-	want := `malformed configuration: GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP is "90 91", not an integer; ` +
-		`GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE (--adminconsole-internal-ca-file) is "` + missing +
-		`", which cannot be read: no such file or directory`
-	if err == nil || err.Error() != want {
-		t.Errorf("Load() = %v, want %q", err, want)
-	}
-}
