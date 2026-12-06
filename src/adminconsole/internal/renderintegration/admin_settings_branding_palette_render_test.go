@@ -58,9 +58,9 @@ func basicPalette() adminsettingshandlers.BrandPaletteForm {
 	return adminsettingshandlers.BrandPaletteForm{Mode: "basic", StoredMode: "basic", Light: renderColors("e0de"), Dark: renderColors("f0de")}
 }
 
-// tagWith is the whole start tag holding attr, which must be in exactly one.
 var hiddenAttrRe = regexp.MustCompile(`\shidden(\s|>|=)`)
 
+// tagWith is the whole start tag holding attr, which must be in exactly one.
 func tagWith(t *testing.T, out, attr string) string {
 	t.Helper()
 	var tags []string

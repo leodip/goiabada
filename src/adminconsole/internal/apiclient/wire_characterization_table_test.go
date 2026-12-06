@@ -412,10 +412,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return got.AuditEventTypes[0], nil
+				return got.AuditEventTypes, nil
 			},
 			verb: "GET", path: "/api/v1/admin/audit-logs/event-types", contentType: charJSON,
-			successStatus: 200, reply: `{"auditEventTypes":["AuditUserLogin"]}`, want: "AuditUserLogin",
+			successStatus: 200, reply: `{"auditEventTypes":["created_user","deleted_user"]}`,
+			want: []string{"created_user", "deleted_user"},
 		},
 
 		// --- brands.go --------------------------------------------------------------------

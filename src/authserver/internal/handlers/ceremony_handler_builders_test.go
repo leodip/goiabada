@@ -240,10 +240,14 @@ type authCompletedGetDeps struct {
 
 // recordingLogoutTokens keeps every set of logout tokens a handover hands to the sender.
 type recordingLogoutTokens struct {
-	sent [][]backchannel.Delivery
+	sent   [][]backchannel.Delivery
+	onSend func()
 }
 
 func (r *recordingLogoutTokens) Send(_ context.Context, _ string, deliveries []backchannel.Delivery) {
+	if r.onSend != nil {
+		r.onSend()
+	}
 	r.sent = append(r.sent, deliveries)
 }
 

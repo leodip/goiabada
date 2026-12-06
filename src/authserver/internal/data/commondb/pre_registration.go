@@ -255,7 +255,7 @@ func (d *Database) TryReplacePreRegistrationCode(ctx context.Context, tx *sql.Tx
 	}
 
 	result, err := d.ExecSQL(ctx, tx, replacePreRegistrationCode.text(d.Dialect),
-		codeEncrypted, codeHash, issuedAt, time.Now().UTC(), preRegistrationID, deadCodeHash)
+		codeEncrypted, codeHash, issuedAt, d.currentTime().UTC(), preRegistrationID, deadCodeHash)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to replace preRegistration code")
 	}

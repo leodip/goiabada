@@ -2,6 +2,8 @@ package render
 
 import (
 	"io/fs"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -110,16 +112,14 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first link did not read the file for its fingerprint")
 	}
-	secondReady := make(chan struct{})
+	secondDone := make(chan struct{})
 	wg.Go(func() {
-		close(secondReady)
+		defer close(secondDone)
 		urls[1], failures[1] = assets.url("/static/main.css")
 	})
-	<-secondReady
-	select {
-	case <-fsys.started:
-	case <-time.After(100 * time.Millisecond):
-	}
+	waitForConcurrentFingerprintLookup(t, fsys.started, secondDone,
+		"TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce",
+		"(*assetFingerprints).fingerprint(")
 	close(fsys.release)
 	wg.Wait()
 
@@ -128,4 +128,57 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 		assert.Equal(t, "/static/main.css?v=15c42ab7768d", got)
 	}
 	assert.Equal(t, int64(1), fsys.reads.Load(), "the file is read once for its fingerprint")
+}
+
+// waitForConcurrentFingerprintLookup blocks until the second goroutine either enters the paused
+// file read (catching a duplicate read), finishes early, or is blocked waiting inside lookupFunc
+// while the first lookup still holds the paused read.
+func waitForConcurrentFingerprintLookup(t *testing.T, started <-chan struct{}, secondDone <-chan struct{}, testName, lookupFunc string) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-started:
+			return
+		case <-secondDone:
+			return
+		case <-deadline.C:
+			t.Fatal("the second lookup never reached the fingerprint cache while the first read was paused")
+		case <-ticker.C:
+			if goroutineBlockedIn(testName, lookupFunc) {
+				return
+			}
+		}
+	}
+}
+
+func goroutineBlockedIn(testName, lookupFunc string) bool {
+	buf := make([]byte, 64*1024)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, len(buf)*2)
+	}
+	for _, block := range strings.Split(string(buf), "\n\n") {
+		header, _, ok := strings.Cut(block, "\n")
+		if !ok {
+			continue
+		}
+		if strings.Contains(header, "[running") || strings.Contains(header, "[runnable") {
+			continue
+		}
+		if strings.Contains(block, testName) &&
+			strings.Contains(block, lookupFunc) &&
+			!strings.Contains(block, "pausedReadFS") {
+			return true
+		}
+	}
+	return false
 }

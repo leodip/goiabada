@@ -2372,12 +2372,12 @@ func TestHandleLogoutPost_LiveSessionRunsBackchannelDeliveryUnderRowLock(t *test
 		database := datamocks.NewDatabase(t)
 		tokenParser := handlersmocks.NewTokenParser(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		logoutTokens := &recordingLogoutTokens{}
-
-		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
 
 		var events []string
 		note := func(ev string) { events = append(events, ev) }
+		logoutTokens := &recordingLogoutTokens{onSend: func() { note("send") }}
+
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
 
 		sess := liveSess()
 		tx := &sql.Tx{}
@@ -2407,7 +2407,7 @@ func TestHandleLogoutPost_LiveSessionRunsBackchannelDeliveryUnderRowLock(t *test
 		handler.ServeHTTP(rr, livePostRequest(t))
 
 		assert.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, []string{"user", "begin", "lock", "clients", "delete", "commit", "audit-delete"}, events)
+		assert.Equal(t, []string{"user", "begin", "lock", "clients", "delete", "commit", "audit-delete", "send"}, events)
 		assert.Equal(t, [][]backchannel.Delivery{{{
 			ClientID:          41,
 			ClientIdentifier:  "app-a",
@@ -2418,6 +2418,43 @@ func TestHandleLogoutPost_LiveSessionRunsBackchannelDeliveryUnderRowLock(t *test
 		}}}, logoutTokens.sent)
 		database.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("transaction failure after reading deliveries answers 500 and sends nothing", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		httpSession := sessionstoremocks.NewStore(t)
+		database := datamocks.NewDatabase(t)
+		tokenParser := handlersmocks.NewTokenParser(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		logoutTokens := &recordingLogoutTokens{}
+
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
+
+		sess := liveSess()
+		tx := &sql.Tx{}
+		boom := errors.New("delete failed")
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "live-session-1").Return(sess, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
+			Return(&record.User{ID: 123, Subject: "sub-123"}, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireUserSessionRow", mock.Anything, tx, "live-session-1").Return(true, nil).Once()
+		database.On("GetCommittedUserSessionClients", mock.Anything, tx, int64(42)).
+			Return([]record.UserSessionClient{
+				{ID: 1, Client: record.Client{ID: 41, ClientIdentifier: "app-a", BackchannelLogoutURI: "https://app-a.example/bcl"}},
+			}, nil).Once()
+		database.On("DeleteUserSession", mock.Anything, tx, int64(42)).Return(boom).Once()
+		pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, boom).
+			Run(func(args mock.Arguments) {
+				args.Get(0).(http.ResponseWriter).WriteHeader(http.StatusInternalServerError)
+			}).Return().Once()
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, livePostRequest(t))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		assert.Empty(t, logoutTokens.sent)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventDeletedUserSession, mock.Anything)
+		database.AssertExpectations(t)
 	})
 
 	t.Run("session already gone before row lock deletes nothing and sends no back-channel deliveries", func(t *testing.T) {

@@ -398,15 +398,10 @@ func TestRunInTransaction_ACancelledContextIsRefusedBeforeTheFirstAttempt(t *tes
 	assert.Empty(t, *requested, "nothing precedes the first attempt, cancelled or not")
 }
 
-// bodyDeadline is the real-timer deadline used by the commit-after-deadline test, where a single
-// in-memory scripted statement runs in microseconds and the body then waits for the timer to fire.
-// Mid-statement deadline tests below end a handCtx from scriptedExec.onEnter instead, so they never
-// depend on wall-clock scheduling while still entering StmtExecContext on a live context and waking
-// spendInsideTheCall via ctx.Done().
-const (
-	bodyDeadline   = 150 * time.Millisecond
-	statementBlock = time.Minute
-)
+// statementBlock is a delay long enough that mid-statement cancellation tests always end their
+// handCtx from scriptedExec.onEnter while spendInsideTheCall is blocked on ctx.Done(), rather than
+// ever racing a wall-clock timer.
+const statementBlock = time.Minute
 
 // TestRunInTransaction_ADeadlineInsideTheBodyComesBackUnretried is the exit that does NOT go
 // through abandoned, because on a first attempt there is no deadlock waiting to be joined: the

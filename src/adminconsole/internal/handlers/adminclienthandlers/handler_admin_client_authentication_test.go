@@ -13,6 +13,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
 // stubAuthenticationAPIClient answers the Authentication tab's reads: the client from GET
@@ -184,4 +185,78 @@ func TestHandleAuthenticationPost_ARefusedPublicClientReadsNoSecret(t *testing.T
 	assert.Equal(t, ClientAuthentication{ClientID: 7, ClientIdentifier: "spa", IsPublic: true}, httpHelper.bind["client"])
 	assert.Empty(t, apiClient.secretReadFor)
 	assert.Empty(t, apiClient.updates)
+}
+
+// A successful authentication save reads clientSecret only from the POST body (never falling back
+// to the URL query, #202), skips GetClientSecret so no spurious viewed_client_secret audit event is
+// recorded, sets the savedSuccessfully flash, and redirects to the tab under baseURL.
+func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(t *testing.T) {
+	cases := []struct {
+		name           string
+		target         string
+		form           url.Values
+		wantIsPublic   bool
+		wantSentSecret string
+	}{
+		{
+			name:           "confidential client saves secret from POST body and ignores query placeholder",
+			target:         "/admin/clients/7/authentication?clientSecret=query-placeholder",
+			form:           url.Values{"publicConfidential": {"confidential"}, "clientSecret": {"body-secret-value"}},
+			wantIsPublic:   false,
+			wantSentSecret: "body-secret-value",
+		},
+		{
+			name:           "confidential client with query-only placeholder sends empty secret",
+			target:         "/admin/clients/7/authentication?clientSecret=query-placeholder",
+			form:           url.Values{"publicConfidential": {"confidential"}},
+			wantIsPublic:   false,
+			wantSentSecret: "",
+		},
+		{
+			name:           "public client ignores query placeholder",
+			target:         "/admin/clients/7/authentication?clientSecret=query-placeholder",
+			form:           url.Values{"publicConfidential": {"public"}},
+			wantIsPublic:   true,
+			wantSentSecret: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubAuthenticationAPIClient{
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
+				secret: "the-stored-secret",
+			}
+			httpHelper := &stubHTTPHelper{}
+			store := newTestSessionStore()
+			req := handlertest.Request(http.MethodPost, tc.target,
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				handlertest.WithForm(tc.form))
+			recorder := httptest.NewRecorder()
+
+			HandleAuthenticationPost(httpHelper, store, apiClient, consoleBaseURL).
+				ServeHTTP(recorder, req)
+
+			require.NoError(t, httpHelper.err)
+			assert.Nil(t, httpHelper.bind, "a successful save redirects rather than rendering")
+			assert.Equal(t, http.StatusFound, recorder.Code)
+			assert.Equal(t, consoleBaseURL+"/admin/clients/7/authentication", recorder.Header().Get("Location"))
+			assert.Empty(t, apiClient.secretReadFor, "a successful save must not read the stored secret")
+			require.Len(t, apiClient.updates, 1)
+			assert.Equal(t, &api.UpdateClientAuthenticationRequest{
+				IsPublic:     tc.wantIsPublic,
+				ClientSecret: tc.wantSentSecret,
+			}, apiClient.updates[0])
+
+			reloadReq := httptest.NewRequest(http.MethodGet, "/admin/clients/7/authentication", nil)
+			for _, c := range recorder.Result().Cookies() {
+				reloadReq.AddCookie(c)
+			}
+			sess, err := store.Get(reloadReq, builtin.AdminConsoleSessionName)
+			require.NoError(t, err)
+			val, ok := sess.TakeFlash("/admin/clients/7/authentication", "savedSuccessfully")
+			assert.True(t, ok, "savedSuccessfully flash is recorded for the reloaded tab")
+			assert.Equal(t, "true", val)
+		})
+	}
 }

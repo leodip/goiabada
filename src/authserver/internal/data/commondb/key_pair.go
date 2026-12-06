@@ -162,7 +162,7 @@ func (d *Database) UpdateKeyPairState(ctx context.Context, tx *sql.Tx, keyPairID
 		return false, errs.New("can't update the state of a keyPair with id 0")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, updateKeyPairState.text(d.Dialect), toState, time.Now().UTC(), keyPairID, fromState)
+	result, err := d.ExecSQL(ctx, tx, updateKeyPairState.text(d.Dialect), toState, d.currentTime().UTC(), keyPairID, fromState)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to update keyPair state")
 	}

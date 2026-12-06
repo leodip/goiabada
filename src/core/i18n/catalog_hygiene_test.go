@@ -57,7 +57,11 @@ func TestLoadCatalogFlat_ReturnsIndependentCopies(t *testing.T) {
 	first[key] = "mutated"
 
 	second := loadCatalogFlat(t, "active.en.toml")
-	assert.Equal(t, want, second[key], "mutating one caller's map must not affect later callers")
+	assert.Equal(t, want, second[key], "mutating the initial caller's map must not affect cached callers")
+	second[key] = "mutated-cached"
+
+	third := loadCatalogFlat(t, "active.en.toml")
+	assert.Equal(t, want, third[key], "mutating a cache-hit caller's map must not affect later callers")
 }
 
 // TestParseCatalog_RefusesATableValue pins decision 3 of #273: a [table]

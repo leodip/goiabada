@@ -499,7 +499,7 @@ func (d *Database) AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsI
 		return errs.New("can't acquire a settings row with an id of 0")
 	}
 
-	if _, err := d.ExecSQL(ctx, tx, acquireSettingsRow.text(d.Dialect), time.Now().UTC(), settingsID); err != nil {
+	if _, err := d.ExecSQL(ctx, tx, acquireSettingsRow.text(d.Dialect), d.currentTime().UTC(), settingsID); err != nil {
 		return errs.Wrap(err, "unable to acquire the settings row")
 	}
 

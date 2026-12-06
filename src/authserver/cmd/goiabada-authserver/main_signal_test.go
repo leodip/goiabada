@@ -51,16 +51,10 @@ func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
 
-			var code int
-			var records []map[string]any
-			if at == "starting the http listener" {
-				// Needs a listening port via freePort, so stays serial while no other test runs.
-				code, records = runMainSignalledAt(t, path, at)
-			} else {
-				// Stops during startup before any listener starts, so it binds no port and runs beside its peers.
-				t.Parallel()
-				code, records = runMainSignalledAtNoListener(t, path, at, singleStepEnv)
-			}
+			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
+			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
+			// and shuts down cleanly with exit 0 instead of failing with "no listener is enabled".
+			code, records := runMainSignalledAt(t, path, at)
 
 			require.Equalf(t, 0, code, "a stop the platform asked for, carried out cleanly, exits 0\n%s", dump(records))
 			messages := messagesOf(records)
@@ -121,16 +115,10 @@ func TestMain_AStopLeavesTheSQLiteDatabaseInOneFile(t *testing.T) {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
 
-			var code int
-			var records []map[string]any
-			if at == "starting the http listener" {
-				// Needs a listening port via freePort, so stays serial while no other test runs.
-				code, records = runMainSignalledAt(t, path, at)
-			} else {
-				// Stops during startup before any listener starts, so it binds no port and runs beside its peers.
-				t.Parallel()
-				code, records = runMainSignalledAtNoListener(t, path, at, singleStepEnv)
-			}
+			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
+			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
+			// and shuts down cleanly with exit 0 instead of failing with "no listener is enabled".
+			code, records := runMainSignalledAt(t, path, at)
 
 			require.Equalf(t, 0, code, "a stop the platform asked for, carried out cleanly, exits 0\n%s", dump(records))
 			assert.NotContainsf(t, messagesOf(records), "unable to close the database",

@@ -181,6 +181,12 @@ func TestRefreshing_TheCookieGoesOutWithTheHeadersHoweverTheyAreSent(t *testing.
 			w.WriteHeader(http.StatusSeeOther)
 			return nil
 		},
+		// RFC 9110 section 15.2.2: 101 Switching Protocols terminates HTTP message framing on the
+		// connection, so unlike other 1xx responses its headers are final and must carry the cookie.
+		"switching protocols": func(w http.ResponseWriter, _ *http.Request) error {
+			w.WriteHeader(http.StatusSwitchingProtocols)
+			return nil
+		},
 		"a body": func(w http.ResponseWriter, _ *http.Request) error {
 			_, err := w.Write([]byte("a page"))
 			return err

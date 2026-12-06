@@ -3,10 +3,14 @@ package sqlitedb
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,12 +128,34 @@ func descriptorsTo(t *testing.T, path string) int {
 	return n
 }
 
-// endlessQuery never finishes on its own, so the context it runs under is what ends it, always
-// while SQLite is stepping it.
-const endlessQuery = "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c) SELECT count(*) FROM c"
+// endlessQuery signals from inside SQLite's bytecode execution on its first step and then loops
+// forever, so cancelling after the signal is guaranteed to interrupt an actively stepping query
+// rather than connection acquisition or statement preparation.
+const endlessQuery = "WITH RECURSIVE c(i) AS (SELECT test_signal_step(?) UNION ALL SELECT i + 1 FROM c) SELECT count(*) FROM c"
 
-// interruptAQuery runs endlessQuery in a goroutine, waits until the pool's connection is in use
-// inside the query (plus a brief stepping margin) and then cancels the context so the driver
+var (
+	stepSignalOnce    sync.Once
+	stepSignalErr     error
+	stepSignalCounter atomic.Int64
+	stepSignals       sync.Map // map[string]func()
+)
+
+func init() {
+	stepSignalOnce.Do(func() {
+		stepSignalErr = sqlitedriver.RegisterScalarFunction("test_signal_step", 1,
+			func(_ *sqlitedriver.FunctionContext, args []driver.Value) (driver.Value, error) {
+				if token, ok := args[0].(string); ok {
+					if fn, loaded := stepSignals.LoadAndDelete(token); loaded {
+						fn.(func())()
+					}
+				}
+				return int64(1), nil
+			})
+	})
+}
+
+// interruptAQuery runs endlessQuery in a goroutine, waits until SQLite itself invokes
+// test_signal_step from inside query execution, and then cancels the context so the driver
 // interrupts the connection. SQLite clears an interrupt only when the connection's next statement
 // starts, so the driver reports the connection unusable and database/sql closes it; the pool's
 // next statement runs on a connection it opens in its place. That replacement is what both tests
@@ -137,19 +163,29 @@ const endlessQuery = "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FR
 // set up.
 func interruptAQuery(t *testing.T, db *Database) {
 	t.Helper()
+	require.NoError(t, stepSignalErr, "registering test_signal_step scalar function")
+
+	token := strconv.FormatInt(stepSignalCounter.Add(1), 10)
+	stepping := make(chan struct{})
+	stepSignals.Store(token, func() { close(stepping) })
+	t.Cleanup(func() { stepSignals.Delete(token) })
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	errCh := make(chan error, 1)
 	go func() {
 		var n int64
-		errCh <- db.DB.QueryRowContext(ctx, endlessQuery).Scan(&n)
+		errCh <- db.DB.QueryRowContext(ctx, endlessQuery, token).Scan(&n)
 	}()
 
-	require.Eventually(t, func() bool { return db.DB.Stats().InUse == 1 }, 5*time.Second, time.Millisecond,
-		"endlessQuery did not acquire the pool's connection")
-	// Let the driver step past statement preparation into the recursive CTE before interrupting.
-	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-stepping:
+	case err := <-errCh:
+		t.Fatalf("endlessQuery ended before SQLite began stepping: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("endlessQuery did not begin stepping in SQLite")
+	}
 	cancel()
 
 	err := <-errCh

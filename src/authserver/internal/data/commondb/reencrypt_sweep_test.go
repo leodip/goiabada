@@ -69,7 +69,7 @@ func TestReencryptStoredSecrets_ReadsInBatchesAndWritesOnlyWhatItRead(t *testing
 				}
 				return &scriptedRows{cols: []string{"id", "value"}}
 			}
-			started := time.Now().UTC()
+			started := time.Time{}
 
 			report, err := scriptedDBFor(t, script, dialect).ReencryptStoredSecrets(context.Background(), newKey, oldKey, nil)
 

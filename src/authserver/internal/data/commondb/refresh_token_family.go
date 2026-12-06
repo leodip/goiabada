@@ -3,7 +3,6 @@ package commondb
 import (
 	"context"
 	"database/sql"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
@@ -110,7 +109,7 @@ func (d *Database) RecordRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.
 	revocation := &record.RefreshTokenFamilyRevocation{
 		FirstRefreshTokenJTI: firstRefreshTokenJTI,
 		Reason:               reason,
-		RevokedAt:            time.Now().UTC(),
+		RevokedAt:            d.currentTime().UTC(),
 	}
 	_, err = d.ExecSQL(ctx, tx, insertRefreshTokenFamilyRevocation.text(d.Dialect),
 		revocation.FirstRefreshTokenJTI, revocation.Reason, revocation.RevokedAt)

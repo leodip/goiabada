@@ -74,7 +74,7 @@ type Database struct {
 	sleep func(ctx context.Context, d time.Duration) error
 
 	// now returns the current instant; defaults to time.Now so tests can pin the clock for
-	// cutoff calculations without bounding against wall time (#872).
+	// cutoff calculations and narrow-write timestamps without bounding against wall time (#872).
 	now func() time.Time
 }
 
