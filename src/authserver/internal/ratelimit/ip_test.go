@@ -13,6 +13,7 @@ func TestCanonicalizeIP(t *testing.T) {
 	}{
 		{in: "203.0.113.7", want: "203.0.113.7"},
 		{in: "2001:db8:1:2:3:4:5:6", want: "2001:db8:1:2::"},
+		{in: "2001:db8:1:3:4:5:6:7", want: "2001:db8:1:3::", note: "bit 64 set: pins the /64 prefix length against /63"},
 		{in: "2001:db8:1:2::", want: "2001:db8:1:2::"},
 		{in: "::1", want: "::"},
 		{in: "2001:DB8::1", want: "2001:db8::"},

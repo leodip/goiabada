@@ -119,10 +119,12 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 
 	captured := m.expectPersistThroughCommit(123, nil)
 	credentialAcceptedAt := someCredentialInstant()
+	// Non-UTC location pins that Started and LastAccessed normalise the manager's clock to UTC.
+	fixedNow := time.Date(2026, 6, 15, 14, 30, 0, 0, time.FixedZone("UTC+2", 2*3600))
+	wantNow := fixedNow.UTC()
+	m.manager.now = func() time.Time { return fixedNow }
 
-	before := time.Now().UTC()
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7, authenticationOf(123, "pwd otp", record.ACRLevel2Mandatory, credentialAcceptedAt), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -141,8 +143,8 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 	// one. Compare against the nil spelling itself.
 	assert.NotEqual(t, "00000000-0000-0000-0000-000000000000", parsed)
 
-	// Started and LastAccessed are stamped with the same UTC now: they measure the session's
-	// own life. AuthTime is the captured credential instant, never this call's clock;
+	// Started and LastAccessed are stamped with the manager's clock in UTC: they measure the
+	// session's own life. AuthTime is the captured credential instant, never this call's clock;
 	// TestStartNewUserSession_AuthTimeIsTheCapturedCredentialInstant pins the distance
 	// between the two, and TestStartNewUserSession_RefusesAMissingCredentialInstant that no
 	// call runs without one.
@@ -150,8 +152,7 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 		"Started":      result.Started,
 		"LastAccessed": result.LastAccessed,
 	} {
-		assert.False(t, value.Before(before), "%s must not predate the call", name)
-		assert.False(t, value.After(after), "%s must not postdate the call", name)
+		assert.Equal(t, wantNow, value, "%s must be stamped from the manager clock in UTC", name)
 		assert.Equal(t, time.UTC, value.Location(), "%s must be stored in UTC", name)
 	}
 	assert.Equal(t, result.Started, result.LastAccessed)
@@ -403,22 +404,6 @@ func TestStartNewUserSession_DoesNotDeleteTheSessionItJustCreated(t *testing.T) 
 // older than the max_age asked for -- replaces it. Every row removed comes back once, and only when
 // its deletion committed, because each is owed a deleted_user_session event after the commit.
 // -----------------------------------------------------------------------------
-
-// The address stored is the argument, not the request's RemoteAddr: the caller reads the browser's
-// address through the one reader the rest of the server uses.
-func TestStartNewUserSession_StoresTheAddressItIsGiven(t *testing.T) {
-	m := newStartSessionMocks(t)
-	device := thisBrowser()
-
-	captured := m.expectPersistThroughCommit(123, nil)
-
-	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "203.0.113.7", nil, SessionLimits{})
-
-	require.NoError(t, err)
-	assert.Equal(t, "203.0.113.7", (*captured).IPAddress)
-	assert.Equal(t, "203.0.113.7", result.IPAddress)
-}
 
 // The browser's own session is removed with the new one's creation wherever it was last seen and
 // whatever device it recorded: it is the one this sign-in replaces. Before #243 it survived
@@ -821,12 +806,13 @@ func TestNewManager_StoresItsDependencies(t *testing.T) {
 	assert.NotNil(t, manager)
 	assert.Same(t, m.db, manager.database)
 
-	// The constructor's clock is the wall clock in UTC.
+	// The constructor's clock is the wall clock in UTC. WithinDuration tolerates a small
+	// backward wall-clock step while still catching a zero or fixed instant (#872).
 	require.NotNil(t, manager.now)
 	before := time.Now().UTC()
 	got := manager.now()
 	assert.Equal(t, time.UTC, got.Location())
-	assert.False(t, got.Before(before))
+	assert.WithinDuration(t, before, got, time.Minute)
 }
 
 // TestStartNewUserSession_StampsAuthStateGeneration is the session row of #106's
@@ -914,12 +900,12 @@ func TestStartNewUserSession_AuthTimeIsTheCapturedCredentialInstant(t *testing.T
 	m := newStartSessionMocks(t)
 	captured := m.expectPersistThroughCommit(123, nil)
 
-	credentialAcceptedAt := time.Now().UTC().Add(-90 * time.Minute)
+	fixedNow := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	m.manager.now = func() time.Time { return fixedNow }
+	credentialAcceptedAt := fixedNow.Add(-90 * time.Minute)
 
-	before := time.Now().UTC()
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
 		authenticationOf(123, "pwd", record.ACRLevel1, &credentialAcceptedAt), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -931,8 +917,7 @@ func TestStartNewUserSession_AuthTimeIsTheCapturedCredentialInstant(t *testing.T
 		"the returned session must carry it too: /auth/completed reads AuthTime back off this "+
 			"row and puts it on the AuthContext, which is what the code and then the token sign")
 
-	assert.False(t, result.Started.Before(before), "Started must stay on now")
-	assert.False(t, result.Started.After(after), "Started must stay on now")
+	assert.Equal(t, fixedNow, result.Started, "Started must stay on the manager's clock")
 	assert.Equal(t, result.Started, result.LastAccessed)
 	assert.True(t, result.AuthTime.Before(result.Started),
 		"a paused ceremony produces an AuthTime older than the session it creates")

@@ -164,16 +164,28 @@ func TestBindUserSession_AStepUpLeavesThePasswordInstant(t *testing.T) {
 // Replacing a session's authentication with no password instant would leave password_auth_time
 // describing an older sign-in, so it is refused before a transaction opens.
 func TestBindUserSession_ReplaceWithoutAPasswordInstantIsRefused(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	manager := &Manager{database: database}
 	signedIn := time.Now().UTC()
+	zero := time.Time{}
 
-	_, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
-		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn,
-	}, true, "")
+	for _, tc := range []struct {
+		name             string
+		passwordAuthTime *time.Time
+	}{
+		{"nil", nil},
+		{"zero", &zero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			manager := &Manager{database: database}
 
-	require.ErrorContains(t, err, "no password instant captured")
-	database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			_, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+				UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn, PasswordAuthTime: tc.passwordAuthTime,
+			}, true, "")
+
+			require.ErrorContains(t, err, "no password instant captured")
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // A sign-in binds only its own user's session.
@@ -215,15 +227,27 @@ func TestStartNewUserSession_RecordsThePasswordInstant(t *testing.T) {
 // No session is created without the password's instant: it is what a removal of the authenticator
 // lowers auth_time to, and there is nothing true to invent in its place.
 func TestStartNewUserSession_RefusesAMissingPasswordInstant(t *testing.T) {
-	m := newStartSessionMocks(t)
 	at := time.Now().UTC()
+	zero := time.Time{}
 
-	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		Authentication{UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &at},
-		0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+	for _, tc := range []struct {
+		name             string
+		passwordAuthTime *time.Time
+	}{
+		{"nil", nil},
+		{"zero", &zero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newStartSessionMocks(t)
 
-	require.ErrorContains(t, err, "no password instant captured")
-	m.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
+				Authentication{UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &at, PasswordAuthTime: tc.passwordAuthTime},
+				0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+
+			require.ErrorContains(t, err, "no password instant captured")
+			m.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // A code from an authenticator removed since the ceremony checked it creates no session: the claim
