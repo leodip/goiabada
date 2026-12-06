@@ -413,3 +413,34 @@ func TestAuthenticate_RegisteredMethod(t *testing.T) {
 		})
 	}
 }
+
+func TestBasicCredentialRefusals(t *testing.T) {
+	const wantChallenge = `Basic realm="goiabada"`
+
+	t.Run("UnreadableBasicCredentials", func(t *testing.T) {
+		refusedWith(t, clientauth.UnreadableBasicCredentials(), refusal{
+			code:        "invalid_client",
+			description: "Client authentication failed: the Basic credentials in the Authorization header could not be read.",
+			status:      http.StatusUnauthorized,
+			challenge:   wantChallenge,
+		})
+	})
+
+	t.Run("BasicCredentialsNamingNoClient", func(t *testing.T) {
+		refusedWith(t, clientauth.BasicCredentialsNamingNoClient(), refusal{
+			code:        "invalid_client",
+			description: "Client authentication failed: the Basic credentials in the Authorization header name no client.",
+			status:      http.StatusUnauthorized,
+			challenge:   wantChallenge,
+		})
+	})
+
+	t.Run("ClientDoesNotExist", func(t *testing.T) {
+		refusedWith(t, clientauth.ClientDoesNotExist(), refusal{
+			code:        "invalid_client",
+			description: "Client does not exist.",
+			status:      http.StatusUnauthorized,
+			challenge:   wantChallenge,
+		})
+	})
+}

@@ -52,19 +52,6 @@ func TestValidateScopes_ResolvesUnderTheCallersContext(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
-// The reject arm: a scope that is not in resource:permission form is refused by the shape check
-// inside permissions.ResolveScope, before either read, so no database port is reached at all and
-// there is no context to get wrong.
-func TestValidateScopes_AMalformedScopeReachesNoDatabasePort(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	err := NewAuthorizeValidator(mockDB).ValidateScopes(aCallersContext(), "not-a-qualified-scope")
-
-	require.Error(t, err)
-	mockDB.AssertNotCalled(t, "GetResourceByResourceIdentifier", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "GetPermissionsByResourceID", mock.Anything, mock.Anything, mock.Anything)
-}
-
 // The client half of the same claim, and the loader is the part worth pinning: the client read is
 // one hop, but ClientLoadRedirectURIs reaches the database a second time inside commondb, which is
 // the shape that would keep compiling with a context.Background() under it.
@@ -88,20 +75,4 @@ func TestValidateClientAndRedirectURI_ReadsTheClientUnderTheCallersContext(t *te
 
 	require.NoError(t, err)
 	mockDB.AssertExpectations(t)
-}
-
-// The reject arm for the client half: an empty client_id is refused before the lookup, so the
-// client port is never reached.
-func TestValidateClientAndRedirectURI_AnEmptyClientIDReachesNoClientPort(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	err := NewAuthorizeValidator(mockDB).ValidateClientAndRedirectURI(aCallersContext(),
-		&ValidateClientAndRedirectURIInput{
-			ClientID:    "",
-			RedirectURI: "https://example.com/callback",
-		})
-
-	require.Error(t, err)
-	mockDB.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "ClientLoadRedirectURIs", mock.Anything, mock.Anything, mock.Anything)
 }

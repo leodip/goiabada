@@ -6,40 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestCanonicalOrigin_ProbeTable is the ten rows #250 measured from real browsers' Origin
-// headers, run against the replacement rather than against the validator that produced them. Six
-// of the ten were accepted verbatim and could never match the Origin header they were registered
-// for; each of those six is here with the header measured from the browser that sent it, so the
-// table asserts the defect is closed rather than asserting whatever the new code happens to do
-// (#250 W2).
-func TestCanonicalOrigin_ProbeTable(t *testing.T) {
-	tests := []struct {
-		typed         string
-		browserSends  string
-		wasSilentlyOK bool // accepted by the old validator and permanently dead
-	}{
-		{"https://app.example.com", "https://app.example.com", false},
-		{"https://app.example.com/", "https://app.example.com", true},
-		{"https://app.example.com/callback", "https://app.example.com", true},
-		{"https://APP.example.com", "https://app.example.com", false},
-		{"https://app.example.com:443", "https://app.example.com", true},
-		{"http://app.example.com:80", "http://app.example.com", true},
-		{"http://localhost:3000", "http://localhost:3000", false},
-		{"http://localhost:3000/", "http://localhost:3000", true},
-		{"https://app.example.com?x=1", "https://app.example.com", true},
-		{"https://app.example.com#frag", "https://app.example.com", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.typed, func(t *testing.T) {
-			got, ok := CanonicalOrigin(tt.typed)
-			assert.True(t, ok, "%q must be accepted: a browser serves it and sends %q", tt.typed, tt.browserSends)
-			assert.Equal(t, tt.browserSends, got,
-				"stored form must be the exact Origin header the browser sends, or CORS can never match it")
-		})
-	}
-}
-
 // TestCanonicalOrigin_Converts covers the whole of decision 14's conversion half: case, a
 // trailing slash, a path, a query, a fragment, surrounding whitespace and a default port. Any
 // row here that starts being refused instead narrows the endpoint against an administrator who

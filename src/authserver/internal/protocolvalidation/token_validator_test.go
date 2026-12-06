@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -989,11 +990,54 @@ func TestAsTokenGrant_ARefusalIsANilInterface(t *testing.T) {
 	grant, err := asTokenGrant((*AuthorizationCodeGrant)(nil), refused)
 
 	assert.Same(t, refused, err)
-	assert.Nil(t, grant, "a refusal came back as a non-nil %T", grant)
+	if grant != nil {
+		t.Errorf("a refusal came back as a non-nil %T", grant)
+	}
 
 	accepted := &AuthorizationCodeGrant{Code: &record.Code{ID: 7}}
 	grant, err = asTokenGrant(accepted, nil)
 
 	require.NoError(t, err)
 	assert.Same(t, accepted, grant)
+}
+
+func TestProtocolRefusalHelpers(t *testing.T) {
+	t.Run("NewErrorDetailWithHTTPStatusAndWWWAuthenticate sets every field", func(t *testing.T) {
+		detail := NewErrorDetailWithHTTPStatusAndWWWAuthenticate(
+			"invalid_token",
+			"The access token expired.",
+			http.StatusUnauthorized,
+			`Bearer realm="goiabada", error="invalid_token"`,
+		)
+		require.NotNil(t, detail)
+		assert.Equal(t, "invalid_token", detail.Code())
+		assert.Equal(t, "The access token expired.", detail.Description())
+		assert.Equal(t, http.StatusUnauthorized, detail.HTTPStatus())
+		assert.Equal(t, `Bearer realm="goiabada", error="invalid_token"`, detail.WWWAuthenticate())
+	})
+
+	t.Run("UnparseableRequest returns invalid_request 400", func(t *testing.T) {
+		detail := UnparseableRequest()
+		require.NotNil(t, detail)
+		assert.Equal(t, "invalid_request", detail.Code())
+		assert.Equal(t, "The request body could not be parsed.", detail.Description())
+		assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
+		assert.Empty(t, detail.WWWAuthenticate())
+	})
+
+	t.Run("wrapped refusal Error methods delegate to Detail.Error", func(t *testing.T) {
+		userDisabledErr := userDisabled("Code is invalid.", 42)
+		assert.Equal(t, userDisabledErr.Detail.Error(), userDisabledErr.Error())
+		assert.Contains(t, userDisabledErr.Error(), "Code is invalid.")
+
+		wrongCredsErr := wrongCredentials()
+		assert.Equal(t, wrongCredsErr.Detail.Error(), wrongCredsErr.Error())
+		assert.Contains(t, wrongCredsErr.Error(), "Invalid resource owner credentials.")
+
+		adminRefusedErr := &AdministrativeScopeRefusedError{
+			Detail: AdministrativeScopeRefusal([]string{"authserver:manage"}),
+		}
+		assert.Equal(t, adminRefusedErr.Detail.Error(), adminRefusedErr.Error())
+		assert.Contains(t, adminRefusedErr.Error(), "authserver:manage")
+	})
 }

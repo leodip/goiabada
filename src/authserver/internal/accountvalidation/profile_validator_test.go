@@ -83,6 +83,25 @@ var profileErrorMessages = map[string]string{
 // names are all optional.
 // =============================================================================
 
+func TestNormalizeName(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"trims surrounding whitespace", "  Jane Doe \t\n", "Jane Doe"},
+		{"NFC composes decomposed accented letter", "  Jose\u0301  ", "Jos\u00e9"},
+		{"NFC composes angle bracket with combining solidus before validation", "<\u0338", "\u226e"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, NormalizeName(tc.in))
+		})
+	}
+}
+
 func TestValidateName_Accepted(t *testing.T) {
 	validator := NewProfileValidator(datamocks.NewDatabase(t))
 
@@ -781,108 +800,70 @@ func TestValidateProfile_DateOfBirthFormat(t *testing.T) {
 	}
 }
 
-// Two days ahead of UTC, not one. One day ahead is deliberately accepted now: with no
-// timezone on the input the server cannot tell "tomorrow" from "today in UTC+14".
-//
-// This test used to use one day ahead and assert rejection, while
-// TestValidateProfile_DateOfBirthLocalTodayIsAccepted asserted the same string was
-// accepted. During the hour each day when the local and UTC dates differ those are the
-// identical input with opposite expectations, so no implementation could satisfy both.
-// TestValidateProfile_DateOfBirthTimezoneToleranceBoundary pins the resolution without
-// depending on the clock.
-func TestValidateProfile_DateOfBirthInTheFuture(t *testing.T) {
-	validator := NewProfileValidator(datamocks.NewDatabase(t))
-
-	dayAfterTomorrow := time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")
-
-	err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: dayAfterTomorrow})
-
-	assertLocalizedError(t, err, i18n.ErrCodeProfileDobInFuture,
-		profileErrorMessages[i18n.ErrCodeProfileDobInFuture])
-}
-
-// The tolerance boundary, expressed as offsets from the UTC date, so it holds at every
-// hour and in every server timezone. The three tests around this one derive their input
-// from time.Now() and therefore only exercise the interesting case for part of the day,
-// which is why the original bug stayed hidden for three days and then failed in CI.
+// The tolerance boundary, pinned against fixed non-UTC clocks so it holds at every
+// hour and in every server timezone without reading the wall clock (#872).
 func TestValidateProfile_DateOfBirthTimezoneToleranceBoundary(t *testing.T) {
-	utcNow := time.Now().UTC()
-
-	testCases := []struct {
-		name       string
-		daysAhead  int
-		wantReject bool
+	clocks := []struct {
+		name  string
+		now   time.Time
+		cases []struct {
+			label      string
+			dob        string
+			wantReject bool
+		}
 	}{
-		{"the UTC date itself is accepted", 0, false},
-		// Somebody's today, at any positive offset up to UTC+14.
-		{"one day ahead of UTC is accepted", 1, false},
-		// Nobody's today: offsets stop at UTC+14, so this cannot be a local date.
-		{"two days ahead of UTC is rejected", 2, true},
-		{"a year ahead is rejected", 365, true},
+		{
+			// Local date is 2020-06-15 while UTC date is already 2020-06-16.
+			name: "behind UTC across midnight (UTC-3)",
+			now:  time.Date(2020, 6, 15, 23, 30, 0, 0, time.FixedZone("UTC-3", -3*3600)),
+			cases: []struct {
+				label      string
+				dob        string
+				wantReject bool
+			}{
+				{"local today (UTC yesterday) is accepted", "2020-06-15", false},
+				{"UTC today is accepted", "2020-06-16", false},
+				{"one day ahead of UTC is accepted", "2020-06-17", false},
+				{"two days ahead of UTC is rejected", "2020-06-18", true},
+				{"a year ahead is rejected", "2021-06-16", true},
+			},
+		},
+		{
+			// Local date is 2020-06-17 while UTC date is still 2020-06-16.
+			name: "ahead of UTC across midnight (UTC+14)",
+			now:  time.Date(2020, 6, 17, 1, 0, 0, 0, time.FixedZone("UTC+14", 14*3600)),
+			cases: []struct {
+				label      string
+				dob        string
+				wantReject bool
+			}{
+				{"UTC yesterday is accepted", "2020-06-15", false},
+				{"UTC today is accepted", "2020-06-16", false},
+				{"local today in UTC+14 (one day ahead of UTC) is accepted", "2020-06-17", false},
+				{"two days ahead of UTC is rejected", "2020-06-18", true},
+			},
+		},
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			validator := NewProfileValidator(datamocks.NewDatabase(t))
-			date := utcNow.AddDate(0, 0, tc.daysAhead).Format("2006-01-02")
+	for _, clock := range clocks {
+		t.Run(clock.name, func(t *testing.T) {
+			for _, tc := range clock.cases {
+				t.Run(tc.label, func(t *testing.T) {
+					validator := NewProfileValidator(datamocks.NewDatabase(t))
+					validator.now = func() time.Time { return clock.now }
 
-			err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: date})
+					err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: tc.dob})
 
-			if tc.wantReject {
-				assertLocalizedError(t, err, i18n.ErrCodeProfileDobInFuture,
-					profileErrorMessages[i18n.ErrCodeProfileDobInFuture])
-				return
+					if tc.wantReject {
+						assertLocalizedError(t, err, i18n.ErrCodeProfileDobInFuture,
+							profileErrorMessages[i18n.ErrCodeProfileDobInFuture])
+						return
+					}
+					assert.NoError(t, err)
+				})
 			}
-			assert.NoError(t, err)
 		})
 	}
-}
-
-// The comparison is date-only and anchored in UTC, so the current UTC date is
-// never treated as future-dated regardless of the server's timezone. This test
-// is the regression guard for that: it fails whenever "today" is derived from
-// local components again, but only during the hours where local and UTC dates
-// differ, so read a failure here as a timezone-anchoring bug rather than flake.
-func TestValidateProfile_DateOfBirthTodayIsAccepted(t *testing.T) {
-	validator := NewProfileValidator(datamocks.NewDatabase(t))
-
-	today := time.Now().UTC().Format("2006-01-02")
-
-	err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: today})
-
-	assert.NoError(t, err)
-}
-
-// The local date is also accepted, whether it is the same day as UTC or the day
-// before. This covers the other side of a timezone offset.
-func TestValidateProfile_DateOfBirthLocalTodayIsAccepted(t *testing.T) {
-	validator := NewProfileValidator(datamocks.NewDatabase(t))
-
-	localToday := time.Now().Format("2006-01-02")
-
-	err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: localToday})
-
-	assert.NoError(t, err)
-}
-
-func TestValidateProfile_DateOfBirthYesterdayIsAccepted(t *testing.T) {
-	validator := NewProfileValidator(datamocks.NewDatabase(t))
-
-	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
-
-	err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: yesterday})
-
-	assert.NoError(t, err)
-}
-
-// A date comfortably in the past is accepted regardless of timezone, so this
-// case holds no matter where the server runs.
-func TestValidateProfile_DateOfBirthWellInThePastIsAccepted(t *testing.T) {
-	validator := NewProfileValidator(datamocks.NewDatabase(t))
-
-	err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{DateOfBirth: "1990-05-15"})
-
-	assert.NoError(t, err)
 }
 
 // -----------------------------------------------------------------------------
