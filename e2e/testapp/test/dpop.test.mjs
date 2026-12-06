@@ -85,9 +85,12 @@ test("a proof made more than 60 seconds before or after now is refused; one with
   await refused([await proof({ claims: { iat: now + 61 } })], /iat/);
 });
 
-test("a proof missing jti, htm, htu or iat is refused", async () => {
+test("a proof missing jti, htm, htu or iat, or whose jti is empty or not a string, is refused", async () => {
   for (const claim of ["jti", "htm", "htu", "iat"]) {
     await refused([await proof({ claims: { [claim]: undefined } })]);
+  }
+  for (const jti of ["", 5]) {
+    await refused([await proof({ claims: { jti } })], /jti/);
   }
 });
 
@@ -157,7 +160,7 @@ test("the Authorization header names the Bearer or DPoP scheme, case-insensitive
   for (const header of [null, "", "Basic dXNlcjpwYXNz", "DPoP", "Bearer "]) assert.equal(readCredentials(header), undefined, String(header));
 });
 
-test("every 401 names both schemes, Bearer first, with the error in the challenge of the scheme used", () => {
+test("every 401 and 403 names both schemes, Bearer first, with the error and any scope in the challenge of the scheme used", () => {
   const algs = `algs="${algorithms.join(" ")}"`;
   assert.equal(challenge("product-api"), `Bearer realm="product-api", DPoP realm="product-api", ${algs}`);
   assert.equal(

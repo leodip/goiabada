@@ -116,7 +116,7 @@ test('accepting Analytics loads Google\'s tag once, with the minimum settings', 
 	}]);
 });
 
-test('the prompt offers Accept and Reject and links the Privacy page', () => {
+test('the prompt offers Accept and Reject and links the Privacy page, and Cookie settings gives the two equal weight', () => {
 	const { window } = fakeWindow();
 	const config = consentConfig(window);
 	const prompt = config.language.translations[config.language.default].consentModal;
@@ -125,4 +125,5 @@ test('the prompt offers Accept and Reject and links the Privacy page', () => {
 	assert.match(prompt.description + (prompt.footer ?? ''), /href="\/about\/privacy\/"/);
 	assert.notEqual(config.disablePageInteraction, true);
 	assert.notEqual(config.guiOptions?.consentModal?.equalWeightButtons, false);
+	assert.notEqual(config.guiOptions?.preferencesModal?.equalWeightButtons, false);
 });
