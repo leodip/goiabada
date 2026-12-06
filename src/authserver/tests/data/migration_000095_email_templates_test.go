@@ -29,7 +29,8 @@ const (
 //     unbounded;
 //   - at most one row for an email and a language, the engine's to refuse, and another language or
 //     another case is another row;
-//   - nothing else in the schema changes, and the down migration drops the table.
+//   - nothing else in the schema changes. That the down migration drops the table and 000095
+//     applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -45,20 +46,13 @@ func TestMigration000095_EmailTemplates(t *testing.T) {
 	assert.NotContains(t, before, "email_templates")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, emailTemplates000095), "apply 000095")
-	assertEmailTemplatesShape000095(t, h, "after apply")
-	assertEmailTemplatesBehaviour000095(t, h, "after apply")
+	assertEmailTemplatesShape000095(t, h)
+	assertEmailTemplatesBehaviour000095(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "email_templates"),
 		listTables(t, h), "000095 must add the one table and no other")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, beforeEmailTemplates000095), "roll back to 94")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop the table and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, emailTemplates000095), "apply 000095 again")
-	assertEmailTemplatesShape000095(t, h, "after down then up")
-	assertEmailTemplatesBehaviour000095(t, h, "after down then up")
 }
 
-func assertEmailTemplatesShape000095(t *testing.T, h *isolatedDB, when string) {
+func assertEmailTemplatesShape000095(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	engine := dbType()
 
@@ -100,34 +94,34 @@ func assertEmailTemplatesShape000095(t *testing.T, h *isolatedDB, when string) {
 	}
 
 	templates := dumpTable(t, h, "email_templates")
-	assert.Lenf(t, templates.Columns, len(columns), "email_templates has exactly its columns %s", when)
+	assert.Len(t, templates.Columns, len(columns), "email_templates has exactly its columns")
 	for name, w := range columns {
 		c := templates.column(t, name)
-		assert.Equalf(t, w.typ, c.Type, "email_templates.%s's type %s on %s", name, when, engine)
+		assert.Equalf(t, w.typ, c.Type, "email_templates.%s's type on %s", name, engine)
 		if name != "id" || engine != data.SQLite {
-			assert.Equalf(t, w.nullable, c.Nullable, "email_templates.%s's nullability %s on %s", name, when, engine)
+			assert.Equalf(t, w.nullable, c.Nullable, "email_templates.%s's nullability on %s", name, engine)
 		}
 		if w.text {
-			assert.Equalf(t, collation, c.Collation, "email_templates.%s compares case-sensitively %s on %s", name, when, engine)
+			assert.Equalf(t, collation, c.Collation, "email_templates.%s compares case-sensitively on %s", name, engine)
 		}
 	}
-	assert.Truef(t, templates.column(t, "id").Generated, "email_templates.id is generated %s", when)
+	assert.True(t, templates.column(t, "id").Generated, "email_templates.id is generated")
 
 	pair := templates.index("idx_email_templates_email_template_language")
-	assert.Truef(t, pair.Exists && pair.Unique, "one row for an email and a language %s: %v", when, templates.Indexes)
-	assert.Equalf(t, []string{"email_template", "language"}, pair.Columns, "keyed by the email, then the language, %s", when)
+	assert.Truef(t, pair.Exists && pair.Unique, "one row for an email and a language: %v", templates.Indexes)
+	assert.Equal(t, []string{"email_template", "language"}, pair.Columns, "keyed by the email, then the language")
 	for _, index := range templates.Indexes {
 		if index.Origin == schemadump.OriginPrimaryKey || index.Name == pair.Name {
 			continue
 		}
-		assert.Failf(t, "an index the migration did not ask for", "%v %s", index, when)
+		assert.Failf(t, "an index the migration did not ask for", "%v", index)
 	}
-	assert.Emptyf(t, templates.ForeignKeys, "an edit references nothing %s", when)
+	assert.Empty(t, templates.ForeignKeys, "an edit references nothing")
 }
 
 // assertEmailTemplatesBehaviour000095 holds the table to what it does, in plain SQL with literals
 // because the four dialects disagree on placeholder syntax and every value is test-controlled.
-func assertEmailTemplatesBehaviour000095(t *testing.T, h *isolatedDB, when string) {
+func assertEmailTemplatesBehaviour000095(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 	exec := func(query string) error {
@@ -140,27 +134,27 @@ func assertEmailTemplatesBehaviour000095(t *testing.T, h *isolatedDB, when strin
 		return n
 	}
 
-	require.NoErrorf(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'en')"),
-		"an edit needs only its email and language, every field left as the built-in text, %s", when)
-	assert.Equalf(t, int64(1), scalar("SELECT COUNT(*) FROM email_templates "+
+	require.NoError(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'en')"),
+		"an edit needs only its email and language, every field left as the built-in text")
+	assert.Equal(t, int64(1), scalar("SELECT COUNT(*) FROM email_templates "+
 		"WHERE email_template = 'welcome' AND subject IS NULL AND button_label IS NULL AND body IS NULL"),
-		"a field not written is NULL %s", when)
+		"a field not written is NULL")
 
-	require.Errorf(t, exec("INSERT INTO email_templates (email_template, language, subject) VALUES ('welcome', 'en', 'Hi')"),
-		"a second row for the same email and language is refused %s", when)
-	require.NoErrorf(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'fr')"),
-		"another language is another row %s", when)
-	require.NoErrorf(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('test', 'en')"),
-		"another email is another row %s", when)
-	require.NoErrorf(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'EN')"),
-		"another case is another language %s", when)
-	require.NoErrorf(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('Welcome', 'en')"),
-		"and another case another email %s", when)
+	require.Error(t, exec("INSERT INTO email_templates (email_template, language, subject) VALUES ('welcome', 'en', 'Hi')"),
+		"a second row for the same email and language is refused")
+	require.NoError(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'fr')"),
+		"another language is another row")
+	require.NoError(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('test', 'en')"),
+		"another email is another row")
+	require.NoError(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('welcome', 'EN')"),
+		"another case is another language")
+	require.NoError(t, exec("INSERT INTO email_templates (email_template, language) VALUES ('Welcome', 'en')"),
+		"and another case another email")
 
-	require.Errorf(t, exec("INSERT INTO email_templates (language) VALUES ('de')"),
-		"an edit names its email %s", when)
-	require.Errorf(t, exec("INSERT INTO email_templates (email_template) VALUES ('test')"),
-		"and its language %s", when)
+	require.Error(t, exec("INSERT INTO email_templates (language) VALUES ('de')"),
+		"an edit names its email")
+	require.Error(t, exec("INSERT INTO email_templates (email_template) VALUES ('test')"),
+		"and its language")
 
 	require.NoError(t, exec("DELETE FROM email_templates"))
 }

@@ -126,20 +126,6 @@ func migrateToHead000063(t *testing.T, h *isolatedDB) {
 	}
 }
 
-func settings000063(sessionCap int) *record.Settings {
-	return &record.Settings{
-		AppName:                         "Migration 000063",
-		Issuer:                          "https://m63.test",
-		PasswordPolicy:                  record.PasswordPolicyLow,
-		TokenExpirationInSeconds:        300,
-		UserSessionIdleTimeoutInSeconds: 7200,
-		UserSessionMaxLifetimeInSeconds: 86400,
-		MaxUserSessionsPerUser:          sessionCap,
-		AESEncryptionKeyLegacy:          []byte{},
-		SMTPPasswordEncrypted:           []byte{},
-	}
-}
-
 func session000063(userID int64, deviceID string) *record.UserSession {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	return &record.UserSession{

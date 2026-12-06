@@ -11,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,11 +31,11 @@ const (
 //     the same engine. A default of on would let a public row inserted without the column skip the
 //     consent screen.
 //  2. The backfill, against rows that predate the column: every confidential client is on and every
-//     public client is off, whatever each held before. The seed below stores the opposite of the
-//     expected value at head, so the value read afterwards is the migration's doing.
+//     public client is off.
 //  3. A row inserted without the column reads off.
-//  4. The down migration restores clients to exactly the shape 000079 built, and 000080 applies
-//     again after it with the same backfill.
+//
+// That the down migration restores clients to the shape 000079 built and 000080 applies again is
+// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -56,52 +55,34 @@ func TestMigration000080_ClientRememberConsent(t *testing.T) {
 	_, exists := schemadump.TableShape(before).Column("remember_consent")
 	require.Falsef(t, exists, "clients.remember_consent must not exist at 000079 on %s", dbType())
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientRememberConsent000080), "apply 000080 on %s", dbType())
-	assertClientRememberConsentShape000080(t, h, before, "after apply")
-
-	// Seeded through the data layer at head, then carried down to 000079 and back up: the data
-	// layer writes every column the record carries, so seeding at 000080 would break the moment a
-	// later migration adds one.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the data layer")
-	}
-
+	// Seed the rows that predate the column directly at 000079 via SQL rather than walking to head
+	// and rolling back (#510).
 	random := fake.LetterN(6)
 	cases := []struct {
-		identifier   string
-		isPublic     bool
-		storedAtHead bool
-		want         bool
-		why          string
+		identifier string
+		isPublic   bool
+		want       bool
+		why        string
 	}{
-		{"confidential_" + random, false, false, true,
+		{"confidential_" + random, false, true,
 			"a confidential client's earlier consent skips the screen as before the upgrade"},
-		{"admin-console-client", false, false, true,
+		{"admin-console-client", false, true,
 			"the admin console's client is confidential and is set on with every other confidential client"},
-		{"public_" + random, true, true, false,
+		{"public_" + random, true, false,
 			"a public client cannot prove its identity, so every existing one starts off (RFC 8252 section 8.6)"},
-		{"public_off_" + random, true, false, false,
-			"a public client already off stays off"},
 	}
 
 	ids := make([]int64, len(cases))
 	for i, c := range cases {
-		client := &record.Client{
-			ClientIdentifier: c.identifier,
-			Description:      "Migration 000080 test client",
-			IsPublic:         c.isPublic,
-			RememberConsent:  c.storedAtHead,
+		ids[i] = seedClient(t, h, c.identifier)
+		if c.isPublic {
+			_, err := h.SQL.Exec(fmt.Sprintf("UPDATE clients SET is_public = %s WHERE id = %d", sqlBool000080(true), ids[i]))
+			require.NoErrorf(t, err, "mark %s public on %s", c.identifier, dbType())
 		}
-		require.NoErrorf(t, h.DB.CreateClient(ctx, nil, client), "seed client %s on %s", c.identifier, dbType())
-		ids[i] = client.ID
 	}
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientRememberConsent000080), "roll back to 000079 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000080's down must restore clients to the shape 000079 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientRememberConsent000080), "re-apply 000080 on %s", dbType())
-	assertClientRememberConsentShape000080(t, h, before, "after a down/up round trip")
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientRememberConsent000080), "apply 000080 on %s", dbType())
+	assertClientRememberConsentShape000080(t, h, before)
 
 	for i, c := range cases {
 		assert.Equalf(t, c.want, readClientRememberConsent000080(t, h, ids[i]),
@@ -134,26 +115,26 @@ func TestMigration000080_ClientRememberConsent(t *testing.T) {
 // assertClientRememberConsentShape000080 holds clients to the shape 000079 built plus one column,
 // and that column to created_via_dcr's type, nullability and default on the same engine: both are
 // a yes/no defaulting to no.
-func assertClientRememberConsentShape000080(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertClientRememberConsentShape000080(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
 	added, ok := after.Column("remember_consent")
-	require.Truef(t, ok, "[%s] clients.remember_consent must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.remember_consent must exist on %s", dbType())
 	sibling, ok := after.Column("created_via_dcr")
-	require.Truef(t, ok, "[%s] clients.created_via_dcr must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.created_via_dcr must exist on %s", dbType())
 
-	assert.Falsef(t, added.Nullable, "[%s] clients.remember_consent must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, sibling.Type, added.Type, "[%s] type on %s", phase, dbType())
-	assert.Truef(t, added.HasDefault, "[%s] clients.remember_consent must carry a default on %s", phase, dbType())
+	assert.Falsef(t, added.Nullable, "clients.remember_consent must be NOT NULL on %s", dbType())
+	assert.Equalf(t, sibling.Type, added.Type, "type on %s", dbType())
+	assert.Truef(t, added.HasDefault, "clients.remember_consent must carry a default on %s", dbType())
 	assert.Equalf(t, sibling.Default, added.Default,
-		"[%s] clients.remember_consent must default to off, as created_via_dcr does, on %s", phase, dbType())
+		"clients.remember_consent must default to off, as created_via_dcr does, on %s", dbType())
 
 	withoutAdded := after
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return c.Name == "remember_consent" })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000080 must add the one column and touch nothing else of clients on %s", phase, dbType())
+		"000080 must add the one column and touch nothing else of clients on %s", dbType())
 }
 
 func readClientRememberConsent000080(t *testing.T, h *isolatedDB, clientID int64) bool {

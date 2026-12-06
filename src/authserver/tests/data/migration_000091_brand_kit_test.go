@@ -42,10 +42,11 @@ var brandKitSlots000091 = []string{
 //     moves.
 //  3. Every brand that predates the kit is drawn as it was: rounded, System UI, cover, the app
 //     name shown, every slot empty. Its name, appearance and theme are kept.
-//  4. A new installation, migrated with no brand, has the same shape and no asset.
-//  5. The foreign keys refuse deleting an asset a slot names, and a slot naming no asset.
-//  6. The down migration restores brands to exactly the shape 000090 built, keeping every brand,
-//     and drops brand_assets; 000091 applies again after it.
+//  4. The foreign keys refuse deleting an asset a slot names, and a slot naming no asset.
+//  5. Rolling back 000091 before walking to head (with a slot filled) keeps every brand, and the
+//     predating brands read with the defaults and empty slots through the data layer once 000091
+//     re-applies on the way to head. That the down restores the catalog shape and drops
+//     brand_assets is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -54,16 +55,12 @@ func TestMigration000091_BrandKit(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	h := migratedIsolatedDB(t)
+	h := newIsolatedDB(t)
 
-	// 4.
-	assertBrandKitShape000091(t, h, nil, "on a new installation")
-	assert.Equalf(t, 0, count000062(t, h, "brand_assets"), "4. a new installation has no asset on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "roll back to 000090 on %s", dbType())
-	// 1.
+	// 1. Migrate straight to 000090 rather than walking to head and rolling back (#510).
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "migrate to 000090 on %s", dbType())
 	before := dumpTable(t, h, "brands")
-	assertNoBrandKit000091(t, h, "at 000090")
+	assertNoBrandKit000091(t, h)
 
 	// Brands that predate the kit, inserted in SQL because the data layer at head names its columns.
 	predating := []struct {
@@ -79,64 +76,71 @@ func TestMigration000091_BrandKit(t *testing.T) {
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, brandKit000091), "apply 000091 on %s", dbType())
 	// 2.
-	assertBrandKitShape000091(t, h, &before, "after apply")
+	assertBrandKitShape000091(t, h, before)
+	assert.Equalf(t, 0, count000062(t, h, "brand_assets"), "2. migrating adds no asset on %s", dbType())
 
-	// 3.
-	assertDrawnAsBefore000091 := func(phase string) {
-		t.Helper()
-		// The data layer's brand reads name the columns of later migrations, so these are read at head.
-		if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
-			require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
-		}
-		defer func() {
-			require.NoErrorf(t, h.Migrator.Migrate(ctx, brandKit000091), "roll back to 000091 on %s", dbType())
-		}()
-		for _, p := range predating {
-			brand, err := h.DB.GetBrandByID(ctx, nil, p.id)
-			require.NoError(t, err)
-			require.NotNilf(t, brand, "[%s] the brand %q is kept on %s", phase, p.name, dbType())
-			assert.Equalf(t, p.name, brand.Name, "[%s] its name", phase)
-			assert.Equalf(t, record.BrandAppearance(p.appearance), brand.Appearance, "[%s] its appearance", phase)
-			assert.Equalf(t, p.theme, brand.Theme, "[%s] its theme", phase)
-			assert.Equalf(t, record.BrandCorners("rounded"), brand.Corners, "[%s] 3. %q is rounded on %s", phase, p.name, dbType())
-			assert.Equalf(t, record.BrandFont("system-ui"), brand.Font, "[%s] 3. %q is on System UI on %s", phase, p.name, dbType())
-			assert.Equalf(t, record.BrandBackgroundFit("cover"), brand.BackgroundFit, "[%s] 3. %q fits cover on %s", phase, p.name, dbType())
-			assert.Falsef(t, brand.HideAppName, "[%s] 3. %q shows the app name on %s", phase, p.name, dbType())
-			for _, s := range []sql.NullInt64{brand.LogoAssetID, brand.DarkLogoAssetID, brand.FaviconAssetID,
-				brand.BackgroundAssetID, brand.RegularFontAssetID, brand.BoldFontAssetID} {
-				assert.Equalf(t, sql.NullInt64{}, s, "[%s] 3. every slot of %q is empty on %s", phase, p.name, dbType())
-			}
+	// 3 (SQL at 000091).
+	for _, p := range predating {
+		var corners, font, backgroundFit string
+		var hideAppName bool
+		var slots [6]sql.NullInt64
+		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+			"SELECT corners, font, background_fit, hide_app_name, "+
+				"logo_asset_id, dark_logo_asset_id, favicon_asset_id, background_asset_id, regular_font_asset_id, bold_font_asset_id "+
+				"FROM brands WHERE id = %d", p.id)).
+			Scan(&corners, &font, &backgroundFit, &hideAppName,
+				&slots[0], &slots[1], &slots[2], &slots[3], &slots[4], &slots[5]))
+		assert.Equalf(t, "rounded", corners, "3. %q is rounded on %s", p.name, dbType())
+		assert.Equalf(t, "system-ui", font, "3. %q is on System UI on %s", p.name, dbType())
+		assert.Equalf(t, "cover", backgroundFit, "3. %q fits cover on %s", p.name, dbType())
+		assert.Falsef(t, hideAppName, "3. %q shows the app name on %s", p.name, dbType())
+		for _, s := range slots {
+			assert.Equalf(t, sql.NullInt64{}, s, "3. every slot of %q is empty on %s", p.name, dbType())
 		}
 	}
-	assertDrawnAsBefore000091("after apply")
 
-	// 5.
+	// 4.
 	logo := createTestBrandAsset(t, h.DB, record.BrandAssetKindLogo)
 	night := predating[1].id
 	for _, column := range brandKitSlots000091 {
 		_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = %d WHERE id = %d", column, logo.ID, night))
-		require.NoErrorf(t, err, "5. a slot %s naming a stored asset on %s", column, dbType())
+		require.NoErrorf(t, err, "4. a slot %s naming a stored asset on %s", column, dbType())
 		_, err = h.SQL.Exec(fmt.Sprintf("DELETE FROM brand_assets WHERE id = %d", logo.ID))
-		require.Errorf(t, err, "5. the foreign key on %s refuses deleting the asset it names on %s", column, dbType())
+		require.Errorf(t, err, "4. the foreign key on %s refuses deleting the asset it names on %s", column, dbType())
 		_, err = h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = NULL WHERE id = %d", column, night))
 		require.NoError(t, err)
 
 		_, err = h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = %d WHERE id = %d", column, logo.ID+1_000, night))
-		require.Errorf(t, err, "5. the foreign key on %s refuses a slot naming no asset on %s", column, dbType())
+		require.Errorf(t, err, "4. the foreign key on %s refuses a slot naming no asset on %s", column, dbType())
 	}
 
-	// 6. With a slot filled, so the down drops a column that holds a value.
+	// 5. Roll back 000091 -> 000090 before walking to head, with a slot filled so the down drops a
+	// populated FK column and keeps every brand.
 	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET logo_asset_id = %d WHERE id = %d", logo.ID, night))
 	require.NoError(t, err)
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "roll back 000091 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "brands"),
-		"6. 000091's down must restore brands to the shape 000090 built on %s", dbType())
-	assertNoBrandKit000091(t, h, "after rolling back")
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "6. the down keeps every brand on %s", dbType())
+	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "5. the down keeps every brand on %s", dbType())
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, brandKit000091), "re-apply 000091 on %s", dbType())
-	assertBrandKitShape000091(t, h, &before, "after a down/up round trip")
-	assertDrawnAsBefore000091("after a down/up round trip")
+	// Walk to head once: re-applies 000091 and lets the ORM read every brand's defaults.
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
+	}
+	for _, p := range predating {
+		brand, readErr := h.DB.GetBrandByID(ctx, nil, p.id)
+		require.NoError(t, readErr)
+		require.NotNilf(t, brand, "the brand %q is kept on %s", p.name, dbType())
+		assert.Equal(t, p.name, brand.Name, "its name")
+		assert.Equal(t, record.BrandAppearance(p.appearance), brand.Appearance, "its appearance")
+		assert.Equal(t, p.theme, brand.Theme, "its theme")
+		assert.Equalf(t, record.BrandCorners("rounded"), brand.Corners, "3. %q is rounded on %s", p.name, dbType())
+		assert.Equalf(t, record.BrandFont("system-ui"), brand.Font, "3. %q is on System UI on %s", p.name, dbType())
+		assert.Equalf(t, record.BrandBackgroundFit("cover"), brand.BackgroundFit, "3. %q fits cover on %s", p.name, dbType())
+		assert.Falsef(t, brand.HideAppName, "3. %q shows the app name on %s", p.name, dbType())
+		for _, s := range []sql.NullInt64{brand.LogoAssetID, brand.DarkLogoAssetID, brand.FaviconAssetID,
+			brand.BackgroundAssetID, brand.RegularFontAssetID, brand.BoldFontAssetID} {
+			assert.Equalf(t, sql.NullInt64{}, s, "3. every slot of %q is empty on %s", p.name, dbType())
+		}
+	}
 }
 
 // insertBrand000091 writes a brand as 000090 stores it and answers its id. The values are ASCII
@@ -151,50 +155,46 @@ func insertBrand000091(t *testing.T, h *isolatedDB, name, appearance, theme stri
 	return id
 }
 
-// assertBrandKitShape000091 holds brand_assets and brands to the shape 000091 declares. With
-// before, it also holds brands to that shape plus the added columns, their foreign keys and their
-// indexes, and nothing else.
-func assertBrandKitShape000091(t *testing.T, h *isolatedDB, before *tableShape, phase string) {
+// assertBrandKitShape000091 holds brand_assets and brands to the shape 000091 declares, and holds
+// brands to before plus the added columns, their foreign keys and their indexes, and nothing else.
+func assertBrandKitShape000091(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	assets := dumpTable(t, h, "brand_assets")
 	for _, name := range []string{"created_at", "kind", "content_type", "fingerprint", "width", "height", "content"} {
-		assert.Falsef(t, assets.column(t, name).Nullable, "[%s] brand_assets.%s is NOT NULL on %s", phase, name, dbType())
+		assert.Falsef(t, assets.column(t, name).Nullable, "brand_assets.%s is NOT NULL on %s", name, dbType())
 	}
 	_, hasUpdatedAt := columnNames000046(assets)["updated_at"]
-	assert.Falsef(t, hasUpdatedAt, "[%s] an asset never changes, so it has no updated_at, on %s", phase, dbType())
+	assert.Falsef(t, hasUpdatedAt, "an asset never changes, so it has no updated_at, on %s", dbType())
 	byCreation := assets.index("idx_brand_assets_created_at")
-	require.Truef(t, byCreation.Exists, "[%s] the sweep's index on %s; indexes read: %v", phase, dbType(), assets.Indexes)
-	assert.Equalf(t, []string{"created_at"}, byCreation.Columns, "[%s] over created_at alone on %s", phase, dbType())
+	require.Truef(t, byCreation.Exists, "the sweep's index on %s; indexes read: %v", dbType(), assets.Indexes)
+	assert.Equalf(t, []string{"created_at"}, byCreation.Columns, "over created_at alone on %s", dbType())
 
 	brands := dumpTable(t, h, "brands")
 	for _, name := range brandKitChoices000091 {
 		column := brands.column(t, name)
-		assert.Falsef(t, column.Nullable, "[%s] brands.%s is NOT NULL on %s", phase, name, dbType())
-		assert.Truef(t, column.HasDefault, "[%s] brands.%s has the default existing brands take on %s", phase, name, dbType())
+		assert.Falsef(t, column.Nullable, "brands.%s is NOT NULL on %s", name, dbType())
+		assert.Truef(t, column.HasDefault, "brands.%s has the default existing brands take on %s", name, dbType())
 	}
 	assetID := assets.column(t, "id")
 	for _, name := range brandKitSlots000091 {
 		column := brands.column(t, name)
-		assert.Truef(t, column.Nullable, "[%s] brands.%s is nullable: NULL is an empty slot, on %s", phase, name, dbType())
-		assert.Falsef(t, column.HasDefault, "[%s] brands.%s has no default on %s", phase, name, dbType())
-		assert.Equalf(t, assetID.Type, column.Type, "[%s] brands.%s has brand_assets.id's type on %s", phase, name, dbType())
+		assert.Truef(t, column.Nullable, "brands.%s is nullable: NULL is an empty slot, on %s", name, dbType())
+		assert.Falsef(t, column.HasDefault, "brands.%s has no default on %s", name, dbType())
+		assert.Equalf(t, assetID.Type, column.Type, "brands.%s has brand_assets.id's type on %s", name, dbType())
 
 		fk := brands.foreignKey(t, name)
-		assert.Equalf(t, "brand_assets", fk.RefTable, "[%s] brands.%s references brand_assets on %s", phase, name, dbType())
-		assert.Equalf(t, "id", fk.RefColumn, "[%s] by id on %s", phase, dbType())
+		assert.Equalf(t, "brand_assets", fk.RefTable, "brands.%s references brand_assets on %s", name, dbType())
+		assert.Equalf(t, "id", fk.RefColumn, "by id on %s", dbType())
 		assert.Containsf(t, []string{"NO ACTION", "RESTRICT"}, fk.OnDelete,
-			"[%s] brands.%s has no cascade: only the sweep deletes an asset, and never one a slot names, on %s",
-			phase, name, dbType())
+			"brands.%s has no cascade: only the sweep deletes an asset, and never one a slot names, on %s",
+			name, dbType())
 
 		index := brands.index("idx_brands_" + name)
-		require.Truef(t, index.Exists, "[%s] the index over brands.%s on %s; indexes read: %v", phase, name, dbType(), brands.Indexes)
-		assert.Falsef(t, index.Unique, "[%s] brands may share an asset on %s", phase, dbType())
-		assert.Equalf(t, []string{name}, index.Columns, "[%s] over %s alone on %s", phase, name, dbType())
+		require.Truef(t, index.Exists, "the index over brands.%s on %s; indexes read: %v", name, dbType(), brands.Indexes)
+		assert.Falsef(t, index.Unique, "brands may share an asset on %s", dbType())
+		assert.Equalf(t, []string{name}, index.Columns, "over %s alone on %s", name, dbType())
 	}
 
-	if before == nil {
-		return
-	}
 	added := append(slices.Clone(brandKitChoices000091), brandKitSlots000091...)
 	withoutAdded := brands
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(brands.Columns),
@@ -209,17 +209,17 @@ func assertBrandKitShape000091(t *testing.T, h *isolatedDB, before *tableShape, 
 		// brands had no foreign key before, which the dump reads as none at all.
 		withoutAdded.ForeignKeys = nil
 	}
-	assert.Equalf(t, *before, withoutAdded,
-		"[%s] 000091 must add the kit's columns, foreign keys and indexes and touch nothing else of brands on %s",
-		phase, dbType())
+	assert.Equalf(t, before, withoutAdded,
+		"000091 must add the kit's columns, foreign keys and indexes and touch nothing else of brands on %s",
+		dbType())
 }
 
-func assertNoBrandKit000091(t *testing.T, h *isolatedDB, phase string) {
+func assertNoBrandKit000091(t *testing.T, h *isolatedDB) {
 	t.Helper()
-	assert.NotContainsf(t, listTables(t, h), "brand_assets", "[%s] there is no brand_assets table on %s", phase, dbType())
+	assert.NotContainsf(t, listTables(t, h), "brand_assets", "there is no brand_assets table at 000090 on %s", dbType())
 	columns := columnNames000046(dumpTable(t, h, "brands"))
 	for _, name := range append(slices.Clone(brandKitChoices000091), brandKitSlots000091...) {
 		_, exists := columns[name]
-		assert.Falsef(t, exists, "[%s] brands.%s must not exist on %s", phase, name, dbType())
+		assert.Falsef(t, exists, "brands.%s must not exist at 000090 on %s", name, dbType())
 	}
 }

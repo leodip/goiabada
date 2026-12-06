@@ -23,10 +23,10 @@ const (
 //   - before 000099, authorize_requests exists and parked_requests does not;
 //   - after 000099, parked_requests exists with the endpoint column (case-sensitive on MySQL and
 //     SQL Server, NOT NULL), the existing columns and unbounded request_form, and its two indexes
-//     (unique handle_hash, plain expires_at), and authorize_requests is gone;
-//   - after rolling back to 000098, authorize_requests is back with its 000053 shape and
-//     parked_requests is gone;
-//   - re-applying 000099 restores parked_requests and drops authorize_requests again.
+//     (unique handle_hash, plain expires_at), and authorize_requests is gone.
+//
+// That the down migration restores authorize_requests and 000099 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -51,22 +51,7 @@ func TestMigration000099_ParkedRequests(t *testing.T) {
 	assert.Contains(t, afterUp, "parked_requests", "000099 must create parked_requests")
 	assert.NotContains(t, afterUp, "authorize_requests", "000099 must drop authorize_requests")
 	assert.ElementsMatch(t, expectedAfterUp, afterUp, "000099 must replace authorize_requests with parked_requests and change no other table")
-	assertParkedRequestsShape(t, h, "after apply")
-
-	// Down, then up again. SQL Server's and MySQL's DDL behave differently in both directions.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeParkedRequests000099), "roll back 000099 to 000098 on %s", dbType())
-	afterDown := listTables(t, h)
-	assert.Contains(t, afterDown, "authorize_requests", "the down migration must recreate authorize_requests")
-	assert.NotContains(t, afterDown, "parked_requests", "the down migration must drop parked_requests")
-	assert.ElementsMatch(t, before, afterDown, "the down migration must restore the 000098 table set")
-	assertAuthorizeRequestsShape(t, h, "after 000099 down")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, parkedRequests000099), "apply 000099 again on %s", dbType())
-	afterReapply := listTables(t, h)
-	assert.Contains(t, afterReapply, "parked_requests", "re-applying 000099 must create parked_requests")
-	assert.NotContains(t, afterReapply, "authorize_requests", "re-applying 000099 must drop authorize_requests")
-	assert.ElementsMatch(t, expectedAfterUp, afterReapply, "re-applying 000099 must leave the same table set")
-	assertParkedRequestsShape(t, h, "after down then up")
+	assertParkedRequestsShape(t, h)
 }
 
 // replaceTableName returns a copy of tables with oldName replaced by newName.
@@ -83,7 +68,7 @@ func replaceTableName(tables []string, oldName, newName string) []string {
 }
 
 // assertParkedRequestsShape holds parked_requests to the shape migration 000099 promises.
-func assertParkedRequestsShape(t *testing.T, h *isolatedDB, when string) {
+func assertParkedRequestsShape(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	stringCollation := map[data.Dialect]string{
@@ -106,36 +91,36 @@ func assertParkedRequestsShape(t *testing.T, h *isolatedDB, when string) {
 	shape := dumpTable(t, h, "parked_requests")
 
 	endpoint := shape.column(t, "endpoint")
-	assert.Equalf(t, endpointType[engine], endpoint.Type, "endpoint's type %s", when)
-	assert.Falsef(t, endpoint.Nullable, "endpoint is NOT NULL %s", when)
-	assert.Equalf(t, stringCollation[engine], endpoint.Collation,
-		"endpoint's effective collation is the case-sensitive one %s", when)
+	assert.Equal(t, endpointType[engine], endpoint.Type, "endpoint's type")
+	assert.False(t, endpoint.Nullable, "endpoint is NOT NULL")
+	assert.Equal(t, stringCollation[engine], endpoint.Collation,
+		"endpoint's effective collation is the case-sensitive one")
 
 	handleHash := shape.column(t, "handle_hash")
-	assert.Equalf(t, handleHashType[engine], handleHash.Type, "handle_hash's type %s", when)
-	assert.Falsef(t, handleHash.Nullable, "handle_hash is NOT NULL %s", when)
-	assert.Equalf(t, stringCollation[engine], handleHash.Collation,
-		"handle_hash's effective collation is the case-sensitive one %s", when)
+	assert.Equal(t, handleHashType[engine], handleHash.Type, "handle_hash's type")
+	assert.False(t, handleHash.Nullable, "handle_hash is NOT NULL")
+	assert.Equal(t, stringCollation[engine], handleHash.Collation,
+		"handle_hash's effective collation is the case-sensitive one")
 
 	requestForm := shape.column(t, "request_form")
-	assert.Equalf(t, requestFormType[engine], requestForm.Type,
-		"request_form is the engine's unbounded text type %s: the merged query and body can pass 65,535 bytes", when)
-	assert.Falsef(t, requestForm.Nullable, "request_form is NOT NULL %s", when)
-	assert.Equalf(t, stringCollation[engine], requestForm.Collation, "request_form is pinned like handle_hash %s", when)
+	assert.Equal(t, requestFormType[engine], requestForm.Type,
+		"request_form is the engine's unbounded text type: the merged query and body can pass 65,535 bytes")
+	assert.False(t, requestForm.Nullable, "request_form is NOT NULL")
+	assert.Equal(t, stringCollation[engine], requestForm.Collation, "request_form is pinned like handle_hash")
 
-	assert.Falsef(t, shape.column(t, "expires_at").Nullable, "expires_at is NOT NULL %s", when)
-	assert.Truef(t, shape.column(t, "created_at").Nullable, "created_at, as on every table here %s", when)
-	assert.Truef(t, shape.column(t, "updated_at").Nullable, "updated_at, as on every table here %s", when)
-	assert.Lenf(t, shape.Columns, 7, "the seven columns and no more %s", when)
-	assert.Emptyf(t, shape.ForeignKeys, "a parked request belongs to no row of another table %s", when)
+	assert.False(t, shape.column(t, "expires_at").Nullable, "expires_at is NOT NULL")
+	assert.True(t, shape.column(t, "created_at").Nullable, "created_at, as on every table here")
+	assert.True(t, shape.column(t, "updated_at").Nullable, "updated_at, as on every table here")
+	assert.Len(t, shape.Columns, 7, "the seven columns and no more")
+	assert.Empty(t, shape.ForeignKeys, "a parked request belongs to no row of another table")
 
 	lookup := describeIndex(t, h, "parked_requests", "idx_parked_requests_handle_hash")
-	assert.Truef(t, lookup.Exists, "the handle lookup index exists %s", when)
-	assert.Truef(t, lookup.Unique, "and is unique, or one link could name two requests %s", when)
-	assert.Equalf(t, []string{"handle_hash"}, lookup.Columns, "over the digest alone %s", when)
+	assert.True(t, lookup.Exists, "the handle lookup index exists")
+	assert.True(t, lookup.Unique, "and is unique, or one link could name two requests")
+	assert.Equal(t, []string{"handle_hash"}, lookup.Columns, "over the digest alone")
 
 	sweep := describeIndex(t, h, "parked_requests", "idx_parked_requests_expires_at")
-	assert.Truef(t, sweep.Exists, "the sweep's index exists %s", when)
-	assert.Falsef(t, sweep.Unique, "and is not unique: many requests expire at one instant %s", when)
-	assert.Equalf(t, []string{"expires_at"}, sweep.Columns, "over expires_at alone %s", when)
+	assert.True(t, sweep.Exists, "the sweep's index exists")
+	assert.False(t, sweep.Unique, "and is not unique: many requests expire at one instant")
+	assert.Equal(t, []string{"expires_at"}, sweep.Columns, "over expires_at alone")
 }

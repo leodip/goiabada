@@ -35,8 +35,9 @@ const (
 //     UpdateClient writes it in neither direction.
 //  4. The switch to public clears it in the same write, on the transition only, and on the one
 //     client switched; the switch back to confidential, a whole-row save, leaves it empty.
-//  5. The down migration restores clients to exactly the shape 000095 built, and 000096 applies
-//     again after it.
+//
+// That the down migration restores clients to the shape 000095 built and 000096 applies again is
+// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -59,7 +60,7 @@ func TestMigration000096_ClientTokenEndpointAuthMethod(t *testing.T) {
 	insertClientWithoutDPoP000087(t, h, existing)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientAuthMethod000096), "apply 000096 on %s", dbType())
-	assertClientAuthMethodShape000096(t, h, before, "after apply")
+	assertClientAuthMethodShape000096(t, h, before)
 
 	// The round trips write through the data layer, which writes every column the record carries,
 	// so they run at head.
@@ -150,19 +151,12 @@ func TestMigration000096_ClientTokenEndpointAuthMethod(t *testing.T) {
 	kept, err := h.DB.GetClientByID(ctx, nil, alreadyPublic.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "client_secret_basic", kept.TokenEndpointAuthMethod, "only the transition clears the method")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientAuthMethod000096), "roll back to 000095 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000096's down must restore clients to the shape 000095 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientAuthMethod000096), "re-apply 000096 on %s", dbType())
-	assertClientAuthMethodShape000096(t, h, before, "after a down/up round trip")
 }
 
 // assertClientAuthMethodShape000096 holds clients to the shape 000095 built plus the one column: a
 // short NOT NULL text column with website_url's collation and empty default on the same engine, the
 // default named on SQL Server.
-func assertClientAuthMethodShape000096(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertClientAuthMethodShape000096(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
@@ -174,28 +168,28 @@ func assertClientAuthMethodShape000096(t *testing.T, h *isolatedDB, before table
 	}[dbType()]
 
 	sibling, ok := after.Column("website_url")
-	require.Truef(t, ok, "[%s] clients.website_url must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.website_url must exist on %s", dbType())
 	column, ok := after.Column("token_endpoint_auth_method")
-	require.Truef(t, ok, "[%s] clients.token_endpoint_auth_method must exist on %s", phase, dbType())
-	assert.Falsef(t, column.Nullable, "[%s] token_endpoint_auth_method must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, wantType, column.Type, "[%s] token_endpoint_auth_method type on %s", phase, dbType())
-	assert.Equalf(t, sibling.Collation, column.Collation, "[%s] token_endpoint_auth_method collation on %s", phase, dbType())
-	assert.Truef(t, column.HasDefault, "[%s] token_endpoint_auth_method must carry a default on %s", phase, dbType())
+	require.Truef(t, ok, "clients.token_endpoint_auth_method must exist on %s", dbType())
+	assert.Falsef(t, column.Nullable, "token_endpoint_auth_method must be NOT NULL on %s", dbType())
+	assert.Equalf(t, wantType, column.Type, "token_endpoint_auth_method type on %s", dbType())
+	assert.Equalf(t, sibling.Collation, column.Collation, "token_endpoint_auth_method collation on %s", dbType())
+	assert.Truef(t, column.HasDefault, "token_endpoint_auth_method must carry a default on %s", dbType())
 	if dbType() == data.Postgres {
-		assert.Equalf(t, "''::character varying", column.Default, "[%s] token_endpoint_auth_method must default to empty", phase)
+		assert.Equal(t, "''::character varying", column.Default, "token_endpoint_auth_method must default to empty")
 	} else {
-		assert.Equalf(t, sibling.Default, column.Default, "[%s] token_endpoint_auth_method must default to empty on %s", phase, dbType())
+		assert.Equalf(t, sibling.Default, column.Default, "token_endpoint_auth_method must default to empty on %s", dbType())
 	}
 	if dbType() == data.MSSQL {
-		assert.Equalf(t, "df_clients_token_endpoint_auth_method", column.DefaultName,
-			"[%s] the default constraint is named, so the down can drop it", phase)
+		assert.Equal(t, "df_clients_token_endpoint_auth_method", column.DefaultName,
+			"the default constraint is named, so the down can drop it")
 	}
 
 	withoutAdded := after
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return c.Name == "token_endpoint_auth_method" })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000096 must add the one column and touch nothing else of clients on %s", phase, dbType())
+		"000096 must add the one column and touch nothing else of clients on %s", dbType())
 }
 
 func createAuthMethodClient000096(t *testing.T, h *isolatedDB, isPublic bool, method string) *record.Client {

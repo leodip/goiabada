@@ -21,9 +21,10 @@ import (
 //     SQLite), NOT NULL with the empty string as its default, and case-sensitive like every string
 //     column (#283);
 //   - a users row that predates it reads the empty string, which is Automatic: nobody's pages
-//     change at upgrade;
-//   - the down migration drops it and nothing else, and re-applying is clean. SQL Server refuses to
-//     drop a column a default constraint depends on, so 000074 names its constraint.
+//     change at upgrade.
+//
+// That the down migration drops the column and 000074 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -43,17 +44,10 @@ func TestMigration000074_UsersPageLanguage(t *testing.T) {
 	userID := seedUser(t, h, userSeed{Enabled: true})
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 74), "apply 000074")
-	assertPageLanguageShape000074(t, h, "after apply")
+	assertPageLanguageShape000074(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "page_language"), usersColumns000074(t, h),
 		"000074 must add the one column and no other")
 	assert.Empty(t, readPageLanguage000074(t, h, userID), "a users row that predates the column lands on Automatic")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 73), "roll back 000074")
-	assert.Equal(t, before, usersColumns000074(t, h), "the down migration must drop page_language and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 74), "re-apply 000074")
-	assertPageLanguageShape000074(t, h, "after down then up")
-	assert.Empty(t, readPageLanguage000074(t, h, userID), "the row after the down/up round trip")
 }
 
 func usersColumns000074(t *testing.T, h *isolatedDB) []string {
@@ -74,7 +68,7 @@ func readPageLanguage000074(t *testing.T, h *isolatedDB, userID int64) string {
 	return pageLanguage
 }
 
-func assertPageLanguageShape000074(t *testing.T, h *isolatedDB, when string) {
+func assertPageLanguageShape000074(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	columnType := map[data.Dialect]string{
 		data.MySQL: "varchar(32)", data.Postgres: "character varying(32)", data.MSSQL: "nvarchar(32)", data.SQLite: "TEXT",
@@ -86,11 +80,11 @@ func assertPageLanguageShape000074(t *testing.T, h *isolatedDB, when string) {
 	engine := dbType()
 
 	c := dumpTable(t, h, "users").column(t, "page_language")
-	assert.Equalf(t, columnType[engine], c.Type, "page_language holds a catalog's tag %s", when)
-	assert.Falsef(t, c.Nullable, "page_language is NOT NULL %s", when)
-	assert.Truef(t, c.HasDefault, "page_language has a default %s", when)
+	assert.Equal(t, columnType[engine], c.Type, "page_language holds a catalog's tag")
+	assert.False(t, c.Nullable, "page_language is NOT NULL")
+	assert.True(t, c.HasDefault, "page_language has a default")
 	// The engines spell an empty-string default '', ''::character varying, ('') and, on MySQL, "".
 	def := strings.TrimSuffix(strings.Trim(c.Default, "()"), "::character varying")
-	assert.Emptyf(t, strings.Trim(def, "'"), "page_language defaults to the empty string %s, got %q", when, c.Default)
-	assert.Equalf(t, collation[engine], c.Collation, "page_language compares case-sensitively %s", when)
+	assert.Emptyf(t, strings.Trim(def, "'"), "page_language defaults to the empty string, got %q", c.Default)
+	assert.Equal(t, collation[engine], c.Collation, "page_language compares case-sensitively")
 }

@@ -40,6 +40,8 @@ var grantTableIndexes000098List = []grantTableIndex000098{
 // TestMigration000098_GrantTableIndexes exercises the migration that indexes both columns of the
 // four grant tables (users_permissions, users_groups, groups_permissions, clients_permissions)
 // under matching idx_<table>_<column> names on all four engines (#944 decision 6, D1).
+// That the down migration restores the prior indexes and 000098 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -74,51 +76,29 @@ func TestMigration000098_GrantTableIndexes(t *testing.T) {
 	}
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, grantTableIndexes000098), "apply 000098 on %s", dbType())
-	assertGrantTableIndexes000098(t, h, "after apply")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeGrantTableIndexes000098),
-		"roll back 000098 to %06d on %s", beforeGrantTableIndexes000098, dbType())
-	for _, ix := range grantTableIndexes000098List {
-		assert.Falsef(t, describeIndex(t, h, ix.table, ix.name).Exists,
-			"%s.%s must be gone after rolling back 000098 on %s", ix.table, ix.name, dbType())
-		if isMySQL000098() {
-			restored := describeIndex(t, h, ix.table, ix.mysqlBefore)
-			assert.Truef(t, restored.Exists,
-				"rolling back 000098 on MySQL must restore %s.%s", ix.table, ix.mysqlBefore)
-			assert.Equalf(t, []string{ix.column}, restored.Columns,
-				"restored %s.%s must cover %s", ix.table, ix.mysqlBefore, ix.column)
-			assert.Falsef(t, restored.Unique,
-				"restored %s.%s must remain non-unique", ix.table, ix.mysqlBefore)
-			fk := dumpTable(t, h, ix.table).foreignKey(t, ix.column)
-			assert.NotEmptyf(t, fk.RefTable,
-				"the foreign key on %s.%s must survive rolling back 000098", ix.table, ix.column)
-		}
-	}
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, grantTableIndexes000098), "re-apply 000098 on %s", dbType())
-	assertGrantTableIndexes000098(t, h, "after down/up round trip")
+	assertGrantTableIndexes000098(t, h)
 }
 
-func assertGrantTableIndexes000098(t *testing.T, h *isolatedDB, phase string) {
+func assertGrantTableIndexes000098(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	for _, ix := range grantTableIndexes000098List {
 		shape := describeIndex(t, h, ix.table, ix.name)
-		require.Truef(t, shape.Exists, "[%s] %s.%s is missing on %s", phase, ix.table, ix.name, dbType())
+		require.Truef(t, shape.Exists, "%s.%s is missing on %s", ix.table, ix.name, dbType())
 		assert.Equalf(t, []string{ix.column}, shape.Columns,
-			"[%s] %s.%s must cover exactly %s on %s", phase, ix.table, ix.name, ix.column, dbType())
+			"%s.%s must cover exactly %s on %s", ix.table, ix.name, ix.column, dbType())
 		assert.Falsef(t, shape.Unique,
-			"[%s] %s.%s must not be unique on %s", phase, ix.table, ix.name, dbType())
+			"%s.%s must not be unique on %s", ix.table, ix.name, dbType())
 
 		if isMySQL000098() {
 			assert.Falsef(t, describeIndex(t, h, ix.table, ix.mysqlBefore).Exists,
-				"[%s] %s.%s must be renamed away on MySQL rather than left beside %s",
-				phase, ix.table, ix.mysqlBefore, ix.name)
+				"%s.%s must be renamed away on MySQL rather than left beside %s",
+				ix.table, ix.mysqlBefore, ix.name)
 		}
 
 		fk := dumpTable(t, h, ix.table).foreignKey(t, ix.column)
 		assert.NotEmptyf(t, fk.RefTable,
-			"[%s] the foreign key on %s.%s must remain intact on %s", phase, ix.table, ix.column, dbType())
+			"the foreign key on %s.%s must remain intact on %s", ix.table, ix.column, dbType())
 	}
 }
 

@@ -36,8 +36,9 @@ var columns000078 = []string{"privacy_policy_url", "terms_of_service_url"}
 //  2. A client written without them reads back empty, and one written with them reads them back
 //     byte for byte through CreateClient, GetClientByID and UpdateClient, at the 256 characters the
 //     admin API allows.
-//  3. The down migration restores clients to exactly the shape 000077 built, and 000078 applies
-//     again after it.
+//
+// That the down migration restores clients to the shape 000077 built and 000078 applies again is
+// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -58,7 +59,7 @@ func TestMigration000078_ClientPrivacyAndTermsURLs(t *testing.T) {
 	}
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientDocumentURLs000078), "apply 000078 on %s", dbType())
-	assertClientDocumentURLsShape000078(t, h, before, "after apply")
+	assertClientDocumentURLsShape000078(t, h, before)
 
 	// The round trips write through the ORM, which writes every column the record carries, so they
 	// run at head.
@@ -97,36 +98,29 @@ func TestMigration000078_ClientPrivacyAndTermsURLs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://app.example.com/privacy-v2", updated.PrivacyPolicyURL, "UpdateClient writes the privacy policy URL")
 	assert.Empty(t, updated.TermsOfServiceURL, "UpdateClient clears the terms of service URL")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientDocumentURLs000078), "roll back to 000077 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000078's down must restore clients to the shape 000077 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientDocumentURLs000078), "re-apply 000078 on %s", dbType())
-	assertClientDocumentURLsShape000078(t, h, before, "after a down/up round trip")
 }
 
 // assertClientDocumentURLsShape000078 holds clients to the shape 000077 built plus the two columns,
 // and each column to website_url's shape on the same engine but for its default's name, which SQL
 // Server names per column.
-func assertClientDocumentURLsShape000078(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertClientDocumentURLsShape000078(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
 	sibling, ok := after.Column("website_url")
-	require.Truef(t, ok, "[%s] clients.website_url must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.website_url must exist on %s", dbType())
 
 	for _, column := range columns000078 {
 		added, ok := after.Column(column)
-		require.Truef(t, ok, "[%s] clients.%s must exist on %s", phase, column, dbType())
-		assert.Falsef(t, added.Nullable, "[%s] clients.%s must be NOT NULL on %s", phase, column, dbType())
-		assert.Equalf(t, sibling.Type, added.Type, "[%s] clients.%s type on %s", phase, column, dbType())
-		assert.Truef(t, added.HasDefault, "[%s] clients.%s must carry a default on %s", phase, column, dbType())
-		assert.Equalf(t, sibling.Default, added.Default, "[%s] clients.%s must default to '' on %s", phase, column, dbType())
-		assert.Equalf(t, sibling.Collation, added.Collation, "[%s] clients.%s collation on %s", phase, column, dbType())
+		require.Truef(t, ok, "clients.%s must exist on %s", column, dbType())
+		assert.Falsef(t, added.Nullable, "clients.%s must be NOT NULL on %s", column, dbType())
+		assert.Equalf(t, sibling.Type, added.Type, "clients.%s type on %s", column, dbType())
+		assert.Truef(t, added.HasDefault, "clients.%s must carry a default on %s", column, dbType())
+		assert.Equalf(t, sibling.Default, added.Default, "clients.%s must default to '' on %s", column, dbType())
+		assert.Equalf(t, sibling.Collation, added.Collation, "clients.%s collation on %s", column, dbType())
 		if dbType() == data.MSSQL {
 			assert.Equalf(t, "df_clients_"+column, added.DefaultName,
-				"[%s] clients.%s's default constraint is named, so the down can drop it", phase, column)
+				"clients.%s's default constraint is named, so the down can drop it", column)
 		}
 	}
 
@@ -134,5 +128,5 @@ func assertClientDocumentURLsShape000078(t *testing.T, h *isolatedDB, before tab
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return slices.Contains(columns000078, c.Name) })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000078 must add the two columns and touch nothing else of clients on %s", phase, dbType())
+		"000078 must add the two columns and touch nothing else of clients on %s", dbType())
 }

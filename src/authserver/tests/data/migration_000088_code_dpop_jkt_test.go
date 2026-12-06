@@ -30,7 +30,8 @@ const (
 //   - it is a 64-wide string, pinned case-sensitive, NULLABLE with no default: NULL is a code bound
 //     to no key, which every existing code is;
 //   - a code written before the migration reads NULL, so no existing code is bound;
-//   - nothing else in codes changes, and the down migration drops the column, round trip included.
+//   - nothing else in codes changes. That the down migration drops the column and 000088 applies
+//     again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -48,18 +49,11 @@ func TestMigration000088_CodeDPoPJkt(t *testing.T) {
 	codeHash := seedPreMigration000088Code(t, h)
 
 	require.NoError(t, h.Migrator.Migrate(ctx, codeDPoPJkt000088), "apply 000088")
-	assertCodeDPoPJktShape000088(t, h, before, "after apply")
-	assertSeededCodeUnbound000088(t, h, codeHash, "after apply")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, beforeCodeDPoPJkt000088), "roll back to 87")
-	assert.Equal(t, before, dumpTable(t, h, "codes"), "the down migration must drop dpop_jkt and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, codeDPoPJkt000088), "apply 000088 again")
-	assertCodeDPoPJktShape000088(t, h, before, "after down then up")
-	assertSeededCodeUnbound000088(t, h, codeHash, "after down then up")
+	assertCodeDPoPJktShape000088(t, h, before)
+	assertSeededCodeUnbound000088(t, h, codeHash)
 }
 
-func assertCodeDPoPJktShape000088(t *testing.T, h *isolatedDB, before tableShape, when string) {
+func assertCodeDPoPJktShape000088(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 
 	stringCollation := map[data.Dialect]string{
@@ -75,10 +69,10 @@ func assertCodeDPoPJktShape000088(t *testing.T, h *isolatedDB, before tableShape
 
 	after := dumpTable(t, h, "codes")
 	jkt := after.column(t, "dpop_jkt")
-	assert.Equalf(t, jktType[engine], jkt.Type, "dpop_jkt's type %s", when)
-	assert.Truef(t, jkt.Nullable, "dpop_jkt is nullable: NULL is a code bound to no key %s", when)
-	assert.Falsef(t, jkt.HasDefault, "dpop_jkt has no default %s", when)
-	assert.Equalf(t, stringCollation[engine], jkt.Collation, "dpop_jkt's effective collation is the case-sensitive one %s", when)
+	assert.Equal(t, jktType[engine], jkt.Type, "dpop_jkt's type")
+	assert.True(t, jkt.Nullable, "dpop_jkt is nullable: NULL is a code bound to no key")
+	assert.False(t, jkt.HasDefault, "dpop_jkt has no default")
+	assert.Equal(t, stringCollation[engine], jkt.Collation, "dpop_jkt's effective collation is the case-sensitive one")
 
 	var others []columnShape
 	for _, c := range after.Columns {
@@ -86,9 +80,9 @@ func assertCodeDPoPJktShape000088(t *testing.T, h *isolatedDB, before tableShape
 			others = append(others, c)
 		}
 	}
-	assert.Equalf(t, before.Columns, others, "every other column is as it was %s", when)
-	assert.Equalf(t, before.Indexes, after.Indexes, "the indexes are as they were %s", when)
-	assert.Equalf(t, before.ForeignKeys, after.ForeignKeys, "the foreign keys are as they were %s", when)
+	assert.Equal(t, before.Columns, others, "every other column is as it was")
+	assert.Equal(t, before.Indexes, after.Indexes, "the indexes are as they were")
+	assert.Equal(t, before.ForeignKeys, after.ForeignKeys, "the foreign keys are as they were")
 }
 
 // seedPreMigration000088Code inserts a code as a release before 000088 wrote it, in SQL rather than
@@ -117,14 +111,14 @@ func seedPreMigration000088Code(t *testing.T, h *isolatedDB) string {
 // assertSeededCodeUnbound000088 reads the seeded row back in SQL, so NULL is shown to arrive as a
 // code bound to no key. Not through the data layer, whose statements follow the head schema and
 // would name any column a later migration adds.
-func assertSeededCodeUnbound000088(t *testing.T, h *isolatedDB, codeHash string, when string) {
+func assertSeededCodeUnbound000088(t *testing.T, h *isolatedDB, codeHash string) {
 	t.Helper()
 	var binding sql.NullString
 	var scope string
 	err := h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
 		"SELECT dpop_jkt, scope FROM codes WHERE code_hash = '%s'", codeHash)).
 		Scan(&binding, &scope)
-	require.NoErrorf(t, err, "read the seeded code %s", when)
-	assert.Falsef(t, binding.Valid, "a code from before 000088 is bound to no key %s, read %v", when, binding)
-	assert.Equalf(t, "openid", scope, "the rest of the row survives %s", when)
+	require.NoError(t, err, "read the seeded code")
+	assert.Falsef(t, binding.Valid, "a code from before 000088 is bound to no key, read %v", binding)
+	assert.Equal(t, "openid", scope, "the rest of the row survives")
 }

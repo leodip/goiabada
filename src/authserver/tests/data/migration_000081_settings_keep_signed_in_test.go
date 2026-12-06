@@ -30,9 +30,10 @@ const (
 //     same default a new one is seeded with.
 //  3. A settings save the previous release makes during a rolling upgrade, naming no keep_signed_in,
 //     leaves it as stored.
-//  4. At head each of the three modes round-trips through the data layer.
-//  5. The down migration drops the column and keeps the row, and 000081 applies again after it with
-//     'ask'. On SQL Server that is the named default constraint working.
+//  4. Rolling back 000081 before walking to head keeps the settings row, and the value dropped
+//     with the column reads 'ask' once 000081 applies again on the way to head. That the down
+//     restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
+//  5. At head each of the three modes round-trips through the data layer.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -43,72 +44,64 @@ func TestMigration000081_SettingsKeepSignedIn(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the data layer at head, then carried down to 000080, as 000063's test does. The
-	// value written is not the default, so reading 'ask' after the re-apply shows the migration put
-	// it there.
-	migrateToHead000063(t, h)
-	settings := settings000063(20)
-	settings.KeepSignedIn = record.KeepSignedInNever
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
-
-	// 1.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "roll back to 000080 on %s", dbType())
-	assertColumnAbsent000081(t, h, "at 000080")
+	// 1. Migrate straight to 000080 and seed via SQL rather than walking to head and rolling back
+	// (#510): the roll back for property 4 then steps 000081 -> 000080 before walking to head.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "migrate to 000080 on %s", dbType())
+	assertColumnAbsent000081(t, h)
+	settingsID := seedSettings(t, h)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, settingsKeepSignedIn000081), "apply 000081 on %s", dbType())
-	assertColumn000081(t, h, "after apply")
+	assertColumn000081(t, h)
 
 	// 2.
-	assert.Equalf(t, "ask", keepSignedInOf000081(t, h, settings.ID),
+	assert.Equalf(t, "ask", keepSignedInOf000081(t, h, settingsID),
 		"2. an existing installation lets each user choose on %s", dbType())
 
 	// 3.
-	_, err := h.SQL.Exec("UPDATE settings SET keep_signed_in = 'always' WHERE id = " + fmt.Sprint(settings.ID))
+	_, err := h.SQL.Exec("UPDATE settings SET keep_signed_in = 'always' WHERE id = " + fmt.Sprint(settingsID))
 	require.NoErrorf(t, err, "store always on %s", dbType())
-	_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release' WHERE id = " + fmt.Sprint(settings.ID))
+	_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release' WHERE id = " + fmt.Sprint(settingsID))
 	require.NoErrorf(t, err, "save the settings as the previous release does on %s", dbType())
-	assert.Equalf(t, "always", keepSignedInOf000081(t, h, settings.ID),
+	assert.Equalf(t, "always", keepSignedInOf000081(t, h, settingsID),
 		"3. a save naming no keep_signed_in leaves it as stored on %s", dbType())
 
-	// 4.
+	// 4. Roll back 000081 -> 000080 before walking to head: the down keeps the settings row, and
+	// the dropped value returns as 'ask' when Up re-applies 000081.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "roll back 000081 on %s", dbType())
+	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
+
+	// 5. Walk to head once: re-applies 000081 and lets the ORM round-trip each mode.
 	migrateToHead000063(t, h)
-	stored, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+	assert.Equalf(t, "ask", keepSignedInOf000081(t, h, settingsID),
+		"4. the value dropped with the column reads ask once it is back on %s", dbType())
+
+	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	for _, mode := range []record.KeepSignedIn{record.KeepSignedInNever, record.KeepSignedInAsk, record.KeepSignedInAlways} {
 		stored.KeepSignedIn = mode
 		require.NoError(t, h.DB.UpdateSettings(ctx, nil, stored))
-		read, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+		read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 		require.NoError(t, err)
 		require.NotNil(t, read)
-		assert.Equalf(t, mode, read.KeepSignedIn, "4. %s round-trips on %s", mode, dbType())
+		assert.Equalf(t, mode, read.KeepSignedIn, "5. %s round-trips on %s", mode, dbType())
 	}
-
-	// 5.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "roll back 000081 on %s", dbType())
-	assertColumnAbsent000081(t, h, "after rolling back")
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "5. the down keeps the settings row on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, settingsKeepSignedIn000081), "re-apply 000081 on %s", dbType())
-	assertColumn000081(t, h, "after down/up round trip")
-	assert.Equalf(t, "ask", keepSignedInOf000081(t, h, settings.ID),
-		"5. the value dropped with the column reads ask once it is back on %s", dbType())
 }
 
 // assertColumn000081 holds the declared shape of the column. The type is compared per dialect
 // because the four files deliberately differ.
-func assertColumn000081(t *testing.T, h *isolatedDB, phase string) {
+func assertColumn000081(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	column := dumpTable(t, h, "settings").column(t, "keep_signed_in")
-	assert.Falsef(t, column.Nullable, "[%s] settings.keep_signed_in must be NOT NULL on %s", phase, dbType())
-	assert.Truef(t, column.HasDefault, "[%s] settings.keep_signed_in must carry a default on %s", phase, dbType())
-	assert.Equalf(t, keepSignedInType000081(), column.Type, "[%s] settings.keep_signed_in's type on %s", phase, dbType())
+	assert.Falsef(t, column.Nullable, "settings.keep_signed_in must be NOT NULL on %s", dbType())
+	assert.Truef(t, column.HasDefault, "settings.keep_signed_in must carry a default on %s", dbType())
+	assert.Equalf(t, keepSignedInType000081(), column.Type, "settings.keep_signed_in's type on %s", dbType())
 }
 
-func assertColumnAbsent000081(t *testing.T, h *isolatedDB, phase string) {
+func assertColumnAbsent000081(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	_, exists := columnNames000046(dumpTable(t, h, "settings"))["keep_signed_in"]
-	assert.Falsef(t, exists, "[%s] settings.keep_signed_in must not exist on %s", phase, dbType())
+	assert.Falsef(t, exists, "settings.keep_signed_in must not exist at 000080 on %s", dbType())
 }
 
 // keepSignedInType000081 is the type each engine's 000081 file declares, written out rather than
