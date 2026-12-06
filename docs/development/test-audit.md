@@ -1014,7 +1014,7 @@ Every unit package — and every file inside `src/authserver/internal/handlers` 
 
 | Assignment | Area | Files (`30b99adef`) | Lines (`30b99adef`) | Tests (`30b99adef`) | Tests after #1053 |
 |---|---|---:|---:|---:|---:|
-| `slice-2` | Core (`src/core/...` outside `guard` and 4 support packages) | 106 | 22,711 | 709 | Pending |
+| `slice-2` | Core (`src/core/...` outside `guard` and 4 support packages) | 106 | 22,711 | 709 | 695 |
 | `slice-3` | Setup wizard (`src/cmd/goiabada-setup`) | 32 | 13,305 | 249 | Pending |
 | `slice-4` | Auth server commands, embedded web files, and first start (`cmd/`, `web/`, `bootstrap`, `sessionkeys`, `rsakey`) | 37 | 13,715 | 248 | Pending |
 | `slice-5` | Auth server server, configuration, and liveness (`server`, `config`, `liveness`) | 54 | 17,076 | 231 | Pending |
@@ -1060,7 +1060,7 @@ Under decision 2, **1,384** top-level tests across **270** files (**253** whole 
 
 - **Four support packages and their generator consumers:** `src/core/pkgload` (1 file, 40 tests), `src/core/internal/refgraph` (3 files, 60 tests), `src/core/docsreader` (1 file, 32 tests), and `src/core/sourceroot` (1 file, 4 tests) serve the guards and docs tests, and three of them also serve two committed-file generators: `src/core/cmd/ownershipdump` uses `sourceroot`, `refgraph`, and (through `refgraph`) `pkgload`, while `src/authserver/cmd/schemadump` uses `sourceroot`. Any verdict #1049 reaches on those tests also bears on those two generators.
 - **Cross-reference to the three Go unit link test files left to #1054 (9 tests):** `src/adminconsole/web/table_links_test.go` (1 test: `TestUICSS_TextLinksAreUnderlinedInTables` — reads both copies of `tailwindcss/ui.css` and `static/main.css` like a stylesheet guard, yet keeps its single `left to #1054` verdict), `src/authserver/internal/emaillinks/reset_links_test.go` (7 tests), and `src/authserver/internal/handlers/accounthandlers/sign_in_link_test.go` (1 test). All three stay with #1054 and are not double-counted in #1049's total.
-- **Boundary notes for #1053 behavior files:** `src/core/oauth/pkce_docs_test.go` (`TestDocumentationGoSnippet`) is named `*_docs_test.go` but opens no repository file (it compares an inline Go snippet to `GeneratePKCECodeChallenge`), so it is reviewed in `slice-2`. Conversely, render-integration tests in `src/adminconsole/internal/renderintegration` that draw real templates through `render.Renderer` and also include trailing `fs.ReadFile` checks on companion page scripts (`account_delete_render_test.go`, `account_render_test.go`, `admin_clients_render_test.go`, and callers of `assertListScriptSendsTheLoadedList`) stay in `slice-17` so their template rendering is reviewed here; only the pure script-source tests in `admin_settings_email_render_test.go` and `admin_settings_turnstile_render_test.go` are split into #1049.
+- **Boundary notes for #1053 behavior files:** `src/core/oauth/pkce_docs_test.go` (`TestDocumentationGoSnippet`) was named `*_docs_test.go` but opened no repository file (it compared an inline Go snippet to `GeneratePKCECodeChallenge`), so it was reviewed in `slice-2`, proven duplicate of `TestGeneratePKCECodeChallenge`, and removed. Conversely, render-integration tests in `src/adminconsole/internal/renderintegration` that draw real templates through `render.Renderer` and also include trailing `fs.ReadFile` checks on companion page scripts (`account_delete_render_test.go`, `account_render_test.go`, `admin_clients_render_test.go`, and callers of `assertListScriptSendsTheLoadedList`) stay in `slice-17` so their template rendering is reviewed here; only the pure script-source tests in `admin_settings_email_render_test.go` and `admin_settings_turnstile_render_test.go` are split into #1049.
 
 | File | Scope | Tests left to #1049 | What each reads |
 |---|---|---|
@@ -1338,6 +1338,37 @@ Under decision 2, **1,384** top-level tests across **270** files (**253** whole 
 #### Summary of findings, open gaps, uncovered statements, and cross-tier observations
 
 *Populated as slices 2–22 complete their reviews and finalized in slice 23 after statement-by-statement coverage comparison against `30b99adef` and mutation target comparison against the baseline.*
+
+##### `slice-2` — Core (`src/core/...`)
+
+- **Counts:** 106 files -> 105 files (`src/core/oauth/pkce_docs_test.go` deleted); 709 top-level tests -> 695 (`686` kept, `15` merged, `7` rewritten, `1` renamed, `1` added). Zero tests in `slice-2` use `testify/mock` after rewriting `TestCookieReset`.
+- **Merges (15 proven duplicates, decision 3):**
+  - `src/core/cmd/imagescanreport/main_test.go`: `TestReport_MuslFromBothScannersIsOneEntryNamingBothImages` and `TestReport_TheCVEAndTheGoIdentifierOfOneAdvisoryAreOneEntryNamingItsVulnerableSymbol` -> `TestReport_ThePublished172ImagesListMuslAndTheX509Advisory`.
+  - `src/core/httpmw/middleware_realip_test.go`: `TestResolveClientIP` and `TestRealIP_RewritesRemoteAddr` -> `TestRealIP_ResolvesResolutionTable`.
+  - `src/core/httpmw/middleware_security_headers_test.go`: `TestSecurityHeaders_ReferrerPolicyIsNotNoReferrer` and `TestSecurityHeaders_AssetPolicyLoadsStylesImagesAndFontsOnlyFromTheServer` -> `TestSecurityHeaders` (preserving rationale comments on `TestSecurityHeaders` and deleting the now-unused `policyDirectives` helper).
+  - `src/core/i18n/japanese_test.go`: `TestJapanese_TraditionalChineseAloneReadsEnglish` -> `TestSimplifiedChinese_TraditionalChineseAloneReadsEnglish`.
+  - `src/core/i18n/i18n_test.go`: `TestLocalizer_NoCtxFallsBackToEnglish` -> `TestT_EnglishKeyResolves`.
+  - `src/core/oauth/pkce_docs_test.go`: `TestDocumentationGoSnippet` -> `TestGeneratePKCECodeChallenge` (file deleted).
+  - `src/core/oauth/error_detail_test.go`: `TestErrorDetail_Error` and `TestErrorDetail_Error_OnlyDetailIsAvailable` -> `TestErrorDetail_Error_EveryShape`; `TestErrorDetail_HTTPStatus_Missing` and `TestNewErrorDetail_LargeValues` -> `TestNewErrorDetail`.
+  - `src/core/oauth/space_delimited_test.go`: `TestSplitSpaceDelimited_IsNeverNil` -> `TestSplitSpaceDelimited`.
+  - `src/core/sessionstore/server_side_store_test.go`: `TestServerSideStore_CookieFromOtherKeysGivesAFreshSession` -> `TestServerSideStore_BothConfiguredKeysSealTheValue`.
+- **Rewrites, rename, gap closures, and #872 clock fixes (decisions 4 and 6):**
+  - `TestSecurityHeaders` (`src/core/httpmw/middleware_security_headers_test.go`): replaced product constant `strictTransportSecurityValue` with independent literal `"max-age=31536000; includeSubDomains"`.
+  - `TestCookieReset` (`src/core/httpmw/middleware_cookie_reset_test.go`): replaced `sessionstoremocks.Store` (`mock.Anything`/`AssertExpectations`) with a real `ServerSideStore` over an in-package counting/failing `Backend` (plus a non-`cookieNamer` stub subtest keeping `deleteStaleCookies`'s `namer == nil` guard covered), asserting observable per-request cache priming and memoized storage error pass-through.
+  - `TestErrorDetail_Is` (`src/core/oauth/error_detail_is_test.go`): removed 1 duplicate table row (`"a differing description does not match"`, identical to `"the client-disabled sentinel is not the user-disabled one"`).
+  - `TestCheckJWTStructure_RefusesWhatIsNotACompactJWS` (`src/core/oauth/jwt_structure_test.go`): added `"a header that is JSON null"` and `"a payload length no encoding makes"` cases, killing two surviving RFC 7515/7519 validation mutants from the `go-mutesting` baseline.
+  - `TestServerSideStore_DeletionCookieCarriesWhatADeletionNeeds` (`src/core/sessionstore/server_side_store_test.go`): replaced assertions against `store.options.*` and `cookie.Expires.Before(time.Now())` (which missed zero `time.Time{}`) with independent literals (`"/"`, `true`, `http.SameSiteLaxMode`, `time.Unix(0, 0).UTC()`).
+  - `TestServerSideStore_FreshSessionIsNotTouched` and `TestServerSideStore_PersistentCookieFollowsTheRowsExpiry` (`src/core/sessionstore/server_side_store_test.go`): applied decision 6 rule 1 (#872) using `ServerSideStore`'s existing `now` clock field to remove wall-clock `time.Now()` comparisons and `assert.InDelta(..., 5)`, and added the sub-second remaining lifetime floor (`500ms -> MaxAge 1`) closing the surviving `cookieMaxAge` floor mutant.
+  - `TestRefreshing_ACookieWrittenDirectlyOnTheResponseSuppressesTheRefreshedCookie` (`src/core/sessionstore/refresh_test.go`, added): closed the surviving `wroteCookie` mutant in `refresh.go:87` where a handler writes a session cookie directly without changing the backend row.
+  - `TestCaptureSlog_ARecordLoggedWithChisRequestIDCarriesIt` -> `TestCaptureSlog_ARecordLoggedWithARequestIDCarriesIt` (`src/core/logging/logtest/slog_capture_test.go`): renamed to match `requestid.NewContext` after chi's removal.
+- **Open gaps and surviving baseline mutants left recorded:**
+  - `core/rfc3986` (64 surviving mutants in baseline): mostly low-level ASCII/hex/IPv4-octet boundary and percent-encoding loop-step mutants (e.g., `i += 2` vs `i += 1`, single boundary characters `'A'`/`'Z'`/`'z'`/`'F'`/`'a'`, and `IPvFuture` sub-condition branches); closing these systematically would benefit from a targeted table/property expansion rather than a single test.
+  - `core/sessionstore`: `valuesAreAuthenticated`'s `value == nil` guard (`server_side_store.go:854`) is unreachable through `Save`/`ChangeAndSave` because `encoding/gob` rejects `nil` map values before authentication checks; `refresh.go:110` 1xx status-code range boundaries (`99`/`100`/`101`/`199`) and non-error-path log/constant-size mutants remain low-risk.
+- **Uncovered statements from removals:** none — every removed test was proven duplicate against a surviving test, and `TestCookieReset` kept a non-`cookieNamer` subtest for `deleteStaleCookies`.
+- **Cross-tier observations (for #1055, #1056, #1057) and slice 22:**
+  - `core/sessionstore` unit tests already exhaustively cover encryption, key rotation, AAD/domain separation, cookie attributes, refresh deferral, conditional retry/cleanup, and the HTTP/HTTPS cutover matrix in memory; data and integration tiers (#1055, #1056) only need to test real SQL/HTTP backend persistence, locking, and wire envelopes rather than re-verifying store crypto/cookie logic.
+  - `core/oauth` unit tests hold RFC 7636 PKCE, RFC 6749 error conformance/details, RFC 7515/7519 compact JWS structure, and space-delimited parameter grammar in full; higher tiers only need endpoint wiring.
+  - Seven slow `core/i18n` tests (1.6s–6.55s in CI race due to repeated TOML catalog loading) are left to slice 22 (decision 7); `TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB` (48.29s) stays whole per decision 7.
 
 ## Commands to reproduce this baseline
 

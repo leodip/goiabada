@@ -7,6 +7,17 @@ import (
 	"testing"
 )
 
+// TestSecurityHeaders pins every baseline header SecurityHeaders emits for both plain HTTP and
+// HTTPS responses.
+//
+// Referrer-Policy is same-origin rather than no-referrer: under no-referrer browsers send
+// "Origin: null" on form POSTs, which fails CSRF origin checks on browsers predating
+// Sec-Fetch-Site, while same-origin still keeps authorization codes and state values out of
+// cross-origin Referer headers.
+//
+// Content-Security-Policy restricts scripts, styles, fonts and images to 'self' (plus data: for
+// built-in icons, QR codes and the cropper) and blocks objects, base-uri and framing (#518, #816),
+// without setting default-src, connect-src, frame-src or form-action.
 func TestSecurityHeaders(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -32,7 +43,7 @@ func TestSecurityHeaders(t *testing.T) {
 				"Content-Security-Policy":   "script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 				"X-Content-Type-Options":    "nosniff",
 				"Referrer-Policy":           "same-origin",
-				"Strict-Transport-Security": strictTransportSecurityValue,
+				"Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 			},
 		},
 	}
@@ -59,49 +70,6 @@ func TestSecurityHeaders(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestSecurityHeaders_ReferrerPolicyIsNotNoReferrer guards a regression that
-// broke every login: Referrer-Policy: no-referrer makes browsers send "Origin: null" on
-// form POSTs, and the CSRF origin check rejects an opaque origin because it has no host to
-// compare against Host. The result was a 403 on the password form, the OTP form, the
-// consent screen and every admin console form.
-//
-// The check is now net/http.CrossOriginProtection (#155), which reads Sec-Fetch-Site first
-// and allows a same-origin POST regardless of the Origin header, so the breakage is confined
-// to browsers predating fetch metadata (2023). Those still fall through to the Origin
-// comparison and "null" still matches nothing there, so the ban stands; it simply costs
-// fewer users than it used to.
-//
-// no-referrer looks like the strictest and therefore safest choice, which is exactly why
-// this test exists: the table above would keep passing if someone "tightened" the value
-// back, since it only asserts equality with whatever is written there. This test says why
-// the value is what it is.
-//
-// Verified in a browser across four policies: same-origin,
-// strict-origin-when-cross-origin and omitting the header all send a usable Origin; only
-// no-referrer does not. same-origin is chosen because it still keeps authorization codes
-// and state values out of Referer headers sent to other origins, which was the point of
-// setting the header in the first place.
-func TestSecurityHeaders_ReferrerPolicyIsNotNoReferrer(t *testing.T) {
-	for _, secure := range []bool{false, true} {
-		handler := SecurityHeaders(secure)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/auth/pwd", nil))
-
-		got := rr.Header().Get("Referrer-Policy")
-		if got == "no-referrer" {
-			t.Fatalf("Referrer-Policy is no-referrer (secure=%v); that makes browsers send "+
-				"Origin: null on form POSTs, which fails the CSRF origin check on any "+
-				"browser that sends no Sec-Fetch-Site header", secure)
-		}
-		if got == "" {
-			t.Errorf("Referrer-Policy is unset (secure=%v); it should be same-origin", secure)
-		}
 	}
 }
 
@@ -231,64 +199,6 @@ func TestSetContentSecurityPolicy_WidensScriptSrcForOneResponse(t *testing.T) {
 	}
 }
 
-// TestSecurityHeaders_AssetPolicyLoadsStylesImagesAndFontsOnlyFromTheServer says why style-src,
-// img-src and font-src are what they are (#816), so that relaxing one fails with a reason.
-//
-// Custom CSS reaches the pages, and CSS can read a value on the page and send it away in the URL of
-// an image, a font or an imported stylesheet. With no default-src sent, a directive left out leaves
-// its kind of request unrestricted, so each of the three is sent:
-//
-//   - style-src 'self': a browser loads only the stylesheets the server serves, and refuses every
-//     <style> element and style attribute, so markup that reaches a page cannot style it. Every
-//     built-in page keeps its styles in static files. 'unsafe-inline', a nonce, a hash, a scheme, a
-//     host or a wildcard would admit styles from elsewhere.
-//   - img-src 'self' data:: the server's own images, and the data: images the built-in stylesheet's
-//     icons and the console's QR code and cropper are. data: carries its bytes in the URL, so it
-//     sends nothing anywhere.
-//   - font-src 'self': the server's own fonts, an uploaded brand font among them.
-//
-// Nothing beside them is sent: default-src, connect-src, frame-src and form-action would restrict
-// what the pages do today (the form_post page's submission, Cloudflare's frame), which is not what
-// these three are for.
-func TestSecurityHeaders_AssetPolicyLoadsStylesImagesAndFontsOnlyFromTheServer(t *testing.T) {
-	for _, secure := range []bool{false, true} {
-		handler := SecurityHeaders(secure)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/auth/pwd", nil))
-
-		directives := policyDirectives(t, rr.Header().Get("Content-Security-Policy"))
-		want := map[string]string{
-			"script-src":      "'self'",
-			"style-src":       "'self'",
-			"img-src":         "'self' data:",
-			"font-src":        "'self'",
-			"object-src":      "'none'",
-			"base-uri":        "'none'",
-			"frame-ancestors": "'none'",
-		}
-		for name, sources := range want {
-			got, ok := directives[name]
-			if !ok {
-				t.Errorf("the policy has no %s (secure=%v), so a browser loads that kind of resource "+
-					"from anywhere", name, secure)
-				continue
-			}
-			if got != sources {
-				t.Errorf("%s is %q (secure=%v), want %q", name, got, secure, sources)
-			}
-		}
-		for name := range directives {
-			if _, ok := want[name]; !ok {
-				t.Errorf("the policy carries %s (secure=%v), which restricts what the pages do "+
-					"today rather than where styles, images and fonts come from", name, secure)
-			}
-		}
-	}
-}
-
 // TestSecurityHeaders_AssetOriginsAreAdmittedToStylesImagesAndFonts is the console's policy (#816
 // decision 5): the auth server's origin, which serves the brand's stylesheets, logo, favicon,
 // background and font, the client logos and the user pictures the console's pages draw, is admitted
@@ -327,24 +237,4 @@ func TestSetContentSecurityPolicy_KeepsTheAssetOriginsWhenItWidensScriptSrc(t *t
 	if got := h.Values("Content-Security-Policy"); len(got) != 1 || got[0] != want {
 		t.Errorf("Content-Security-Policy = %q, want once %q", got, want)
 	}
-}
-
-// policyDirectives reads policy's directives into their names, lowercased, and their sources as
-// written, failing the test on a directive sent twice, which a browser would ignore.
-func policyDirectives(t *testing.T, policy string) map[string]string {
-	t.Helper()
-	directives := map[string]string{}
-	for _, directive := range strings.Split(policy, ";") {
-		fields := strings.Fields(directive)
-		if len(fields) == 0 {
-			continue
-		}
-		name := strings.ToLower(fields[0])
-		if _, seen := directives[name]; seen {
-			t.Errorf("directive %s appears twice; a browser ignores the second", name)
-			continue
-		}
-		directives[name] = strings.Join(fields[1:], " ")
-	}
-	return directives
 }

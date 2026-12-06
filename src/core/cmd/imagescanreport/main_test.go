@@ -67,23 +67,6 @@ func TestReport_ThePublished172ImagesListMuslAndTheX509Advisory(t *testing.T) {
 	assert.Equal(t, published172Report, out)
 }
 
-func TestReport_MuslFromBothScannersIsOneEntryNamingBothImages(t *testing.T) {
-	_, out, _ := report(t, published172...)
-	assert.Equal(t, 1, strings.Count(out, "CVE-2026-107891]"), "CVE-2026-107891 is not one entry:\n%s", out)
-	assert.Contains(t, out, "### [CVE-2026-107891](https://nvd.nist.gov/vuln/detail/CVE-2026-107891)\n\n- **Images:** adminconsole-latest linux/amd64, authserver-latest linux/amd64\n")
-	assert.Contains(t, out, "- **Reported by:** Trivy, Grype\n")
-}
-
-// Trivy names the standard library's advisory CVE-2026-111943, with GO-2026-6809 among its vendor
-// identifiers; Grype names it GO-2026-6809, related to the CVE; govulncheck GO-2026-6809, aliased to it.
-func TestReport_TheCVEAndTheGoIdentifierOfOneAdvisoryAreOneEntryNamingItsVulnerableSymbol(t *testing.T) {
-	_, out, _ := report(t, published172...)
-	assert.Equal(t, 1, strings.Count(out, "GO-2026-6809]"), "GO-2026-6809 is not one entry:\n%s", out)
-	assert.Equal(t, 1, strings.Count(out, "CVE-2026-111943]"), "CVE-2026-111943 is not one entry:\n%s", out)
-	assert.Contains(t, out, "### [CVE-2026-111943](https://nvd.nist.gov/vuln/detail/CVE-2026-111943) · [GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809)\n")
-	assert.Contains(t, out, "- **Vulnerable symbol in the binary:** yes, govulncheck detects `crypto/x509.Certificate.Verify` in every image listed\n")
-}
-
 // Linked through one scanner only: with Trivy's vendor identifiers and Grype's related advisories
 // emptied, govulncheck's alias is what still makes CVE-2026-111943 and GO-2026-6809 one advisory.
 func TestReport_OneScannersAliasIsEnoughToMergeTwoIdentifiers(t *testing.T) {

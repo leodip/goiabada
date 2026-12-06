@@ -102,11 +102,3 @@ func TestSplitSpaceDelimited(t *testing.T) {
 		})
 	}
 }
-
-// The result is never nil, so a caller ranging over it or taking its length needs no guard and a
-// comparison with an empty slice holds for the empty case too.
-func TestSplitSpaceDelimited_IsNeverNil(t *testing.T) {
-	assert.NotNil(t, SplitSpaceDelimited(""))
-	assert.NotNil(t, SplitSpaceDelimited("   "))
-	assert.Empty(t, SplitSpaceDelimited("   "))
-}

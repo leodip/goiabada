@@ -342,3 +342,20 @@ func TestRefreshing_ARowThatCannotBeReadSendsNoCookie(t *testing.T) {
 		})
 	}
 }
+
+// A handler that writes a cookie of the session's name directly onto the response — without
+// modifying the backend row, so stillAsRead would still answer true — still suppresses the
+// refreshed cookie; otherwise the response would carry two Set-Cookie headers for the same name.
+func TestRefreshing_ACookieWrittenDirectlyOnTheResponseSuppressesTheRefreshedCookie(t *testing.T) {
+	store, _, cookie, _ := staleSignedInSession(t, keepEverySignedInSession)
+
+	w := serveRefreshing(t, store, requestWith(cookie), func(w http.ResponseWriter, _ *http.Request) error {
+		http.SetCookie(w, store.DeletionCookie(store.CookieName(storeTestName)))
+		w.WriteHeader(http.StatusOK)
+		return nil
+	})
+
+	cookies := sessionCookies(store, w)
+	require.Len(t, cookies, 1, "only the cookie the handler wrote goes out")
+	assert.Equal(t, -1, cookies[0].MaxAge)
+}

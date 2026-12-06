@@ -35,19 +35,6 @@ func TestJapanese_RequestPreferencesAndRefusals(t *testing.T) {
 	}
 }
 
-// A request asking for Traditional Chinese alone reads English: Japanese is not a stand-in for it.
-func TestJapanese_TraditionalChineseAloneReadsEnglish(t *testing.T) {
-	for _, accept := range []string{"zh-TW", "zh-Hant"} {
-		t.Run(accept, func(t *testing.T) {
-			req := httptest.NewRequest("GET", "/auth/pwd", nil)
-			req.Header.Set("Accept-Language", accept)
-			ctx := throughLocaleMiddleware(t, req).Context()
-			assert.Equal(t, "en", CatalogTag(ctx))
-			assert.Equal(t, "Sign in", T(ctx, "auth.pwd.title"))
-		})
-	}
-}
-
 // Every regional tag of Japanese reads the one Japanese catalog, and keeps its own tag for choosing
 // an email's text.
 func TestJapanese_RegionalTagsUseTheBuiltInCatalog(t *testing.T) {

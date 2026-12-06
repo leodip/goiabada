@@ -146,14 +146,16 @@ func TestCheckJWTStructure_RefusesWhatIsNotACompactJWS(t *testing.T) {
 	header := base64.RawURLEncoding.EncodeToString([]byte(structureHeader))
 	payload := base64.RawURLEncoding.EncodeToString([]byte(structurePayload))
 	for name, token := range map[string]string{
-		"two segments":                      header + "." + payload,
-		"four segments":                     header + "." + payload + "." + structureSignature + "." + structureSignature,
-		"five segments, a compact JWE":      header + ".." + payload + "." + structureSignature + "." + structureSignature,
-		"no dot at all":                     "not-a-token",
-		"an empty header":                   "." + payload + "." + structureSignature,
-		"a header that is not JSON":         base64.RawURLEncoding.EncodeToString([]byte("alg=RS256")) + "." + payload + "." + structureSignature,
-		"a header that is a JSON array":     base64.RawURLEncoding.EncodeToString([]byte(`["alg","RS256"]`)) + "." + payload + "." + structureSignature,
-		"a header length no encoding makes": "eyJhb." + payload + "." + structureSignature,
+		"two segments":                       header + "." + payload,
+		"four segments":                      header + "." + payload + "." + structureSignature + "." + structureSignature,
+		"five segments, a compact JWE":       header + ".." + payload + "." + structureSignature + "." + structureSignature,
+		"no dot at all":                      "not-a-token",
+		"an empty header":                    "." + payload + "." + structureSignature,
+		"a header that is not JSON":          base64.RawURLEncoding.EncodeToString([]byte("alg=RS256")) + "." + payload + "." + structureSignature,
+		"a header that is a JSON array":      base64.RawURLEncoding.EncodeToString([]byte(`["alg","RS256"]`)) + "." + payload + "." + structureSignature,
+		"a header that is JSON null":         base64.RawURLEncoding.EncodeToString([]byte("null")) + "." + payload + "." + structureSignature,
+		"a header length no encoding makes":  "eyJhb." + payload + "." + structureSignature,
+		"a payload length no encoding makes": header + ".eyJhb." + structureSignature,
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Error(t, CheckJWTStructure(token))

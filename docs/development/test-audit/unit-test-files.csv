@@ -1312,24 +1312,24 @@ src/cmd/goiabada-setup/terminal_secrets_test.go,setup,src/cmd/goiabada-setup,sli
 src/cmd/goiabada-setup/trust_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,265,3,0,5,5,0,2026-10-05,2026-10-10,,0,0,,0.04,N/A,0.03,N/A,,0,0
 src/cmd/goiabada-setup/validate_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,276,8,0,4,4,0,2026-09-27,2026-12-04,#694 #1036,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/cmd/goiabada-setup/wizard_test.go,setup,src/cmd/goiabada-setup,slice-3,unread,2195,46,0,29,29,0,2026-09-27,2026-12-04,#619 #643 #693 #694 #696 #699 #1036,0,0,,0.09,N/A,0.22,N/A,,0,0
-src/core/adminpassword/admin_password_test.go,core,src/core/adminpassword,slice-2,unread,109,6,0,2,2,0,2026-10-07,2026-10-23,#643,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/adminpassword/admin_password_test.go,core,src/core/adminpassword,slice-2,read,109,6,0,2,2,0,2026-10-07,2026-10-23,#643,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/api/layout_test.go,core,src/core/api,#1049,left to #1049,46,1,1,5,5,0,2026-10-03,2026-11-14,#741 #824 #859,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/api/session_wire_test.go,core,src/core/api,slice-2,unread,76,1,0,2,1,0,2026-09-13,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/baseurl/base_url_test.go,core,src/core/baseurl,slice-2,unread,190,2,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/boundedread/boundedread_test.go,core,src/core/boundedread,slice-2,unread,100,5,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/brandkit/brandkit_test.go,core,src/core/brandkit,slice-2,unread,95,5,0,1,1,0,2026-11-11,2026-11-11,#840,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/brandkit/footer_test.go,core,src/core/brandkit,slice-2,unread,46,2,0,2,2,0,2026-11-12,2026-11-14,#841 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/buildinfo/buildinfo_test.go,core,src/core/buildinfo,slice-2,unread,16,1,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/builtin/builtin_test.go,core,src/core/builtin,slice-2,unread,52,3,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/cmd/imagescanreport/main_test.go,core,src/core/cmd/imagescanreport,slice-2,unread,310,13,0,2,2,0,2026-10-24,2026-11-08,#677 #820,0,0,,0.07,0.54,0.14,0.44,,0,0
-src/core/cmd/screenshotcheck/main_test.go,core,src/core/cmd/screenshotcheck,slice-2,unread,136,6,0,1,1,0,2026-11-21,2026-11-21,#888,0,0,,0.01,0.02,0.02,0.02,,0,0
-src/core/countries/countries_test.go,core,src/core/countries,slice-2,unread,208,9,0,2,2,0,2026-07-14,2026-09-27,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/countries/generate/main_test.go,core,src/core/countries/generate,slice-2,unread,379,10,0,5,5,0,2026-07-14,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/dnslabel/dnslabel_test.go,core,src/core/dnslabel,slice-2,unread,74,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/api/session_wire_test.go,core,src/core/api,slice-2,read,76,1,0,2,1,0,2026-09-13,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/baseurl/base_url_test.go,core,src/core/baseurl,slice-2,read,190,2,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/boundedread/boundedread_test.go,core,src/core/boundedread,slice-2,read,100,5,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/brandkit/brandkit_test.go,core,src/core/brandkit,slice-2,read,95,5,0,1,1,0,2026-11-11,2026-11-11,#840,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/brandkit/footer_test.go,core,src/core/brandkit,slice-2,read,46,2,0,2,2,0,2026-11-12,2026-11-14,#841 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/buildinfo/buildinfo_test.go,core,src/core/buildinfo,slice-2,read,16,1,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/builtin/builtin_test.go,core,src/core/builtin,slice-2,read,52,3,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/cmd/imagescanreport/main_test.go,core,src/core/cmd/imagescanreport,slice-2,read,310,13,0,2,2,0,2026-10-24,2026-11-08,#677 #820,0,0,,0.07,0.54,0.14,0.44,,0,0
+src/core/cmd/screenshotcheck/main_test.go,core,src/core/cmd/screenshotcheck,slice-2,read,136,6,0,1,1,0,2026-11-21,2026-11-21,#888,0,0,,0.01,0.02,0.02,0.02,,0,0
+src/core/countries/countries_test.go,core,src/core/countries,slice-2,read,208,9,0,2,2,0,2026-07-14,2026-09-27,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/countries/generate/main_test.go,core,src/core/countries/generate,slice-2,read,379,10,0,5,5,0,2026-07-14,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/dnslabel/dnslabel_test.go,core,src/core/dnslabel,slice-2,read,74,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/docsreader/docsreader_test.go,core,src/core/docsreader,#1049,left to #1049,611,32,32,3,3,0,2026-10-15,2026-11-21,#586 #605 #877,0,0,,0.00,0.00,0.00,0.01,,0,0
-src/core/emailaddress/email_address_test.go,core,src/core/emailaddress,slice-2,unread,197,3,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.00,0.00,0.01,,0,0
-src/core/errs/errs_test.go,core,src/core/errs,slice-2,unread,515,18,0,9,7,2,2026-09-11,2026-10-09,,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/gender/gender_test.go,core,src/core/gender,slice-2,unread,82,4,0,3,3,0,2026-09-21,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/emailaddress/email_address_test.go,core,src/core/emailaddress,slice-2,read,197,3,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.00,0.00,0.01,,0,0
+src/core/errs/errs_test.go,core,src/core/errs,slice-2,read,515,18,0,9,7,2,2026-09-11,2026-10-09,,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/gender/gender_test.go,core,src/core/gender,slice-2,read,82,4,0,3,3,0,2026-09-21,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/guard/about_docs_test.go,core,src/core/guard,#1049,left to #1049,232,6,6,4,3,0,2026-10-08,2026-11-21,#586 #888,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/guard/agentdocs_lint_test.go,core,src/core/guard,#1049,left to #1049,12,1,1,3,3,0,2026-10-03,2026-11-17,#863,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/core/guard/agentdocs_test.go,core,src/core/guard,#1049,left to #1049,420,9,9,2,2,0,2026-10-03,2026-10-25,,0,0,,1.07,0.11,0.19,0.15,,0,0
@@ -1403,104 +1403,104 @@ src/core/guard/symbol_ownership_rules_test.go,core,src/core/guard,#1049,left to 
 src/core/guard/template_rules_test.go,core,src/core/guard,#1049,left to #1049,306,10,10,7,7,0,2026-10-03,2026-11-28,#657 #841 #860 #886 #937,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/guard/workflow_script_mode_test.go,core,src/core/guard,#1049,left to #1049,476,2,2,2,1,1,2026-11-08,2026-11-20,#868,0,0,,0.05,0.07,0.08,0.09,,0,0
 src/core/guard/workflow_yaml_test.go,core,src/core/guard,#1049,left to #1049,213,0,0,2,1,0,2026-11-20,2026-11-30,#868 #975,0,0,,,,,,,0,0
-src/core/hashutil/hashutil_test.go,core,src/core/hashutil,slice-2,unread,26,1,0,6,6,0,2024-10-27,2026-09-28,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/hostport/hostport_test.go,core,src/core/hostport,slice-2,unread,120,4,0,2,2,0,2026-09-23,2026-10-03,,0,0,,0.00,0.00,0.00,0.01,,0,0
+src/core/hashutil/hashutil_test.go,core,src/core/hashutil,slice-2,read,26,1,0,6,6,0,2024-10-27,2026-09-28,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/hostport/hostport_test.go,core,src/core/hostport,slice-2,read,120,4,0,2,2,0,2026-09-23,2026-10-03,,0,0,,0.00,0.00,0.00,0.01,,0,0
 src/core/httpmw/credential_read_lint_test.go,core,src/core/httpmw,#1049,left to #1049,54,1,1,5,5,0,2026-10-04,2026-11-21,#863 #886,0,0,,0.01,N/A,0.01,N/A,,0,0
-src/core/httpmw/middleware_body_limit_test.go,core,src/core/httpmw,slice-2,unread,192,6,0,2,2,0,2026-10-04,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/httpmw/middleware_cookie_reset_test.go,core,src/core/httpmw,slice-2,unread,183,2,0,2,2,0,2026-10-04,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,2
-src/core/httpmw/middleware_csrf_test.go,core,src/core/httpmw,slice-2,unread,622,9,0,3,3,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.17,1.32,0.14,0.76,TestSkipCSRF_CombinedChain (1.28s ci),0,0
-src/core/httpmw/middleware_realip_test.go,core,src/core/httpmw,slice-2,unread,842,8,0,4,4,0,2026-10-04,2026-12-03,#732 #1029,0,0,,0.00,0.03,0.00,0.03,,0,0
-src/core/httpmw/middleware_recoverer_test.go,core,src/core/httpmw,slice-2,unread,113,5,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/httpmw/middleware_request_logger_test.go,core,src/core/httpmw,slice-2,unread,377,12,0,4,4,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/core/httpmw/middleware_security_headers_test.go,core,src/core/httpmw,slice-2,unread,350,7,0,5,5,0,2026-10-04,2026-11-14,#733 #740 #843 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/httpmw/middleware_strip_slash_test.go,core,src/core/httpmw,slice-2,unread,50,2,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/httpmw/slog_convention_test.go,core,src/core/httpmw,slice-2,unread,102,2,0,3,3,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/httpmw/statuswriter/statuswriter_test.go,core,src/core/httpmw/statuswriter,slice-2,unread,102,6,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/arabic_test.go,core,src/core/i18n,slice-2,unread,194,9,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.20,1.64,0.14,0.74,TestArabic_RequestPreferencesAndRefusals (1.64s ci),0,0
-src/core/i18n/catalog_hygiene_test.go,core,src/core/i18n,slice-2,unread,1614,57,0,18,16,2,2026-07-04,2026-12-03,#658 #659 #792 #860 #901 #928 #929 #933 #934 #935 #940 #1002 #1017,0,0,,2.36,32.32,0.88,9.01,TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames (6.55s ci),0,0
-src/core/i18n/direction_test.go,core,src/core/i18n,slice-2,unread,52,2,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/error_test.go,core,src/core/i18n,slice-2,unread,73,7,0,6,6,0,2026-05-09,2026-11-29,#658 #659 #860 #940,0,0,,0.21,2.20,0.07,0.58,TestLocalizedError_LocalizeFallsThroughToEnglishWhenLocaleMissesKey (2.20s ci),0,0
+src/core/httpmw/middleware_body_limit_test.go,core,src/core/httpmw,slice-2,read,192,6,0,2,2,0,2026-10-04,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/httpmw/middleware_cookie_reset_test.go,core,src/core/httpmw,slice-2,read,183,2,0,2,2,0,2026-10-04,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,2
+src/core/httpmw/middleware_csrf_test.go,core,src/core/httpmw,slice-2,read,622,9,0,3,3,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.17,1.32,0.14,0.76,TestSkipCSRF_CombinedChain (1.28s ci),0,0
+src/core/httpmw/middleware_realip_test.go,core,src/core/httpmw,slice-2,read,842,8,0,4,4,0,2026-10-04,2026-12-03,#732 #1029,0,0,,0.00,0.03,0.00,0.03,,0,0
+src/core/httpmw/middleware_recoverer_test.go,core,src/core/httpmw,slice-2,read,113,5,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/httpmw/middleware_request_logger_test.go,core,src/core/httpmw,slice-2,read,377,12,0,4,4,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/core/httpmw/middleware_security_headers_test.go,core,src/core/httpmw,slice-2,read,350,7,0,5,5,0,2026-10-04,2026-11-14,#733 #740 #843 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/httpmw/middleware_strip_slash_test.go,core,src/core/httpmw,slice-2,read,50,2,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/httpmw/slog_convention_test.go,core,src/core/httpmw,slice-2,read,102,2,0,3,3,0,2026-10-04,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/httpmw/statuswriter/statuswriter_test.go,core,src/core/httpmw/statuswriter,slice-2,read,102,6,0,1,1,0,2026-10-23,2026-10-23,#649,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/arabic_test.go,core,src/core/i18n,slice-2,read,194,9,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.20,1.64,0.14,0.74,TestArabic_RequestPreferencesAndRefusals (1.64s ci),0,0
+src/core/i18n/catalog_hygiene_test.go,core,src/core/i18n,slice-2,read,1614,57,0,18,16,2,2026-07-04,2026-12-03,#658 #659 #792 #860 #901 #928 #929 #933 #934 #935 #940 #1002 #1017,0,0,,2.36,32.32,0.88,9.01,TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames (6.55s ci),0,0
+src/core/i18n/direction_test.go,core,src/core/i18n,slice-2,read,52,2,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/error_test.go,core,src/core/i18n,slice-2,read,73,7,0,6,6,0,2026-05-09,2026-11-29,#658 #659 #860 #940,0,0,,0.21,2.20,0.07,0.58,TestLocalizedError_LocalizeFallsThroughToEnglishWhenLocaleMissesKey (2.20s ci),0,0
 src/core/i18n/errors_docs_test.go,core,src/core/i18n,#1049,left to #1049,244,6,6,2,2,0,2026-10-12,2026-11-14,#860,0,0,,1.05,11.19,0.34,2.99,TestErrorsDocs_TheTranslatedExampleIsWhatTheServerAnswers (2.30s ci),0,0
-src/core/i18n/french_test.go,core,src/core/i18n,slice-2,unread,40,2,0,2,2,0,2026-10-24,2026-11-14,#658 #659 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/german_test.go,core,src/core/i18n,slice-2,unread,40,2,0,2,2,0,2026-10-24,2026-11-14,#661 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/hindi_test.go,core,src/core/i18n,slice-2,unread,170,9,0,1,1,0,2026-11-28,2026-11-28,#935,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/i18n_test.go,core,src/core/i18n,slice-2,unread,171,13,0,10,9,1,2026-05-09,2026-11-14,#658 #659 #860,0,0,,0.40,4.18,0.13,1.14,TestT_KeyMissingInMatchedLocaleFallsBackToEnglish (2.14s ci),0,0
-src/core/i18n/indonesian_test.go,core,src/core/i18n,slice-2,unread,65,3,0,2,2,0,2026-11-21,2026-11-21,#900 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/isolate_catalogs_test.go,core,src/core/i18n,slice-2,unread,58,1,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.03,0.54,0.01,0.18,,0,0
-src/core/i18n/isolate_test.go,core,src/core/i18n,slice-2,unread,123,7,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/italian_test.go,core,src/core/i18n,slice-2,unread,40,2,0,2,2,0,2026-10-24,2026-11-14,#660 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/japanese_test.go,core,src/core/i18n,slice-2,unread,126,7,0,4,4,0,2026-11-28,2026-11-29,#929 #933 #934 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/keep_signed_in_catalog_test.go,core,src/core/i18n,slice-2,unread,31,1,0,1,1,0,2026-11-04,2026-11-04,#777,0,0,,0.20,1.61,0.06,0.56,TestCatalog_KeepMeSignedInIsTranslatedEverywhere (1.61s ci),0,0
-src/core/i18n/korean_test.go,core,src/core/i18n,slice-2,unread,133,8,0,2,2,0,2026-11-28,2026-11-30,#934 #971,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/middleware_test.go,core,src/core/i18n,slice-2,unread,639,28,0,23,23,0,2026-05-09,2026-12-04,#244 #658 #659 #661 #739 #860 #900 #928 #929 #933 #934 #935 #940 #1019,0,0,,0.00,0.02,0.00,0.02,,0,0
-src/core/i18n/new_tab_catalog_test.go,core,src/core/i18n,slice-2,unread,40,1,0,9,9,0,2026-11-12,2026-11-29,#841 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.20,1.59,0.05,0.52,TestCatalog_NewTabNoticeInEveryBuiltInLanguage (1.59s ci),0,0
+src/core/i18n/french_test.go,core,src/core/i18n,slice-2,read,40,2,0,2,2,0,2026-10-24,2026-11-14,#658 #659 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/german_test.go,core,src/core/i18n,slice-2,read,40,2,0,2,2,0,2026-10-24,2026-11-14,#661 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/hindi_test.go,core,src/core/i18n,slice-2,read,170,9,0,1,1,0,2026-11-28,2026-11-28,#935,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/i18n_test.go,core,src/core/i18n,slice-2,read,171,13,0,10,9,1,2026-05-09,2026-11-14,#658 #659 #860,0,0,,0.40,4.18,0.13,1.14,TestT_KeyMissingInMatchedLocaleFallsBackToEnglish (2.14s ci),0,0
+src/core/i18n/indonesian_test.go,core,src/core/i18n,slice-2,read,65,3,0,2,2,0,2026-11-21,2026-11-21,#900 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/isolate_catalogs_test.go,core,src/core/i18n,slice-2,read,58,1,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.03,0.54,0.01,0.18,,0,0
+src/core/i18n/isolate_test.go,core,src/core/i18n,slice-2,read,123,7,0,2,2,0,2026-11-28,2026-11-29,#937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/italian_test.go,core,src/core/i18n,slice-2,read,40,2,0,2,2,0,2026-10-24,2026-11-14,#660 #860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/japanese_test.go,core,src/core/i18n,slice-2,read,126,7,0,4,4,0,2026-11-28,2026-11-29,#929 #933 #934 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/keep_signed_in_catalog_test.go,core,src/core/i18n,slice-2,read,31,1,0,1,1,0,2026-11-04,2026-11-04,#777,0,0,,0.20,1.61,0.06,0.56,TestCatalog_KeepMeSignedInIsTranslatedEverywhere (1.61s ci),0,0
+src/core/i18n/korean_test.go,core,src/core/i18n,slice-2,read,133,8,0,2,2,0,2026-11-28,2026-11-30,#934 #971,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/middleware_test.go,core,src/core/i18n,slice-2,read,639,28,0,23,23,0,2026-05-09,2026-12-04,#244 #658 #659 #661 #739 #860 #900 #928 #929 #933 #934 #935 #940 #1019,0,0,,0.00,0.02,0.00,0.02,,0,0
+src/core/i18n/new_tab_catalog_test.go,core,src/core/i18n,slice-2,read,40,1,0,9,9,0,2026-11-12,2026-11-29,#841 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.20,1.59,0.05,0.52,TestCatalog_NewTabNoticeInEveryBuiltInLanguage (1.59s ci),0,0
 src/core/i18n/page_language_docs_test.go,core,src/core/i18n,#1049,left to #1049,256,10,10,10,10,0,2026-11-01,2026-11-29,#739 #860 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/page_language_test.go,core,src/core/i18n,slice-2,unread,209,10,0,11,11,0,2026-11-01,2026-11-29,#739 #841 #860 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/password_toggle_catalog_test.go,core,src/core/i18n,slice-2,unread,112,3,0,1,1,0,2026-11-03,2026-11-03,#754,0,0,,0.24,1.99,0.06,0.67,TestCatalog_PasswordToggleNamesContainTheirVisibleWord (1.77s ci),0,0
-src/core/i18n/plural_test.go,core,src/core/i18n,slice-2,unread,154,7,0,5,5,0,2026-11-21,2026-11-28,#901 #929 #933 #934 #935,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/polish_test.go,core,src/core/i18n,slice-2,unread,70,4,0,1,1,0,2026-11-21,2026-11-21,#901,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/raw_test.go,core,src/core/i18n,slice-2,unread,105,5,0,9,9,0,2026-07-04,2026-11-21,#617 #618 #658 #659 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/recipient_language_test.go,core,src/core/i18n,slice-2,unread,69,2,0,4,4,0,2026-11-01,2026-11-28,#739 #859 #860 #929,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/right_to_left_literals_test.go,core,src/core/i18n,slice-2,unread,182,2,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.02,0.18,0.01,0.06,,0,0
-src/core/i18n/russian_test.go,core,src/core/i18n,slice-2,unread,86,5,0,1,1,0,2026-11-28,2026-11-28,#928,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/sentences_test.go,core,src/core/i18n,slice-2,unread,74,2,0,1,1,0,2026-12-03,2026-12-03,#1002,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/simplified_chinese_test.go,core,src/core/i18n,slice-2,unread,156,8,0,2,2,0,2026-11-28,2026-11-29,#933 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/i18n/spanish_test.go,core,src/core/i18n,slice-2,unread,21,1,0,3,3,0,2026-10-24,2026-11-21,#658 #659 #860 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/inputvalidation/angle_brackets_validator_test.go,core,src/core/inputvalidation,slice-2,unread,69,2,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/inputvalidation/identifier_validator_test.go,core,src/core/inputvalidation,slice-2,unread,135,2,0,2,2,0,2026-10-03,2026-10-09,,0,0,,0.15,1.73,0.13,0.72,TestIdentifierValidator_Validate (1.73s ci),0,0
-src/core/inputvalidation/text_length_test.go,core,src/core/inputvalidation,slice-2,unread,32,1,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/internal/pinnedfetch/pinnedfetch_test.go,core,src/core/internal/pinnedfetch,slice-2,unread,132,2,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/page_language_test.go,core,src/core/i18n,slice-2,read,209,10,0,11,11,0,2026-11-01,2026-11-29,#739 #841 #860 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/password_toggle_catalog_test.go,core,src/core/i18n,slice-2,read,112,3,0,1,1,0,2026-11-03,2026-11-03,#754,0,0,,0.24,1.99,0.06,0.67,TestCatalog_PasswordToggleNamesContainTheirVisibleWord (1.77s ci),0,0
+src/core/i18n/plural_test.go,core,src/core/i18n,slice-2,read,154,7,0,5,5,0,2026-11-21,2026-11-28,#901 #929 #933 #934 #935,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/polish_test.go,core,src/core/i18n,slice-2,read,70,4,0,1,1,0,2026-11-21,2026-11-21,#901,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/raw_test.go,core,src/core/i18n,slice-2,read,105,5,0,9,9,0,2026-07-04,2026-11-21,#617 #618 #658 #659 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/recipient_language_test.go,core,src/core/i18n,slice-2,read,69,2,0,4,4,0,2026-11-01,2026-11-28,#739 #859 #860 #929,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/right_to_left_literals_test.go,core,src/core/i18n,slice-2,read,182,2,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.02,0.18,0.01,0.06,,0,0
+src/core/i18n/russian_test.go,core,src/core/i18n,slice-2,read,86,5,0,1,1,0,2026-11-28,2026-11-28,#928,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/sentences_test.go,core,src/core/i18n,slice-2,read,74,2,0,1,1,0,2026-12-03,2026-12-03,#1002,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/simplified_chinese_test.go,core,src/core/i18n,slice-2,read,156,8,0,2,2,0,2026-11-28,2026-11-29,#933 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/i18n/spanish_test.go,core,src/core/i18n,slice-2,read,21,1,0,3,3,0,2026-10-24,2026-11-21,#658 #659 #860 #901,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/inputvalidation/angle_brackets_validator_test.go,core,src/core/inputvalidation,slice-2,read,69,2,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/inputvalidation/identifier_validator_test.go,core,src/core/inputvalidation,slice-2,read,135,2,0,2,2,0,2026-10-03,2026-10-09,,0,0,,0.15,1.73,0.13,0.72,TestIdentifierValidator_Validate (1.73s ci),0,0
+src/core/inputvalidation/text_length_test.go,core,src/core/inputvalidation,slice-2,read,32,1,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/internal/pinnedfetch/pinnedfetch_test.go,core,src/core/internal/pinnedfetch,slice-2,read,132,2,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/internal/refgraph/graph_test.go,core,src/core/internal/refgraph,#1049,left to #1049,41,2,2,2,2,0,2026-09-27,2026-10-03,,0,0,,0.10,0.00,0.01,0.02,,0,0
 src/core/internal/refgraph/helpers_test.go,core,src/core/internal/refgraph,#1049,left to #1049,50,0,0,3,3,0,2026-09-27,2026-11-21,#889,0,0,,,,,,,0,0
 src/core/internal/refgraph/symbol_ownership_test.go,core,src/core/internal/refgraph,#1049,left to #1049,2011,58,58,4,4,0,2026-09-27,2026-11-21,#889,0,0,,63.80,116.37,49.21,56.80,TestSymbolOwnership_OneReferenceFromEachApplicationEndsTheAssertion (5.51s ci),0,0
-src/core/issuerlength/issuer_length_test.go,core,src/core/issuerlength,slice-2,unread,51,1,0,1,1,0,2026-10-21,2026-10-21,#619,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/locales/locales_test.go,core,src/core/locales,slice-2,unread,119,9,0,3,3,0,2024-10-27,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/issuerlength/issuer_length_test.go,core,src/core/issuerlength,slice-2,read,51,1,0,1,1,0,2026-10-21,2026-10-21,#619,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/locales/locales_test.go,core,src/core/locales,slice-2,read,119,9,0,3,3,0,2024-10-27,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/localzone/localzone_docs_test.go,core,src/core/localzone,#1049,left to #1049,40,1,1,3,1,1,2026-10-08,2026-10-15,#586,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/localzone/localzone_test.go,core,src/core/localzone,slice-2,unread,52,2,0,1,1,0,2026-10-02,2026-10-02,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/logging/field_test.go,core,src/core/logging,slice-2,unread,151,4,0,4,4,0,2026-09-12,2026-10-23,#649,0,0,,0.03,0.04,0.01,0.01,,0,0
-src/core/logging/logging_test.go,core,src/core/logging,slice-2,unread,351,11,0,3,3,0,2026-09-12,2026-11-21,#649 #886,0,0,,0.01,0.04,0.01,0.02,,0,0
-src/core/logging/logtest/slog_capture_test.go,core,src/core/logging/logtest,slice-2,unread,213,13,0,3,3,0,2026-09-27,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/localzone/localzone_test.go,core,src/core/localzone,slice-2,read,52,2,0,1,1,0,2026-10-02,2026-10-02,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/logging/field_test.go,core,src/core/logging,slice-2,read,151,4,0,4,4,0,2026-09-12,2026-10-23,#649,0,0,,0.03,0.04,0.01,0.01,,0,0
+src/core/logging/logging_test.go,core,src/core/logging,slice-2,read,351,11,0,3,3,0,2026-09-12,2026-11-21,#649 #886,0,0,,0.01,0.04,0.01,0.02,,0,0
+src/core/logging/logtest/slog_capture_test.go,core,src/core/logging/logtest,slice-2,read,213,13,0,3,3,0,2026-09-27,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/logging/request_target_docs_test.go,core,src/core/logging,#1049,left to #1049,80,3,3,1,0,0,2026-10-08,2026-10-08,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/logging/request_target_test.go,core,src/core/logging,slice-2,unread,815,16,0,4,4,0,2026-10-03,2026-11-13,#843,0,0,,0.51,4.46,0.28,1.25,TestRequestTargetForLog_CountsWhatItDiscardsRatherThanBuildingIt (2.78s ci),0,0
-src/core/loopback/loopback_test.go,core,src/core/loopback,slice-2,unread,146,2,0,2,2,0,2026-10-31,2026-11-30,#736 #971,0,0,,0.00,0.01,0.00,0.00,,0,0
-src/core/metrics/exposition_test.go,core,src/core/metrics,slice-2,unread,293,11,0,2,2,0,2026-10-05,2026-10-05,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/metrics/http_test.go,core,src/core/metrics,slice-2,unread,289,6,0,6,6,0,2026-10-05,2026-11-02,#649 #753,0,0,,0.10,0.10,0.10,0.10,,0,0
-src/core/metrics/process_test.go,core,src/core/metrics,slice-2,unread,89,3,0,2,2,0,2026-10-05,2026-10-05,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/metrics/registry_test.go,core,src/core/metrics,slice-2,unread,228,8,0,3,3,0,2026-10-05,2026-10-09,,0,0,,0.00,0.03,0.00,0.02,,0,0
-src/core/oauth/error_description_test.go,core,src/core/oauth,slice-2,unread,140,1,0,3,3,0,2026-10-03,2026-12-01,#988,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/error_detail_is_test.go,core,src/core/oauth,slice-2,unread,138,2,0,2,2,0,2026-10-03,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/error_detail_shapes_test.go,core,src/core/oauth,slice-2,unread,91,2,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/error_detail_test.go,core,src/core/oauth,slice-2,unread,210,9,0,2,2,0,2026-10-03,2026-10-03,,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/oauth/jwt_structure_test.go,core,src/core/oauth,slice-2,unread,162,6,0,1,1,0,2026-11-08,2026-11-08,#805,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/oauth/jwt_token_test.go,core,src/core/oauth,slice-2,unread,127,4,0,7,7,0,2024-10-27,2026-11-21,#61 #106 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/oauth_test.go,core,src/core/oauth,slice-2,unread,38,1,0,1,1,0,2024-10-27,2024-10-27,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/pkce_docs_test.go,core,src/core/oauth,slice-2,unread,40,1,0,1,1,0,2025-11-25,2025-11-25,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/space_delimited_test.go,core,src/core/oauth,slice-2,unread,112,3,0,3,2,1,2026-10-01,2026-10-01,#244,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/oauth/wire_test.go,core,src/core/oauth,slice-2,unread,97,1,0,4,4,0,2026-09-15,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/palette/derive_test.go,core,src/core/palette,slice-2,unread,254,5,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,5.08,48.36,1.74,15.07,TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB (48.29s ci),0,0
-src/core/palette/oklch_test.go,core,src/core/palette,slice-2,unread,82,4,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.01,0.17,0.01,0.05,,0,0
-src/core/palette/palette_test.go,core,src/core/palette,slice-2,unread,227,11,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/passwordblocklist/generate/main_test.go,core,src/core/passwordblocklist/generate,slice-2,unread,328,5,0,1,1,0,2026-10-23,2026-10-23,#643,0,0,,0.75,2.90,0.21,0.89,TestRender (2.55s ci),0,0
-src/core/passwordblocklist/passwordblocklist_test.go,core,src/core/passwordblocklist,slice-2,unread,162,8,0,1,1,0,2026-10-23,2026-10-23,#643,0,0,,0.08,0.64,0.04,0.21,,0,0
-src/core/passwordrules/password_rules_test.go,core,src/core/passwordrules,slice-2,unread,176,5,0,3,3,0,2026-10-23,2026-12-03,#643 #940 #1002,0,0,,0.23,1.95,0.13,0.72,TestDescribe_TheSentenceNamesEachRule (1.95s ci),0,0
-src/core/personname/person_name_test.go,core,src/core/personname,slice-2,unread,70,1,0,1,1,0,2026-11-28,2026-11-28,#929,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/phonecountries/phone_countries_test.go,core,src/core/phonecountries,slice-2,unread,192,9,0,4,4,0,2024-10-27,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/logging/request_target_test.go,core,src/core/logging,slice-2,read,815,16,0,4,4,0,2026-10-03,2026-11-13,#843,0,0,,0.51,4.46,0.28,1.25,TestRequestTargetForLog_CountsWhatItDiscardsRatherThanBuildingIt (2.78s ci),0,0
+src/core/loopback/loopback_test.go,core,src/core/loopback,slice-2,read,146,2,0,2,2,0,2026-10-31,2026-11-30,#736 #971,0,0,,0.00,0.01,0.00,0.00,,0,0
+src/core/metrics/exposition_test.go,core,src/core/metrics,slice-2,read,293,11,0,2,2,0,2026-10-05,2026-10-05,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/metrics/http_test.go,core,src/core/metrics,slice-2,read,289,6,0,6,6,0,2026-10-05,2026-11-02,#649 #753,0,0,,0.10,0.10,0.10,0.10,,0,0
+src/core/metrics/process_test.go,core,src/core/metrics,slice-2,read,89,3,0,2,2,0,2026-10-05,2026-10-05,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/metrics/registry_test.go,core,src/core/metrics,slice-2,read,228,8,0,3,3,0,2026-10-05,2026-10-09,,0,0,,0.00,0.03,0.00,0.02,,0,0
+src/core/oauth/error_description_test.go,core,src/core/oauth,slice-2,read,140,1,0,3,3,0,2026-10-03,2026-12-01,#988,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/error_detail_is_test.go,core,src/core/oauth,slice-2,read,138,2,0,2,2,0,2026-10-03,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/error_detail_shapes_test.go,core,src/core/oauth,slice-2,read,91,2,0,1,1,0,2026-10-03,2026-10-03,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/error_detail_test.go,core,src/core/oauth,slice-2,read,210,9,0,2,2,0,2026-10-03,2026-10-03,,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/oauth/jwt_structure_test.go,core,src/core/oauth,slice-2,read,162,6,0,1,1,0,2026-11-08,2026-11-08,#805,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/oauth/jwt_token_test.go,core,src/core/oauth,slice-2,read,127,4,0,7,7,0,2024-10-27,2026-11-21,#61 #106 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/oauth_test.go,core,src/core/oauth,slice-2,read,38,1,0,1,1,0,2024-10-27,2024-10-27,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/pkce_docs_test.go,core,src/core/oauth,slice-2,removed,40,1,0,1,1,0,2025-11-25,2025-11-25,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/space_delimited_test.go,core,src/core/oauth,slice-2,read,112,3,0,3,2,1,2026-10-01,2026-10-01,#244,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/oauth/wire_test.go,core,src/core/oauth,slice-2,read,97,1,0,4,4,0,2026-09-15,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/palette/derive_test.go,core,src/core/palette,slice-2,read,254,5,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,5.08,48.36,1.74,15.07,TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB (48.29s ci),0,0
+src/core/palette/oklch_test.go,core,src/core/palette,slice-2,read,82,4,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.01,0.17,0.01,0.05,,0,0
+src/core/palette/palette_test.go,core,src/core/palette,slice-2,read,227,11,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/passwordblocklist/generate/main_test.go,core,src/core/passwordblocklist/generate,slice-2,read,328,5,0,1,1,0,2026-10-23,2026-10-23,#643,0,0,,0.75,2.90,0.21,0.89,TestRender (2.55s ci),0,0
+src/core/passwordblocklist/passwordblocklist_test.go,core,src/core/passwordblocklist,slice-2,read,162,8,0,1,1,0,2026-10-23,2026-10-23,#643,0,0,,0.08,0.64,0.04,0.21,,0,0
+src/core/passwordrules/password_rules_test.go,core,src/core/passwordrules,slice-2,read,176,5,0,3,3,0,2026-10-23,2026-12-03,#643 #940 #1002,0,0,,0.23,1.95,0.13,0.72,TestDescribe_TheSentenceNamesEachRule (1.95s ci),0,0
+src/core/personname/person_name_test.go,core,src/core/personname,slice-2,read,70,1,0,1,1,0,2026-11-28,2026-11-28,#929,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/phonecountries/phone_countries_test.go,core,src/core/phonecountries,slice-2,read,192,9,0,4,4,0,2024-10-27,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/pkgload/load_test.go,core,src/core/pkgload,#1049,left to #1049,804,40,40,1,1,0,2026-11-21,2026-11-21,#889,0,0,,3.15,2.91,1.28,1.75,,0,0
-src/core/requestid/requestid_test.go,core,src/core/requestid,slice-2,unread,95,4,0,2,2,0,2026-10-23,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/rfc3986/rfc3986_test.go,core,src/core/rfc3986,slice-2,unread,170,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/core/routing/router_test.go,core,src/core/routing,slice-2,unread,644,21,0,2,2,0,2026-10-23,2026-10-24,#649 #654,0,0,,0.00,0.01,0.01,0.00,,0,0
-src/core/securerandom/securerandom_test.go,core,src/core/securerandom,slice-2,unread,245,7,0,2,2,0,2026-10-03,2026-10-09,,0,0,,0.01,0.02,0.01,0.02,,0,0
-src/core/sessionstore/codec_test.go,core,src/core/sessionstore,slice-2,unread,298,2,0,4,4,0,2026-09-07,2026-10-05,,0,0,,0.00,0.01,0.00,0.00,,0,0
-src/core/sessionstore/conditional_test.go,core,src/core/sessionstore,slice-2,unread,662,18,0,3,2,1,2026-10-14,2026-11-21,#581 #886,0,0,,0.00,0.03,0.00,0.00,,0,0
-src/core/sessionstore/cookie_values_test.go,core,src/core/sessionstore,slice-2,unread,251,6,0,1,1,0,2026-10-21,2026-10-21,#620 #624,0,0,,0.01,0.22,0.01,0.08,,0,0
-src/core/sessionstore/keep_signed_in_test.go,core,src/core/sessionstore,slice-2,unread,327,9,0,2,2,0,2026-11-04,2026-11-21,#777 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/sessionstore/refresh_test.go,core,src/core/sessionstore,slice-2,unread,344,7,0,2,2,0,2026-11-04,2026-11-21,#777 #886,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/core/sessionstore/server_side_store_test.go,core,src/core/sessionstore,slice-2,unread,2087,60,0,24,24,0,2026-08-27,2026-11-21,#278 #581 #623 #777 #886,0,0,,0.01,0.16,0.01,0.09,,0,0
-src/core/sessionstore/session_test.go,core,src/core/sessionstore,slice-2,unread,210,5,0,2,2,0,2026-09-07,2026-11-11,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/sessionstore/sessiontest/backend_memory_conditional_test.go,core,src/core/sessionstore/sessiontest,slice-2,unread,122,7,0,1,1,0,2026-10-14,2026-10-14,#581,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/sessionstore/sessiontest/backend_memory_test.go,core,src/core/sessionstore/sessiontest,slice-2,unread,155,8,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/requestid/requestid_test.go,core,src/core/requestid,slice-2,read,95,4,0,2,2,0,2026-10-23,2026-11-21,#649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/rfc3986/rfc3986_test.go,core,src/core/rfc3986,slice-2,read,170,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/core/routing/router_test.go,core,src/core/routing,slice-2,read,644,21,0,2,2,0,2026-10-23,2026-10-24,#649 #654,0,0,,0.00,0.01,0.01,0.00,,0,0
+src/core/securerandom/securerandom_test.go,core,src/core/securerandom,slice-2,read,245,7,0,2,2,0,2026-10-03,2026-10-09,,0,0,,0.01,0.02,0.01,0.02,,0,0
+src/core/sessionstore/codec_test.go,core,src/core/sessionstore,slice-2,read,298,2,0,4,4,0,2026-09-07,2026-10-05,,0,0,,0.00,0.01,0.00,0.00,,0,0
+src/core/sessionstore/conditional_test.go,core,src/core/sessionstore,slice-2,read,662,18,0,3,2,1,2026-10-14,2026-11-21,#581 #886,0,0,,0.00,0.03,0.00,0.00,,0,0
+src/core/sessionstore/cookie_values_test.go,core,src/core/sessionstore,slice-2,read,251,6,0,1,1,0,2026-10-21,2026-10-21,#620 #624,0,0,,0.01,0.22,0.01,0.08,,0,0
+src/core/sessionstore/keep_signed_in_test.go,core,src/core/sessionstore,slice-2,read,327,9,0,2,2,0,2026-11-04,2026-11-21,#777 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/sessionstore/refresh_test.go,core,src/core/sessionstore,slice-2,read,344,7,0,2,2,0,2026-11-04,2026-11-21,#777 #886,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/core/sessionstore/server_side_store_test.go,core,src/core/sessionstore,slice-2,read,2087,60,0,24,24,0,2026-08-27,2026-11-21,#278 #581 #623 #777 #886,0,0,,0.01,0.16,0.01,0.09,,0,0
+src/core/sessionstore/session_test.go,core,src/core/sessionstore,slice-2,read,210,5,0,2,2,0,2026-09-07,2026-11-11,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/sessionstore/sessiontest/backend_memory_conditional_test.go,core,src/core/sessionstore/sessiontest,slice-2,read,122,7,0,1,1,0,2026-10-14,2026-10-14,#581,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/sessionstore/sessiontest/backend_memory_test.go,core,src/core/sessionstore/sessiontest,slice-2,read,155,8,0,2,2,0,2026-09-27,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/core/sourceroot/root_test.go,core,src/core/sourceroot,#1049,left to #1049,92,4,4,1,1,0,2026-10-17,2026-10-17,#608,0,0,,0.00,0.01,0.03,0.03,,0,0
 src/core/stylingcontract/stylingcontract_docs_test.go,core,src/core/stylingcontract,#1049,left to #1049,92,3,3,1,1,0,2026-11-13,2026-11-13,#843,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/stylingcontract/stylingcontract_test.go,core,src/core/stylingcontract,slice-2,unread,114,6,0,2,2,0,2026-11-13,2026-12-01,#843 #987,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/core/timezones/generate/main_test.go,core,src/core/timezones/generate,slice-2,unread,488,5,0,4,4,0,2026-09-27,2026-11-21,#886,0,0,,0.26,3.62,0.18,1.49,TestGenerate_RefusesTheDownload (2.46s ci),0,0
-src/core/timezones/timezones_test.go,core,src/core/timezones,slice-2,unread,177,11,0,5,5,0,2026-09-27,2026-11-21,#886,0,0,,0.29,0.31,0.01,0.02,,0,0
+src/core/stylingcontract/stylingcontract_test.go,core,src/core/stylingcontract,slice-2,read,114,6,0,2,2,0,2026-11-13,2026-12-01,#843 #987,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/core/timezones/generate/main_test.go,core,src/core/timezones/generate,slice-2,read,488,5,0,4,4,0,2026-09-27,2026-11-21,#886,0,0,,0.26,3.62,0.18,1.49,TestGenerate_RefusesTheDownload (2.46s ci),0,0
+src/core/timezones/timezones_test.go,core,src/core/timezones,slice-2,read,177,11,0,5,5,0,2026-09-27,2026-11-21,#886,0,0,,0.29,0.31,0.01,0.02,,0,0
