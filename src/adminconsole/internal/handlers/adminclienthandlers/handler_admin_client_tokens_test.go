@@ -191,9 +191,13 @@ func TestHandleTokensPost_NeverWritesTheSystemLevelClientsRequirement(t *testing
 // so it switches nothing on.
 func TestHandleTokensPost_IgnoresTheDPoPSwitchInTheQuery(t *testing.T) {
 	apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+	httpHelper := &stubHTTPHelper{}
 
-	postTokens(t, apiClient, &stubHTTPHelper{}, validTokensForm(nil), "dpopBoundAccessTokens=on")
+	rec := postTokens(t, apiClient, httpHelper, validTokensForm(nil), "dpopBoundAccessTokens=on")
 
+	require.NoError(t, httpHelper.err)
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, 1, apiClient.tokensWrites, "the token settings save itself still succeeded")
 	assert.Zero(t, apiClient.dpopWrites, "the stored requirement is off and the body says off")
 }
 

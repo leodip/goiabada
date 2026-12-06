@@ -458,6 +458,23 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 	}
 }
 
+// phoneWriteCtxAPIClient answers GetUserByID so HandlePhonePost proceeds to UpdateUserPhone,
+// recording the context passed to each call separately.
+type phoneWriteCtxAPIClient struct {
+	readCtx  context.Context
+	writeCtx context.Context
+}
+
+func (c *phoneWriteCtxAPIClient) GetUserByID(ctx context.Context, _ string, userID int64) (*api.UserResponse, error) {
+	c.readCtx = ctx
+	return &api.UserResponse{ID: userID}, nil
+}
+
+func (c *phoneWriteCtxAPIClient) UpdateUserPhone(ctx context.Context, _ string, _ int64, _ *api.UpdateUserPhoneRequest) (*api.UserResponse, error) {
+	c.writeCtx = ctx
+	return nil, errs.New("the auth server refused")
+}
+
 func TestAdminUserHandlers_ThePhoneWriteCarriesTheRequestsContext(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
@@ -465,9 +482,7 @@ func TestAdminUserHandlers_ThePhoneWriteCarriesTheRequestsContext(t *testing.T) 
 	httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, mock.Anything,
 		mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	// The write is the one call this POST makes, since its country list is core's (#563). Before,
-	// the list's read came first and refused, and the write below it was never reached.
-	apiClient := &ctxRecordingAPIClient{}
+	apiClient := &phoneWriteCtxAPIClient{}
 
 	request := handlertest.Request(http.MethodPost, "/admin/users/42/phone",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
@@ -476,8 +491,11 @@ func TestAdminUserHandlers_ThePhoneWriteCarriesTheRequestsContext(t *testing.T) 
 
 	HandlePhonePost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)
 
-	require.Len(t, apiClient.seen, 1, "the handler must consult its API client for the write")
-	assert.Equal(t, "phone", apiClient.seen[0].Value(userCtxMarkerKey{}),
+	require.NotNil(t, apiClient.readCtx, "the handler must load the user before updating")
+	assert.Equal(t, "phone", apiClient.readCtx.Value(userCtxMarkerKey{}),
+		"the user read carried a context that is not the request's")
+	require.NotNil(t, apiClient.writeCtx, "the handler must consult its API client for the write")
+	assert.Equal(t, "phone", apiClient.writeCtx.Value(userCtxMarkerKey{}),
 		"the write carried a context that is not the request's")
 }
 

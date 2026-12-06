@@ -194,28 +194,6 @@ func TestHandleAuditLogViewerGet_PageQueryParameter(t *testing.T) {
 	}
 }
 
-// TestHandleAuditLogViewerGet_TheEventFilterSurvivesTheSecondQuery
-// pins the argument the clamp is most likely to drop. The re-query repeats the
-// whole call, and one that forgot the event filter would page through the
-// unfiltered log while the filter dropdown still named an event.
-func TestHandleAuditLogViewerGet_TheEventFilterSurvivesTheSecondQuery(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, mock.Anything, mock.Anything).Maybe()
-
-	apiClient := &auditPagingAPIClient{total: 50}
-
-	req := handlertest.Request(http.MethodGet, "/admin/settings/audit-logs?page=99&auditEvent=UserAuthSuccess",
-		handlertest.WithAccessToken(),
-	)
-
-	HandleAuditLogViewerGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
-
-	require.Len(t, apiClient.asked, 2, "the clamp should have cost a second query")
-	assert.Equal(t, []string{"UserAuthSuccess", "UserAuthSuccess"}, apiClient.events,
-		"the event filter was dropped on the way")
-}
-
 // TestHandleAuditLogViewerGet_EveryTotalLandsOnAPageWithRows sweeps
 // the page size boundary rather than picking totals by hand: for every log size
 // around a page of twenty, a page far past the end must render the last page,

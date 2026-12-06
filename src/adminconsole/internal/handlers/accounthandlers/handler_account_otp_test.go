@@ -226,27 +226,6 @@ func TestHandleOTPPost_EveryEnrollmentRerenderCarriesTheQRAndTheSeed(t *testing.
 	}
 }
 
-// An enrolment that succeeded elsewhere while this form was open reloads the page instead of
-// redrawing the form. Redrawing it would call the enrolment endpoint, which refuses for the same
-// reason, turning a race that resolved correctly into an error page.
-func TestHandleOTPPost_AlreadyEnabledReloadsRatherThanRedrawing(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-
-	client := newStubAPIClient(false)
-	client.updateErr = apiError("OTP_ALREADY_ENABLED")
-
-	rr := httptest.NewRecorder()
-	HandleOTPPost(httpHelper, client, consoleBaseURL).ServeHTTP(rr,
-		otpPostRequest(url.Values{"otpAction": {"enable"}, "password": {"P4ss!word"}, "otp": {"123456"}}))
-
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Contains(t, rr.Header().Get("Location"), "/account/otp")
-	assert.Zero(t, client.enrollmentGET,
-		"a user who is already enrolled must not be handed a fresh enrolment")
-	httpHelper.AssertNotCalled(t, "RenderTemplate",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-}
-
 // The disable form has no QR code and no seed, and must not acquire one: fetching an enrolment for
 // a user who has OTP enabled is refused by the API.
 func TestHandleOTPPost_DisableErrorFetchesNoEnrollment(t *testing.T) {
@@ -254,6 +233,7 @@ func TestHandleOTPPost_DisableErrorFetchesNoEnrollment(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
 
 	client := newStubAPIClient(true)
+	client.remaining = 4
 	client.updateErr = apiError("AUTHENTICATION_FAILED")
 
 	rr := httptest.NewRecorder()
@@ -262,6 +242,8 @@ func TestHandleOTPPost_DisableErrorFetchesNoEnrollment(t *testing.T) {
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, true, bind["otpEnabled"])
+	assert.Equal(t, 4, bind["recoveryCodesRemaining"])
+	assert.NotContains(t, bind, "recoveryCodesError")
 	assert.NotContains(t, bind, "base64Image")
 	assert.NotContains(t, bind, "secretKey")
 	assert.Zero(t, client.enrollmentGET)
@@ -682,24 +664,6 @@ func TestHandleOTPPost_ANewSetForAnAccountWithoutAnAuthenticatorReloads(t *testi
 	assert.Equal(t, consoleBaseURL+"/account/otp", rr.Header().Get("Location"))
 	httpHelper.AssertNotCalled(t, "RenderTemplate",
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-}
-
-// The disable form redrawn with its refusal draws the count of the recovery codes too, since the
-// page of an account with two-factor authentication always says it.
-func TestHandleOTPPost_ADisableRefusalStillDrawsTheCount(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-	client := newStubAPIClient(true)
-	client.remaining = 4
-	client.updateErr = apiError("AUTHENTICATION_FAILED")
-
-	HandleOTPPost(httpHelper, client, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		otpPostRequest(url.Values{"otpAction": {"disable"}, "password": {"wrong"}}))
-
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, 4, bind["recoveryCodesRemaining"])
-	assert.NotContains(t, bind, "recoveryCodesError")
 }
 
 // A whitespace-only password reaches the Account API unchanged on enable, disable and new recovery

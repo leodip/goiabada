@@ -1,7 +1,9 @@
 package accounthandlers
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -438,6 +440,33 @@ func TestAccountHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContext(
 // The two picture handlers are built apart: one needs a multipart submission to reach its upload
 // and the other is the only DELETE here.
 func TestAccountHandlers_ThePictureHandlersCarryTheRequestsContext(t *testing.T) {
+	t.Run("HandleProfilePicturePost", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Maybe()
+		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
+		httpHelper.On("EncodeJSON", mock.Anything, mock.Anything, mock.Anything).Maybe()
+
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, err := writer.CreateFormFile("picture", "me.png")
+		require.NoError(t, err)
+		_, err = part.Write([]byte("\x89PNG\r\n\x1a\n"))
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		apiClient := &ctxRecordingAPIClient{}
+		request := handlertest.Request(http.MethodPost, "/account/profile-picture",
+			handlertest.WithAccessToken(),
+			handlertest.WithBody(&body),
+			handlertest.WithContentType(writer.FormDataContentType()))
+		marked := request.WithContext(context.WithValue(request.Context(), ctxMarkerKey{}, "upload"))
+
+		HandleProfilePicturePost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), marked)
+
+		require.Len(t, apiClient.seen, 1)
+		assert.Equal(t, "upload", apiClient.seen[0].Value(ctxMarkerKey{}))
+	})
+
 	t.Run("HandleProfilePictureDelete", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Maybe()

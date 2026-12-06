@@ -654,10 +654,15 @@ func assertSignedInWithPageLanguage(t *testing.T, sess *sessionstore.Session, wa
 	require.True(t, ok, "the token response is stored")
 	assert.Equal(t, want, stored.TokenResponse())
 
+	// HandleAuthCallbackPost is a route-table handler function that stamps JWTExpiresAt from
+	// time.Now().Unix() (wall-clock seconds, monotonic reading dropped). Allow a one-minute
+	// tolerance either side of before/after so a backward wall-clock step up to a minute does
+	// not fail the test while expiry errors over a minute still do (#872).
+	const wallClockTolerance = time.Minute
 	expiresAt, ok := sess.Values[sessionkeys.JWTExpiresAt].(int64)
 	require.True(t, ok, "the expiry is stored as int64 Unix seconds")
-	assert.GreaterOrEqual(t, expiresAt, before.Unix()+want.ExpiresIn)
-	assert.LessOrEqual(t, expiresAt, after.Unix()+want.ExpiresIn)
+	assert.GreaterOrEqual(t, expiresAt, before.Add(-wallClockTolerance).Unix()+want.ExpiresIn)
+	assert.LessOrEqual(t, expiresAt, after.Add(wallClockTolerance).Unix()+want.ExpiresIn)
 
 	for _, key := range signInHandshakeKeys {
 		assert.NotContainsf(t, sess.Values, key, "the handshake's %s is deleted", key)

@@ -258,19 +258,17 @@ func TestHandleDeleteAccountPost_AnyOtherRefusalIsNotDrawnOnTheForm(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
-			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
-			httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			var answered error
+			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
 
 			client := &deleteAccountAPI{refusal: tc.refusal}
 			rec := httptest.NewRecorder()
 			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
 				deletePostRequest(url.Values{"password": {"P4ss!word"}}))
 
-			for _, call := range httpHelper.Calls {
-				if call.Method == "RenderTemplate" {
-					assert.NotEqual(t, "/account_delete.html", call.Arguments.Get(3), "the form is not drawn with a fault")
-				}
-			}
+			require.Error(t, answered)
+			assert.Contains(t, answered.Error(), tc.refusal.Code)
 			assert.Empty(t, rec.Header().Get("Location"))
 		})
 	}

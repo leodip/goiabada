@@ -116,7 +116,7 @@ func renderDetails(t *testing.T, store *sessionstore.ServerSideStore,
 	return bind, rec
 }
 
-func TestHandleDetailsGet_TheTwoNoticesAreIndependentAndEachShowsOnce(t *testing.T) {
+func TestHandleDetailsGet_TheThreeNoticesAreIndependentAndEachShowsOnce(t *testing.T) {
 	testCases := []struct {
 		name        string
 		flashes     []string

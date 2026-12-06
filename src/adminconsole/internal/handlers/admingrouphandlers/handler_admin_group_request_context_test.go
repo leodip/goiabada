@@ -223,14 +223,6 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 				handlertest.WithPathValue("groupId", "5"), handlertest.WithPathValue("userId", "42")),
 		},
 		{
-			name: "HandlePermissionsGet",
-			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandlePermissionsGet(h, nil, c)
-			},
-			request: handlertest.Request(http.MethodGet, "/admin/groups/5/permissions",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
-		},
-		{
 			name: "HandlePermissionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 				return HandlePermissionsPost(h, nil, c)

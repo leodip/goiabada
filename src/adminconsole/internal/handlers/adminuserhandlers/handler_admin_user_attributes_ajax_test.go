@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,16 +47,6 @@ func (c *attributesAPIClient) GetUserAttributesByUserID(_ context.Context, acces
 
 func (c *attributesAPIClient) DeleteUserAttribute(_ context.Context, accessToken string, attributeID int64) error {
 	return nil
-}
-
-// The rest of the ports attributesAPIClient is passed to, which no test here reaches.
-
-func (*attributesAPIClient) DisconnectUserClient(context.Context, string, int64, int64) error {
-	panic("unexpected call to DisconnectUserClient")
-}
-
-func (*attributesAPIClient) GetUserConnectedClients(context.Context, string, int64) ([]api.ConnectedClientResponse, error) {
-	panic("unexpected call to GetUserConnectedClients")
 }
 
 func TestUserAttributesRemove_StaleOrMalformedURLAnswers404AsJSON(t *testing.T) {
@@ -192,46 +182,72 @@ func TestUserAttributesRemove_StaleOrMalformedURLAnswers404AsJSON(t *testing.T) 
 	}
 }
 
-// TestUserConnectedClients_MalformedBodyAnswers400AsJSON is decision 12 at this seam, in both its shapes. A
-// body that does not decode and a body that decodes without the field the endpoint acts on are the
-// same condition -- the request the console's own script sent is not one this endpoint can act on
-// -- and RFC 9110 section 15.5.1 covers it: "malformed request syntax". Both answered 500 with a
-// stack before #279. Decision 12 named only the decode failure; pinning only that one would let
-// the other drift back, since they are separate branches.
-func TestUserConnectedClients_MalformedBodyAnswers400AsJSON(t *testing.T) {
+type userAttributeEditAPIClient struct {
+	user      *api.UserResponse
+	attribute *api.UserAttributeResponse
+	updates   int
+}
+
+func (c *userAttributeEditAPIClient) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
+	return c.user, nil
+}
+
+func (c *userAttributeEditAPIClient) GetUserAttributeByID(context.Context, string, int64) (*api.UserAttributeResponse, error) {
+	return c.attribute, nil
+}
+
+func (c *userAttributeEditAPIClient) UpdateUserAttribute(context.Context, string, int64, *api.UpdateUserAttributeRequest) (*api.UserAttributeResponse, error) {
+	c.updates++
+	return nil, nil
+}
+
+// HandleAttributesEditGet and HandleAttributesEditPost fetch the attribute by its own ID, so both
+// must verify it belongs to the URL's user and answer 404 without updating anything when it is nil
+// or owned by another user.
+func TestHandleAttributesEdit_RefusesAnAttributeOwnedByAnotherUser(t *testing.T) {
 	testCases := []struct {
-		name string
-		body string
+		name      string
+		attribute *api.UserAttributeResponse
 	}{
-		{name: "a body that is not JSON at all", body: "{this is not json"},
-		{name: "a body that parses but carries no clientId", body: "{\"somethingElse\": 1}"},
-		{name: "a body whose clientId is not a number", body: "{\"clientId\": \"seven\"}"},
+		{name: "attribute belongs to another user", attribute: &api.UserAttributeResponse{ID: 99, UserID: 999, Key: "dept", Value: "ops"}},
+		{name: "attribute is nil", attribute: nil},
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run("GET/"+tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
-			var captured error
-			httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
-				Run(func(args mock.Arguments) {
-					captured, _ = args.Get(2).(error)
-				}).Return().Once()
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
 
-			req := handlertest.Request(http.MethodPost, "/admin/users/42/connected-clients",
+			apiClient := &userAttributeEditAPIClient{user: &api.UserResponse{ID: 42}, attribute: tc.attribute}
+			req := handlertest.Request(http.MethodGet, "/admin/users/42/attributes/99/edit",
 				handlertest.WithAccessToken(),
 				handlertest.WithPathValue("userId", "42"),
-				handlertest.WithBody(strings.NewReader(testCase.body)),
-			)
+				handlertest.WithPathValue("attributeId", "99"))
 
-			HandleConnectedClientsDisconnectPost(httpHelper, &attributesAPIClient{user: &api.UserResponse{ID: 42}}).
-				ServeHTTP(httptest.NewRecorder(), req)
+			HandleAttributesEditGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
 			httpHelper.AssertExpectations(t)
-			var detail *oauth.ErrorDetail
-			require.ErrorAs(t, captured, &detail,
-				"expected an *ErrorDetail carrying 400, got %v", captured)
-			assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
-			assert.Equal(t, "invalid_request_body", detail.Code())
+		})
+
+		t.Run("POST/"+tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+			apiClient := &userAttributeEditAPIClient{user: &api.UserResponse{ID: 42}, attribute: tc.attribute}
+			req := handlertest.Request(http.MethodPost, "/admin/users/42/attributes/99/edit",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("userId", "42"),
+				handlertest.WithPathValue("attributeId", "99"),
+				handlertest.WithForm(url.Values{"attributeKey": {"dept"}, "attributeValue": {"hijacked"}}))
+			rec := httptest.NewRecorder()
+
+			HandleAttributesEditPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+			httpHelper.AssertExpectations(t)
+			assert.Zero(t, apiClient.updates, "must not update another user's attribute")
+			assert.Empty(t, rec.Header().Get("Location"))
 		})
 	}
 }

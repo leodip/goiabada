@@ -35,12 +35,6 @@ const (
 	// sandboxed whoever loads it.
 	framePolicy = "default-src 'none'; style-src-attr 'unsafe-inline'; img-src https://auth.example:8443; " +
 		"base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox"
-
-	// consoleDefaultPolicy is what every other console response carries, as
-	// server_security_headers_test.go states it.
-	consoleDefaultPolicy = "script-src 'self'; style-src 'self' https://auth.example:8443; " +
-		"img-src 'self' data: https://auth.example:8443; font-src 'self' https://auth.example:8443; " +
-		"object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
 
 func brandID(id int64) *int64 { return &id }
@@ -136,20 +130,6 @@ func TestHandleEmailTemplatePreviewFramePost_AnswersTheEmailAsADocumentOfItsOwn(
 	assert.Equal(t, "fr", fake.previewedLang)
 	assert.Equal(t, &api.PreviewEmailTemplateRequest{Subject: "Mot de passe oublié ?", ButtonLabel: "Réinitialiser",
 		Body: "Bonjour {{name}},\r\n\r\n{{link}}", BrandID: brandID(4)}, fake.previewed)
-}
-
-// Every other console answer keeps the console's own headers: the framed route's policy is set on
-// its own answers only.
-func TestHandleEmailTemplatePreviewFramePost_OtherAnswersKeepTheConsolesHeaders(t *testing.T) {
-	handler := httpmw.SecurityHeaders(false, previewAuthServerOrigin)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	rec := httptest.NewRecorder()
-
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/settings/email/templates/password_reset_link/fr/preview", nil))
-
-	assert.Equal(t, []string{consoleDefaultPolicy}, rec.Header().Values("Content-Security-Policy"))
-	assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 }
 
 // A text the API refuses, which the editor's JSON preview has already said, leaves the frame

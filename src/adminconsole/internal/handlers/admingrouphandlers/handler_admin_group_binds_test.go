@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -149,4 +150,74 @@ func TestHandleSettingsGet_BindsBothTokenFlags(t *testing.T) {
 	assert.Equal(t, "Administrators", bind["description"])
 	assert.Equal(t, true, bind["includeInIdToken"])
 	assert.Equal(t, false, bind["includeInAccessToken"])
+}
+
+type groupAttributeEditAPIClient struct {
+	group     *api.GroupResponse
+	attribute *api.GroupAttributeResponse
+	updates   int
+}
+
+func (c *groupAttributeEditAPIClient) GetGroupByID(context.Context, string, int64) (*api.GroupResponse, error) {
+	return c.group, nil
+}
+
+func (c *groupAttributeEditAPIClient) GetGroupAttributeByID(context.Context, string, int64) (*api.GroupAttributeResponse, error) {
+	return c.attribute, nil
+}
+
+func (c *groupAttributeEditAPIClient) UpdateGroupAttribute(context.Context, string, int64, *api.UpdateGroupAttributeRequest) (*api.GroupAttributeResponse, error) {
+	c.updates++
+	return nil, nil
+}
+
+// HandleAttributesEditGet and HandleAttributesEditPost fetch the attribute by its own ID, so both
+// must verify it belongs to the URL's group and answer 404 without updating anything when it is
+// nil or owned by another group.
+func TestHandleAttributesEdit_RefusesAnAttributeOwnedByAnotherGroup(t *testing.T) {
+	testCases := []struct {
+		name      string
+		attribute *api.GroupAttributeResponse
+	}{
+		{name: "attribute belongs to another group", attribute: &api.GroupAttributeResponse{ID: 99, GroupID: 999, Key: "tier", Value: "gold"}},
+		{name: "attribute is nil", attribute: nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run("GET/"+tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+			apiClient := &groupAttributeEditAPIClient{group: &api.GroupResponse{ID: 4}, attribute: tc.attribute}
+			req := handlertest.Request(http.MethodGet, "/admin/groups/4/attributes/99/edit",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("groupId", "4"),
+				handlertest.WithPathValue("attributeId", "99"))
+
+			HandleAttributesEditGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+			httpHelper.AssertExpectations(t)
+		})
+
+		t.Run("POST/"+tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+			apiClient := &groupAttributeEditAPIClient{group: &api.GroupResponse{ID: 4}, attribute: tc.attribute}
+			req := handlertest.Request(http.MethodPost, "/admin/groups/4/attributes/99/edit",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("groupId", "4"),
+				handlertest.WithPathValue("attributeId", "99"),
+				handlertest.WithForm(url.Values{"attributeKey": {"tier"}, "attributeValue": {"hijacked"}}))
+			rec := httptest.NewRecorder()
+
+			HandleAttributesEditPost(httpHelper, apiClient).ServeHTTP(rec, req)
+
+			httpHelper.AssertExpectations(t)
+			assert.Zero(t, apiClient.updates, "must not update another group's attribute")
+			assert.Empty(t, rec.Header().Get("Location"))
+		})
+	}
 }
