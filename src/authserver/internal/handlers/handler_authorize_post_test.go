@@ -99,6 +99,7 @@ func TestHandleAuthorizePost_ParksTheRequestAndAnswersWithA303ToAGet(t *testing.
 
 	before := time.Now().UTC()
 	rr := e.post("state=from-query", validAuthorizeQuery+"&state=from-body&nonce=n")
+	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusSeeOther, rr.Code)
 	location, err := url.Parse(rr.Header().Get("Location"))
@@ -111,7 +112,10 @@ func TestHandleAuthorizePost_ParksTheRequestAndAnswersWithA303ToAGet(t *testing.
 	require.NotNil(t, *stored)
 	assert.Equal(t, string(parkedrequest.EndpointAuthorize), (*stored).Endpoint, "the row is scoped to the authorize endpoint")
 	assert.Equal(t, hashutil.HashString(handle), (*stored).HandleHash, "the row is found by the digest of what the redirect carries")
-	assert.False(t, (*stored).ExpiresAt.Before(before.Add(parkedrequest.Lifetime)))
+	// Decision 6 rule 3 (#872): parkedrequest.Park is a package-level function reading
+	// time.Now().UTC(), so allow a 1-minute tolerance for wall-clock steps either side.
+	assert.False(t, (*stored).ExpiresAt.Before(before.Add(parkedrequest.Lifetime-time.Minute)))
+	assert.False(t, (*stored).ExpiresAt.After(after.Add(parkedrequest.Lifetime+time.Minute)))
 
 	parked, err := url.ParseQuery((*stored).RequestForm)
 	require.NoError(t, err)
@@ -480,6 +484,32 @@ func TestHandleAuthorizeGet_AFaultConsumingTheRequestHandleIsA500NotARefusal(t *
 	e.database.On("GetParkedRequestByEndpointAndHandleHash", mock.Anything, mock.Anything, string(parkedrequest.EndpointAuthorize), mock.Anything, mock.Anything).
 		Return(nil, fault).Once()
 	e.pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
+
+	rr := e.get(t, handleQuery(parkedHandle))
+
+	assert.Empty(t, rr.Header().Get("Location"))
+	e.assertExpectations(t)
+}
+
+// A GET answering a parked request refines its localizer to the parked ui_locales hint, so a
+// refusal page rendered after ResolveParked speaks the relying party's language even though the
+// GET's query string carried only the handle (OIDC Core 1.0 section 3.1.2.1).
+func TestHandleAuthorizeGet_TheRefusalPageHonoursUILocalesFromAParkedRequest(t *testing.T) {
+	portuguese := i18n.WithLocale(context.Background(), true, "pt-BR")
+	english := i18n.T(context.Background(), "auth_error.unsupported_response_mode.message")
+	inPortuguese := i18n.T(portuguese, "auth_error.unsupported_response_mode.message")
+	require.NotEqual(t, english, inPortuguese, "the catalogs must differ or the case proves nothing")
+
+	e := newAuthorizeEndpoint(t)
+	e.consumes(parkedHandle, url.Values{
+		"client_id":     {"test-client"},
+		"redirect_uri":  {"https://example.com"},
+		"response_type": {"code"},
+		"response_mode": {"web_message"},
+		"ui_locales":    {"pt-BR"},
+	}, true)
+	e.validator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil).Once()
+	e.expectsPage(inPortuguese)
 
 	rr := e.get(t, handleQuery(parkedHandle))
 

@@ -598,3 +598,55 @@ func TestTokenDPoP_HTUNamesThePathTheClientSent(t *testing.T) {
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	})
 }
+
+// A DPoP request whose form body does not parse is refused invalid_request before checking the
+// proof or authenticating the client, and still carries a fresh DPoP-Nonce (RFC 6749 section 5.2,
+// RFC 9449 section 8).
+func TestTokenDPoP_AnUnparseableFormIsRefusedInvalidRequest(t *testing.T) {
+	e := newDPoPTokenEndpoint(t, dpopPublicBaseURL, dpopSessionKey)
+	proof := dpoptest.RFC7517Key(t).Proof(t, "POST", dpopTokenHTU, e.now, "")
+
+	rr := e.post(t, "/auth/token", "grant_type=client_credentials&scope=%G1", proof)
+
+	assertTokenError(t, rr, "invalid_request", "The request body could not be parsed.")
+	assertFreshNonce(t, rr, dpopSessionKey, e.now)
+	assert.Equal(t, 0, e.credentialFailures.count)
+}
+
+// RFC 9449 section 8.2: every response carrying a DPoP-Nonce MUST not be cached, including a
+// pre-handler refusal such as a rate-limiter 429 that sets no cache headers of its own. A request
+// without a DPoP header is left untouched.
+func TestTokenDPoPNonce_MarksEveryDPoPAnswerNoStore(t *testing.T) {
+	proofs := TokenProofs{
+		Nonces: dpop.NewNonces(dpopSessionKey, nil),
+		Now:    func() time.Time { return dpopNow },
+	}
+	mw := TokenDPoPNonce(proofs)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+
+	t.Run("with a DPoP header", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/auth/token", nil)
+		req.Header.Set("DPoP", "any-proof")
+		rr := httptest.NewRecorder()
+
+		mw.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusTooManyRequests, rr.Code)
+		assertFreshNonce(t, rr, dpopSessionKey, dpopNow)
+		assert.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
+		assert.Equal(t, "no-cache", rr.Header().Get("Pragma"))
+	})
+
+	t.Run("without a DPoP header", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/auth/token", nil)
+		rr := httptest.NewRecorder()
+
+		mw.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusTooManyRequests, rr.Code)
+		assert.Empty(t, rr.Header().Values("DPoP-Nonce"))
+		assert.Empty(t, rr.Header().Get("Cache-Control"))
+		assert.Empty(t, rr.Header().Get("Pragma"))
+	})
+}

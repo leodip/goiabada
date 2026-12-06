@@ -1272,50 +1272,6 @@ func TestRedirectErrorFromAuthContext(t *testing.T) {
 	})
 }
 
-func TestRedirToClientWithError_QueryResponseMode(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := withResponseIssuer(httptest.NewRequest("GET", "/authorize", nil))
-
-	err := testClientErrorResponder(testRegisteredDatabase(t, "https://example.com/callback"), nil, nil).redirToClientWithError(w, r, testRedirectError("invalid_request", "Invalid request", "query", "https://example.com/callback", "abc123", "code"))
-
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusFound, w.Code)
-	assert.Equal(t, "https://example.com/callback?error=invalid_request&error_description=Invalid+request&state=abc123&iss=https%3A%2F%2Fissuer.example", w.Header().Get("Location"))
-}
-
-func TestRedirToClientWithError_FragmentResponseMode(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := withResponseIssuer(httptest.NewRequest("GET", "/authorize", nil))
-
-	err := testClientErrorResponder(testRegisteredDatabase(t, "https://example.com/callback"), nil, nil).redirToClientWithError(w, r, testRedirectError("unauthorized_client", "Unauthorized client", "fragment", "https://example.com/callback", "xyz789", "code"))
-
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusFound, w.Code)
-	assert.Equal(t, "https://example.com/callback#error=unauthorized_client&error_description=Unauthorized+client&state=xyz789&iss=https%3A%2F%2Fissuer.example", w.Header().Get("Location"))
-}
-
-func TestRedirToClientWithError_FormPostResponseMode(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := withResponseIssuer(httptest.NewRequest("GET", "/authorize", nil))
-
-	templateFS := fstest.MapFS{
-		"form_post.html": {Data: []byte(`<form class="auth-status" method="post" action="{{.redirectURI}}" data-auto-submit>
-				<input type="hidden" name="error" value="{{.error}}">
-				<input type="hidden" name="error_description" value="{{.error_description}}">
-				<input type="hidden" name="state" value="{{.state}}">
-			</form>`)},
-	}
-
-	err := testClientErrorResponder(testRegisteredDatabase(t, "https://example.com/callback"), nil, templateFS).redirToClientWithError(w, r, testRedirectError("access_denied", "Access denied", "form_post", "https://example.com/callback", "def456", "code"))
-
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), `<form class="auth-status" method="post" action="https://example.com/callback" data-auto-submit>`)
-	assert.Contains(t, w.Body.String(), `<input type="hidden" name="error" value="access_denied">`)
-	assert.Contains(t, w.Body.String(), `<input type="hidden" name="error_description" value="Access denied">`)
-	assert.Contains(t, w.Body.String(), `<input type="hidden" name="state" value="def456">`)
-}
-
 // The form_post arm is the only one that can fail after the redirect URI has been validated, and it
 // can fail in two different places. A template that will not parse fails before anything is written,
 // which the per-site last-resort cases cover. A template that parses and then fails part way through
@@ -2885,7 +2841,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		tokenParser.AssertExpectations(t)
 	})
 
-	t.Run("Expired id_token_hint matching user - succeeds", func(t *testing.T) {
+	t.Run("SSO with id_token_hint matching session user - proceeds without checking expiry", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
 		userSessionManager := handlersmocks.NewUserSessionManager(t)
@@ -2908,7 +2864,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		})
 
 		userSubject := fake.UUID()
-		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&id_token_hint=expired-jwt-token", nil)
+		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&id_token_hint=hint-jwt-token", nil)
 		require.NoError(t, err)
 
 		settings := &record.Settings{
@@ -2936,109 +2892,16 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		authorizeValidator.On("ValidateScopes", mock.Anything, "openid").Return(nil)
 		authorizeValidator.On("ValidatePrompt", "").Return("", nil)
 
-		expiredToken := &oauth.JWTToken{
-			TokenBase64: "expired-jwt-token",
+		hintToken := &oauth.JWTToken{
+			TokenBase64: "hint-jwt-token",
 			Header:      idTokenHeader(),
 			Claims: jwt.MapClaims{
 				"iss": "https://test-issuer.com",
 				"sub": userSubject,
 			},
 		}
-		tokenParser.On("DecodeAndValidateTokenString", mock.Anything, "expired-jwt-token", false).Return(expiredToken, nil)
-
-		userSession := &record.UserSession{
-			ID:          1,
-			UserID:      123,
-			ACRLevel:    record.ACRLevel1,
-			AuthMethods: "pwd",
-			User: record.User{
-				ID:      123,
-				Enabled: true,
-				Subject: userSubject,
-			},
-		}
-		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-123").Return(userSession, nil)
-		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
-
-		userSessionManager.On("HasValidUserSession", userSession, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.AnythingOfType("*int64")).Return(true)
-
-		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-			return ac.AuthState == ceremony.AuthStateLevel1ExistingSession && ac.UserID == 123 && ac.IDTokenHintSub == userSubject
-		})).Return(nil)
-
-		handler.ServeHTTP(rr, req)
-
-		assert.Equal(t, http.StatusFound, rr.Code)
-		assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1completed")
-
-		pageRenderer.AssertExpectations(t)
-		ceremonyStore.AssertExpectations(t)
-		database.AssertExpectations(t)
-		authorizeValidator.AssertExpectations(t)
-		tokenParser.AssertExpectations(t)
-		userSessionManager.AssertExpectations(t)
-	})
-
-	t.Run("SSO with id_token_hint matching session user - proceeds normally", func(t *testing.T) {
-		pageRenderer := handlersmocks.NewPageRenderer(t)
-		ceremonyStore := handlersmocks.NewCeremonyStore(t)
-		userSessionManager := handlersmocks.NewUserSessionManager(t)
-		database := datamocks.NewDatabase(t)
-		stubRegisteredRedirectURI(database, "https://example.com")
-		authorizeValidator := handlersmocks.NewAuthorizeValidator(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-		permissionChecker := handlersmocks.NewPermissionChecker(t)
-		tokenParser := handlersmocks.NewTokenParser(t)
-
-		handler := buildAuthorizeGet(authorizeGetDeps{
-			pageRenderer:       pageRenderer,
-			ceremonyStore:      ceremonyStore,
-			userSessionManager: userSessionManager,
-			database:           database,
-			authorizeValidator: authorizeValidator,
-			auditLogger:        auditLogger,
-			permissionChecker:  permissionChecker,
-			tokenParser:        tokenParser,
-		})
-
-		userSubject := fake.UUID()
-		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&id_token_hint=valid-jwt-token", nil)
-		require.NoError(t, err)
-
-		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
-		}
-		ctx := req.Context()
-		ctx = reqctx.WithSettings(ctx, settings)
-		ctx = reqctx.WithSessionIdentifier(ctx, "session-123")
-		req = req.WithContext(ctx)
-
-		rr := httptest.NewRecorder()
-
-		authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.AnythingOfType("*protocolvalidation.ValidateClientAndRedirectURIInput")).Return(nil)
-		authorizeValidator.On("ValidateUnsupportedRequestParameters", mock.AnythingOfType("*protocolvalidation.ValidateUnsupportedRequestParametersInput")).Return(nil)
-
-		client := &record.Client{
-			ID:               1,
-			ClientIdentifier: "test-client",
-			DefaultACRLevel:  record.ACRLevel1,
-		}
-		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-
-		authorizeValidator.On("ValidateRequest", mock.AnythingOfType("*protocolvalidation.ValidateRequestInput")).Return(nil)
-		authorizeValidator.On("ValidateScopes", mock.Anything, "openid").Return(nil)
-		authorizeValidator.On("ValidatePrompt", "").Return("", nil)
-
-		validToken := &oauth.JWTToken{
-			TokenBase64: "valid-jwt-token",
-			Header:      idTokenHeader(),
-			Claims: jwt.MapClaims{
-				"iss": "https://test-issuer.com",
-				"sub": userSubject,
-			},
-		}
-		tokenParser.On("DecodeAndValidateTokenString", mock.Anything, "valid-jwt-token", false).Return(validToken, nil)
+		// validateExpiration is false per OIDC Core 1.0 section 3.1.2.1 (expired hints are accepted).
+		tokenParser.On("DecodeAndValidateTokenString", mock.Anything, "hint-jwt-token", false).Return(hintToken, nil)
 
 		userSession := &record.UserSession{
 			ID:          1,

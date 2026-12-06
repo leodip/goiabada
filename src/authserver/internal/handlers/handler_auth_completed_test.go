@@ -1666,7 +1666,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		// This ceremony's methods are "pwd otp" against a session holding none, so the bump
+		// This ceremony's methods are "pwd" against a session holding none, so the bump
 		// would raise the session's privilege and the browser session's identifier is
 		// rotated first. Expected explicitly rather than allowed with Maybe(): the ordering
 		// is the point of the rotation, and one that stopped happening at all would

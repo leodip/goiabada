@@ -169,3 +169,72 @@ func TestAuthorize_AnAddressCheckFaultKeepsTheBrandOnceItHasReadTheClient(t *tes
 		})
 	}
 }
+
+// A refusal page the authorization endpoint renders once the request's client is known is drawn in
+// that client's brand, and one rendered before (a repeated delivery parameter, before the address
+// check runs) in the default, on GET and on POST alike (#812).
+func TestAuthorize_APageRefusalOnceTheClientIsKnownKeepsItsBrand(t *testing.T) {
+	night := &record.Brand{ID: 7, Name: "Night", Appearance: record.BrandAppearanceDark, Theme: "plum"}
+	day := &record.Brand{ID: 12, Name: "Day", Appearance: record.BrandAppearanceLight, Theme: "avocado"}
+
+	for _, tc := range []struct {
+		name          string
+		method        string
+		query         string
+		clientKnown   bool
+		wantDataTheme string
+		wantBrandHref string
+	}{
+		{name: "GET, unsupported response_mode after the check", method: http.MethodGet,
+			query: validAuthorizeQuery + "&response_mode=web_message", clientKnown: true,
+			wantDataTheme: "light", wantBrandHref: brandStylesheetHrefForTest(t, 12, "avocado")},
+		{name: "POST, unsupported response_mode after the check", method: http.MethodPost,
+			query: validAuthorizeQuery + "&response_mode=web_message", clientKnown: true,
+			wantDataTheme: "light", wantBrandHref: brandStylesheetHrefForTest(t, 12, "avocado")},
+		{name: "GET, repeated redirect_uri before the check", method: http.MethodGet,
+			query: validAuthorizeQuery + "&redirect_uri=https://other.example", clientKnown: false,
+			wantDataTheme: "dark", wantBrandHref: brandStylesheetHrefForTest(t, 7, "plum")},
+		{name: "POST, repeated redirect_uri before the check", method: http.MethodPost,
+			query: validAuthorizeQuery + "&redirect_uri=https://other.example", clientKnown: false,
+			wantDataTheme: "dark", wantBrandHref: brandStylesheetHrefForTest(t, 7, "plum")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return(night, nil).Maybe()
+			database.On("GetClientPageBrand", mock.Anything, mock.Anything, "test-client").Return(day, nil).Maybe()
+			renderer := render.New(web.TemplateFS(), web.StaticFS(), database)
+
+			validator := handlersmocks.NewAuthorizeValidator(t)
+			if tc.clientKnown {
+				validator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil).Once()
+			}
+
+			var handler http.HandlerFunc
+			var req *http.Request
+			if tc.method == http.MethodGet {
+				handler = buildAuthorizeGet(authorizeGetDeps{pageRenderer: renderer, database: database,
+					authorizeValidator: validator})
+				req = renderableRequest("/auth/authorize?" + tc.query)
+			} else {
+				handler = buildAuthorizePost(authorizePostDeps{pageRenderer: renderer, database: database,
+					authorizeValidator: validator})
+				settled := renderableRequest("/auth/authorize")
+				req = httptest.NewRequest(http.MethodPost, "/auth/authorize", strings.NewReader(tc.query))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(settled.Context())
+			}
+			req = req.WithContext(reqctx.WithPageClient(req.Context(), &reqctx.PageClient{}))
+			rr := httptest.NewRecorder()
+
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code)
+			head := readFormPostHead(t, rr.Body.String())
+			assert.Equal(t, tc.wantDataTheme, head.dataTheme)
+			assert.Equal(t, tc.wantDataTheme, head.colorScheme)
+			if assert.Len(t, head.stylesheets, 2, "main.css, then the brand's stylesheet") {
+				assert.Equal(t, tc.wantBrandHref, head.stylesheets[1])
+			}
+		})
+	}
+}
