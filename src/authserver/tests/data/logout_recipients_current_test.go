@@ -188,7 +188,9 @@ func (d *attemptCountingDatabase) UpdateUserSession(ctx context.Context, tx *sql
 // holds the session's row and then needs FOR KEY SHARE on the user's for the foreign-key check of
 // the row it writes back, wait for each other. The engine aborts one with a deadlock and the
 // transaction retry reruns it. Either way the disable ends the session, and an app whose bind
-// committed is among those it tells; a bind that lost finds the session gone.
+// committed is among those it tells; a bind that lost finds the session gone. Stays serial (uses
+// the shared database) and takes ~1 s on PostgreSQL waiting for PostgreSQL's default 1-second
+// deadlock_timeout before aborting the victim.
 func TestLogoutRecipients_ADisableAndASessionBindResolveTheirPostgreSQLDeadlock(t *testing.T) {
 	if dbType() != data.Postgres {
 		t.Skip("only PostgreSQL checks the session's user foreign key when the bind writes the row back")

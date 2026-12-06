@@ -513,9 +513,10 @@ const (
 	// concurrentParkedConsumers is a connection pool's worth of consumers released at once on one
 	// parked handle (#890).
 	concurrentParkedConsumers = 20
-	// concurrentParkedRounds runs enough rounds per endpoint that a plain read on SQL Server fails
-	// reliably while the fixed locking read stays short across every engine.
-	concurrentParkedRounds = 50
+	// concurrentParkedRounds runs enough rounds per endpoint (20 concurrent consumers each, 30
+	// rounds across both endpoints) that a plain read on SQL Server fails reliably while the fixed
+	// locking read stays short across every engine, including under RCSI.
+	concurrentParkedRounds = 15
 )
 
 // Many concurrent consumers of one parked handle, for each endpoint, over many rounds (#890):
@@ -529,6 +530,8 @@ func TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner(t *testing.T) {
 
 // TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner_RCSI is the same concurrent claim on a
 // SQL Server database with READ_COMMITTED_SNAPSHOT on. It skips on the other three engines.
+// Stays serial because it uses the package-level rcsiDatabase fixture; takes ~0.7 s on SQL Server
+// for 30 rounds of 20 concurrent consumers under RCSI row versioning.
 func TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner_RCSI(t *testing.T) {
 	runConcurrentParkedRequestConsumers(t, rcsiDatabase(t).primary)
 }

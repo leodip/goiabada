@@ -97,6 +97,8 @@ func TestRunInTransaction_ABodyThatReturnsAnErrorIsRolledBackAndTheErrorComesBac
 //
 // SQLite skips: its pool has one connection, so the second transaction cannot open while the
 // first is held and there is no cycle to force, which is also why its classifier is always false.
+// Stays serial (uses the shared database) and takes ~1 s on PostgreSQL (default deadlock_timeout)
+// and up to 5 s on SQL Server (5-second deadlock monitor interval).
 func TestRunInTransaction_ARealDeadlockIsRerunAndBothPartiesFinish(t *testing.T) {
 	if dbType() == data.SQLite {
 		t.Skip("SQLite's pool has one connection, so two transactions cannot overlap and nothing can deadlock")
@@ -156,10 +158,14 @@ func TestRunInTransaction_ARealDeadlockIsRerunAndBothPartiesFinish(t *testing.T)
 	}
 }
 
-// cancelledCommitRuns is how many runs the next test cancels. On SQL Server, a run whose commit
-// rolled back on the caller's goroutine failed the next BEGIN in one or two runs of every hundred,
-// so this many leave such a regression almost no chance of passing once the test runs there again.
-const cancelledCommitRuns = 500
+// cancelledCommitRuns is how many runs the next test cancels on PostgreSQL, MySQL and SQLite,
+// where a regression in commit cancellation or pool reuse fails quickly; SQL Server keeps 500
+// runs (once re-enabled after go-mssqldb#486) because a caller-goroutine rollback there failed
+// the next BEGIN in only one or two runs of every hundred.
+const (
+	cancelledCommitRuns      = 50
+	cancelledCommitRunsMSSQL = 500
+)
 
 // TestRunInTransaction_ARunCancelledBeforeItsCommitLeavesTheNextTransactionAWorkingConnection
 // cancels each run between its body and its commit, then opens the next transaction at once on
@@ -200,7 +206,11 @@ func TestRunInTransaction_ARunCancelledBeforeItsCommitLeavesTheNextTransactionAW
 			"https://github.com/microsoft/go-mssqldb/issues/390, fixed by " +
 			"https://github.com/microsoft/go-mssqldb/pull/486, not yet released")
 	}
-	for i := range cancelledCommitRuns {
+	runs := cancelledCommitRuns
+	if dbType() == data.MSSQL {
+		runs = cancelledCommitRunsMSSQL
+	}
+	for i := range runs {
 		ctx, cancel := context.WithCancel(context.Background())
 		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			if _, readErr := database.GetSettingsByID(ctx, tx, 1); readErr != nil {

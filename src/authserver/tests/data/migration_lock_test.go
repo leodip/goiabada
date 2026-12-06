@@ -23,12 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// migrationLockHoldBudget is how long a migration is required to stay blocked while another
-// session holds the migration lock, in the tests asking only whether the runner takes it at all.
-// How long the runner then goes on waiting is TestMigrationLock_AStartQueuedBehindTheLock's
-// question, held past migrationLockPastTheOldGiveUp.
-const migrationLockHoldBudget = 2 * time.Second
-
 // migrationLockAnswerBudget is how long a start asked to stop has to answer, and how long a check
 // that the migration lock is free has to take it. Each takes milliseconds when it works, and the
 // budget is waited out only when it does not, so it is generous enough that no stall short of it
@@ -77,8 +71,13 @@ const migrationLockFinishBudget = 3 * time.Minute
 // SQLite is skipped: it has no session-scoped lock statement to contend on, and the runner
 // excludes itself there with a process-wide mutex instead.
 //
+// Takes about 1-2 s on MySQL and SQL Server because it creates an isolated database and migrates
+// the full chain once the lock is released.
+//
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack(t *testing.T) {
+	t.Parallel()
+
 	if !hasSessionMigrationLock() {
 		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
 	}
@@ -86,16 +85,10 @@ func TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack(t *testing.T) {
 	h := newIsolatedDB(t)
 	eng := migrationLockEngine(t, h.Name)
 
-	release := holdMigrationLock(t, h, eng)
+	release, waiters := holdMigrationLockWithWaiters(t, h, eng)
 	done := runInBackground(func() error { return h.Migrator.Up(context.Background()) })
 
-	select {
-	case err := <-done:
-		t.Fatalf("Up() completed in under %s while another session held the migration lock (it answered %v). "+
-			"The runner is not taking the lock, so two binaries of different releases would migrate one database at once (#268 decision 4)",
-			migrationLockHoldBudget, err)
-	case <-time.After(migrationLockHoldBudget):
-	}
+	awaitMigrationLockWaiter(t, waiters, done)
 
 	release()
 	select {
@@ -163,6 +156,10 @@ func TestMigrationLock_AFailedMigrationStillGivesTheResourceBack(t *testing.T) {
 // never reached for the lock pass the wait half, and fail only the record half, for the wrong
 // reason.
 //
+// Stays serial (captures the global logger through logtest.CaptureSlog and asserts the 12 s wait)
+// and takes ~12-14 s on MySQL, PostgreSQL and SQL Server because holding the lock for 12 s past
+// MySQL's old 10 s give-up is the behavior under test.
+//
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo(t *testing.T) {
 	if !hasSessionMigrationLock() {
@@ -217,6 +214,10 @@ func TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo(t *
 // the queued start waits, and when the lock comes back the other process has already migrated, so
 // it writes the wait record and then "no need to migrate the database".
 //
+// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
+// MySQL and SQL Server to create and migrate its isolated database to head before starting the
+// queued replica.
+//
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_AStartQueuedBehindAnotherPodsMigrationSaysSoTwice(t *testing.T) {
 	if !hasSessionMigrationLock() {
@@ -250,6 +251,9 @@ func TestMigrationLock_AStartQueuedBehindAnotherPodsMigrationSaysSoTwice(t *test
 // TestMigrationLock_AStartWithTheLockFreeSaysNothingAboutWaiting is the other half of the wait
 // record: the start tries the lock without waiting first, and only a held lock is a wait to
 // report. A start that wrote it every time would tell an operator nothing.
+//
+// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
+// MySQL and SQL Server to create and migrate its isolated database from empty.
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_AStartWithTheLockFreeSaysNothingAboutWaiting(t *testing.T) {
@@ -545,6 +549,8 @@ const concurrentStarts = 8
 // pods of a fresh install hit it, and one restarted (#686 section 10).
 //
 // The drop leaves the isolated database as a first start finds it, with no version table.
+// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
+// MySQL and SQL Server to create and migrate the isolated database under eight concurrent starts.
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_StartsTogetherOnAnEmptyDatabaseAllSucceed(t *testing.T) {
@@ -773,6 +779,14 @@ func migrationLockEngine(t *testing.T, name string) migrator.Engine {
 // the resource held for whatever runs next; calling it twice is harmless.
 func holdMigrationLock(t *testing.T, h *isolatedDB, eng migrator.Engine) func() {
 	t.Helper()
+	release, _ := holdMigrationLockWithWaiters(t, h, eng)
+	return release
+}
+
+// holdMigrationLockWithWaiters is holdMigrationLock plus a query returning how many sessions are
+// currently queued behind this isolated database's migration lock.
+func holdMigrationLockWithWaiters(t *testing.T, h *isolatedDB, eng migrator.Engine) (func(), func() int) {
+	t.Helper()
 	ctx := context.Background()
 
 	// The isolated database's own pool is enough HERE, unlike requireMigrationLockIsFree
@@ -781,6 +795,24 @@ func holdMigrationLock(t *testing.T, h *isolatedDB, eng migrator.Engine) func() 
 	conn, err := h.SQL.Conn(ctx)
 	require.NoErrorf(t, err, "pin a second session to hold the migration lock on %s", dbType())
 	require.NoErrorf(t, eng.Lock(ctx, conn), "take the migration lock the runner serialises on, on %s", dbType())
+
+	var waiters func() int
+	switch dbType() {
+	case data.MySQL:
+		var resource string
+		err := conn.QueryRowContext(ctx, `SELECT OBJECT_NAME FROM performance_schema.metadata_locks
+			WHERE OBJECT_TYPE = 'USER LEVEL LOCK' AND LOCK_STATUS = 'GRANTED' AND OWNER_THREAD_ID = PS_CURRENT_THREAD_ID()
+			LIMIT 1`).Scan(&resource)
+		require.NoError(t, err, "read the MySQL GET_LOCK resource held by the pinned session")
+		waiters = func() int {
+			var waiting int
+			require.NoError(t, h.SQL.QueryRow(`SELECT COUNT(*) FROM performance_schema.metadata_locks
+				WHERE OBJECT_TYPE = 'USER LEVEL LOCK' AND LOCK_STATUS = 'PENDING' AND OBJECT_NAME = ?`, resource).Scan(&waiting))
+			return waiting
+		}
+	case data.Postgres, data.MSSQL:
+		waiters = func() int { return queuedForTheLock(t, h) }
+	}
 
 	released := false
 	release := func() {
@@ -795,7 +827,36 @@ func holdMigrationLock(t *testing.T, h *isolatedDB, eng migrator.Engine) func() 
 		require.NoErrorf(t, conn.Close(), "give the holding session back on %s", dbType())
 	}
 	t.Cleanup(release)
-	return release
+	return release, waiters
+}
+
+// awaitMigrationLockWaiter waits until the engine reports a session queued behind the migration
+// lock, failing if done completes first (meaning the runner never blocked on the lock) or if the
+// wait exceeds migrationLockRecordBudget.
+func awaitMigrationLockWaiter(t *testing.T, waiters func() int, done <-chan error) {
+	t.Helper()
+	deadline := time.After(migrationLockRecordBudget)
+	tick := time.NewTicker(pollEvery)
+	defer tick.Stop()
+	for {
+		if waiters() > 0 {
+			select {
+			case err := <-done:
+				t.Fatalf("Up() completed while another session held the migration lock (it answered %v). "+
+					"The runner is not taking the lock, so two binaries of different releases would migrate one database at once (#268 decision 4)", err)
+			default:
+				return
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("Up() completed without waiting for the held migration lock (it answered %v). "+
+				"The runner is not taking the lock, so two binaries of different releases would migrate one database at once (#268 decision 4)", err)
+		case <-deadline:
+			t.Fatalf("Up() was never seen queued behind the migration lock within %s on %s", migrationLockRecordBudget, dbType())
+		case <-tick.C:
+		}
+	}
 }
 
 // requireMigrationLockIsFree takes the resource from a session that is definitely not the

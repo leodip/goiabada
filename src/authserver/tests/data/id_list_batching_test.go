@@ -30,10 +30,14 @@ const absentIDBase = int64(1_000_000_000)
 // and not that the IN list was built from the batch rather than from the whole list. This is
 // what sees that.
 //
-// The two lengths are chosen: 2,101 is one past SQL Server's ceiling, and 2,000 is an exact
-// multiple of the batch size, where an off-by-one in the loop bounds drops the final batch instead
-// of failing loudly. The real ids sit in different batches in both, including the last slot, so a
-// batch that is never issued loses a row the assertions are counting.
+// The list length is 2,101, one past SQL Server's 2,100-parameter ceiling, with the three real
+// ids in the first, second and final batches (positions 0, 1500 and 2100), so a lookup that builds
+// its IN list from the full slice fails with SQL Server error 8003 and one that drops the final
+// batch loses a row. forEachIDBatch's own exact-multiple loop boundary (2,000) is shared by all
+// fifteen lookups and pinned by TestForEachIDBatch_SplitsAtTheBudget in commondb (#373, #1055).
+//
+// Takes about 1.5-2.5 s on SQL Server because each of the fifteen lookups binds 2,101 parameters
+// across three statements (1,000, 1,000 and 101) against the shared database.
 //
 // GetClientsByIDs keeps its own pair of cases in client_test.go: it was first, and it carries the
 // repeated-id-across-a-boundary case that belongs to the deduplication rather than to the split.
@@ -41,16 +45,8 @@ const absentIDBase = int64(1_000_000_000)
 // differs from another only by case, and a group of 2,101 of those cannot be built without 2,101
 // accounts; its batching is pinned in commondb's own tier instead.
 func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
-	lengths := []struct {
-		name string
-		// total is how many ids the list carries, real and padding together.
-		total int
-		// positions are where in that list the three real ids are placed.
-		positions []int
-	}{
-		{name: "one past SQL Server's 2,100 parameter ceiling", total: 2101, positions: []int{0, 1500, 2100}},
-		{name: "an exact multiple of the batch size", total: 2000, positions: []int{0, 999, 1999}},
-	}
+	const totalIDs = 2101
+	positions := []int{0, 1500, 2100}
 
 	testCases := []struct {
 		name string
@@ -366,29 +362,25 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 				t.Fatalf("the fixture must create three rows, it created %d", len(realIDs))
 			}
 
-			for _, length := range lengths {
-				t.Run(length.name, func(t *testing.T) {
-					ids := make([]int64, length.total)
-					for i := range ids {
-						ids[i] = absentIDBase + int64(i)
-					}
-					for i, position := range length.positions {
-						ids[position] = realIDs[i]
-					}
+			ids := make([]int64, totalIDs)
+			for i := range ids {
+				ids[i] = absentIDBase + int64(i)
+			}
+			for i, position := range positions {
+				ids[position] = realIDs[i]
+			}
 
-					found := testCase.answered(t, ids)
+			found := testCase.answered(t, ids)
 
-					for _, realID := range realIDs {
-						if !containsID(found, realID) {
-							t.Errorf("the list named id %d and the answer does not carry it: %v", realID, found)
-						}
-					}
-					for _, id := range found {
-						if id >= absentIDBase {
-							t.Errorf("the answer carries id %d, which no row holds", id)
-						}
-					}
-				})
+			for _, realID := range realIDs {
+				if !containsID(found, realID) {
+					t.Errorf("the list named id %d and the answer does not carry it: %v", realID, found)
+				}
+			}
+			for _, id := range found {
+				if id >= absentIDBase {
+					t.Errorf("the answer carries id %d, which no row holds", id)
+				}
 			}
 		})
 	}

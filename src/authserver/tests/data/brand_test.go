@@ -304,29 +304,13 @@ func TestGetDefaultBrand_NoSettingsRowIsNil(t *testing.T) {
 // On SQLite the pool has one connection, so the second write's transaction cannot open until the
 // first commits: it waits in a different place, and what it then decides is the same.
 //
-// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
+// Takes about 1-2 s on MySQL and SQL Server because brandsIsolatedDB creates and migrates a fresh
+// isolated database so settings row 1's default pointer is its own.
 func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, seeded := brandsIsolatedDB(t)
-
-	awaitBlocked := func(t *testing.T, done <-chan error, what string) {
-		t.Helper()
-		select {
-		case err := <-done:
-			t.Fatalf("%s completed while the other write held the settings row uncommitted (err %v)", what, err)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	awaitDone := func(t *testing.T, done <-chan error, what string) error {
-		t.Helper()
-		select {
-		case err := <-done:
-			return err
-		case <-time.After(30 * time.Second):
-			t.Fatalf("%s never returned after the other write committed", what)
-			return nil
-		}
-	}
 
 	t.Run("a move in flight, then a deletion of the brand it moves to", func(t *testing.T) {
 		target := &record.Brand{Name: "Move target", Appearance: "light", Theme: "tangerine"}
@@ -339,12 +323,15 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, seeded.ID, previous)
 
-		done := make(chan error, 1)
-		go func() { done <- deleteBrand(h, target.ID) }()
-		awaitBlocked(t, done, "the deletion")
+		deletion := goBlockedOn(t, "the deletion", h.SQL, move, func(reached func()) error {
+			reached()
+			return deleteBrand(h, target.ID)
+		})
+		deletion.requireBlocked(t)
+		deletion.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, move))
-		err = awaitDone(t, done, "the deletion")
+		err = deletion.await(t)
 		require.ErrorIs(t, err, data.ErrDefaultBrandNotDeletable, "the deletion decides on the committed move")
 
 		assert.Equal(t, sql.NullInt64{Int64: target.ID, Valid: true}, defaultBrandIDOf(t, h))
@@ -364,15 +351,16 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		_, err = h.DB.DeleteBrand(ctx, deletion, doomed.ID)
 		require.NoError(t, err)
 
-		done := make(chan error, 1)
-		go func() {
+		move := goBlockedOn(t, "the move", h.SQL, deletion, func(reached func()) error {
+			reached()
 			_, moveErr := makeDefault(h, doomed.ID)
-			done <- moveErr
-		}()
-		awaitBlocked(t, done, "the move")
+			return moveErr
+		})
+		move.requireBlocked(t)
+		move.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, deletion))
-		err = awaitDone(t, done, "the move")
+		err = move.await(t)
 		require.ErrorIs(t, err, data.ErrBrandNotFound, "the move decides on the committed deletion")
 
 		assert.Equal(t, before, defaultBrandIDOf(t, h), "the pointer stays where it was")

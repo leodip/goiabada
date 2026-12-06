@@ -184,11 +184,10 @@ func (noNotices) Send(*http.Request, accountnotice.Notice, accountnotice.Recipie
 //
 // MySQL, PostgreSQL and SQL Server only: SQLite has one connection, so two removals never overlap.
 // An isolated database, because the count is of every holder of the real manage permission, which
-// the shared database's other tests grant freely.
-//
-// Stays serial: goBlocked's requireBlocked polls the engine's lock-wait view through the shared
-// database handle (rawHandle).
+// the shared database's other tests grant freely. Takes about 1-2 s on MySQL and SQL Server to
+// create and migrate that isolated database.
 func TestLastAdministrator_TwoConcurrentRemovalsOfTheLastTwoEndWithOneRefused(t *testing.T) {
+	t.Parallel()
 	skipWhereRemovalsCannotOverlap(t)
 	ctx := context.Background()
 	h := migratedIsolatedDB(t)
@@ -218,7 +217,7 @@ func TestLastAdministrator_TwoConcurrentRemovalsOfTheLastTwoEndWithOneRefused(t 
 
 	disable, err := json.Marshal(map[string]bool{"enabled": false})
 	require.NoError(t, err)
-	second := goBlocked(t, "the disabling of administrator B", holder, func(reached func()) *httptest.ResponseRecorder {
+	second := goBlockedOn(t, "the disabling of administrator B", h.SQL, holder, func(reached func()) *httptest.ResponseRecorder {
 		bID := strconv.FormatInt(b.ID, 10)
 		reached()
 		return serveAsManage(apihandlers.HandleUserEnabledPut(h.DB, auditLogger, noLogoutTokens{}),

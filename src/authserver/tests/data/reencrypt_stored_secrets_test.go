@@ -631,6 +631,7 @@ const (
 // point. Everything else is the real data layer.
 type sweepDuring struct {
 	data.Database
+	sqlDB *sql.DB
 	t     *testing.T
 	point sweepPoint
 	// gap runs right after a sweep at sweepBeforeVerification, for a change committed in the same
@@ -643,7 +644,7 @@ type sweepDuring struct {
 	mu      sync.Mutex
 	fired   bool
 	report  record.Reencryption
-	pending chan error
+	pending *blockedParty[error]
 }
 
 func (d *sweepDuring) firesAt(point sweepPoint) bool {
@@ -667,22 +668,20 @@ func (d *sweepDuring) sweepToTheEnd() {
 	d.report = report
 }
 
-// sweepAgainstTheHeldRow starts the sweep and returns once it is seen waiting for the row the
-// server holds: the sweep cannot finish until the server commits.
-func (d *sweepDuring) sweepAgainstTheHeldRow() {
-	d.pending = make(chan error, 1)
-	go func() {
+// sweepAgainstTheHeldRow starts the sweep and returns once the engine (or SQLite's single-conn
+// pool) reports it waiting behind the server's open transaction: the sweep cannot finish until the
+// server commits.
+func (d *sweepDuring) sweepAgainstTheHeldRow(tx *sql.Tx) {
+	d.pending = goBlockedOn(d.t, "the sweep", d.sqlDB, tx, func(reached func()) error {
+		reached()
 		report, err := d.ReencryptStoredSecrets(context.Background(), sweepNewKey, sweepOldKey, nil)
 		d.mu.Lock()
 		d.report = report
 		d.mu.Unlock()
-		d.pending <- err
-	}()
-	select {
-	case err := <-d.pending:
-		d.t.Fatalf("the sweep finished while the server held the row uncommitted (err %v): it must wait for the server", err)
-	case <-time.After(500 * time.Millisecond):
-	}
+		return err
+	})
+	d.pending.requireBlocked(d.t)
+	d.pending.requireStillWaiting(d.t)
 }
 
 // finished asserts the sweep ran, waiting for one started against a held row, and answers it.
@@ -690,12 +689,7 @@ func (d *sweepDuring) finished() record.Reencryption {
 	d.t.Helper()
 	require.True(d.t, d.fired, "the sweep never ran: the server did not reach its point")
 	if d.pending != nil {
-		select {
-		case err := <-d.pending:
-			require.NoError(d.t, err, "the sweep")
-		case <-time.After(30 * time.Second):
-			d.t.Fatal("the sweep never returned after the server committed")
-		}
+		require.NoError(d.t, d.pending.await(d.t), "the sweep")
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -745,7 +739,7 @@ func (d *sweepDuring) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx,
 func (d *sweepDuring) AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID int64) error {
 	err := d.Database.AcquireClientRow(ctx, tx, clientID)
 	if err == nil && d.firesAt(sweepWhileAcquireClientRowHolds) {
-		d.sweepAgainstTheHeldRow()
+		d.sweepAgainstTheHeldRow(tx)
 	}
 	return err
 }
@@ -753,7 +747,7 @@ func (d *sweepDuring) AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID
 func (d *sweepDuring) UpdateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error {
 	err := d.Database.UpdateClient(ctx, tx, client)
 	if err == nil && d.firesAt(sweepWhileUpdateClientHolds) {
-		d.sweepAgainstTheHeldRow()
+		d.sweepAgainstTheHeldRow(tx)
 	}
 	return err
 }
@@ -761,7 +755,7 @@ func (d *sweepDuring) UpdateClient(ctx context.Context, tx *sql.Tx, client *reco
 func (d *sweepDuring) SetClientPublic(ctx context.Context, tx *sql.Tx, clientID int64) (bool, error) {
 	changed, err := d.Database.SetClientPublic(ctx, tx, clientID)
 	if err == nil && d.firesAt(sweepWhileSetClientPublicHolds) {
-		d.sweepAgainstTheHeldRow()
+		d.sweepAgainstTheHeldRow(tx)
 	}
 	return changed, err
 }
@@ -769,7 +763,7 @@ func (d *sweepDuring) SetClientPublic(ctx context.Context, tx *sql.Tx, clientID 
 func (d *sweepDuring) AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error {
 	err := d.Database.AcquireSettingsRow(ctx, tx, settingsID)
 	if err == nil && d.firesAt(sweepWhileAcquireSettingsRowHolds) {
-		d.sweepAgainstTheHeldRow()
+		d.sweepAgainstTheHeldRow(tx)
 	}
 	return err
 }
@@ -828,8 +822,10 @@ func smtpListener(t *testing.T) (string, int) {
 //
 // A value replaced or cleared meanwhile is not put back.
 //
-// Stays serial: its blocking assertion (sweepAgainstTheHeldRow) depends on elapsed time (500 ms).
+// Takes about 1-2 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates a
+// fresh isolated database so the sweep scans only this test's rows.
 func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
+	t.Parallel()
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	smtpHost, smtpPort := smtpListener(t)
@@ -871,7 +867,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 
 	clientSave := func(t *testing.T, point sweepPoint) {
 		client := newClient(t)
-		db := &sweepDuring{Database: h.DB, t: t, point: point}
+		db := &sweepDuring{Database: h.DB, sqlDB: h.SQL, t: t, point: point}
 		clientPut(t, db, client, "tokens", api.UpdateClientTokensRequest{
 			TokenExpirationInSeconds:                900,
 			IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingDefault.String(),
@@ -887,7 +883,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	}
 	secretReplacement := func(t *testing.T, point sweepPoint) {
 		client := newClient(t)
-		db := &sweepDuring{Database: h.DB, t: t, point: point}
+		db := &sweepDuring{Database: h.DB, sqlDB: h.SQL, t: t, point: point}
 		clientPut(t, db, client, "authentication", api.UpdateClientAuthenticationRequest{ClientSecret: replacementSecret},
 			func(db data.Database) http.HandlerFunc {
 				return apihandlers.HandleClientAuthenticationPut(db, &countingAuditLogger{}, configSwapped)
@@ -898,7 +894,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	}
 	switchToPublic := func(t *testing.T, point sweepPoint) {
 		client := newClient(t)
-		db := &sweepDuring{Database: h.DB, t: t, point: point}
+		db := &sweepDuring{Database: h.DB, sqlDB: h.SQL, t: t, point: point}
 		clientPut(t, db, client, "authentication", api.UpdateClientAuthenticationRequest{IsPublic: true},
 			func(db data.Database) http.HandlerFunc {
 				return apihandlers.HandleClientAuthenticationPut(db, &countingAuditLogger{}, configSwapped)
@@ -943,7 +939,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	}
 	emailSave := func(t *testing.T, point sweepPoint) {
 		settings := newSettings(t)
-		db := &sweepDuring{Database: h.DB, t: t, point: point}
+		db := &sweepDuring{Database: h.DB, sqlDB: h.SQL, t: t, point: point}
 		stored := settingsPut(t, apihandlers.HandleSettingsEmailPut(db, acceptingEmailValidator{}, &countingAuditLogger{}, configSwapped),
 			"email", api.UpdateSettingsEmailRequest{
 				SMTPEnabled: true, SMTPHost: smtpHost, SMTPPort: smtpPort,
@@ -957,7 +953,7 @@ func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	}
 	turnstileSave := func(t *testing.T, point sweepPoint) {
 		settings := newSettings(t)
-		db := &sweepDuring{Database: h.DB, t: t, point: point}
+		db := &sweepDuring{Database: h.DB, sqlDB: h.SQL, t: t, point: point}
 		stored := settingsPut(t, apihandlers.HandleSettingsTurnstilePut(db, &countingAuditLogger{}, configSwapped, acceptingSecretKeyChecker{}),
 			"turnstile", api.UpdateSettingsTurnstileRequest{TurnstileEnabled: false, TurnstileSiteKey: settings.TurnstileSiteKey},
 			settings)

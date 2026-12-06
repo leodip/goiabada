@@ -234,7 +234,9 @@ func withColor(mode map[string]string, token string, value any) map[string]any {
 // colors reads as no palette, logged, and the brand is still read: only a complete palette of
 // #rrggbb values ever reaches a stylesheet (#815 decision 3).
 //
-// Stays serial: captures the global logger through logtest.CaptureSlog.
+// Stays serial: captures the global logger through logtest.CaptureSlog. Takes ~1-2 s on MySQL and
+// SQL Server because brandsIsolatedDB creates and migrates a fresh isolated database so
+// GetDefaultBrand and GetAllBrands observe the one seeded brand without touching the shared row.
 func TestBrand_AStoredPaletteThatDoesNotParseReadsAsNone(t *testing.T) {
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)

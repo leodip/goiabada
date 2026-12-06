@@ -92,9 +92,16 @@ type blockedParty[T any] struct {
 	done    chan T
 	reached chan struct{}
 	behind  blocker
+	pool    *sql.DB
+	// samePoolWaitBefore is set by goBlockedOn when both transactions share a single-connection
+	// SQLite pool: database/sql increments WaitCount before blocking on the pool, so polling
+	// WaitCount replaces sqliteSettle without a sleep or shared state.
+	trackPoolWait      bool
+	samePoolWaitBefore int64
 }
 
-// goBlocked runs body in a goroutine and returns the handle to wait on.
+// goBlocked runs body in a goroutine and returns the handle to wait on, polling the engine's
+// lock-wait view through the shared database handle.
 //
 // behind is the foreground transaction the party is expected to queue behind. Its connection is
 // identified BEFORE the party starts, on the transaction itself, so the identity is the
@@ -106,12 +113,32 @@ type blockedParty[T any] struct {
 // all while the party is blocked and requireBlocked fails on the ceiling.
 func goBlocked[T any](t *testing.T, what string, behind *sql.Tx, body func(reached func()) T) *blockedParty[T] {
 	t.Helper()
+	return newBlockedParty(t, what, rawHandle(), false, behind, body)
+}
 
+// goBlockedOn is goBlocked polling pool (an isolated database's own *sql.DB) instead of the shared
+// package handle, so a parallel isolated-database test touches nothing shared. On SQLite, where
+// both transactions run against the same single-connection pool, it polls pool.Stats().WaitCount
+// instead of sleeping sqliteSettle.
+func goBlockedOn[T any](t *testing.T, what string, pool *sql.DB, behind *sql.Tx, body func(reached func()) T) *blockedParty[T] {
+	t.Helper()
+	return newBlockedParty(t, what, pool, true, behind, body)
+}
+
+func newBlockedParty[T any](t *testing.T, what string, pool *sql.DB, samePool bool, behind *sql.Tx, body func(reached func()) T) *blockedParty[T] {
+	t.Helper()
+
+	b := identify(t, behind)
 	p := &blockedParty[T]{
-		what:    what,
-		done:    make(chan T, 1),
-		reached: make(chan struct{}),
-		behind:  identify(t, behind),
+		what:          what,
+		done:          make(chan T, 1),
+		reached:       make(chan struct{}),
+		behind:        b,
+		pool:          pool,
+		trackPoolWait: samePool && !b.known,
+	}
+	if p.trackPoolWait {
+		p.samePoolWaitBefore = pool.Stats().WaitCount
 	}
 
 	reached := sync.OnceFunc(func() { close(p.reached) })
@@ -143,14 +170,34 @@ func (p *blockedParty[T]) awaitBlocked() error {
 	}
 
 	if !p.behind.known {
-		// SQLite. Settle, then fall back to the engine-independent half.
+		if p.trackPoolWait {
+			deadline := time.Now().Add(blockedCeiling)
+			for {
+				if p.pool.Stats().WaitCount > p.samePoolWaitBefore {
+					return p.stillWaiting()
+				}
+				select {
+				case out := <-p.done:
+					p.done <- out
+					return fmt.Errorf("%s finished without waiting on the pool behind the "+
+						"foreground transaction: the two never overlapped, so nothing here was measured", p.what)
+				default:
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("%s reached its statement but never waited on the pool "+
+						"behind the foreground transaction within %s", p.what, blockedCeiling)
+				}
+				time.Sleep(pollEvery)
+			}
+		}
+		// SQLite across separate pools. Settle, then fall back to the engine-independent half.
 		time.Sleep(sqliteSettle)
 		return p.stillWaiting()
 	}
 
 	deadline := time.Now().Add(blockedCeiling)
 	for {
-		n, err := waitersBehind(p.behind)
+		n, err := waitersBehindOn(p.pool, p.behind)
 		if err != nil {
 			return err
 		}
@@ -278,6 +325,10 @@ func rawHandle() *sql.DB {
 // on MySQL, postgres on PostgreSQL, sa on SQL Server, the last of which needs VIEW SERVER STATE
 // and has it).
 func waitersBehind(b blocker) (int, error) {
+	return waitersBehindOn(rawHandle(), b)
+}
+
+func waitersBehindOn(pool *sql.DB, b blocker) (int, error) {
 	if !b.known {
 		return 0, errors.New("waitersBehind asked on an engine with no lock-wait view")
 	}
@@ -300,7 +351,7 @@ func waitersBehind(b blocker) (int, error) {
 	}
 
 	var waiting int
-	if err := rawHandle().QueryRow(query, b.id).Scan(&waiting); err != nil {
+	if err := pool.QueryRow(query, b.id).Scan(&waiting); err != nil {
 		return 0, fmt.Errorf("counting the sessions waiting behind connection %d with %q: %w", b.id, query, err)
 	}
 	return waiting, nil
