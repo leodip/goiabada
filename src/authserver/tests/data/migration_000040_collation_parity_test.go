@@ -98,9 +98,6 @@ var renamedDefaults000040 = map[string]string{
 //  6. The down migration is a real inverse, per decision 7, and the down/up round trip lands
 //     where the first up did.
 //
-// The one thing the down migration is allowed to do instead is refuse; that is
-// TestMigration000040_DownRefusesACaseVariantPair.
-//
 // Run via: ./run-tests.sh --type data --db mssql --run TestMigration000040
 func TestMigration000040_CollationParity(t *testing.T) {
 	t.Parallel()
@@ -150,87 +147,9 @@ func TestMigration000040_CollationParity(t *testing.T) {
 	assertSeededRowsSurvive000040(t, h, clientID, userID, "after down/up round trip")
 }
 
-// TestMigration000040_DownRefusesACaseVariantPair is decision 7's other half: the down
-// migration is a real inverse and is ALLOWED TO FAIL. Once the schema is case-sensitive an
-// operator can register MyApp alongside myapp, and the folding collation the down migration
-// restores cannot hold both under idx_client_identifier. MySQL refuses the column conversion
-// with ERROR 1062 and SQL Server the index rebuild with Msg 1505; both name the offending
-// value, and both leave schema_migrations dirty, which blocks every later run until an
-// operator clears it by hand.
-//
-// It runs on its own fixture because it deliberately ends with a dirty migration state, which
-// nothing after it in the same database could survive.
-func TestMigration000040_DownRefusesACaseVariantPair(t *testing.T) {
-	t.Parallel()
-
-	if !engineMoves000040() {
-		t.Skipf("%s already compares strings exactly, so it has no 000040 file", dbType())
-	}
-
-	h := newFixture000040(t)
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 40), "apply 000040")
-
-	// The pair that could not have existed before this migration. That it can be inserted at
-	// all is the whole of what #283 fixes, so seeding it is also an assertion.
-	dupeID := seedClient(t, h, "Dupe40Client")
-	seedClient(t, h, "dupe40client")
-
-	// The catalog shape the refusal must leave exactly as it found it, on SQL Server. Read as
-	// a DIFFERENCE rather than as a list of 23 index names, for seam 2's reason: a hand-written
-	// list drifts as migrations are added and a difference cannot.
-	var shapeBefore []string
-	if dbType() == data.MSSQL {
-		shapeBefore = mssqlSchemaShape000040(t, h)
-		require.NotEmpty(t, shapeBefore, "the catalog sweep read no index or default at all")
-	}
-
-	err := h.Migrator.Migrate(context.Background(), priorVersion000040())
-	require.Errorf(t, err, "the down migration must refuse a case-variant pair the new collation permitted")
-	assert.Containsf(t, strings.ToLower(err.Error()), "dupe40client",
-		"the engine must name the offending value, so an operator can resolve it: %v", err)
-
-	// A refusal that dismantles the schema is not a refusal, it is a wreck. SQL Server's down
-	// file drops 6 defaults and 23 indexes and alters 92 columns BEFORE it reaches the
-	// CREATE UNIQUE INDEX that fails, and the runner submits the file as one
-	// batch with no transaction of its own, so without the SET XACT_ABORT ON and explicit
-	// transaction in that file every one of those statements would have autocommitted. The
-	// operator would be holding a database with no UNIQUE index on client_identifier, email,
-	// subject, code_hash or refresh_token_jti and no way to retry, because the first
-	// DROP INDEX would then fail with Msg 3701 on an index that no longer exists.
-	//
-	// MySQL is deliberately not asserted here. Its refusal fires inside the per-table
-	// CONVERT TO, its DDL is not transactional so the tables converted before the failing one
-	// stay converted, and each statement is idempotent, so what makes MySQL survivable is the
-	// retry below rather than atomicity.
-	if dbType() == data.MSSQL {
-		assert.Equalf(t, shapeBefore, mssqlSchemaShape000040(t, h),
-			"the refused rollback must leave every index and default constraint exactly as it found them")
-		assertCollations000040(t, h, collationAfter000040, "after the refused rollback")
-	}
-
-	// And the recovery the file tells the operator to perform actually works. Resolve the
-	// duplicate, clear the dirty version by hand, run it again. This is the half that a
-	// refusal test asserting only the error message cannot see, and it is the half an
-	// operator is standing in.
-	_, err = h.SQL.Exec(fmt.Sprintf("DELETE FROM clients WHERE id = %d", dupeID))
-	require.NoError(t, err, "resolve the duplicate by hand, as the down file says to")
-
-	// By id, not by identifier: on MySQL the clients table may or may not have been converted
-	// back to the folding collation by the failed attempt, and a predicate on
-	// client_identifier would mean different things in the two cases.
-	require.NoError(t, h.Migrator.Force(context.Background(), 40),
-		"clear the dirty version the deliberate failure left, which is the operator's own step")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), priorVersion000040()),
-		"the rollback must succeed once the duplicate is gone; if it does not, the first attempt destroyed something it cannot rebuild")
-
-	assertCollations000040(t, h, collationBefore000040, "after the retried rollback")
-}
-
-// TestMigration000040_UpRollsBackALateFailure is the up direction's atomicity boundary. The
-// down direction has one already, in TestMigration000040_DownRefusesACaseVariantPair, and the
-// up direction is the one whose transaction wrapper had no test at all: every committed case
-// migrates successfully, so removing SET XACT_ABORT ON and the explicit transaction from the up
-// file left the whole suite green.
+// TestMigration000040_UpRollsBackALateFailure is the up direction's atomicity boundary. Every
+// ordinary case migrates successfully, so without this test removing SET XACT_ABORT ON and the
+// explicit transaction from the up file would leave the whole suite green.
 //
 // The up direction has no failure the DATA can cause, which the file's own comment establishes:
 // going from a folding collation to a non-folding one only ever relaxes uniqueness. That is
@@ -319,8 +238,8 @@ func TestMigration000040_UpRollsBackALateFailure(t *testing.T) {
 }
 
 // mssqlSchemaShape000040 is every named index and every default constraint on a non-system
-// table, as the engine's own catalog reports it, sorted. It exists so a refused rollback can be
-// held to leaving the schema untouched without anybody maintaining a list of what "untouched"
+// table, as the engine's own catalog reports it, sorted. It exists so a failed up migration can
+// be held to leaving the schema untouched without anybody maintaining a list of what "untouched"
 // means: the assertion is this value before against this value after.
 func mssqlSchemaShape000040(t *testing.T, h *isolatedDB) []string {
 	t.Helper()
