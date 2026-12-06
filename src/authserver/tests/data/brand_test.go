@@ -35,7 +35,6 @@ func createTestBrand(t *testing.T, appearance record.BrandAppearance, theme stri
 
 func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 	ctx := context.Background()
-	before := time.Now().UTC().Add(-time.Minute)
 
 	for _, c := range []struct {
 		appearance record.BrandAppearance
@@ -44,7 +43,9 @@ func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 		{"auto", "blueberry"}, {"light", "plum"}, {"dark", "high-contrast"},
 	} {
 		brand := &record.Brand{Name: "Brand " + fake.LetterN(16), Appearance: c.appearance, Theme: c.theme}
+		before := time.Now().UTC()
 		require.NoError(t, database.CreateBrand(ctx, nil, brand))
+		after := time.Now().UTC()
 		require.Positive(t, brand.ID, "the create answers the brand's id")
 
 		stored, err := database.GetBrandByID(ctx, nil, brand.ID)
@@ -55,7 +56,10 @@ func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 		assert.Equal(t, c.theme, stored.Theme)
 		require.True(t, stored.CreatedAt.Valid, "created_at is stamped")
 		require.True(t, stored.UpdatedAt.Valid, "updated_at is stamped")
-		assert.True(t, stored.CreatedAt.Time.After(before), "created_at is the time of the create")
+		assert.Falsef(t, stored.CreatedAt.Time.Before(before.Add(-time.Minute)),
+			"created_at must not precede creation by more than a minute: %v vs %v", stored.CreatedAt.Time, before)
+		assert.Falsef(t, stored.CreatedAt.Time.After(after.Add(time.Minute)),
+			"created_at must not follow creation by more than a minute: %v vs %v", stored.CreatedAt.Time, after)
 	}
 }
 

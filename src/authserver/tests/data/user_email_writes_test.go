@@ -95,12 +95,13 @@ func TestSetUserEmail_ConcurrentDisablePasswordAndOTPChangesSurvive(t *testing.T
 			}
 
 			newEmail := "admin_set_" + fake.Email()
-			beforeSave := time.Now().UTC().Truncate(time.Second)
 			read.Email = newEmail
 			read.EmailVerified = tc.verified
+			beforeSave := time.Now().UTC()
 			if err := database.SetUserEmail(ctx, nil, read); err != nil {
 				t.Fatalf("SetUserEmail failed: %v", err)
 			}
+			afterSave := time.Now().UTC()
 
 			after, err := database.GetUserByID(ctx, nil, read.ID)
 			if err != nil || after == nil {
@@ -120,8 +121,10 @@ func TestSetUserEmail_ConcurrentDisablePasswordAndOTPChangesSurvive(t *testing.T
 			}
 			assertConcurrentChangesSurvived(t, moved, after, newHash)
 
-			if !after.UpdatedAt.Valid || after.UpdatedAt.Time.Before(beforeSave) {
-				t.Errorf("updated_at = %v, want a time not before %v", after.UpdatedAt, beforeSave)
+			if !after.UpdatedAt.Valid ||
+				after.UpdatedAt.Time.Before(beforeSave.Add(-time.Minute)) ||
+				after.UpdatedAt.Time.After(afterSave.Add(time.Minute)) {
+				t.Errorf("updated_at = %v, want within 1 minute of [%v, %v]", after.UpdatedAt, beforeSave, afterSave)
 			}
 			if diff := read.UpdatedAt.Time.Sub(after.UpdatedAt.Time).Abs(); !read.UpdatedAt.Valid || diff > time.Microsecond {
 				t.Errorf("the saved user's UpdatedAt = %v, want the stored %v", read.UpdatedAt, after.UpdatedAt)

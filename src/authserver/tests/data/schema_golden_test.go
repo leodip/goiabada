@@ -65,8 +65,6 @@ func TestSchemaGolden_MatchesTheCommittedFile(t *testing.T) {
 // that quietly stopped including it would still compare equal to a golden file generated
 // from the same mistake.
 func TestSchemaGolden_CommittedFileParses(t *testing.T) {
-	t.Parallel()
-
 	path, err := schemadump.GoldenPath(dbType())
 	require.NoErrorf(t, err, "locate the %s golden file", dbType())
 	committed, err := os.ReadFile(path)
@@ -83,13 +81,11 @@ func TestSchemaGolden_CommittedFileParses(t *testing.T) {
 	// The header's migration version, compared rather than merely carried. Encode writes it
 	// and Parse reads it back, and the round-trip test in schemadump says those two agree;
 	// what neither of them can say is that the number describes this engine's real chain. So
-	// it is read off a database migrated to head here, on the engine the file is committed
-	// for (#288). The four numbers legitimately differ between engines, which is why this is
-	// asserted per engine and never across them.
-	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Up(context.Background()), "migrate the isolated database to head on %s", dbType())
-	migrated, err := schemadump.MigratedVersion(context.Background(), h.SQL, dbType())
-	require.NoErrorf(t, err, "read the migration version of the freshly migrated %s database", dbType())
+	// it is read off the tier's shared database, which TestMain migrated to head, on the
+	// engine the file is committed for (#288). The four numbers legitimately differ between
+	// engines, which is why this is asserted per engine and never across them.
+	migrated, err := schemadump.MigratedVersion(context.Background(), rawHandle(), dbType())
+	require.NoErrorf(t, err, "read the migration version of the %s database", dbType())
 	assert.Equalf(t, migrated, g.Migrated,
 		"%s records migration version %d, but %s migrates to %d. Regenerate all four with:\n"+
 			"  cd src/authserver && go run ./cmd/schemadump",

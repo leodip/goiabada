@@ -32,6 +32,16 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 
+	// Refused outside a transaction, leaving the struct and the empty table untouched.
+	outsideTx := initialSettings("Initial")
+	err := h.DB.CreateInitialSettings(ctx, nil, outsideTx)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "inside a transaction")
+	assert.Zero(t, outsideTx.ID, "the struct is left as it was given")
+	stored, err := h.DB.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	assert.Nil(t, stored)
+
 	settings := initialSettings("Initial")
 	settings.TurnstileEnabled = true
 	settings.TurnstileSiteKey = "1x00000000000000000000AA"
@@ -41,7 +51,7 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	}))
 	assert.Equal(t, int64(1), settings.ID)
 
-	stored, err := h.DB.GetSettingsByID(ctx, nil, 1)
+	stored, err = h.DB.GetSettingsByID(ctx, nil, 1)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	assert.Equal(t, "Initial", stored.AppName)
@@ -85,23 +95,6 @@ func TestCreateInitialSettings_AfterARolledBackInsertDrewAnID(t *testing.T) {
 	assert.False(t, isEmpty, "the row IsEmpty reads is there, whatever the counter did")
 
 	require.NoError(t, h.DB.CreateSettings(ctx, nil, initialSettings("Next")))
-}
-
-func TestCreateInitialSettings_RefusesANilTransaction(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-	settings := initialSettings("Initial")
-
-	err := h.DB.CreateInitialSettings(ctx, nil, settings)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "inside a transaction")
-	assert.Zero(t, settings.ID, "the struct is left as it was given")
-	stored, err := h.DB.GetSettingsByID(ctx, nil, 1)
-	require.NoError(t, err)
-	assert.Nil(t, stored)
 }
 
 // A failed insert restores the struct, as every Create does, and leaves the engine able to take

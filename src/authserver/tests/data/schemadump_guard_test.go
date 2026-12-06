@@ -19,29 +19,26 @@ import (
 //
 //	--run TestSchemaDump_RefusesWhatItCannotRead
 func TestSchemaDump_RefusesWhatItCannotRead(t *testing.T) {
-	t.Parallel()
-
-	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "migrate to 000035")
+	db := rawHandle()
 
 	// An unrecognised dialect. Every switch this package replaced fell through its default
 	// arm to SQLite, so in the generator's four-engine process a misspelling would have read
 	// SQLite's catalog against another engine's connection and reported success.
-	_, err := schemadump.DumpTable(context.Background(), h.SQL, data.Dialect("postgresql"), "refresh_tokens")
+	_, err := schemadump.DumpTable(context.Background(), db, data.Dialect("postgresql"), "refresh_tokens")
 	require.ErrorContains(t, err, "unrecognised database dialect",
 		"an unrecognised dialect must be refused, not treated as SQLite")
-	_, err = schemadump.Tables(context.Background(), h.SQL, data.Dialect(""))
+	_, err = schemadump.Tables(context.Background(), db, data.Dialect(""))
 	require.ErrorContains(t, err, "unrecognised database dialect",
 		"the zero Dialect selects no engine")
 
 	// A table that does not exist. Every catalog answers with an empty row set rather than
 	// an error, so this is the dumper's own guard and not the driver's.
-	_, err = schemadump.DumpTable(context.Background(), h.SQL, dbType(), "no_such_table")
+	_, err = schemadump.DumpTable(context.Background(), db, dbType(), "no_such_table")
 	require.ErrorContains(t, err, "read no columns",
 		"a table with no columns is not something any of the four engines can produce")
 
 	// A name the package would have to interpolate into a catalog query.
-	_, err = schemadump.DumpTable(context.Background(), h.SQL, dbType(), "refresh_tokens; DROP TABLE codes")
+	_, err = schemadump.DumpTable(context.Background(), db, dbType(), "refresh_tokens; DROP TABLE codes")
 	assert.ErrorContains(t, err, "not a plain identifier")
 }
 

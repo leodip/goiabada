@@ -72,16 +72,13 @@ func TestBrand_CustomCSSReadsBackWhatWasWritten(t *testing.T) {
 // A brand with no custom CSS stores ”, the value migration 000094 gives every existing brand, and
 // not NULL.
 func TestBrand_NoCustomCSSIsStoredAsEmpty(t *testing.T) {
-	t.Parallel()
-
 	ctx := context.Background()
-	h := migratedIsolatedDB(t)
 
-	brand := record.NewBrand("No CSS", "auto", "blueberry")
-	require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
+	brand := record.NewBrand("No CSS "+fake.LetterN(16), "auto", "blueberry")
+	require.NoError(t, database.CreateBrand(ctx, nil, &brand))
 
 	var empty int
-	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+	require.NoError(t, rawHandle().QueryRow(fmt.Sprintf(
 		"SELECT COUNT(*) FROM brands WHERE id = %d AND custom_css = ''", brand.ID)).Scan(&empty))
 	assert.Equalf(t, 1, empty, "a brand with no custom CSS stores '' on %s", dbType())
 }

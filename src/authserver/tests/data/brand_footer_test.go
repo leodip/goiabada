@@ -137,16 +137,13 @@ func TestBrand_TheContactAndFooterLinksReadBackWhatWasWritten(t *testing.T) {
 // A brand written with no links stores the empty list, the value migration 000092 gives every
 // existing brand, and not some other spelling of nothing.
 func TestBrand_NoLinksAreStoredAsTheEmptyList(t *testing.T) {
-	t.Parallel()
-
 	ctx := context.Background()
-	h := migratedIsolatedDB(t)
 
-	brand := record.NewBrand("No links", "auto", "blueberry")
-	require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
+	brand := record.NewBrand("No links "+fake.LetterN(16), "auto", "blueberry")
+	require.NoError(t, database.CreateBrand(ctx, nil, &brand))
 
 	var stored string
-	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf("SELECT footer_links FROM brands WHERE id = %d", brand.ID)).Scan(&stored))
+	require.NoError(t, rawHandle().QueryRow(fmt.Sprintf("SELECT footer_links FROM brands WHERE id = %d", brand.ID)).Scan(&stored))
 	assert.Equalf(t, "[]", stored, "a brand with no links on %s", dbType())
 }
 

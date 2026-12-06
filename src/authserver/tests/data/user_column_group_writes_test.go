@@ -203,11 +203,12 @@ func TestColumnGroupWrites_ConcurrentDisablePasswordAndOTPChangesSurvive(t *test
 			}
 
 			// The save, from the stale read.
-			beforeSave := time.Now().UTC().Truncate(time.Second)
 			w.apply(read)
+			beforeSave := time.Now().UTC()
 			if err = w.write(ctx, read); err != nil {
 				t.Fatalf("the save failed: %v", err)
 			}
+			afterSave := time.Now().UTC()
 
 			after, err := database.GetUserByID(ctx, nil, read.ID)
 			if err != nil || after == nil {
@@ -235,8 +236,10 @@ func TestColumnGroupWrites_ConcurrentDisablePasswordAndOTPChangesSurvive(t *test
 			}
 
 			// It reports when the row changed, on the row and on the user the response is built from.
-			if !after.UpdatedAt.Valid || after.UpdatedAt.Time.Before(beforeSave) {
-				t.Errorf("updated_at = %v, want a time not before %v", after.UpdatedAt, beforeSave)
+			if !after.UpdatedAt.Valid ||
+				after.UpdatedAt.Time.Before(beforeSave.Add(-time.Minute)) ||
+				after.UpdatedAt.Time.After(afterSave.Add(time.Minute)) {
+				t.Errorf("updated_at = %v, want within 1 minute of [%v, %v]", after.UpdatedAt, beforeSave, afterSave)
 			}
 			// The user handed in carries the stored value, to the microsecond every engine keeps
 			// and either side of it, since some round and some truncate. The read's own updated_at
