@@ -2339,6 +2339,148 @@ func TestHandleLogoutPost(t *testing.T) {
 	})
 }
 
+// Ending a live user session on a hintless POST runs endLiveUserSession: it reads the user before
+// the transaction, acquires the user-session row lock inside RunInTransaction, collects committed
+// back-channel deliveries under that lock, deletes the session, and sends the logout tokens only
+// after commit (#784). If another request already deleted the session before the lock was acquired,
+// nothing is deleted and no back-channel logout token is sent.
+func TestHandleLogoutPost_LiveSessionRunsBackchannelDeliveryUnderRowLock(t *testing.T) {
+	livePostRequest := func(t *testing.T) *http.Request {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(""))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		ctx := reqctx.WithSettings(req.Context(), logoutTestSettings)
+		ctx = reqctx.WithSessionIdentifier(ctx, "live-session-1")
+		return req.WithContext(ctx)
+	}
+
+	now := time.Now().UTC()
+	liveSess := func() *record.UserSession {
+		return &record.UserSession{
+			ID:                42,
+			UserID:            123,
+			SessionIdentifier: "live-session-1",
+			Started:           now.Add(-10 * time.Minute),
+			LastAccessed:      now.Add(-1 * time.Minute),
+		}
+	}
+
+	t.Run("acquires row lock, deletes session in transaction, and sends back-channel deliveries after commit", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		httpSession := sessionstoremocks.NewStore(t)
+		database := datamocks.NewDatabase(t)
+		tokenParser := handlersmocks.NewTokenParser(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		logoutTokens := &recordingLogoutTokens{}
+
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
+
+		var events []string
+		note := func(ev string) { events = append(events, ev) }
+
+		sess := liveSess()
+		tx := &sql.Tx{}
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "live-session-1").Return(sess, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
+			Run(func(mock.Arguments) { note("user") }).
+			Return(&record.User{ID: 123, Subject: "sub-123"}, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx, note)
+		database.On("AcquireUserSessionRow", mock.Anything, tx, "live-session-1").
+			Run(func(mock.Arguments) { note("lock") }).Return(true, nil).Once()
+		database.On("GetCommittedUserSessionClients", mock.Anything, tx, int64(42)).
+			Run(func(mock.Arguments) { note("clients") }).
+			Return([]record.UserSessionClient{
+				{ID: 1, Client: record.Client{ID: 41, ClientIdentifier: "app-a", BackchannelLogoutURI: "https://app-a.example/bcl"}},
+				{ID: 2, Client: record.Client{ID: 42, ClientIdentifier: "app-b"}},
+			}, nil).Once()
+		database.On("DeleteUserSession", mock.Anything, tx, int64(42)).
+			Run(func(mock.Arguments) { note("delete") }).Return(nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDeletedUserSession, mock.Anything).
+			Run(func(mock.Arguments) { note("audit-delete") }).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventLogout, mock.Anything).Return().Once()
+		expectCookieWipedBeforeSave(t, httpSession)
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/logged_out.html", mock.Anything).Return(nil).Once()
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, livePostRequest(t))
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, []string{"user", "begin", "lock", "clients", "delete", "commit", "audit-delete"}, events)
+		assert.Equal(t, [][]backchannel.Delivery{{{
+			ClientID:          41,
+			ClientIdentifier:  "app-a",
+			URI:               "https://app-a.example/bcl",
+			UserID:            123,
+			Subject:           "sub-123",
+			SessionIdentifier: "live-session-1",
+		}}}, logoutTokens.sent)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("session already gone before row lock deletes nothing and sends no back-channel deliveries", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		httpSession := sessionstoremocks.NewStore(t)
+		database := datamocks.NewDatabase(t)
+		tokenParser := handlersmocks.NewTokenParser(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		logoutTokens := &recordingLogoutTokens{}
+
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
+
+		sess := liveSess()
+		tx := &sql.Tx{}
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "live-session-1").Return(sess, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
+			Return(&record.User{ID: 123, Subject: "sub-123"}, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireUserSessionRow", mock.Anything, tx, "live-session-1").Return(false, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDeletedUserSession, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventLogout, mock.Anything).Return().Once()
+		expectCookieWipedBeforeSave(t, httpSession)
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/logged_out.html", mock.Anything).Return(nil).Once()
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, livePostRequest(t))
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		require.Len(t, logoutTokens.sent, 1)
+		assert.Empty(t, logoutTokens.sent[0])
+		database.AssertNotCalled(t, "GetCommittedUserSessionClients", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("user lookup failure before transaction answers 500 and sends nothing", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		httpSession := sessionstoremocks.NewStore(t)
+		database := datamocks.NewDatabase(t)
+		tokenParser := handlersmocks.NewTokenParser(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		logoutTokens := &recordingLogoutTokens{}
+
+		handler := HandleLogoutPost(pageRenderer, httpSession, database, tokenParser, auditLogger, testDataCipher, logoutTokens, testBaseURL)
+
+		boom := errors.New("user lookup failed")
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "live-session-1").Return(liveSess(), nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(nil, boom).Once()
+		pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, boom).
+			Run(func(args mock.Arguments) {
+				args.Get(0).(http.ResponseWriter).WriteHeader(http.StatusInternalServerError)
+			}).Return().Once()
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, livePostRequest(t))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		assert.Empty(t, logoutTokens.sent)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
 func TestBuildPostLogoutRedirect(t *testing.T) {
 	tests := []struct {
 		name          string

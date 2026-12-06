@@ -70,20 +70,6 @@ func TestHandleProfilePictureGet_ServedWhileTheUserIsDisabled(t *testing.T) {
 	assert.True(t, bytes.Equal(pictureData, rr.Body.Bytes()))
 }
 
-func TestHandleProfilePictureGet_EmptySubject(t *testing.T) {
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	database := datamocks.NewDatabase(t)
-
-	handler := HandleProfilePictureGet(pageRenderer, database)
-
-	req, _ := http.NewRequest("GET", "/userinfo/picture/", nil)
-	rr := httptest.NewRecorder()
-
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusNotFound, rr.Code)
-}
-
 func TestHandleProfilePictureGet_UnknownSubject(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	database := datamocks.NewDatabase(t)

@@ -356,51 +356,22 @@ func TestHandleRevokePost_RefusesAnotherClientsToken(t *testing.T) {
 		tokenType string
 		arm       func(e *revokeEndpoint)
 	}{
-		{"a live password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
+		{"a password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(offlineRefreshToken())
 			armForeignRefreshOwner(e)
 		}},
-		{"a revoked password-grant refresh token", "refresh_token", func(e *revokeEndpoint) {
-			e.parses(offlineRefreshToken())
-			armForeignRefreshOwner(e)
-		}},
-		{"a disabled-user refresh token", "refresh_token", func(e *revokeEndpoint) {
-			e.parses(offlineRefreshToken())
-			armForeignRefreshOwner(e)
-		}},
-		{"a live code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
+		{"a code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
 			e.parses(sessionRefreshToken())
 			armForeignRefreshOwner(e)
 		}},
-		{"a revoked code-descended refresh token", "refresh_token", func(e *revokeEndpoint) {
-			e.parses(sessionRefreshToken())
-			armForeignRefreshOwner(e)
-		}},
-		{"an ended-session refresh token", "refresh_token", func(e *revokeEndpoint) {
-			e.parses(sessionRefreshToken())
-			armForeignRefreshOwner(e)
-		}},
-		{"a disabled-owner refresh token", "refresh_token", func(e *revokeEndpoint) {
-			e.parses(offlineRefreshToken())
-			armForeignRefreshOwner(e)
-		}},
-		{"a live access token with a grant", "access_token", func(e *revokeEndpoint) {
+		{"an access token with a grant", "access_token", func(e *revokeEndpoint) {
 			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
 		}},
-		{"a revoked access token with a grant", "access_token", func(e *revokeEndpoint) {
-			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
-		}},
-		{"a disabled-owner access token with a grant", "access_token", func(e *revokeEndpoint) {
-			e.parses(grantAccessToken(revokeOwnerName, revokeOwnerID))
-		}},
-		{"a live access token without a grant", "access_token", func(e *revokeEndpoint) {
+		{"a client-credentials access token without a grant", "access_token", func(e *revokeEndpoint) {
 			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
 		}},
-		{"a revoked access token without a grant", "access_token", func(e *revokeEndpoint) {
+		{"an implicit-flow access token without a grant", "access_token", func(e *revokeEndpoint) {
 			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, true, time.Now().Add(time.Hour)))
-		}},
-		{"a disabled-owner access token without a grant", "access_token", func(e *revokeEndpoint) {
-			e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
 		}},
 	}
 
@@ -1178,25 +1149,6 @@ func TestHandleRevokePost_AnAccessTokenRevokedMeanwhileIsAnsweredOK(t *testing.T
 
 	assertRevokedAnswer(t, rr)
 	assert.Equal(t, revokeOutcome("invalid_token"), e.samples(t))
-}
-
-// Another client's access token without a grant is refused as another client's grant token is
-// (#949 decision 4): 400 invalid_grant, token_revocation_refused, and no jti read or stored.
-func TestHandleRevokePost_RefusesAnotherClientsAccessTokenWithoutAGrant(t *testing.T) {
-	e := newRevokeEndpoint(t)
-	e.callerFound(confidentialCaller(t))
-	e.parses(grantlessAccessToken(revokeOwnerName, revokeOwnerID, false, time.Now().Add(time.Hour)))
-	e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
-		"client_id":       revokeCallerID,
-		"token_client_id": revokeOwnerID,
-		"token_type":      "access_token",
-	}).Return().Once()
-
-	rr := e.post(t, callerForm())
-
-	assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-	assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-	assertNotAttempted(t, e.database, "RecordAccessTokenRevoked")
 }
 
 // A fault met before the handler, on the revocation branch, is answered as the handler answers its
