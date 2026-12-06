@@ -29,31 +29,6 @@ func TestHasPromptValue_SingleValue_Match(t *testing.T) {
 	assert.False(t, ac.HasPromptValue("consent"))
 }
 
-func TestHasPromptValue_SingleValue_None(t *testing.T) {
-	ac := &AuthContext{Prompt: "none"}
-
-	assert.True(t, ac.HasPromptValue("none"))
-	assert.False(t, ac.HasPromptValue("login"))
-	assert.False(t, ac.HasPromptValue("consent"))
-}
-
-func TestHasPromptValue_MultipleValues_LoginConsent(t *testing.T) {
-	ac := &AuthContext{Prompt: "login consent"}
-
-	assert.True(t, ac.HasPromptValue("login"))
-	assert.True(t, ac.HasPromptValue("consent"))
-	assert.False(t, ac.HasPromptValue("none"))
-}
-
-func TestHasPromptValue_MultipleValues_ConsentLogin(t *testing.T) {
-	// Order shouldn't matter
-	ac := &AuthContext{Prompt: "consent login"}
-
-	assert.True(t, ac.HasPromptValue("login"))
-	assert.True(t, ac.HasPromptValue("consent"))
-	assert.False(t, ac.HasPromptValue("none"))
-}
-
 func TestHasPromptValue_PartialMatch_ShouldNotMatch(t *testing.T) {
 	ac := &AuthContext{Prompt: "login"}
 

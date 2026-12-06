@@ -51,8 +51,11 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 	}
 	user := &record.User{ID: 57, Email: "new@example.com", Enabled: true, AuthStateGeneration: 3, OTPConfigGeneration: 2}
 
-	before := time.Now().UTC()
-	result := NewPasswordProof(auditLogger).Record(context.Background(), browser, authContext, user, nil)
+	fixedNow := time.Date(2026, 10, 15, 14, 30, 0, 0, time.FixedZone("UTC-3", -3*60*60))
+	wantUTC := time.Date(2026, 10, 15, 17, 30, 0, 0, time.UTC)
+	proof := NewPasswordProof(auditLogger)
+	proof.now = func() time.Time { return fixedNow }
+	result := proof.Record(context.Background(), browser, authContext, user, nil)
 
 	assert.Equal(t, PasswordProofResult{NextStep: "/auth/level1completed"}, result)
 	assert.Equal(t, []string{"rotate", "save"}, browser.steps, "the identifier is rotated before the save")
@@ -67,8 +70,10 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 	require.NotNil(t, browser.saved.OTPConfigGeneration)
 	assert.Equal(t, int64(2), *browser.saved.OTPConfigGeneration)
 	assert.Equal(t, "pwd", browser.saved.AuthMethods)
+	require.NotNil(t, browser.saved.AuthenticatedAt)
+	assert.Equal(t, wantUTC, *browser.saved.AuthenticatedAt)
 	require.NotNil(t, browser.saved.PasswordVerifiedAt)
-	assert.False(t, browser.saved.PasswordVerifiedAt.Before(before.Truncate(time.Second)))
+	assert.Equal(t, wantUTC, *browser.saved.PasswordVerifiedAt)
 
 	require.Len(t, auditLogger.entries, 1)
 	assert.Equal(t, audit.EventAuthSuccessPwd, auditLogger.entries[0].event)

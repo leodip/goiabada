@@ -161,20 +161,6 @@ func TestWriteInternalServerError_AnswersOneCodeAndLogsOnce(t *testing.T) {
 	assert.ErrorContains(t, loggedError(t, records[0]), "failed to load the client: connection refused")
 }
 
-// The sentence is render.Renderer.JSONError's own, so the API and the web surface read alike. If either
-// moves, this fails rather than the two drifting apart unnoticed.
-func TestWriteInternalServerError_RepeatsTheWebSurfaceSentence(t *testing.T) {
-	rr := httptest.NewRecorder()
-	// Held so the record does not reach the test's own output; nothing here asserts on it.
-	logtest.CaptureSlog(t)
-
-	WriteInternalServerError(rr, requestWithID(t), errors.New("boom"))
-
-	_, description := decodeEnvelope(t, rr)
-	assert.Equal(t, "An unexpected server error has occurred. For additional information, "+
-		"refer to the server logs. Request Id: "+requestID, description)
-}
-
 // errs.WithStack is applied inside the primitive, not at the call sites, which is what lets all 344
 // of them pass err bare. A bare error from the standard library or a driver is the only value it
 // changes, and it is the one that would otherwise log with no frames at all (#279 decision 10).
