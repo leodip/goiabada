@@ -67,3 +67,38 @@ func TestVerifyChainOnly_RefusesAServerPresentingNothing(t *testing.T) {
 	err := data.VerifyChainOnly(tlstest.NewAuthority(t, "ours").Pool())(tls.ConnectionState{})
 	require.Error(t, err)
 }
+
+// TestTLSMode pins the five database TLS modes (#502): their exact spelling and ordering, which
+// ones verify the server's certificate, and the zero value defaulting to prefer.
+func TestTLSMode(t *testing.T) {
+	assert.Equal(t, []data.TLSMode{
+		data.TLSDisable,
+		data.TLSPrefer,
+		data.TLSRequire,
+		data.TLSVerifyCA,
+		data.TLSVerifyFull,
+	}, data.TLSModes())
+
+	for _, tc := range []struct {
+		mode     data.TLSMode
+		known    bool
+		checksCA bool
+		orPrefer data.TLSMode
+	}{
+		{data.TLSDisable, true, false, data.TLSDisable},
+		{data.TLSPrefer, true, false, data.TLSPrefer},
+		{data.TLSRequire, true, false, data.TLSRequire},
+		{data.TLSVerifyCA, true, true, data.TLSVerifyCA},
+		{data.TLSVerifyFull, true, true, data.TLSVerifyFull},
+		{"", false, false, data.TLSPrefer},
+		{"PREFER", false, false, "PREFER"},
+		{"VERIFY_IDENTITY", false, false, "VERIFY_IDENTITY"},
+		{"unknown", false, false, "unknown"},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			assert.Equal(t, tc.known, tc.mode.Known())
+			assert.Equal(t, tc.checksCA, tc.mode.ChecksCertificate())
+			assert.Equal(t, tc.orPrefer, tc.mode.OrPrefer())
+		})
+	}
+}

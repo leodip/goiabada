@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -421,14 +420,14 @@ func TestSessionStatements_TheEnginesPageAClientsSessions(t *testing.T) {
 	}
 }
 
-// cutoff is a cleanup's cutoff as the expected statements spell it: the clock less the duration,
-// which a rendering of its own value cannot pin, since the clock moves.
-var cutoff = regexp.MustCompile(`< [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z`)
-
 // TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration holds the two session reapers to
 // their columns and to a cutoff in the past: a session idle past its timeout, or older than its
 // lifetime, and no other.
 func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing.T) {
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	fixedNow := time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo)
+	wantCutoff := time.Date(2026, 6, 15, 11, 30, 0, 0, time.UTC)
+
 	for _, c := range []struct {
 		name string
 		run  func(ctx context.Context, d *Database) error
@@ -436,29 +435,29 @@ func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing
 	}{
 		{"DeleteIdleSessions", func(ctx context.Context, d *Database) error {
 			return d.DeleteIdleSessions(ctx, nil, time.Hour)
-		}, "DELETE FROM user_sessions WHERE last_accessed <cutoff>"},
+		}, "DELETE FROM user_sessions WHERE last_accessed < 2026-06-15T11:30:00Z"},
 		{"DeleteExpiredSessions", func(ctx context.Context, d *Database) error {
 			return d.DeleteExpiredSessions(ctx, nil, time.Hour)
-		}, "DELETE FROM user_sessions WHERE started <cutoff>"},
+		}, "DELETE FROM user_sessions WHERE started < 2026-06-15T11:30:00Z"},
 	} {
 		for _, dialect := range allDialects {
 			t.Run(c.name+"/"+string(dialect), func(t *testing.T) {
 				script := &scriptedDriver{}
-				started := time.Now().UTC()
-				require.NoError(t, c.run(context.Background(), scriptedDBFor(t, script, dialect)))
-				finished := time.Now().UTC()
+				db := scriptedDBFor(t, script, dialect)
+				db.now = func() time.Time { return fixedNow }
+				require.NoError(t, c.run(context.Background(), db))
 
 				require.Len(t, script.statements, 1)
 				require.Len(t, script.execArgs, 1)
-				rendered, problems := renderStatement(dialect, script.statements[0], script.execArgs[0], started)
+				rendered, problems := renderStatement(dialect, script.statements[0], script.execArgs[0], time.Time{})
 				assert.Empty(t, problems, "\n%s", strings.Join(problems, "\n"))
-				assert.Equal(t, c.want, cutoff.ReplaceAllString(rendered, "<cutoff>"))
+				assert.Equal(t, c.want, rendered)
 
 				require.Len(t, script.execArgs[0], 1)
 				at, ok := script.execArgs[0][0].(time.Time)
 				require.True(t, ok, "the cutoff is bound as a time")
-				assert.False(t, at.Before(started.Add(-time.Hour)), "the cutoff is the clock less the duration")
-				assert.False(t, at.After(finished.Add(-time.Hour)), "the cutoff is the clock less the duration")
+				assert.Equal(t, time.UTC, at.Location())
+				assert.Equal(t, wantCutoff, at)
 			})
 		}
 	}

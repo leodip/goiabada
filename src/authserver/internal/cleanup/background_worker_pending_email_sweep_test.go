@@ -23,6 +23,8 @@ import (
 func TestWorker_PerformTask_SweepsLapsedPendingEmailChangesTwentyFourHoursBack(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var order []string
 	var lapsedBefore time.Time
@@ -41,16 +43,12 @@ func TestWorker_PerformTask_SweepsLapsedPendingEmailChangesTwentyFourHoursBack(t
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).
 		Run(func(mock.Arguments) { order = append(order, "settings") }).Return(nil, nil).Once()
 
-	before := time.Now().UTC()
 	worker.performTask(context.Background())
-	after := time.Now().UTC()
 
 	mockDB.AssertExpectations(t)
 	assert.Equal(t, []string{"brand assets", "pending emails", "settings"}, order)
-	assert.False(t, lapsedBefore.Before(before.Add(-24*time.Hour)),
-		"cutoff %v is further back than 24 hours from the start of the run", lapsedBefore)
-	assert.False(t, lapsedBefore.After(after.Add(-24*time.Hour)),
-		"cutoff %v is less than 24 hours behind the end of the run, so it would sweep a live pending email change", lapsedBefore)
+	assert.Equal(t, time.UTC, lapsedBefore.Location())
+	assert.Equal(t, time.Date(2026, 6, 14, 12, 30, 0, 0, time.UTC), lapsedBefore)
 }
 
 // A failing sweep is logged and every step after it still runs, and the run is counted failed.

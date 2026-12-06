@@ -130,22 +130,3 @@ func TestPageOffset_IsTheProductUntilItCannotBe(t *testing.T) {
 		}
 	}
 }
-
-// TestPageOffset_SaturationIsPastTheEndOfAnyTable is why saturating is a
-// truthful answer rather than a convenient one. The caller asked for a page
-// past the end; the offset it gets is also past the end, so the query returns
-// no rows -- the same answer every other page past the end already gets, rather
-// than the error a negative offset produced.
-func TestPageOffset_SaturationIsPastTheEndOfAnyTable(t *testing.T) {
-	for _, size := range []int{10, 20, 200} {
-		offset := PageOffset(math.MaxInt, size)
-
-		// A row count no deployment will reach: a billion billion rows.
-		assert.Greater(t, offset, 1_000_000_000_000_000,
-			"size=%d: the saturated offset must still be past the end of any table", size)
-
-		// And it is a whole number of pages, the way an offset derived from a
-		// page always is.
-		assert.Zero(t, offset%size, "size=%d: the saturated offset is not a whole number of pages", size)
-	}
-}

@@ -498,7 +498,7 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 
 // Deletes user sessions that have been idle longer than the specified timeout
 func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), time.Now().UTC().Add(-idleTimeout))
+	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), d.currentTime().UTC().Add(-idleTimeout))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete idle sessions")
 	}
@@ -508,7 +508,7 @@ func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeo
 
 // Deletes user sessions that have existed longer than the specified maximum lifetime
 func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), time.Now().UTC().Add(-maxLifetime))
+	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), d.currentTime().UTC().Add(-maxLifetime))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete expired sessions")
 	}

@@ -87,14 +87,16 @@ func TestWorker_PerformTask_AFullRunIsCountedCompletedAndTimed(t *testing.T) {
 	reg := metrics.NewRegistry()
 	worker := New(mockDB, reg)
 
-	// One step takes a measurable while, so the duration has something to measure.
+	clock := time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC)
+	worker.now = func() time.Time { return clock }
+
+	// Advance the clock during the sweep so the run has an exact duration and a completion
+	// timestamp distinct from when it started.
 	mockDB.On("DeleteExpiredRefreshTokens", mock.Anything, mock.Anything).
-		Run(func(mock.Arguments) { time.Sleep(20 * time.Millisecond) }).Return(nil).Once()
+		Run(func(mock.Arguments) { clock = clock.Add(2*time.Second + 250*time.Millisecond) }).Return(nil).Once()
 	armEveryStep(mockDB)
 
-	before := time.Now()
 	worker.performTask(context.Background())
-	after := time.Now()
 
 	samples := cleanupSamples(t, reg)
 	assert.Equal(t, "1", samples[`goiabada_cleanup_runs_total{outcome="completed"}`])
@@ -102,8 +104,7 @@ func TestWorker_PerformTask_AFullRunIsCountedCompletedAndTimed(t *testing.T) {
 	assert.NotContains(t, samples, `goiabada_cleanup_runs_total{outcome="interrupted"}`)
 
 	lastSuccess := sampleFloat(t, samples["goiabada_cleanup_last_success_timestamp_seconds"])
-	assert.GreaterOrEqual(t, lastSuccess, float64(before.Unix()))
-	assert.LessOrEqual(t, lastSuccess, float64(after.Unix()+1))
+	assert.InDelta(t, float64(time.Date(2026, 6, 15, 12, 30, 2, 0, time.UTC).Unix()), lastSuccess, 0)
 
 	// The completion record carries the duration, at its unchanged message and level, and the gauge
 	// is set from the same measurement.
@@ -112,9 +113,8 @@ func TestWorker_PerformTask_AFullRunIsCountedCompletedAndTimed(t *testing.T) {
 	assert.Equal(t, slog.LevelInfo, records[0].Level)
 	duration, ok := records[0].Attrs["duration"].(time.Duration)
 	require.True(t, ok, "the completion record carries a duration: %v", records[0].Attrs)
-	assert.GreaterOrEqual(t, duration, 20*time.Millisecond)
-	assert.LessOrEqual(t, duration, after.Sub(before))
-	assert.InDelta(t, duration.Seconds(), sampleFloat(t, samples["goiabada_cleanup_last_run_duration_seconds"]), 0)
+	assert.Equal(t, 2*time.Second+250*time.Millisecond, duration)
+	assert.InDelta(t, 2.25, sampleFloat(t, samples["goiabada_cleanup_last_run_duration_seconds"]), 0)
 }
 
 func TestWorker_PerformTask_ARunWithAFailedStepIsCountedFailed(t *testing.T) {

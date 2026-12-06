@@ -584,7 +584,10 @@ func renderValue(v driver.Value, started time.Time) string {
 	case []byte:
 		return "bytes(" + string(v) + ")"
 	case time.Time:
-		if !v.Before(started) && v.Sub(started) < time.Minute {
+		// Allow a symmetric one-minute window around started so a backward wall-clock step
+		// between started and the statement's time.Now().UTC() does not turn <now> into a literal
+		// timestamp (#872); caller-supplied fixture dates are years away from wall time.
+		if delta := v.Sub(started); delta > -time.Minute && delta < time.Minute {
 			return "<now>"
 		}
 		return v.UTC().Format(time.RFC3339)

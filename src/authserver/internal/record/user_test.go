@@ -95,3 +95,33 @@ func TestUser_ActivePendingEmail(t *testing.T) {
 		})
 	}
 }
+
+// TestUser_OTPAuthenticatorDisabled pins the NIST SP 800-63B 100-failure disable threshold and
+// requires an enrolled authenticator (#489): a residual count left after OTP removal disables
+// nothing.
+func TestUser_OTPAuthenticatorDisabled(t *testing.T) {
+	assert.Equal(t, 100, OTPConsecutiveFailureLimit)
+
+	for _, tc := range []struct {
+		name     string
+		enabled  bool
+		failures int64
+		want     bool
+	}{
+		{"disabled with zero failures", false, 0, false},
+		{"disabled at limit", false, 100, false},
+		{"disabled above limit", false, 101, false},
+		{"enabled with zero failures", true, 0, false},
+		{"enabled one below limit", true, 99, false},
+		{"enabled at limit", true, 100, true},
+		{"enabled above limit", true, 101, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &User{
+				OTPEnabled:             tc.enabled,
+				OTPConsecutiveFailures: tc.failures,
+			}
+			assert.Equal(t, tc.want, u.OTPAuthenticatorDisabled())
+		})
+	}
+}
