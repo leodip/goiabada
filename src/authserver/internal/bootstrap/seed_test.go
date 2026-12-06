@@ -1152,18 +1152,50 @@ func TestRun_ASeedThatLosesTheRaceCarriesOn(t *testing.T) {
 // A unique violation is a lost race only when the database now reads as seeded. On one that still
 // reads as empty it is a fault, refused with the seed's own error, as is a re-check that fails.
 func TestRun_AUniqueViolationOnADatabaseStillEmptyIsRefused(t *testing.T) {
-	db := newSeedDB(t)
-	faults := &faultDB{runDatabase: db, failAt: 1,
-		failWith: errs.Wrap(data.ErrUniqueViolation, "a unique key nobody else holds")}
+	t.Run("database still empty", func(t *testing.T) {
+		db := newSeedDB(t)
+		faults := &faultDB{runDatabase: db, failAt: 1,
+			failWith: errs.Wrap(data.ErrUniqueViolation, "a unique key nobody else holds")}
 
-	outcome, err := testRunner(faults, singleStepConfig()).run(context.Background())
+		outcome, err := testRunner(faults, singleStepConfig()).run(context.Background())
 
-	require.ErrorIs(t, err, data.ErrUniqueViolation)
-	assert.Contains(t, err.Error(), "unable to seed the database")
-	assert.Equal(t, Refused, outcome)
-	isEmpty, err := db.IsEmpty(context.Background())
-	require.NoError(t, err)
-	assert.True(t, isEmpty)
+		require.ErrorIs(t, err, data.ErrUniqueViolation)
+		assert.Contains(t, err.Error(), "unable to seed the database")
+		assert.Equal(t, Refused, outcome)
+		isEmpty, err := db.IsEmpty(context.Background())
+		require.NoError(t, err)
+		assert.True(t, isEmpty)
+	})
+
+	t.Run("re-check fails", func(t *testing.T) {
+		db := newSeedDB(t)
+		recheckFails := &failSecondIsEmpty{runDatabase: db, err: errs.New("connection lost during re-check")}
+		faults := &faultDB{runDatabase: recheckFails, failAt: 1,
+			failWith: errs.Wrap(data.ErrUniqueViolation, "duplicate key")}
+
+		outcome, err := testRunner(faults, singleStepConfig()).run(context.Background())
+
+		require.ErrorIs(t, err, data.ErrUniqueViolation)
+		assert.Contains(t, err.Error(), "unable to seed the database")
+		assert.Equal(t, Refused, outcome)
+		assert.Equal(t, 2, recheckFails.calls, "initial emptiness check plus post-violation re-check")
+	})
+}
+
+// failSecondIsEmpty succeeds on the first IsEmpty call and fails the re-check with err (returning
+// isEmpty=false beside the error so a bug that ignores err treats the database as seeded).
+type failSecondIsEmpty struct {
+	runDatabase
+	err   error
+	calls int
+}
+
+func (f *failSecondIsEmpty) IsEmpty(ctx context.Context) (bool, error) {
+	f.calls++
+	if f.calls == 2 {
+		return false, f.err
+	}
+	return f.runDatabase.IsEmpty(ctx)
 }
 
 // seedAfterTheEmptinessCheck answers the first emptiness check and then has another instance seed

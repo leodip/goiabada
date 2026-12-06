@@ -242,9 +242,13 @@ func TestMain_RefusesAStrayArgumentBeforeOpeningAnything(t *testing.T) {
 	code, stderr := runMainProcess(t, decoy, "-db-dsn=file:"+flagged, "migrat", "to", "44")
 
 	require.Equal(t, migrateExitUsage, code)
-	_, _, err := dispatch([]string{"migrat"})
-	require.Error(t, err)
-	assert.Equal(t, err.Error()+"\n", stderr)
+	assert.Equal(t, `unknown command "migrat": run goiabada-authserver [flags] with no command `+
+		`to start the server, goiabada-authserver [flags] migrate version, or `+
+		`goiabada-authserver [flags] migrate to <version>, to manage the schema, `+
+		`goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for `+
+		`one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the `+
+		`current data key, or goiabada-authserver healthcheck, alone, to check the running `+
+		`server's health; the server's flags go before the command`+"\n", stderr)
 	assert.NoFileExists(t, flagged)
 	assert.NoFileExists(t, decoy)
 }

@@ -51,7 +51,10 @@ func TestNewSessionStore_ASignedInCookieFollowsTheRowsExpiryWhileTheRuleKeepsItS
 					assert.Contains(t, setCookie[0], "Max-Age=",
 						"the cookie carries an expiry, so single sign-on survives a browser restart: %s", setCookie[0])
 					// sessiontest's rows expire an hour from each write, and the cookie follows the row.
-					assert.InDelta(t, 3600, cookie.MaxAge, 5)
+					// Both sessiontest.MemoryBackend and ServerSideStore read time.Now().UTC(), stripping
+					// Go's monotonic clock, and neither unexported clock is injectable from main; allow a
+					// one-minute wall-clock tolerance (#872 / decision 6 rule 3).
+					assert.InDelta(t, 3600, cookie.MaxAge, 60)
 				} else {
 					assert.NotContains(t, setCookie[0], "Max-Age", "the cookie ends with the browser")
 					assert.NotContains(t, setCookie[0], "Expires")

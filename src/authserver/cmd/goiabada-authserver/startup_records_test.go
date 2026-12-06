@@ -20,12 +20,12 @@ import (
 func previousKeysRefusal(t *testing.T) error {
 	t.Helper()
 	_, _, err := sessionstore.ParseKeys(sessionstore.ConfiguredKeys{
-		Authentication: sessionstore.ConfiguredKey{Name: sessionKeysRequired[0], Value: strings.Repeat("ab", 64)},
-		Encryption:     sessionstore.ConfiguredKey{Name: sessionKeysRequired[1], Value: strings.Repeat("cd", 32)},
+		Authentication: sessionstore.ConfiguredKey{Name: "GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY", Value: strings.Repeat("ab", 64)},
+		Encryption:     sessionstore.ConfiguredKey{Name: "GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY", Value: strings.Repeat("cd", 32)},
 		// The authentication half is named and left empty, as an operator who added only the
 		// encryption half leaves it.
-		PreviousAuthentication: sessionstore.ConfiguredKey{Name: sessionKeysPrevious[0]},
-		PreviousEncryption:     sessionstore.ConfiguredKey{Name: sessionKeysPrevious[1], Value: strings.Repeat("34", 32)},
+		PreviousAuthentication: sessionstore.ConfiguredKey{Name: "GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY_PREVIOUS"},
+		PreviousEncryption:     sessionstore.ConfiguredKey{Name: "GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY_PREVIOUS", Value: strings.Repeat("34", 32)},
 	})
 	var previousErr *sessionstore.PreviousKeysError
 	require.ErrorAs(t, err, &previousErr, "ParseKeys answered %v, not a refusal of the previous pair", err)
@@ -48,7 +48,10 @@ func TestLogSessionKeysRefused_APreviousPairIsARotationMistake(t *testing.T) {
 			assert.Equal(t, slog.LevelError, records[0].Level, "the server cannot start and somebody has to act")
 			assert.Contains(t, records[0].Message, "previous session key pair")
 			assert.NotContains(t, records[0].Message, "bootstrap")
-			assert.Equal(t, sessionKeysPrevious, records[0].Attrs["previous"])
+			assert.Equal(t, []string{
+				"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY_PREVIOUS",
+				"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY_PREVIOUS",
+			}, records[0].Attrs["previous"])
 			assert.NotContains(t, records[0].Attrs, "bootstrap_file")
 			logged, _ := records[0].Attrs["error"].(error)
 			require.Error(t, logged, "the refusal rides as the error itself")
@@ -82,7 +85,10 @@ func TestLogSessionKeysRefused_ACurrentKeyWithNoBootstrapFileNamesTheVariables(t
 	require.Len(t, records, 1)
 	assert.Equal(t, slog.LevelError, records[0].Level, "the server cannot start and somebody has to act")
 	assert.Equal(t, "the auth server session keys are missing or malformed, so the auth server cannot start", records[0].Message)
-	assert.Equal(t, sessionKeysRequired, records[0].Attrs["required"])
+	assert.Equal(t, []string{
+		"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY",
+		"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY",
+	}, records[0].Attrs["required"])
 	assert.Contains(t, records[0].Attrs["generate_with"], "openssl rand -hex 64")
 	assert.NotContains(t, records[0].Attrs, "bootstrap_file")
 	logged, _ := records[0].Attrs["error"].(error)
