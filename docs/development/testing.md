@@ -189,7 +189,12 @@ mutex). A data test that also reaches the shared database, captures the global l
 or package fixture another test takes, or asserts how long something took stays serial, whether it
 does so in its own body or in a subtest. Go runs every serial top-level test before the parallel
 ones resume, so the two never overlap, but a parallel test's subtests run beside the other parallel
-tests.
+tests. For PostgreSQL and SQL Server, `run-tests.sh` passes `-parallel` to the data tier's `go test`
+with Go's `runtime.GOMAXPROCS(0)` raised to at least 8 (keeping higher values unchanged), because
+those tests spend most of their parallel time waiting for the database server rather than using the
+test runner's processor. SQLite (in-process behind the migration mutex) and MySQL (saturated at four
+concurrent tests on a four-core server) did not get faster at eight and keep `go test`'s default
+command unchanged (#1055).
 
 **Dev stack secrets**: the dev stack's data key and its MySQL, PostgreSQL and SQL Server passwords
 come from `src/.devcontainer/.env`, which `src/.devcontainer/generate-env.sh` writes with fresh

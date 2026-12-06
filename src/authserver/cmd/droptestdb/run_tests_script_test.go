@@ -3114,3 +3114,230 @@ func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
 		assert.Equal(t, "/* nonexec-rule */\n", string(gotCoverCSS))
 	})
 }
+
+// goTestParallelFlag parses -parallel from a recorded `go test` argument list (supporting both
+// `-parallel N` and `-parallel=N`). It fails the test if -parallel appears without a parseable
+// integer value.
+func goTestParallelFlag(t *testing.T, args []string) (int, bool) {
+	t.Helper()
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-parallel" {
+			require.Less(t, i+1, len(args), "-parallel flag missing value in args %v", args)
+			n, err := strconv.Atoi(args[i+1])
+			require.NoErrorf(t, err, "-parallel value %q is not an integer in args %v", args[i+1], args)
+			return n, true
+		}
+		if raw, ok := strings.CutPrefix(arg, "-parallel="); ok {
+			n, err := strconv.Atoi(raw)
+			require.NoErrorf(t, err, "-parallel value %q is not an integer in args %v", raw, args)
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// withoutEnv returns env with every entry matching any key in keys removed.
+func withoutEnv(env []string, keys ...string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(keys, k) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// TestRunTests_DataTierParallelFloor: in the data tier on engines that benefit from running at
+// least eight tests at once (postgres and mssql), run-tests.sh passes -parallel with Go's
+// runtime.GOMAXPROCS(0) raised to 8 when lower, and leaves Go's number alone when above 8.
+// Engines that do not get faster (sqlite and mysql) and the integration tier receive no -parallel
+// flag.
+func TestRunTests_DataTierParallelFloor(t *testing.T) {
+	realGo, err := exec.LookPath("go")
+	require.NoError(t, err, "pinned go binary must be on PATH")
+
+	newGoRecorder := func(markers string) string {
+		return "#!/bin/sh\n" +
+			"if [ \"$1\" = \"run\" ] && [ \"$2\" = \"./cmd/droptestdb\" ]; then\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"if [ \"$1\" = \"test\" ]; then\n" +
+			"  touch \"" + markers + "/go\"\n" +
+			"  printf '%s\\n' \"$@\" > \"" + markers + "/go-args\"\n" +
+			"  exit 0\n" +
+			"fi\n" +
+			"exec \"" + realGo + "\" \"$@\"\n"
+	}
+
+	readGoArgs := func(t *testing.T, markers string) []string {
+		t.Helper()
+		raw, readErr := os.ReadFile(filepath.Join(markers, "go-args"))
+		require.NoError(t, readErr, "stubbed go test did not run")
+		trimmed := strings.TrimSuffix(string(raw), "\n")
+		if trimmed == "" {
+			return nil
+		}
+		return strings.Split(trimmed, "\n")
+	}
+
+	for _, db := range []string{"postgres", "mssql"} {
+		t.Run("data "+db+" raises GOMAXPROCS=4 to -parallel 8", func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "go", newGoRecorder(markers))
+
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+				"TEST_LOG_DIR="+logDir,
+				"GOMAXPROCS=4",
+			)
+			status, stdout, stderr := runScriptWithOutput(t, authserverDir(t), env, "", "--type", "data", "--db", db, "--no-build")
+			require.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+
+			got, found := goTestParallelFlag(t, readGoArgs(t, markers))
+			require.True(t, found, "data tier on %s with GOMAXPROCS=4 must pass -parallel", db)
+			assert.Equal(t, 8, got)
+		})
+
+		t.Run("data "+db+" keeps GOMAXPROCS=12 above the floor", func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "go", newGoRecorder(markers))
+
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+				"TEST_LOG_DIR="+logDir,
+				"GOMAXPROCS=12",
+			)
+			status, stdout, stderr := runScriptWithOutput(t, authserverDir(t), env, "", "--type", "data", "--db", db, "--no-build")
+			require.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+
+			got, found := goTestParallelFlag(t, readGoArgs(t, markers))
+			require.True(t, found, "data tier on %s with GOMAXPROCS=12 must pass -parallel", db)
+			assert.GreaterOrEqual(t, got, 12, "GOMAXPROCS=12 must not be lowered to 8")
+			assert.Equal(t, 12, got, "must follow Go's GOMAXPROCS rather than machine core count")
+		})
+	}
+
+	t.Run("data mssql respects CPU affinity when GOMAXPROCS is unset", func(t *testing.T) {
+		tasksetPath, lookErr := exec.LookPath("taskset")
+		if lookErr != nil {
+			t.Skip("taskset not available on PATH")
+		}
+		markers := t.TempDir()
+		lockDir := t.TempDir()
+		logDir := filepath.Join(t.TempDir(), "logs")
+
+		bin := stubBin(t, markers)
+		writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+		writeStub(t, bin, "go", newGoRecorder(markers))
+
+		env := withoutEnv(withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_LOG_DIR="+logDir), "GOMAXPROCS")
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, tasksetPath, "-c", "0", "bash",
+			filepath.Join(authserverDir(t), "run-tests.sh"),
+			"--type", "data", "--db", "mssql", "--no-build",
+		)
+		cmd.Dir = authserverDir(t)
+		cmd.Env = env
+		out, runErr := cmd.CombinedOutput()
+		require.NoError(t, runErr, "run-tests.sh under taskset -c 0 failed: %s", string(out))
+
+		got, found := goTestParallelFlag(t, readGoArgs(t, markers))
+		require.True(t, found, "data tier on mssql restricted to 1 CPU via affinity must pass -parallel")
+		assert.Equal(t, 8, got)
+	})
+
+	for _, db := range []string{"sqlite", "mysql"} {
+		t.Run("data "+db+" keeps default command without -parallel", func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "go", newGoRecorder(markers))
+
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+				"TEST_LOG_DIR="+logDir,
+				"GOMAXPROCS=4",
+			)
+			status, stdout, stderr := runScriptWithOutput(t, authserverDir(t), env, "", "--type", "data", "--db", db, "--no-build")
+			require.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+
+			got, found := goTestParallelFlag(t, readGoArgs(t, markers))
+			assert.False(t, found, "data tier on %s must not pass -parallel (got %d)", db, got)
+		})
+	}
+
+	for _, db := range []string{"postgres", "mssql"} {
+		t.Run("integration "+db+" carries no -parallel flag", func(t *testing.T) {
+			markers := t.TempDir()
+			lockDir := t.TempDir()
+			workDir := t.TempDir()
+			logDir := filepath.Join(t.TempDir(), "logs")
+
+			serverDir := filepath.Join(workDir, "tmp")
+			require.NoError(t, os.MkdirAll(serverDir, 0o700))
+			serverReadyFile := filepath.Join(markers, "server.ready")
+			serverPidFile := filepath.Join(markers, "server.pid")
+			writeStub(t, serverDir, "goiabada-authserver", "#!/bin/sh\n"+
+				"exec >/dev/null 2>&1\n"+
+				"printf '%s' \"$$\" > \""+serverPidFile+"\"\n"+
+				"touch \""+serverReadyFile+"\"\n"+
+				"i=0\n"+
+				"while [ \"$i\" -lt 200 ]; do\n"+
+				"  /bin/sleep 0.05\n"+
+				"  i=$((i + 1))\n"+
+				"done\n"+
+				"exit 0\n")
+			t.Cleanup(func() {
+				b, readErr := os.ReadFile(serverPidFile)
+				if readErr != nil {
+					return
+				}
+				pid, convErr := strconv.Atoi(strings.TrimSpace(string(b)))
+				if convErr == nil && pid > 0 {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			})
+
+			bin := stubBin(t, markers)
+			writeStub(t, bin, "mkdir", recordingMkdirStub(markers, filepath.Dir(logDir)))
+			writeStub(t, bin, "curl", "#!/bin/sh\n"+
+				"while [ ! -e \""+serverReadyFile+"\" ]; do /bin/sleep 0.01; done\n"+
+				"printf '200'\nexit 0\n")
+			writeStub(t, bin, "netstat", "#!/bin/sh\n"+
+				"echo netstat >> \""+markers+"/cleanup\"\n"+
+				"if [ -f \""+serverPidFile+"\" ]; then\n"+
+				"  spid=$(/bin/cat \""+serverPidFile+"\")\n"+
+				"  if kill -0 \"$spid\" 2>/dev/null; then\n"+
+				"    printf 'tcp 0 0 0.0.0.0:19090 0.0.0.0:* LISTEN %s/goiabada-authserver\\n' \"$spid\"\n"+
+				"  fi\n"+
+				"fi\n"+
+				"exit 0\n")
+			writeStub(t, bin, "go", newGoRecorder(markers))
+
+			env := withEnv(scriptEnv(bin, lockDir, stackVariables...),
+				"TEST_LOG_DIR="+logDir,
+				"GOMAXPROCS=4",
+				"GOIABADA_AUTHSERVER_BASEURL=http://localhost:19090",
+			)
+			status, stdout, stderr := runScriptWithOutput(t, workDir, env, "", "--type", "integration", "--db", db, "--no-build")
+			require.Equal(t, 0, status, "stdout=%q stderr=%q", stdout, stderr)
+
+			got, found := goTestParallelFlag(t, readGoArgs(t, markers))
+			assert.False(t, found, "integration tier on %s must not pass -parallel (got %d)", db, got)
+		})
+	}
+}

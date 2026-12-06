@@ -1348,6 +1348,23 @@ None of the `Docs` job's nine failures in the audit's window (2026-10-12 to 2026
 - **Reviewed with nothing to change:** `site/checks/shipped-links.test.mjs` (7 tests), the other 5 tests of `site/checks/api-reference-links.test.mjs`, `starlight-links-validator`'s configuration in `site/astro.config.mjs`, `TestLinkCodeSurvivesTheRoundTrip` and `TestLinkCodeAlphabetIsUnreserved` in `src/authserver/internal/emaillinks/reset_links_test.go`, `src/authserver/internal/handlers/accounthandlers/sign_in_link_test.go` (1 test, all 7 subtests), `src/adminconsole/web/table_links_test.go` (1 test, 4 stylesheet subtests), and `src/authserver/tests/integration/consent_client_document_links_test.go` (3 tests).
 - **For #1057 (`e2e/playwright`):** `e2e/playwright/tests/admin-console/clients/settings.spec.ts` (`the privacy policy and terms of service URLs are saved, and linked from the consent screen`) and the integration tier's `src/authserver/tests/integration/consent_client_document_links_test.go` both hold the two links' addresses, that they open a new tab (`target="_blank"` — asserted on the privacy link in the browser test, and on both links alongside `rel="noopener noreferrer"` in the integration tests), and that the terms link disappears when `termsOfServiceUrl` is unset; the integration tier alone exercises an empty privacy policy URL (terms-only and neither-set clients, plus DCR keeping same-host `policy_uri` and dropping off-host `tos_uri`), while the browser test alone holds the journey through the admin console (saved, reloaded, emptied), the links' accessible names, and that a link is visible.
 
+### Go data tier (#1055)
+
+#### Data-tier concurrency floor (`run-tests.sh`)
+
+`src/authserver/run-tests.sh` raises `go test -parallel` in the data tier to at least `8` (using Go's `runtime.GOMAXPROCS(0)` when higher) for engines that benefit on a four-core runner. Measured per engine with `GOMAXPROCS=4` (`./run-tests.sh --type data --no-build --db <engine>`) and each server container held to 4 CPUs via `docker update --cpus 4` (restored to unlimited afterward):
+
+| Engine | Before (`GOMAXPROCS=4`) | Probe (`-parallel=8`) | After (`run-tests.sh`, `GOMAXPROCS=4`) | Applied | Consecutive passing runs |
+|---|---|---|---|---|---|
+| `mssql` | 240.4 s (agreement baseline: 234.3 s) | 210.2 s (agreement probe) | 212.8 s, 211.4 s, 197.0 s, 201.0 s, 212.2 s (median 211.4 s) | Yes (`-parallel` ≥ 8) | 5/5 |
+| `postgres` | 105.0 s, 100.6 s | 102.3 s, 93.9 s | 87.8 s, 93.7 s, 86.4 s (median 87.8 s) | Yes (`-parallel` ≥ 8) | 3/3 |
+| `mysql` | 152.1 s, 151.7 s | 155.4 s, 154.6 s | 151.0 s, 152.0 s, 149.7 s (median 151.0 s) | No (kept default; slower at 8) | 3/3 |
+| `sqlite` | 23.4 s, 23.9 s | 26.0 s, 26.7 s | 26.4 s | No (kept default; slower at 8) | 1/1 (+2 before) |
+
+#### Notes for #1058
+
+- **Splitting the SQL Server data job in CI:** considered and left unchanged, as an estimate rather than a measurement (the data tier was only ever run whole here). Splitting `Data / mssql` into two jobs would cost a second SQL Server service container and add a 26th job on a ready pull request, where GitHub runs 20 jobs at once; whether it would shorten overall CI wall-clock time depends on where `#1056` leaves the SQL Server integration jobs.
+
 ## Commands to reproduce this baseline
 
 Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); original nine-input coverage `covdata` runs ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), while the full coverage recipe emitting all four `untested-<tier>.coverprofile` inventories to reproduce the corrected table runs at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
