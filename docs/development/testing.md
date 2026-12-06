@@ -8,6 +8,64 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 For setup, test tiers and committed generators, use the [contributing
 guide](../../site/src/content/docs/about/contributing.mdx).
 
+## Choosing a tier
+
+Guard each behavior a caller relies on once, at the cheapest tier that can see it break. Coverage is
+not the goal: a test that restates the code, repeats another tier's check or waits on the clock
+makes the suite slower and harder to change, and protects nothing more. The test audit (#1051)
+measured what the suite's tests cost and catch against these rules.
+
+| Tier | What it sees | What it costs |
+|---|---|---|
+| Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test; every pull request, and again under the race detector |
+| Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | A fraction of a second a test, on each of the four engines CI runs |
+| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.2 seconds a test, on each of the four engines CI runs |
+| E2e | What only a browser or the real deployment shows (below) | About 4 seconds a test, and half an hour for the suite, in placido's last gate and before a release |
+
+**When a behavior needs a test.** When an honest mistake could plausibly break it: a condition
+inverted in a refactor, a check dropped when its code moved, a default changed, a migration written
+for three engines of four. Input from outside (requests, tokens, forms, redirect URIs) always needs
+one on its refusal path, since hostile input is the normal case for an auth server. Leave out what a
+test already guards, the wording of a log line, generated code and branches no input reaches. Before
+writing a test, look for the one that already covers the area, at every tier: one more table row or
+assertion there beats a new test.
+
+**A higher tier only for what the lower one cannot see:** an integration test for what a unit test
+doubles away (the wiring, the middleware), a data test for what the SQL decides, an e2e test for the
+browser and the deployment. A protocol rule checked over HTTP belongs in the integration tier, not in
+a Playwright spec that opens a browser only to create a client and sign in: the pairing on #1057
+found 92 protocol specs that repeat an integration test.
+
+**What only e2e can show:**
+
+- A page in a browser: its scripts, focus, its layout at a phone width and right to left,
+  accessibility.
+- The admin console as a person uses it: a page saves, shows a refusal, and moves on. The form's
+  rules belong in the integration tier's admin API tests, so a spec checks the page once, not each
+  rule.
+- The test app signing in as a real client: single sign-on across two sites, the SPA with DPoP,
+  back-channel logout reaching an app.
+- The deployment: nginx, TLS, proxy headers, and the public base URL where it differs from the
+  internal one, since CI runs the integration tier with the two equal.
+
+Write one spec per journey, never one per branch. A spec runs in Firefox and WebKit too only for
+behavior their engines decide, as the [e2e README](../../e2e/README.md#browser-tests) lists.
+
+**What a test asserts.** The outcome a caller sees: the status, the error code, the row, the claim,
+the page. Exact text only where the text is the contract, such as an OAuth error code or a message
+an operator acts on, and never styling. Expected values come from the specification, a worked example
+or a literal, never from the code under test. Doubles stand in for boundaries Goiabada does not own,
+or for services a unit test leaves out on purpose, never to mirror the code under test.
+
+**Fast by design.** No sleep and no wait on the real clock: a test sets the time the code reads, or
+controls the deadline it tests, so it neither waits nor fails when the wall clock steps (#872). A
+test whose cases share nothing calls `t.Parallel()`. A test that takes a second or more says why in a
+comment.
+
+**Proving a test guards.** See it fail: before the fix, for a regression test, or with the behavior
+broken once on purpose, for a new one (`placido mutate` in a run). A test that stays green against
+broken code guards nothing.
+
 ## Test locations
 
 | Test subject | Location |

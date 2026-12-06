@@ -145,6 +145,14 @@ The rate-limits suite is `playwright/rate-limits/`, run by `rate-limits.config.t
 `test` from `lib/rate-limits.ts`, whose restart before each test is what they rely on. Everything
 below is about the e2e suite.
 
+**What belongs in it.** A spec checks what only a browser or the real deployment shows: a page's
+scripts, focus and layout, the admin console as a person uses it, the test app signing in as a real
+client, and nginx, TLS and the proxy. A rule the server enforces over HTTP, such as a protocol
+refusal or a form's validation, belongs in the Go integration tier; a spec walks the journey once,
+not each rule ([Choosing a tier](../docs/development/testing.md#choosing-a-tier)). Each test costs
+about four seconds of a run that takes half an hour, so a new spec earns its place. The protocol
+folders below predate this rule, and #1057 brings them in line.
+
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
 `admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `users/`, `legal-documents/`,
 `account/`, `settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single

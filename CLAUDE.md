@@ -27,6 +27,10 @@ Run these commands from `src/authserver/` inside that container:
 | Linters and generated-file checks | `./run-tests.sh --type lint` |
 | Full suite, including setup and lint | `./run-tests.sh` |
 
+Guard each behavior once, at the cheapest tier that sees it break: [Choosing a
+tier](docs/development/testing.md#choosing-a-tier). Not every line needs a test, and e2e is for
+what only a browser or the deployment shows.
+
 Start with the affected tests; run the affected module tier and applicable lint before finishing.
 For SQL or migration changes, run the data tier across all four engines. For protocol or API
 behavior, run the relevant integration tests. Use the race detector for concurrent Go code.
@@ -57,7 +61,7 @@ needed to locate an owner; a full repository briefing is unnecessary for a small
 | SQL, transactions, locking, list saves or migrations | [Data](docs/development/data.md) |
 | Handlers, credentials, errors, logging or metrics | [Application conventions](docs/development/conventions.md) |
 | Templates, scripts, themes, accessibility or UI wording | [UI development](docs/development/ui.md) |
-| Fixtures, transaction mocks or integration isolation | [Test development](docs/development/testing.md) |
+| A new test's tier, fixtures, transaction mocks or integration isolation | [Test development](docs/development/testing.md) |
 | A repository guard or lint assertion | [Guard development](docs/development/guards.md) |
 | Playwright browser or rate-limit tests | [E2e contribution and running instructions](e2e/README.md) |
 | Package responsibilities or configuration ownership | [Package responsibilities](docs/development/packages.md) |

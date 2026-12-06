@@ -74,13 +74,17 @@
   mid-fade shows faded text that is not there. Measure a doubtful contrast from the
   computed colors (`browser_evaluate`), not from the picture. `serve` runs what the
   worktree held when it started, so run it again after a change; `serve stop` ends it.
-- **Browser tests:** the Playwright suite under `e2e/` runs against one shared
-  environment on a VPS, and placido runs it whole as the last gate, after the
-  review. Do not run `e2e` or the scripts under `e2e/` yourself, with one exception:
+- **Each test at its tier:** the one the agreement names, by "Choosing a tier" in
+  `docs/development/testing.md`. Extend the test that already covers the area before
+  adding one, and give a new test no sleep and no wait on the real clock.
+- **Browser tests:** the Playwright suite under `e2e/` runs against a whole
+  deployment on a lane of this computer, and placido runs it whole as the last gate,
+  after the review. Do not run `e2e` or the scripts under `e2e/` yourself, with one exception:
   `e2e/screenshots.sh` reaches no VPS and no shared environment, and when your change
   touches what a screenshot shows (the sign-in page, the account Phone page, the users
   list, the console's menus), run it on the host, from the worktree's root, and leave
   the images it writes in the worktree. Look at
-  `e2e/playwright/tests/` and add or update specs as the change needs, starting with
-  the ones the agreement names. Follow `e2e/README.md`, and check the types on the
+  `e2e/playwright/tests/`, update the specs the change breaks, and add the ones the
+  agreement names. Add no other spec for what a cheaper tier can guard: the e2e
+  README's "What belongs in it". Follow `e2e/README.md`, and check the types on the
   host with `cd e2e/playwright && npm ci && npm run typecheck`.
