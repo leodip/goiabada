@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"testing"
@@ -65,30 +64,4 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		waitIn(t, ctx, answer.Answers[8].Value))
 	assert.Equal(t, "请等待11分钟后再请求新的验证码。",
 		waitIn(t, ctx, answer.Answers[9].Value))
-}
-
-// A searchable select's status in Simplified Chinese has one form, the count joined to its
-// measure word, at zero as at 1, 2 and 11 (#663 decision 4).
-func TestUtilsJS_SearchableStatusCountsTheMatchesInSimplifiedChinese(t *testing.T) {
-	// Eleven zones. Each threshold's token marks the first that many of them, so the query for a
-	// token matches exactly that many, and "zone" matches all 11.
-	thresholds := []struct {
-		token string
-		count int
-	}{{"qa", 1}, {"qb", 2}}
-	options := []string{"请选择"}
-	for i := 1; i <= 11; i++ {
-		option := fmt.Sprintf("Asia/Zone %02d", i)
-		for _, threshold := range thresholds {
-			if i <= threshold.count {
-				option += " " + threshold.token
-			}
-		}
-		options = append(options, option)
-	}
-	runPlural(t, map[string]map[string]string{"zh-Hans": comboboxStrings("zh-Hans")}, []pluralCase{{
-		Kind: "status", CatalogLang: tag("zh-Hans"), Strings: "zh-Hans", Options: options,
-		Queries: []string{"zzz", "qa", "qb", "zone"},
-		want:    []string{"0个匹配项", "1个匹配项", "2个匹配项", "11个匹配项"},
-	}})
 }

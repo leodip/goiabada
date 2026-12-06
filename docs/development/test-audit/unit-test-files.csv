@@ -1,15 +1,15 @@
 file,tier,package,assigned_to,status,lines,declared_tests,guard_tests,git_commits,git_with_product,git_test_only,git_first,git_last,git_issues,ci_failure_runs,ci_product_bug_runs,ci_failed_tests,ci_plain_sec,ci_race_sec,local_plain_sec,local_race_sec,slowest_race_test,clock_candidates,mock_on_calls
-src/adminconsole/cmd/goiabada-adminconsole/client_check_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,318,9,0,3,3,0,2026-10-10,2026-11-02,#613 #753,0,0,,0.00,0.01,0.01,0.02,,0,0
-src/adminconsole/cmd/goiabada-adminconsole/internal_ca_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,438,5,0,3,3,0,2026-10-17,2026-11-21,#613 #620 #624 #886,0,0,,1.57,8.33,0.62,5.41,TestMain_HandsTheInternalRootsToTheServer (2.89s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/internal_https_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,216,2,0,4,4,0,2026-10-08,2026-11-10,#613 #824,0,0,,0.38,2.25,0.09,1.57,TestInternalBaseURL_HTTPS_ReachesATrustedAuthServerAndRefusesAnUntrustedOne (2.25s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/main_check_authserver_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,428,7,0,3,3,0,2026-11-08,2026-12-04,#820 #824 #1036,0,0,,0.25,7.96,0.15,7.54,TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL (4.10s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/main_client_check_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,71,2,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.02,1.06,0.02,1.04,TestMain_WaitsForTheAuthServerAndAStopEndsTheWait (1.03s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/main_command_line_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,344,5,0,2,2,0,2026-11-08,2026-12-05,#820 #1060,0,0,,0.22,2.72,0.12,2.46,TestMain_HealthcheckAsksTheConsolesOwnListener (2.09s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/main_metrics_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,377,3,0,8,7,1,2026-10-05,2026-12-05,#613 #620 #624 #824 #1060,3,3,TestMain_MetricsOffLeavesTheMetricsPortAlone (6); TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt (3),0.41,4.59,0.26,3.73,TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt (2.44s ci),0,0
-src/adminconsole/cmd/goiabada-adminconsole/main_process_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,296,6,0,10,10,0,2026-09-27,2026-12-05,#613 #860 #1060,0,0,,0.16,0.61,0.08,0.29,,0,0
-src/adminconsole/cmd/goiabada-adminconsole/session_store_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,50,1,0,4,4,0,2026-09-27,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/cmd/goiabada-adminconsole/startup_records_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,102,3,0,5,5,0,2026-09-12,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/cmd/goiabada-adminconsole/token_client_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,unread,60,1,0,4,4,0,2026-10-03,2026-10-16,#474 #593,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/cmd/goiabada-adminconsole/client_check_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,318,9,0,3,3,0,2026-10-10,2026-11-02,#613 #753,0,0,,0.00,0.01,0.01,0.02,,0,0
+src/adminconsole/cmd/goiabada-adminconsole/internal_ca_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,438,5,0,3,3,0,2026-10-17,2026-11-21,#613 #620 #624 #886,0,0,,1.57,8.33,0.62,5.41,TestMain_HandsTheInternalRootsToTheServer (2.89s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/internal_https_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,216,2,0,4,4,0,2026-10-08,2026-11-10,#613 #824,0,0,,0.38,2.25,0.09,1.57,TestInternalBaseURL_HTTPS_ReachesATrustedAuthServerAndRefusesAnUntrustedOne (2.25s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/main_check_authserver_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,428,7,0,3,3,0,2026-11-08,2026-12-04,#820 #824 #1036,0,0,,0.25,7.96,0.15,7.54,TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL (4.10s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/main_client_check_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,71,2,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.02,1.06,0.02,1.04,TestMain_WaitsForTheAuthServerAndAStopEndsTheWait (1.03s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/main_command_line_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,344,5,0,2,2,0,2026-11-08,2026-12-05,#820 #1060,0,0,,0.22,2.72,0.12,2.46,TestMain_HealthcheckAsksTheConsolesOwnListener (2.09s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/main_metrics_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,377,3,0,8,7,1,2026-10-05,2026-12-05,#613 #620 #624 #824 #1060,3,3,TestMain_MetricsOffLeavesTheMetricsPortAlone (6); TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt (3),0.41,4.59,0.26,3.73,TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt (2.44s ci),0,0
+src/adminconsole/cmd/goiabada-adminconsole/main_process_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,296,6,0,10,10,0,2026-09-27,2026-12-05,#613 #860 #1060,0,0,,0.16,0.61,0.08,0.29,,0,0
+src/adminconsole/cmd/goiabada-adminconsole/session_store_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,50,1,0,4,4,0,2026-09-27,2026-10-04,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/cmd/goiabada-adminconsole/startup_records_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,102,3,0,5,5,0,2026-09-12,2026-10-09,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/cmd/goiabada-adminconsole/token_client_test.go,adminconsole,src/adminconsole/cmd/goiabada-adminconsole,slice-18,read,60,1,0,4,4,0,2026-10-03,2026-10-16,#474 #593,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/internal/apiclient/account_test.go,adminconsole,src/adminconsole/internal/apiclient,slice-20,unread,90,3,0,2,2,0,2026-10-03,2026-11-21,#886,0,0,,0.29,1.63,0.14,0.83,TestAuthServerClient_CreateAccountLogoutRequestReadsTheFormInstruction (1.63s ci),0,0
 src/adminconsole/internal/apiclient/audit_logs_test.go,adminconsole,src/adminconsole/internal/apiclient,slice-20,unread,159,3,0,5,5,0,2026-10-03,2026-11-21,#613 #787 #886,0,0,,0.01,0.02,0.01,0.02,,0,0
 src/adminconsole/internal/apiclient/brands_test.go,adminconsole,src/adminconsole/internal/apiclient,slice-20,unread,102,4,0,4,4,0,2026-11-10,2026-11-21,#824 #839 #841 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
@@ -218,37 +218,37 @@ src/adminconsole/internal/publicsettings/client_test.go,adminconsole,src/adminco
 src/adminconsole/internal/publicsettings/docs_test.go,adminconsole,src/adminconsole/internal/publicsettings,#1049,left to #1049,24,1,1,1,1,0,2026-11-11,2026-11-11,#839,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/internal/publicsettings/metrics_test.go,adminconsole,src/adminconsole/internal/publicsettings,slice-20,unread,132,4,0,2,2,0,2026-10-05,2026-10-17,#613,0,0,,0.06,0.06,0.06,0.06,,0,0
 src/adminconsole/internal/publicsettings/redirect_test.go,adminconsole,src/adminconsole/internal/publicsettings,slice-20,unread,56,1,0,1,1,0,2026-11-02,2026-11-02,#753,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/adminconsole/internal/render/api_error_helper_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,731,19,0,8,7,1,2026-10-04,2026-11-21,#803 #886,0,0,,0.20,1.28,0.13,0.78,TestJSONNotFound_Answers404WithoutLogging (1.28s ci),0,7
+src/adminconsole/internal/render/api_error_helper_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,731,19,0,8,7,1,2026-10-04,2026-11-21,#803 #886,0,0,,0.20,1.28,0.13,0.78,TestJSONNotFound_Answers404WithoutLogging (1.28s ci),0,7
 src/adminconsole/internal/render/apiclient_edge_test.go,adminconsole,src/adminconsole/internal/render,#1049,left to #1049,328,7,7,2,2,0,2026-10-04,2026-11-07,#803,0,0,,0.01,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/render/arabic_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,58,1,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/asset_fingerprint_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,125,4,0,3,3,0,2026-10-20,2026-11-14,#617 #618 #824 #860,0,0,,1.00,1.00,1.00,1.00,TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce (1.00s local),0,0
-src/adminconsole/internal/render/choices_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,58,4,0,2,2,0,2026-10-20,2026-11-21,#617 #618 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/error_fields_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,92,3,0,4,4,0,2026-10-20,2026-11-30,#617 #618 #632 #635 #841 #972,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/french_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,37,1,0,2,2,0,2026-10-24,2026-11-28,#658 #659 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/german_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,37,1,0,2,2,0,2026-10-24,2026-11-28,#661 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/hindi_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,47,1,0,1,1,0,2026-11-28,2026-11-28,#935,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/http_helper_fallback_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,195,5,0,6,6,0,2026-10-04,2026-12-03,#617 #618 #649 #886 #1002,0,0,,0.00,0.01,0.00,0.00,,0,0
-src/adminconsole/internal/render/http_helper_logging_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,407,10,0,4,4,0,2026-10-04,2026-11-21,#617 #618 #649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/http_helper_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,535,11,0,8,8,0,2026-10-04,2026-11-28,#617 #618 #649 #824 #860 #886 #929,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/indonesian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,39,1,0,2,2,0,2026-11-21,2026-11-28,#900 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/italian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,37,1,0,2,2,0,2026-10-24,2026-11-28,#660 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/japanese_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,46,1,0,2,2,0,2026-11-28,2026-11-28,#929 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/korean_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,46,1,0,1,1,0,2026-11-28,2026-11-28,#934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/locale_label_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,45,2,0,5,5,0,2026-10-04,2026-11-29,#933 #934 #935 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/polish_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,52,1,0,2,2,0,2026-11-21,2026-11-28,#901 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/profile_form_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,154,6,0,4,4,0,2026-10-04,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/reference_labels_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,144,8,0,7,7,0,2026-10-04,2026-11-29,#657 #658 #659 #661 #739 #937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/russian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,61,1,0,2,2,0,2026-11-28,2026-11-28,#928 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/scope_words_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,29,1,0,1,1,0,2026-10-20,2026-10-20,#617 #618,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/arabic_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,58,1,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/asset_fingerprint_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,125,4,0,3,3,0,2026-10-20,2026-11-14,#617 #618 #824 #860,0,0,,1.00,1.00,1.00,1.00,TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce (1.00s local),0,0
+src/adminconsole/internal/render/choices_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,58,4,0,2,2,0,2026-10-20,2026-11-21,#617 #618 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/error_fields_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,92,3,0,4,4,0,2026-10-20,2026-11-30,#617 #618 #632 #635 #841 #972,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/french_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,37,1,0,2,2,0,2026-10-24,2026-11-28,#658 #659 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/german_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,37,1,0,2,2,0,2026-10-24,2026-11-28,#661 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/hindi_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,47,1,0,1,1,0,2026-11-28,2026-11-28,#935,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/http_helper_fallback_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,195,5,0,6,6,0,2026-10-04,2026-12-03,#617 #618 #649 #886 #1002,0,0,,0.00,0.01,0.00,0.00,,0,0
+src/adminconsole/internal/render/http_helper_logging_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,407,10,0,4,4,0,2026-10-04,2026-11-21,#617 #618 #649 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/http_helper_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,535,11,0,8,8,0,2026-10-04,2026-11-28,#617 #618 #649 #824 #860 #886 #929,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/indonesian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,39,1,0,2,2,0,2026-11-21,2026-11-28,#900 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/italian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,37,1,0,2,2,0,2026-10-24,2026-11-28,#660 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/japanese_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,46,1,0,2,2,0,2026-11-28,2026-11-28,#929 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/korean_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,46,1,0,1,1,0,2026-11-28,2026-11-28,#934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/locale_label_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,45,2,0,5,5,0,2026-10-04,2026-11-29,#933 #934 #935 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/polish_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,52,1,0,2,2,0,2026-11-21,2026-11-28,#901 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/profile_form_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,154,6,0,4,4,0,2026-10-04,2026-11-21,#886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/reference_labels_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,144,8,0,7,7,0,2026-10-04,2026-11-29,#657 #658 #659 #661 #739 #937 #940,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/russian_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,61,1,0,2,2,0,2026-11-28,2026-11-28,#928 #934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/scope_words_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,29,1,0,1,1,0,2026-10-20,2026-10-20,#617 #618,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/internal/render/session_ended_script_drift_test.go,adminconsole,src/adminconsole/internal/render,#1049,left to #1049,125,1,1,5,5,0,2026-10-04,2026-11-12,#803 #840 #842,0,0,,0.09,1.72,0.04,0.61,TestSessionEndedScripts_EveryFetchSiteFollowsTheCode (1.72s ci),0,0
-src/adminconsole/internal/render/settings_unavailable_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,91,1,0,2,2,0,2026-10-20,2026-12-03,#617 #618 #1002,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/simplified_chinese_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,46,1,0,1,1,0,2026-11-28,2026-11-28,#933,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/spanish_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,56,2,0,3,2,1,2026-10-24,2026-11-28,#658 #659 #934,0,0,,0.01,0.03,0.00,0.01,,0,0
-src/adminconsole/internal/render/template_funcs_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,303,10,0,14,14,0,2026-10-04,2026-12-03,#617 #618 #741 #824 #859 #860 #886 #901 #929 #937 #940 #1002,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/template_sets_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,133,6,0,1,1,0,2026-11-14,2026-11-14,#860,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/timefmt_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,147,8,0,3,3,0,2026-10-04,2026-11-28,#934,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/user_display_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,49,2,0,3,3,0,2026-10-04,2026-11-28,#929,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/render/views_test.go,adminconsole,src/adminconsole/internal/render,slice-18,unread,130,5,0,4,4,0,2026-10-04,2026-11-21,#617 #618 #871 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/settings_unavailable_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,91,1,0,2,2,0,2026-10-20,2026-12-03,#617 #618 #1002,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/simplified_chinese_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,46,1,0,1,1,0,2026-11-28,2026-11-28,#933,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/spanish_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,56,2,0,3,2,1,2026-10-24,2026-11-28,#658 #659 #934,0,0,,0.01,0.03,0.00,0.01,,0,0
+src/adminconsole/internal/render/template_funcs_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,303,10,0,14,14,0,2026-10-04,2026-12-03,#617 #618 #741 #824 #859 #860 #886 #901 #929 #937 #940 #1002,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/template_sets_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,133,6,0,1,1,0,2026-11-14,2026-11-14,#860,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/timefmt_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,147,8,0,3,3,0,2026-10-04,2026-11-28,#934,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/user_display_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,49,2,0,3,3,0,2026-10-04,2026-11-28,#929,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/render/views_test.go,adminconsole,src/adminconsole/internal/render,slice-18,read,130,5,0,4,4,0,2026-10-04,2026-11-21,#617 #618 #871 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/internal/renderintegration/account_applications_render_test.go,adminconsole,src/adminconsole/internal/renderintegration,slice-17,read,156,6,0,3,3,0,2026-11-20,2026-11-28,#871 #886 #937,0,0,,0.02,0.25,0.00,0.12,,0,0
 src/adminconsole/internal/renderintegration/account_data_render_test.go,adminconsole,src/adminconsole/internal/renderintegration,slice-17,read,100,5,0,9,9,0,2026-11-07,2026-11-29,#803 #900 #901 #928 #929 #933 #934 #935 #940,0,0,,0.06,0.69,0.04,0.31,,0,0
 src/adminconsole/internal/renderintegration/account_delete_render_test.go,adminconsole,src/adminconsole/internal/renderintegration,slice-17,read,181,6,0,12,12,0,2026-11-05,2026-12-01,#789 #824 #900 #901 #928 #929 #933 #934 #935 #937 #940 #987,0,0,,0.12,1.23,0.08,0.49,,0,0
@@ -334,48 +334,48 @@ src/adminconsole/internal/reqctx/reqctx_test.go,adminconsole,src/adminconsole/in
 src/adminconsole/internal/server/agentdocs_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,16,1,1,6,6,0,2026-09-12,2026-11-17,#863,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/adminconsole/internal/server/agreement_pointer_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,17,1,1,3,3,0,2026-09-26,2026-11-17,#863,0,0,,3.32,N/A,1.27,N/A,,0,0
 src/adminconsole/internal/server/architecture_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,21,1,1,3,3,0,2026-09-12,2026-11-17,#863,3,1,TestArchitectureBoundaryHolds (3),2.05,N/A,1.13,N/A,,0,0
-src/adminconsole/internal/server/body_limit_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,148,4,1,7,7,0,2026-09-24,2026-11-11,#649 #739 #840,0,0,,0.05,0.18,0.01,0.12,,0,0
+src/adminconsole/internal/server/body_limit_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,148,4,1,7,7,0,2026-09-24,2026-11-11,#649 #739 #840,0,0,,0.05,0.18,0.01,0.12,,0,0
 src/adminconsole/internal/server/context_value_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,18,1,1,4,4,0,2026-10-03,2026-11-17,#649 #863,0,0,,4.18,N/A,1.33,N/A,,0,0
 src/adminconsole/internal/server/error_codes_doc_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,20,1,1,3,3,0,2026-09-16,2026-11-17,#863,0,0,,0.01,N/A,0.00,N/A,,0,0
 src/adminconsole/internal/server/errors_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,20,1,1,3,3,0,2026-09-11,2026-11-17,#863,0,0,,0.34,N/A,0.13,N/A,,0,0
 src/adminconsole/internal/server/get_route_verb_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,322,6,6,7,7,0,2026-10-17,2026-11-17,#411 #610 #649 #741 #789 #792 #824 #863,0,0,,0.01,N/A,0.04,N/A,,0,0
 src/adminconsole/internal/server/gofmt_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,18,1,1,3,3,0,2026-08-23,2026-11-17,#863,0,0,,4.73,N/A,1.59,N/A,,0,0
-src/adminconsole/internal/server/http_listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,502,9,0,5,4,1,2026-11-02,2026-11-21,#753 #824 #843 #886,0,0,,0.41,1.70,0.11,0.75,TestStart_TheHTTPListenerAndItsRecords (1.61s ci),0,0
-src/adminconsole/internal/server/insecure_http_warning_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,58,2,0,3,3,0,2026-09-12,2026-10-10,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/server/internal_roots_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,47,1,0,1,1,0,2026-10-17,2026-10-17,#613,0,0,,0.09,0.19,0.05,0.13,,0,0
-src/adminconsole/internal/server/lifecycle_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,222,3,0,6,6,0,2026-09-24,2026-11-21,#753 #886,0,0,,0.54,0.55,0.56,0.54,,0,0
-src/adminconsole/internal/server/listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,146,3,0,4,4,0,2026-09-23,2026-10-30,#703,0,0,,10.00,10.01,10.01,10.01,TestNewHTTPServer_DropsAPartialHeaderBlock (10.01s local),1,0
+src/adminconsole/internal/server/http_listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,502,9,0,5,4,1,2026-11-02,2026-11-21,#753 #824 #843 #886,0,0,,0.41,1.70,0.11,0.75,TestStart_TheHTTPListenerAndItsRecords (1.61s ci),0,0
+src/adminconsole/internal/server/insecure_http_warning_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,58,2,0,3,3,0,2026-09-12,2026-10-10,,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/server/internal_roots_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,47,1,0,1,1,0,2026-10-17,2026-10-17,#613,0,0,,0.09,0.19,0.05,0.13,,0,0
+src/adminconsole/internal/server/lifecycle_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,222,3,0,6,6,0,2026-09-24,2026-11-21,#753 #886,0,0,,0.54,0.55,0.56,0.54,,0,0
+src/adminconsole/internal/server/listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,146,3,0,4,4,0,2026-09-23,2026-10-30,#703,0,0,,10.00,10.01,10.01,10.01,TestNewHTTPServer_DropsAPartialHeaderBlock (10.01s local),1,0
 src/adminconsole/internal/server/literal_stack_secret_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,17,1,1,2,2,0,2026-10-22,2026-11-17,#501 #627 #863,4,2,TestNoLiteralStackSecrets (4),0.40,N/A,0.20,N/A,,0,0
-src/adminconsole/internal/server/metrics_listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,197,5,1,8,7,1,2026-10-05,2026-11-21,#601 #613 #649 #824 #889,0,0,,0.01,0.11,0.00,0.04,,0,0
+src/adminconsole/internal/server/metrics_listener_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,197,5,1,8,7,1,2026-10-05,2026-11-21,#601 #613 #649 #824 #889,0,0,,0.01,0.11,0.00,0.04,,0,0
 src/adminconsole/internal/server/mockery_pin_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,18,1,1,3,3,0,2026-09-15,2026-11-17,#863,0,0,,0.14,N/A,0.06,N/A,,0,0
 src/adminconsole/internal/server/not_called_arity_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,21,1,1,4,4,0,2026-09-22,2026-11-17,#863,0,0,,8.51,N/A,2.05,N/A,,0,0
-src/adminconsole/internal/server/routes_account_deleted_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,27,1,0,1,1,0,2026-11-05,2026-11-05,#789,0,0,,0.01,0.04,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_anonymous_rows_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,101,1,0,2,2,0,2026-10-21,2026-10-23,#620 #624 #649,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_answers_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,508,13,0,3,3,0,2026-10-23,2026-11-21,#649 #824 #886,1,1,TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth (2),0.13,0.43,0.01,0.13,,1,0
-src/adminconsole/internal/server/routes_auth_callback_wrong_method_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,74,1,0,3,3,0,2026-10-22,2026-11-10,#634 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_config_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,50,1,0,6,6,0,2026-10-03,2026-11-10,#613 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_head_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,61,1,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_health_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,79,2,0,1,1,0,2026-10-04,2026-10-04,,0,0,,0.00,0.02,0.00,0.00,,0,0
-src/adminconsole/internal/server/routes_list_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,65,1,0,2,1,1,2026-10-17,2026-11-01,#601 #741,0,0,,0.02,0.10,0.01,0.04,,0,0
-src/adminconsole/internal/server/routes_logout_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,158,4,0,2,2,0,2026-10-17,2026-10-20,#411 #610 #617 #618,0,0,,0.04,0.12,0.00,0.04,,0,0
-src/adminconsole/internal/server/routes_not_found_page_language_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,59,1,0,1,1,0,2026-11-01,2026-11-01,#739,0,0,,0.01,0.05,0.01,0.02,,0,0
-src/adminconsole/internal/server/routes_safe_mode_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,125,3,0,1,1,0,2026-11-13,2026-11-13,#843,0,0,,0.03,0.13,0.01,0.04,,0,0
-src/adminconsole/internal/server/routes_script_session_ended_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,85,2,0,2,2,0,2026-11-11,2026-11-12,#840 #842,0,0,,0.02,0.06,0.00,0.02,,0,0
-src/adminconsole/internal/server/routes_static_cache_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,99,2,0,1,1,0,2026-11-10,2026-11-10,#824,0,0,,0.02,0.08,0.00,0.03,,2,0
-src/adminconsole/internal/server/routes_token_client_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,109,1,0,6,6,0,2026-10-03,2026-11-10,#613 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_turnstile_settings_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,38,1,0,1,0,1,2026-11-08,2026-11-08,#750,0,0,,0.01,0.03,0.00,0.01,,0,0
-src/adminconsole/internal/server/routes_user_export_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,101,1,0,1,1,0,2026-11-05,2026-11-05,#791,0,0,,0.04,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/server_csrf_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,234,2,0,12,12,0,2026-08-09,2026-11-21,#411 #610 #613 #649 #886,0,0,,0.00,0.02,0.00,0.01,,0,0
-src/adminconsole/internal/server/server_locale_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,176,1,0,11,11,0,2026-08-29,2026-10-24,#613 #617 #618 #649 #658 #659,0,0,,0.00,0.01,0.00,0.01,,0,0
-src/adminconsole/internal/server/server_request_logger_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,164,3,0,15,15,0,2026-08-11,2026-11-21,#613 #649 #824 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/server/server_security_headers_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,74,1,0,3,3,0,2026-10-31,2026-11-13,#733 #739 #843,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/server/server_static_branch_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,149,2,0,14,14,0,2026-08-27,2026-11-10,#613 #649 #739 #824,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/internal/server/session_store_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,42,0,0,3,3,0,2026-09-27,2026-10-04,,0,0,,,,,,,0,0
+src/adminconsole/internal/server/routes_account_deleted_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,27,1,0,1,1,0,2026-11-05,2026-11-05,#789,0,0,,0.01,0.04,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_anonymous_rows_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,101,1,0,2,2,0,2026-10-21,2026-10-23,#620 #624 #649,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_answers_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,508,13,0,3,3,0,2026-10-23,2026-11-21,#649 #824 #886,1,1,TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth (2),0.13,0.43,0.01,0.13,,1,0
+src/adminconsole/internal/server/routes_auth_callback_wrong_method_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,74,1,0,3,3,0,2026-10-22,2026-11-10,#634 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_config_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,50,1,0,6,6,0,2026-10-03,2026-11-10,#613 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_head_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,61,1,0,1,1,0,2026-10-10,2026-10-10,,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_health_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,79,2,0,1,1,0,2026-10-04,2026-10-04,,0,0,,0.00,0.02,0.00,0.00,,0,0
+src/adminconsole/internal/server/routes_list_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,65,1,0,2,1,1,2026-10-17,2026-11-01,#601 #741,0,0,,0.02,0.10,0.01,0.04,,0,0
+src/adminconsole/internal/server/routes_logout_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,158,4,0,2,2,0,2026-10-17,2026-10-20,#411 #610 #617 #618,0,0,,0.04,0.12,0.00,0.04,,0,0
+src/adminconsole/internal/server/routes_not_found_page_language_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,59,1,0,1,1,0,2026-11-01,2026-11-01,#739,0,0,,0.01,0.05,0.01,0.02,,0,0
+src/adminconsole/internal/server/routes_safe_mode_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,125,3,0,1,1,0,2026-11-13,2026-11-13,#843,0,0,,0.03,0.13,0.01,0.04,,0,0
+src/adminconsole/internal/server/routes_script_session_ended_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,85,2,0,2,2,0,2026-11-11,2026-11-12,#840 #842,0,0,,0.02,0.06,0.00,0.02,,0,0
+src/adminconsole/internal/server/routes_static_cache_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,99,2,0,1,1,0,2026-11-10,2026-11-10,#824,0,0,,0.02,0.08,0.00,0.03,,2,0
+src/adminconsole/internal/server/routes_token_client_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,109,1,0,6,6,0,2026-10-03,2026-11-10,#613 #649 #824,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_turnstile_settings_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,38,1,0,1,0,1,2026-11-08,2026-11-08,#750,0,0,,0.01,0.03,0.00,0.01,,0,0
+src/adminconsole/internal/server/routes_user_export_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,101,1,0,1,1,0,2026-11-05,2026-11-05,#791,0,0,,0.04,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/server_csrf_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,234,2,0,12,12,0,2026-08-09,2026-11-21,#411 #610 #613 #649 #886,0,0,,0.00,0.02,0.00,0.01,,0,0
+src/adminconsole/internal/server/server_locale_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,176,1,0,11,11,0,2026-08-29,2026-10-24,#613 #617 #618 #649 #658 #659,0,0,,0.00,0.01,0.00,0.01,,0,0
+src/adminconsole/internal/server/server_request_logger_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,164,3,0,15,15,0,2026-08-11,2026-11-21,#613 #649 #824 #886,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/server/server_security_headers_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,74,1,0,3,3,0,2026-10-31,2026-11-13,#733 #739 #843,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/server/server_static_branch_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,149,2,0,14,14,0,2026-08-27,2026-11-10,#613 #649 #739 #824,0,0,,0.00,0.00,0.00,0.00,,0,0
+src/adminconsole/internal/server/session_store_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,42,0,0,3,3,0,2026-09-27,2026-10-04,,0,0,,,,,,,0,0
 src/adminconsole/internal/server/shutdown_budget_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,311,3,3,6,4,1,2026-10-04,2026-10-25,#690 #696,0,0,,0.05,0.72,0.02,0.27,,0,0
-src/adminconsole/internal/server/signed_in_console_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,116,0,0,5,4,1,2026-10-17,2026-11-21,#601 #613 #649 #843 #886,0,0,,,,,,,0,0
+src/adminconsole/internal/server/signed_in_console_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,116,0,0,5,4,1,2026-10-17,2026-11-21,#601 #613 #649 #843 #886,0,0,,,,,,,0,0
 src/adminconsole/internal/server/slog_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,37,3,3,8,8,0,2026-09-12,2026-11-17,#863,0,0,,0.80,N/A,0.29,N/A,,0,0
 src/adminconsole/internal/server/stale_close_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,18,1,1,2,2,0,2026-10-16,2026-11-17,#594 #863,0,0,,1.15,N/A,0.72,N/A,,0,0
-src/adminconsole/internal/server/static_fingerprints_test.go,adminconsole,src/adminconsole/internal/server,slice-18,unread,203,5,0,2,1,1,2026-11-14,2026-11-18,#860,0,0,,1.01,1.08,1.00,1.04,TestServeStaticFiles_ConcurrentFirstRequestsReadAFileOnceForItsFingerprint (1.00s local),0,0
+src/adminconsole/internal/server/static_fingerprints_test.go,adminconsole,src/adminconsole/internal/server,slice-18,read,203,5,0,2,1,1,2026-11-14,2026-11-18,#860,0,0,,1.01,1.08,1.00,1.04,TestServeStaticFiles_ConcurrentFirstRequestsReadAFileOnceForItsFingerprint (1.00s local),0,0
 src/adminconsole/internal/server/symbol_ownership_lint_test.go,adminconsole,src/adminconsole/internal/server,#1049,left to #1049,19,1,1,3,3,0,2026-09-21,2026-11-17,#863,2,1,TestCoreSymbolOwnershipHolds (2),6.86,N/A,4.12,N/A,,0,0
 src/adminconsole/internal/sessionbackend/backend_http_test.go,adminconsole,src/adminconsole/internal/sessionbackend,slice-20,unread,639,20,0,5,5,0,2026-10-03,2026-11-21,#613 #886,0,0,,0.16,0.73,0.13,0.32,,0,0
 src/adminconsole/internal/sessionbackend/metrics_test.go,adminconsole,src/adminconsole/internal/sessionbackend,slice-20,unread,64,2,0,3,3,0,2026-10-05,2026-11-21,#613 #886,0,0,,0.05,0.05,0.05,0.05,,0,0
@@ -383,65 +383,65 @@ src/adminconsole/internal/sessionbackend/redirect_test.go,adminconsole,src/admin
 src/adminconsole/internal/sessionkeys/sessionkeys_test.go,adminconsole,src/adminconsole/internal/sessionkeys,slice-20,unread,36,2,0,3,3,0,2026-10-03,2026-11-01,#739,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/internal/sessionkeys/token_response_test.go,adminconsole,src/adminconsole/internal/sessionkeys,slice-20,unread,144,3,0,1,1,0,2026-11-21,2026-11-21,#886,0,0,,0.01,1.03,0.00,1.01,TestStoredTokenResponse_APreviousBinaryReadsWhatItWrites (1.03s ci),0,0
 src/adminconsole/internal/upstreammetrics/upstreammetrics_test.go,adminconsole,src/adminconsole/internal/upstreammetrics,slice-20,unread,222,7,0,2,2,0,2026-10-05,2026-10-05,,0,0,,0.30,0.30,0.31,0.31,,0,0
-src/adminconsole/web/account_email_verification_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,213,1,0,1,1,0,2026-12-03,2026-12-03,#1021,0,0,,0.21,0.16,0.16,0.14,,0,0
-src/adminconsole/web/arabic_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,104,2,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.36,1.24,0.18,0.72,TestArabic_DurationHintsTokenHintAndVerificationWait (1.20s ci),0,0
+src/adminconsole/web/account_email_verification_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,213,1,0,1,1,0,2026-12-03,2026-12-03,#1021,0,0,,0.21,0.16,0.16,0.14,,0,0
+src/adminconsole/web/arabic_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,104,2,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.36,1.24,0.18,0.72,TestArabic_DurationHintsTokenHintAndVerificationWait (1.20s ci),0,0
 src/adminconsole/web/arabic_letter_spacing_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,94,1,1,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.06,0.71,0.03,0.35,,0,0
 src/adminconsole/web/autocomplete_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,103,2,2,5,4,0,2026-10-10,2026-11-01,#740,0,0,,0.00,0.05,0.00,0.02,,0,0
-src/adminconsole/web/brand_footer_languages_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,813,7,0,1,1,0,2026-12-02,2026-12-02,#991,0,0,,0.42,0.35,0.25,0.23,,0,0
-src/adminconsole/web/brand_palette_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,1253,28,1,2,2,0,2026-11-12,2026-12-01,#842 #987,0,0,,4.99,3.30,2.17,2.16,,0,0
-src/adminconsole/web/brand_preview_custom_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,145,7,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.90,0.64,0.41,0.41,,0,0
-src/adminconsole/web/brand_preview_footer_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,189,6,0,2,2,0,2026-11-12,2026-11-28,#841 #937,0,0,,1.11,0.84,0.54,0.54,,0,0
-src/adminconsole/web/brand_preview_messages_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,122,4,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,2.30,1.68,1.15,1.09,TestBrandPreviewJS_TheMessagesViewFollowsEachStatusColor (1.37s ci),0,0
-src/adminconsole/web/brand_preview_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,1431,22,2,15,15,0,2026-11-10,2026-12-02,#826 #840 #841 #842 #886 #900 #901 #928 #929 #933 #934 #935 #937 #940 #991,0,0,,2.47,1.73,1.09,1.14,,0,0
-src/adminconsole/web/client_uri_list_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,329,1,0,1,1,0,2026-11-30,2026-11-30,#971,0,0,,0.06,0.05,0.03,0.03,,0,0
-src/adminconsole/web/composition_enter_test.go,adminconsole,src/adminconsole/web,slice-18,unread,212,3,0,1,1,0,2026-11-28,2026-11-28,#929,0,0,,0.19,0.17,0.10,0.10,,0,0
+src/adminconsole/web/brand_footer_languages_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,813,7,0,1,1,0,2026-12-02,2026-12-02,#991,0,0,,0.42,0.35,0.25,0.23,,0,0
+src/adminconsole/web/brand_palette_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,1253,28,1,2,2,0,2026-11-12,2026-12-01,#842 #987,0,0,,4.99,3.30,2.17,2.16,,0,0
+src/adminconsole/web/brand_preview_custom_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,145,7,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,0.90,0.64,0.41,0.41,,0,0
+src/adminconsole/web/brand_preview_footer_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,189,6,0,2,2,0,2026-11-12,2026-11-28,#841 #937,0,0,,1.11,0.84,0.54,0.54,,0,0
+src/adminconsole/web/brand_preview_messages_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,122,4,0,1,1,0,2026-11-12,2026-11-12,#842,0,0,,2.30,1.68,1.15,1.09,TestBrandPreviewJS_TheMessagesViewFollowsEachStatusColor (1.37s ci),0,0
+src/adminconsole/web/brand_preview_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,1431,22,2,15,15,0,2026-11-10,2026-12-02,#826 #840 #841 #842 #886 #900 #901 #928 #929 #933 #934 #935 #937 #940 #991,0,0,,2.47,1.73,1.09,1.14,,0,0
+src/adminconsole/web/client_uri_list_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,329,1,0,1,1,0,2026-11-30,2026-11-30,#971,0,0,,0.06,0.05,0.03,0.03,,0,0
+src/adminconsole/web/composition_enter_test.go,adminconsole,src/adminconsole/web,slice-18,read,212,3,0,1,1,0,2026-11-28,2026-11-28,#929,0,0,,0.19,0.17,0.10,0.10,,0,0
 src/adminconsole/web/dialog_answer_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,293,3,3,4,3,1,2026-10-12,2026-11-17,#657 #863,0,0,,0.00,N/A,0.00,N/A,,0,0
 src/adminconsole/web/dialog_markup_finder_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,262,0,0,1,1,0,2026-11-17,2026-11-17,#863,0,0,,,,,,,0,0
 src/adminconsole/web/dialog_markup_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,59,1,1,4,4,0,2026-10-07,2026-11-17,#863,0,0,,0.02,N/A,0.01,N/A,,0,0
 src/adminconsole/web/dialog_markup_rules_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,176,5,5,3,3,0,2026-10-07,2026-10-07,,0,0,,0.00,0.00,0.00,0.00,,0,0
-src/adminconsole/web/email_template_editor_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,376,6,0,1,1,0,2026-11-14,2026-11-14,#859,0,0,,0.25,0.22,0.15,0.14,,0,0
-src/adminconsole/web/email_template_preview_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,311,5,0,2,2,0,2026-11-14,2026-11-21,#859 #886,0,0,,0.17,0.17,0.10,0.10,,0,0
+src/adminconsole/web/email_template_editor_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,376,6,0,1,1,0,2026-11-14,2026-11-14,#859,0,0,,0.25,0.22,0.15,0.14,,0,0
+src/adminconsole/web/email_template_preview_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,311,5,0,2,2,0,2026-11-14,2026-11-21,#859 #886,0,0,,0.17,0.17,0.10,0.10,,0,0
 src/adminconsole/web/form_guard_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,3964,4,4,1,1,0,2026-12-03,2026-12-03,#1026,0,0,,0.06,N/A,0.03,N/A,,0,0
-src/adminconsole/web/form_guard_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,555,1,0,1,1,0,2026-12-03,2026-12-03,#1026,0,0,,0.06,0.06,0.04,0.04,,0,0
-src/adminconsole/web/french_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,56,1,0,3,3,0,2026-10-24,2026-11-29,#658 #659 #929 #940,0,0,,0.11,0.11,0.07,0.07,,0,0
-src/adminconsole/web/german_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,56,1,0,3,3,0,2026-10-24,2026-11-29,#661 #929 #940,0,0,,0.11,0.11,0.07,0.07,,0,0
+src/adminconsole/web/form_guard_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,555,1,0,1,1,0,2026-12-03,2026-12-03,#1026,0,0,,0.06,0.06,0.04,0.04,,0,0
+src/adminconsole/web/french_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,56,1,0,3,3,0,2026-10-24,2026-11-29,#658 #659 #929 #940,0,0,,0.11,0.11,0.07,0.07,,0,0
+src/adminconsole/web/german_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,56,1,0,3,3,0,2026-10-24,2026-11-29,#661 #929 #940,0,0,,0.11,0.11,0.07,0.07,,0,0
 src/adminconsole/web/header_scroll_offset_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,109,2,2,2,2,0,2026-11-03,2026-12-01,#754 #987,0,0,,0.01,0.11,0.00,0.05,,0,0
-src/adminconsole/web/hindi_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,102,2,0,2,2,0,2026-11-28,2026-11-29,#935 #940,0,0,,0.33,0.27,0.17,0.16,,0,0
+src/adminconsole/web/hindi_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,102,2,0,2,2,0,2026-11-28,2026-11-29,#935 #940,0,0,,0.33,0.27,0.17,0.16,,0,0
 src/adminconsole/web/html_sink_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,69,1,1,7,7,0,2026-10-07,2026-11-17,#741 #863,0,0,,0.03,N/A,0.01,N/A,,0,0
-src/adminconsole/web/indonesian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,56,1,0,3,3,0,2026-11-21,2026-11-29,#900 #929 #940,0,0,,0.16,0.12,0.07,0.07,,0,0
-src/adminconsole/web/italian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,56,1,0,3,3,0,2026-10-24,2026-11-29,#660 #929 #940,0,0,,0.14,0.11,0.07,0.07,,0,0
-src/adminconsole/web/japanese_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,66,1,0,2,2,0,2026-11-28,2026-11-29,#929 #940,0,0,,0.26,0.16,0.10,0.11,,0,0
+src/adminconsole/web/indonesian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,56,1,0,3,3,0,2026-11-21,2026-11-29,#900 #929 #940,0,0,,0.16,0.12,0.07,0.07,,0,0
+src/adminconsole/web/italian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,56,1,0,3,3,0,2026-10-24,2026-11-29,#660 #929 #940,0,0,,0.14,0.11,0.07,0.07,,0,0
+src/adminconsole/web/japanese_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,66,1,0,2,2,0,2026-11-28,2026-11-29,#929 #940,0,0,,0.26,0.16,0.10,0.11,,0,0
 src/adminconsole/web/japanese_phrase_break_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,91,1,1,2,2,0,2026-11-28,2026-11-28,#929 #933,0,0,,0.09,0.61,0.02,0.28,,0,0
-src/adminconsole/web/korean_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,94,2,0,2,2,0,2026-11-28,2026-11-29,#934 #940,0,0,,0.24,0.21,0.14,0.15,,0,0
+src/adminconsole/web/korean_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,94,2,0,2,2,0,2026-11-28,2026-11-29,#934 #940,0,0,,0.24,0.21,0.14,0.15,,0,0
 src/adminconsole/web/korean_word_break_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,81,1,1,1,1,0,2026-11-28,2026-11-28,#934,0,0,,0.06,0.69,0.02,0.32,,0,0
-src/adminconsole/web/legal_document_new_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,117,1,0,2,2,0,2026-11-10,2026-11-28,#826 #928,0,0,,0.04,0.03,0.02,0.03,,0,0
+src/adminconsole/web/legal_document_new_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,117,1,0,2,2,0,2026-11-10,2026-11-28,#826 #928,0,0,,0.04,0.03,0.02,0.03,,0,0
 src/adminconsole/web/ltr_block_alignment_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,68,1,1,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.07,0.75,0.02,0.32,,0,0
 src/adminconsole/web/password_toggle_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,253,4,4,3,3,0,2026-11-03,2026-11-14,#754 #789 #860,0,0,,0.02,0.11,0.00,0.06,,0,0
 src/adminconsole/web/pointing_icons_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,119,2,2,1,1,0,2026-11-28,2026-11-28,#937,0,0,,0.01,0.19,0.00,0.09,,0,0
-src/adminconsole/web/polish_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,62,1,0,3,3,0,2026-11-21,2026-11-29,#901 #929 #940,0,0,,0.13,0.11,0.07,0.08,,0,0
+src/adminconsole/web/polish_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,62,1,0,3,3,0,2026-11-21,2026-11-29,#901 #929 #940,0,0,,0.13,0.11,0.07,0.08,,0,0
 src/adminconsole/web/relative_time_break_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,86,2,2,1,1,0,2026-11-28,2026-11-28,#934,0,0,,0.05,0.53,0.02,0.24,,0,0
-src/adminconsole/web/russian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,69,1,0,3,3,0,2026-11-28,2026-11-29,#928 #929 #940,0,0,,0.24,0.18,0.15,0.11,,0,0
+src/adminconsole/web/russian_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,69,1,0,3,3,0,2026-11-28,2026-11-29,#928 #929 #940,0,0,,0.24,0.18,0.15,0.11,,0,0
 src/adminconsole/web/script_button_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,383,8,8,5,5,0,2026-10-12,2026-11-21,#617 #618 #863 #886,0,0,,0.03,N/A,0.01,N/A,,0,0
-src/adminconsole/web/script_filled_sentences_test.go,adminconsole,src/adminconsole/web,slice-18,unread,197,3,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.16,0.15,0.12,0.08,,0,0
-src/adminconsole/web/script_rows_direction_test.go,adminconsole,src/adminconsole/web,slice-18,unread,364,3,0,1,1,0,2026-11-28,2026-11-28,#937,0,0,,0.17,0.16,0.09,0.09,,0,0
+src/adminconsole/web/script_filled_sentences_test.go,adminconsole,src/adminconsole/web,slice-18,read,197,3,0,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.16,0.15,0.12,0.08,,0,0
+src/adminconsole/web/script_rows_direction_test.go,adminconsole,src/adminconsole/web,slice-18,read,364,3,0,1,1,0,2026-11-28,2026-11-28,#937,0,0,,0.17,0.16,0.09,0.09,,0,0
 src/adminconsole/web/sign_out_script_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,109,3,3,4,4,0,2026-10-17,2026-11-17,#411 #610 #617 #618 #657 #863,0,0,,0.00,N/A,0.00,N/A,,0,0
-src/adminconsole/web/simplified_chinese_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,94,2,0,2,2,0,2026-11-28,2026-11-29,#933 #940,0,0,,0.30,0.21,0.12,0.12,,0,0
+src/adminconsole/web/simplified_chinese_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,94,2,0,2,2,0,2026-11-28,2026-11-29,#933 #940,0,0,,0.30,0.21,0.12,0.12,,0,0
 src/adminconsole/web/simplified_chinese_label_wrap_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,80,1,1,1,1,0,2026-11-28,2026-11-28,#933,0,0,,0.13,0.78,0.03,0.37,,0,0
 src/adminconsole/web/static_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,522,7,7,12,11,1,2026-08-16,2026-11-28,#617 #618 #657 #863 #886 #937,0,0,,0.32,N/A,0.08,N/A,,0,0
-src/adminconsole/web/static_source_test.go,adminconsole,src/adminconsole/web,slice-18,unread,67,0,0,1,1,0,2026-11-17,2026-11-17,#863,0,0,,,,,,,0,0
+src/adminconsole/web/static_source_test.go,adminconsole,src/adminconsole/web,slice-18,read,67,0,0,1,1,0,2026-11-17,2026-11-17,#863,0,0,,,,,,,0,0
 src/adminconsole/web/tab_bar_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,46,1,1,1,1,0,2026-11-28,2026-11-28,#928,0,0,,0.03,0.22,0.01,0.10,,0,0
 src/adminconsole/web/table_label_colon_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,85,1,1,1,1,0,2026-12-03,2026-12-03,#1002,0,0,,0.09,0.62,0.02,0.28,,0,0
 src/adminconsole/web/table_label_isolate_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,52,1,1,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.05,0.50,0.01,0.23,,0,0
 src/adminconsole/web/table_links_test.go,adminconsole,src/adminconsole/web,#1054,left to #1054,52,1,0,1,1,0,2026-11-10,2026-11-10,#824,0,0,,0.08,0.53,0.01,0.24,,0,0
 src/adminconsole/web/template_lint_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,96,7,7,14,13,1,2026-07-04,2026-12-01,#617 #618 #657 #841 #843 #863 #886 #937 #987,0,0,,1.26,N/A,0.24,N/A,,0,0
 src/adminconsole/web/template_text_font_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,87,1,1,1,1,0,2026-11-29,2026-11-29,#940,0,0,,0.07,0.69,0.02,0.32,,0,0
-src/adminconsole/web/user_search_script_test.go,adminconsole,src/adminconsole/web,slice-18,unread,131,1,0,2,2,0,2026-11-28,2026-11-28,#929 #937,0,0,,0.10,0.04,0.03,0.03,,0,0
-src/adminconsole/web/utils_confirm_test.go,adminconsole,src/adminconsole/web,slice-18,unread,151,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.04,0.04,0.02,0.03,,0,0
-src/adminconsole/web/utils_duration_test.go,adminconsole,src/adminconsole/web,slice-18,unread,978,2,0,6,6,0,2026-10-24,2026-12-01,#657 #658 #659 #860 #929 #940 #987,0,0,,0.28,0.24,0.18,0.15,,0,0
-src/adminconsole/web/utils_isolate_test.go,adminconsole,src/adminconsole/web,slice-18,unread,162,1,0,1,1,0,2026-11-28,2026-11-28,#937,0,0,,0.05,0.07,0.03,0.04,,0,0
-src/adminconsole/web/utils_password_toggle_test.go,adminconsole,src/adminconsole/web,slice-18,unread,408,1,0,3,3,0,2026-11-03,2026-11-17,#754 #860,0,0,,0.04,0.04,0.03,0.03,,0,0
-src/adminconsole/web/utils_plural_test.go,adminconsole,src/adminconsole/web,slice-18,unread,319,5,0,7,7,0,2026-11-21,2026-11-29,#901 #928 #929 #933 #934 #935 #940,0,0,,0.24,0.24,0.13,0.15,,0,0
-src/adminconsole/web/utils_searchable_test.go,adminconsole,src/adminconsole/web,slice-18,unread,317,4,0,2,2,0,2026-11-03,2026-11-28,#754 #937,0,0,,0.04,0.04,0.02,0.02,,0,0
+src/adminconsole/web/user_search_script_test.go,adminconsole,src/adminconsole/web,slice-18,read,131,1,0,2,2,0,2026-11-28,2026-11-28,#929 #937,0,0,,0.10,0.04,0.03,0.03,,0,0
+src/adminconsole/web/utils_confirm_test.go,adminconsole,src/adminconsole/web,slice-18,read,151,1,0,1,1,0,2026-12-04,2026-12-04,#1036,0,0,,0.04,0.04,0.02,0.03,,0,0
+src/adminconsole/web/utils_duration_test.go,adminconsole,src/adminconsole/web,slice-18,read,978,2,0,6,6,0,2026-10-24,2026-12-01,#657 #658 #659 #860 #929 #940 #987,0,0,,0.28,0.24,0.18,0.15,,0,0
+src/adminconsole/web/utils_isolate_test.go,adminconsole,src/adminconsole/web,slice-18,read,162,1,0,1,1,0,2026-11-28,2026-11-28,#937,0,0,,0.05,0.07,0.03,0.04,,0,0
+src/adminconsole/web/utils_password_toggle_test.go,adminconsole,src/adminconsole/web,slice-18,read,408,1,0,3,3,0,2026-11-03,2026-11-17,#754 #860,0,0,,0.04,0.04,0.03,0.03,,0,0
+src/adminconsole/web/utils_plural_test.go,adminconsole,src/adminconsole/web,slice-18,read,319,5,0,7,7,0,2026-11-21,2026-11-29,#901 #928 #929 #933 #934 #935 #940,0,0,,0.24,0.24,0.13,0.15,,0,0
+src/adminconsole/web/utils_searchable_test.go,adminconsole,src/adminconsole/web,slice-18,read,317,4,3,2,2,0,2026-11-03,2026-11-28,#754 #937,0,0,,0.04,0.04,0.02,0.02,,0,0
 src/adminconsole/web/vendored_rules_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,174,3,3,1,1,0,2026-10-24,2026-10-24,#657,0,0,,0.00,0.00,0.00,0.00,,0,0
 src/adminconsole/web/vendored_test.go,adminconsole,src/adminconsole/web,#1049,left to #1049,252,4,4,3,3,0,2026-10-10,2026-10-24,#617 #618 #657,0,0,,0.01,0.04,0.00,0.02,,0,0
 src/authserver/cmd/droptestdb/main_test.go,authserver,src/authserver/cmd/droptestdb,slice-4,read,136,7,0,2,2,0,2026-09-28,2026-10-01,,0,0,,0.00,0.00,0.00,0.00,,0,0

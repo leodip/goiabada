@@ -76,6 +76,16 @@ type Server struct {
 	// The HTTP metrics' middleware initMiddleware mounts on the router, kept so the redirect-only HTTP
 	// listener counts into the same two families rather than registering them again (#715).
 	httpMetrics func(http.Handler) http.Handler
+
+	// Clock for response timestamps such as static file Expires headers; defaults to time.Now.
+	now func() time.Time
+}
+
+func (s *Server) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func NewServer(router *routing.Router, sessionStore *sessionstore.ServerSideStore, settingsCache *publicsettings.Cache,
@@ -813,7 +823,7 @@ func (s *Server) serveStaticFiles(notFound http.Handler) {
 			}
 		}
 		w.Header().Set("Cache-Control", cacheControl)
-		w.Header().Set("Expires", time.Now().UTC().Add(lifetime).Format(http.TimeFormat))
+		w.Header().Set("Expires", s.currentTime().UTC().Add(lifetime).Format(http.TimeFormat))
 		w.Header().Set("Vary", "Accept-Encoding")
 
 		files.ServeHTTP(w, r)

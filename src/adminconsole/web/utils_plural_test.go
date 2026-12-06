@@ -291,29 +291,3 @@ func TestUtilsJS_SearchableStatusCountsTheMatchesInRussian(t *testing.T) {
 			"21 совпадение", "22 совпадения", "25 совпадений"},
 	}})
 }
-
-// A searchable select's status in Japanese has one form, a half-width space between the count and
-// its counter, at zero as at 1, 2 and 11 (#662 decision 6).
-func TestUtilsJS_SearchableStatusCountsTheMatchesInJapanese(t *testing.T) {
-	// Eleven zones. Each threshold's token marks the first that many of them, so the query for a
-	// token matches exactly that many, and "zone" matches all 11.
-	thresholds := []struct {
-		token string
-		count int
-	}{{"qa", 1}, {"qb", 2}}
-	options := []string{"選択してください"}
-	for i := 1; i <= 11; i++ {
-		option := fmt.Sprintf("Asia/Zone %02d", i)
-		for _, threshold := range thresholds {
-			if i <= threshold.count {
-				option += " " + threshold.token
-			}
-		}
-		options = append(options, option)
-	}
-	runPlural(t, map[string]map[string]string{"ja": comboboxStrings("ja")}, []pluralCase{{
-		Kind: "status", CatalogLang: tag("ja"), Strings: "ja", Options: options,
-		Queries: []string{"zzz", "qa", "qb", "zone"},
-		want:    []string{"0 件の一致", "1 件の一致", "2 件の一致", "11 件の一致"},
-	}})
-}

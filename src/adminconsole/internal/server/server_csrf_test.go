@@ -15,99 +15,11 @@ import (
 	"github.com/leodip/goiabada/core/routing"
 )
 
-// TestInitMiddleware_CSRFIsRegistered makes the claim the CSRF unit tables in
-// src/core/httpmw cannot: that httpmw.CSRF is actually mounted on the admin console's
-// router. Those tables pass perfectly against a middleware nobody wired up, and #155 rewrote this
-// wiring, so a deleted Use() line is exactly the regression they would miss.
-//
-// The compiler does not cover it. Deleting the CSRF registration from initMiddleware still builds:
-// the package references httpmw on other lines, so nothing goes unused. And the
-// admin console has no integration suite (src/authserver/tests holds the only one), so there is no
-// running-server test to catch it either. initMiddleware is an ordinary method though, and httptest
-// drives it with no harness at all.
-//
-// The two halves are otherwise identical requests, differing only in their origin headers. That
-// pairing is what makes the 403 attributable to the CSRF middleware rather than to anything else in
-// the chain: a lone 403 would prove nothing.
-func TestInitMiddleware_CSRFIsRegistered(t *testing.T) {
-	// The settings cache points at an address nothing listens on, and that is deliberate: it is
-	// what keeps this a unit test. middleware.SettingsCache is the next entry after CSRF in
-	// initMiddleware, and on a fetch failure it answers through http.Error rather than panicking,
-	// so a request that passes the origin check has a deterministic non-403 outcome and no live
-	// auth server is needed.
-	const unreachableAuthServer = "http://127.0.0.1:1"
-
-	newServer := func() *Server {
-		s := &Server{
-			router:        routing.New(),
-			sessionStore:  newTestSessionStore(),
-			settingsCache: publicsettings.NewCache(publicsettings.NewClient(unreachableAuthServer, nil, nil), publicsettings.DefaultTTL, metrics.NewRegistry()),
-			cfg:           &config.Config{},
-			metrics:       metrics.NewRegistry(),
-		}
-		s.initMiddleware()
-		s.router.Post("/admin/clients", func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		})
-		return s
-	}
-
-	post := func(t *testing.T, headers map[string]string) *httptest.ResponseRecorder {
-		t.Helper()
-
-		form := url.Values{"name": {"whatever"}}
-		req := httptest.NewRequest(http.MethodPost, "/admin/clients", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		for name, value := range headers {
-			req.Header.Set(name, value)
-		}
-
-		rr := httptest.NewRecorder()
-		newServer().router.ServeHTTP(rr, req)
-		return rr
-	}
-
-	t.Run("a cross-site POST is refused by the CSRF middleware", func(t *testing.T) {
-		rr := post(t, map[string]string{
-			"Origin":         "https://relying-party.example",
-			"Sec-Fetch-Site": "cross-site",
-		})
-
-		if rr.Code != http.StatusForbidden {
-			t.Fatalf("got status %d, want %d: a cross-site POST must be refused, and if it is not "+
-				"then httpmw.CSRF is no longer registered on the admin console", rr.Code, http.StatusForbidden)
-		}
-
-		// The body is httpmw.CSRF's own message, which is what attributes the 403 to the
-		// origin check rather than to any handler further down. Read from the catalog, so
-		// rewording the entry does not fail this test while a 403 from somewhere else still
-		// does. TestInitMiddleware_RefusalsAreLocalized covers it in the caller's language.
-		want := i18n.T(context.Background(), "error.csrf_refused")
-		if body := strings.TrimSpace(rr.Body.String()); body != want {
-			t.Errorf("body = %q, want the CSRF middleware's message %q", body, want)
-		}
-	})
-
-	t.Run("a same-origin POST is not refused by the CSRF middleware", func(t *testing.T) {
-		rr := post(t, map[string]string{"Sec-Fetch-Site": "same-origin"})
-
-		// Deliberately != 403 rather than == 500, so this does not couple to which middleware
-		// answers next. All that matters is that the origin headers alone decided the case above.
-		if rr.Code == http.StatusForbidden {
-			t.Errorf("got status %d: a same-origin POST must pass the origin check", rr.Code)
-		}
-	})
-}
-
-// TestInitMiddleware_CSRFPolicy makes the claims about which of this binary's routes the origin
-// check applies to. Until #385 the exemption table lived in core and named both binaries' routes,
-// so the admin console exempted /auth/authorize, /auth/token, /userinfo and /connect/register,
-// none of which it mounts. The table is this server's policy now (csrfPolicy in server.go), and
-// these are the claims it owes (decision 5).
-//
-// The test above proves the middleware is mounted at all; this one proves what it decides. Both
-// are needed: a policy asserted in isolation passes against a middleware nobody wired up, and a
-// mounted middleware proves nothing about which routes it exempts.
+// TestInitMiddleware_CSRFPolicy makes the claims that httpmw.CSRF is actually mounted on the admin
+// console's router through initMiddleware and enforces this binary's exemption policy (csrfPolicy
+// in server.go). Until #385 the exemption table lived in core and named both binaries' routes, so
+// the admin console exempted /auth/authorize, /auth/token, /userinfo and /connect/register, none of
+// which it mounts (decision 5).
 //
 // Every row is paired with a same-origin control differing only in the origin headers, so no 403
 // can be attributed to anything else in the chain.

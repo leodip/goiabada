@@ -316,7 +316,9 @@ func TestRegisterRoutes_ANonCanonicalPathIs404(t *testing.T) {
 // A file under /static/ is served with its content and the cache headers every static file
 // carries; a file that is not there is 404. /favicon.ico redirects to the icon, and /health answers.
 func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
+	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	s, _ := newRoutingTestServer(t)
+	s.now = func() time.Time { return fixedNow }
 
 	for _, file := range []struct{ name, contentType string }{
 		{"main.css", "text/css; charset=utf-8"},
@@ -326,7 +328,6 @@ func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
 			want, err := fs.ReadFile(web.StaticFS(), file.name)
 			require.NoError(t, err)
 
-			before := time.Now().Truncate(time.Second)
 			rr := serveRouting(s, http.MethodGet, "/static/"+file.name, nil)
 
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -336,7 +337,7 @@ func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
 			assert.Equal(t, []string{"Accept-Encoding"}, rr.Header().Values("Vary"))
 			expires, err := http.ParseTime(rr.Header().Get("Expires"))
 			require.NoError(t, err, "Expires is an HTTP date")
-			assert.WithinRange(t, expires, before.Add(5*time.Minute), time.Now().Add(5*time.Minute+time.Second))
+			assert.Equal(t, fixedNow.Add(5*time.Minute), expires)
 		})
 	}
 
