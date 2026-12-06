@@ -87,7 +87,10 @@ host_paths = [".placido", ".claude", ".codex", ".agents", ".gemini", ".mcp.json"
 # CodeRabbit reviews each push, so the passes loop: two fix whatever holds, then up to
 # five in all while blocking or significant findings come up.
 [review_comments]
-accounts   = ["coderabbitai[bot]"]
+# CodeRabbit, and the maintainer: a review of his, or a comment on a line, left on a run's
+# pull request before CI concludes on it is answered like CodeRabbit's (a plain comment on
+# the conversation is not read).
+accounts   = ["coderabbitai[bot]", "leodip"]
 passes     = 2       # its first review, then its review of placido's fixes
 max_passes = 5       # more of its reviews of the fixes, while it finds serious problems
 

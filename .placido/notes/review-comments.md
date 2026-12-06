@@ -1,7 +1,15 @@
-# Review bots' comments on Goiabada's pull requests
+# Review comments on Goiabada's pull requests
 
-CodeRabbit reviews every pull request. What its comments look like, so you can tell
-what each one asks.
+CodeRabbit reviews every pull request, and the maintainer may review a run's pull
+request too. What their comments look like, so you can tell what each one asks.
+
+## Leonardo, the maintainer
+
+A review or a line comment from `leodip` is Leonardo's own: a request for this pull
+request, with the weight of a decision of his. Fix it unless it is big or needs a
+decision only he can make, and then leave it for him, saying why; never answer it as
+not valid. Judge how to fix it, not whether to. Placido replies as this same account,
+so a later note of `leodip`'s in a thread is placido's answer, not a new request.
 
 ## CodeRabbit
 
