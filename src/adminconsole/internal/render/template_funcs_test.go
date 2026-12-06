@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/logging/logtest"
 )
 
 func TestArgsFuncMap(t *testing.T) {
@@ -300,4 +301,63 @@ func TestSentenceSeparatorFuncMap(t *testing.T) {
 			t.Errorf("%s: got %+q, want %+q", tc.lang, out.String(), tc.want)
 		}
 	}
+}
+
+// addURLParam appends typed query parameters to valid URLs, leaves malformed URLs unchanged with a
+// warning, and logs only the Go type name — never the raw value — when convertToString receives an
+// unsupported type (#320 decision 3).
+func TestAddURLParam_AppendsTypedParamsAndRedactsUnsupportedTypes(t *testing.T) {
+	t.Run("supported value types append encoded query parameters", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+
+		if got := addURLParam("/admin/users?query=a+b", "page", 3); got != "/admin/users?page=3&query=a+b" {
+			t.Errorf("int param: got %q, want %q", got, "/admin/users?page=3&query=a+b")
+		}
+		if got := addURLParam("/admin/users", "active", true); got != "/admin/users?active=true" {
+			t.Errorf("bool param: got %q, want %q", got, "/admin/users?active=true")
+		}
+		if got := addURLParam("/admin/users", "q", "a&b=c"); got != "/admin/users?q=a%26b%3Dc" {
+			t.Errorf("string param: got %q, want %q", got, "/admin/users?q=a%26b%3Dc")
+		}
+		if got := addURLParam("/admin/users", "ratio", 1.5); got != "/admin/users?ratio=1.5" {
+			t.Errorf("float64 param: got %q, want %q", got, "/admin/users?ratio=1.5")
+		}
+		if len(logged.Records()) != 0 {
+			t.Errorf("expected no warnings for valid inputs, got %d: %s", len(logged.Records()), logged.Text())
+		}
+	})
+
+	t.Run("malformed URL warns and returns input unchanged", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		const bad = "http://[::1]:namedport"
+
+		if got := addURLParam(bad, "page", 2); got != bad {
+			t.Errorf("got %q, want %q", got, bad)
+		}
+		if len(logged.Records()) != 1 || logged.Records()[0].Message != "unable to parse url" {
+			t.Errorf("expected one parse-url warning, got %s", logged.Text())
+		}
+	})
+
+	t.Run("unsupported value type logs Go type name without leaking value", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		type secretStruct struct{ Token string }
+
+		if got := addURLParam("/admin/users", "extra", secretStruct{Token: "top-secret-value"}); got != "/admin/users?extra=" {
+			t.Errorf("got %q, want %q", got, "/admin/users?extra=")
+		}
+		records := logged.Records()
+		if len(records) != 1 {
+			t.Fatalf("expected one warning record, got %d: %s", len(records), logged.Text())
+		}
+		if records[0].Message != "unable to convert a value to a string, the type is not supported" {
+			t.Errorf("message = %q", records[0].Message)
+		}
+		if gotType, _ := records[0].Attrs["type"].(string); gotType != "render.secretStruct" {
+			t.Errorf("type attr = %q, want %q", gotType, "render.secretStruct")
+		}
+		if strings.Contains(logged.Text(), "top-secret-value") {
+			t.Errorf("log leaked unconvertible value: %s", logged.Text())
+		}
+	})
 }

@@ -103,6 +103,10 @@ type Worker struct {
 	// never started, which Stop treats as a no-op.
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	// now returns the current instant; defaults to time.Now so tests can pin or step the clock
+	// without sleeping or bounding against wall time (#872).
+	now func() time.Time
 }
 
 // New builds the worker and registers its three families on reg.
@@ -117,6 +121,13 @@ func New(database backgroundWorkerDatabase, reg *metrics.Registry) *Worker {
 		lastSuccess: reg.Gauge("goiabada_cleanup_last_success_timestamp_seconds",
 			"When this instance's last claimed cleanup run completed, in Unix seconds, or 0 when none has."),
 	}
+}
+
+func (w *Worker) currentTime() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
 }
 
 func (w *Worker) Start() {
@@ -204,7 +215,7 @@ func (w *Worker) poll(ctx context.Context) {
 // Single-flight is given up on the same terms as the other three: the delete is idempotent and keyed
 // on an indexed column. Do not move this call into performTask.
 func (w *Worker) reapDPoPProofs(ctx context.Context) {
-	if err := w.database.DeleteExpiredDPoPProofs(ctx, nil, time.Now().UTC()); err != nil {
+	if err := w.database.DeleteExpiredDPoPProofs(ctx, nil, w.currentTime().UTC()); err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired dpop proofs", "error", err)
 	}
 }
@@ -223,7 +234,7 @@ func (w *Worker) reapDPoPProofs(ctx context.Context) {
 // Single-flight is given up on the same terms: the delete is idempotent and keyed on an indexed
 // column. Do not move this call into performTask (#394 decision 3).
 func (w *Worker) reapRateLimitCounters(ctx context.Context) {
-	if err := w.database.DeleteExpiredRateLimitCounters(ctx, nil, time.Now().UTC()); err != nil {
+	if err := w.database.DeleteExpiredRateLimitCounters(ctx, nil, w.currentTime().UTC()); err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired rate limit counters", "error", err)
 	}
 }
@@ -247,7 +258,7 @@ func (w *Worker) reapRateLimitCounters(ctx context.Context) {
 // Single-flight is given up on the same terms: the delete is idempotent and keyed on an indexed
 // column. Do not move this call into performTask (#437, #948).
 func (w *Worker) reapParkedRequests(ctx context.Context) {
-	if err := w.database.DeleteExpiredParkedRequests(ctx, nil, time.Now().UTC()); err != nil {
+	if err := w.database.DeleteExpiredParkedRequests(ctx, nil, w.currentTime().UTC()); err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired parked requests", "error", err)
 	}
 }
@@ -274,7 +285,7 @@ func (w *Worker) reapParkedRequests(ctx context.Context) {
 // races the token endpoint's foreign key, which is what codeCleanupGrace exists for.
 // Do not move this call into performTask (#266 decision 19).
 func (w *Worker) reapBrowserSessions(ctx context.Context) {
-	if err := w.database.DeleteExpiredBrowserSessions(ctx, nil, time.Now().UTC()); err != nil {
+	if err := w.database.DeleteExpiredBrowserSessions(ctx, nil, w.currentTime().UTC()); err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired browser sessions", "error", err)
 	}
 }
@@ -282,7 +293,7 @@ func (w *Worker) reapBrowserSessions(ctx context.Context) {
 // runIfClaimed performs the cleanup only if this instance wins the claim for the
 // current interval. Every instance polls; at most one runs.
 func (w *Worker) runIfClaimed(ctx context.Context) {
-	now := time.Now().UTC()
+	now := w.currentTime().UTC()
 
 	claimed, err := w.database.TryClaimCleanupRun(ctx, nil, now, now.Add(-cleanupInterval))
 	if err != nil {
@@ -327,11 +338,12 @@ func jitter(limit time.Duration) time.Duration {
 // one of them failed; a run that stopped at the settings row or at shutdown writes none.
 func (w *Worker) performTask(ctx context.Context) {
 	slog.InfoContext(ctx, "worker task started")
-	started := time.Now()
+	started := w.currentTime()
 
 	ranEveryStep, stepFailed := w.sweep(ctx)
 
-	duration := time.Since(started)
+	finished := w.currentTime()
+	duration := finished.Sub(started)
 	outcome := outcomeCompleted
 	switch {
 	case ctx.Err() != nil:
@@ -347,7 +359,7 @@ func (w *Worker) performTask(ctx context.Context) {
 	w.runs.Inc(outcome)
 	w.lastDuration.Set(duration.Seconds())
 	if outcome == outcomeCompleted {
-		w.lastSuccess.Set(float64(time.Now().Unix()))
+		w.lastSuccess.Set(float64(finished.Unix()))
 	}
 }
 
@@ -395,7 +407,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 	// token's own exp; subtracting the allowance at the sweep keeps a row while another instance
 	// whose clock runs behind the sweeper's could still take the token as unexpired, sharing the
 	// one clock-skew definition the DPoP replay store keeps for its records.
-	err = w.database.DeleteExpiredRevokedAccessTokens(ctx, nil, time.Now().UTC().Add(-record.InstanceClockSkewAllowance))
+	err = w.database.DeleteExpiredRevokedAccessTokens(ctx, nil, w.currentTime().UTC().Add(-record.InstanceClockSkewAllowance))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired revoked access tokens", "error", err)
 		stepFailed = true
@@ -407,7 +419,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		return false, stepFailed
 	}
 
-	err = w.database.DeleteCodesWithoutRefreshTokens(ctx, nil, time.Now().UTC().Add(-codeCleanupGrace))
+	err = w.database.DeleteCodesWithoutRefreshTokens(ctx, nil, w.currentTime().UTC().Add(-codeCleanupGrace))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete codes without refresh tokens", "error", err)
 		stepFailed = true
@@ -424,7 +436,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 	// replacement of a dead row reads, so this never deletes a row that could still be activated
 	// (#207 decision 7). On the claim rather than the poll: registration writes at most one row per
 	// address, and only after a well-formed submission at the cost of a sent mail.
-	err = w.database.DeleteDeadPreRegistrations(ctx, nil, emaillinks.PreRegistrationDeadBefore(time.Now().UTC()))
+	err = w.database.DeleteDeadPreRegistrations(ctx, nil, emaillinks.PreRegistrationDeadBefore(w.currentTime().UTC()))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete dead pre-registrations", "error", err)
 		stepFailed = true
@@ -440,7 +452,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 	// settings: the brand assets no brand uses that are a day old (#813 decision 2). It is the only
 	// thing that deletes an asset. A Save that attaches an old asset while this runs makes the
 	// slot's foreign key refuse the delete; the run logs it and the next one sweeps what is left.
-	deleted, err := w.database.DeleteUnattachedBrandAssets(ctx, nil, time.Now().UTC().Add(-brandAssetSweepAge))
+	deleted, err := w.database.DeleteUnattachedBrandAssets(ctx, nil, w.currentTime().UTC().Add(-brandAssetSweepAge))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete unattached brand assets", "error", err)
 		stepFailed = true
@@ -456,7 +468,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 	// settings. The cutoff is the one definition of a lapsed pending email change, the one
 	// every reader judges by, so this never clears a pending change that is still live (#947
 	// decision 4).
-	err = w.database.ClearLapsedPendingEmailChanges(ctx, nil, record.PendingEmailChangeLapsedBefore(time.Now().UTC()))
+	err = w.database.ClearLapsedPendingEmailChanges(ctx, nil, record.PendingEmailChangeLapsedBefore(w.currentTime().UTC()))
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to clear lapsed pending email changes", "error", err)
 		stepFailed = true
@@ -521,7 +533,7 @@ func (w *Worker) deleteOldAuditLogs(ctx context.Context, retentionDays int) bool
 		return true
 	}
 
-	cutoff := time.Now().UTC().Add(-time.Duration(retentionDays) * 24 * time.Hour)
+	cutoff := w.currentTime().UTC().Add(-time.Duration(retentionDays) * 24 * time.Hour)
 	totalDeleted := 0
 	failed := false
 

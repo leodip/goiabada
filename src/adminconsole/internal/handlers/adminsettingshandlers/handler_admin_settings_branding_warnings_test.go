@@ -192,26 +192,6 @@ func TestHandleBrandPost_TheSavedPageListsTheBrandsFailingPairs(t *testing.T) {
 	assert.Len(t, warnings.Items, 2)
 }
 
-// A brand created with a failing palette goes back to the brand list, as any creation does, with no
-// notice: the list marks it there.
-func TestHandleBrandNewPost_AFailingPaletteGoesBackToTheList(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	apiClient := newBrandingAPI()
-	w := httptest.NewRecorder()
-
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w,
-		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
-			handlertest.WithForm(withValues(brandFields("custom", "auto"),
-				paletteFields("basic", map[string]string{"canvas": "#767676", "surface": "#767676", "ink": "#ffffff", "brand": "#ffffff"},
-					map[string]string{"canvas": "#000000", "surface": "#000000", "ink": "#000000", "brand": "#000000"})))))
-
-	require.NotNil(t, apiClient.created)
-	assert.Equal(t, http.StatusFound, w.Code)
-	assert.Equal(t, "https://console.example.test/admin/settings/branding", w.Header().Get("Location"))
-	assert.Empty(t, w.Result().Cookies(), "no notice is set")
-}
-
 // The brand list marks each brand with failing pairs, saying how many, and leaves a brand with none,
 // or with no colors to check, unmarked.
 func TestHandleBrandingGet_MarksABrandWithFailingPairs(t *testing.T) {

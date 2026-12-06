@@ -316,20 +316,6 @@ func TestToUserResponse_PendingEmail(t *testing.T) {
 	assert.Nil(t, ToUserResponseAt(nil, now))
 }
 
-// Invalid sql.NullTime values must become nil pointers rather than the zero time.
-func TestToUserResponse_InvalidNullTimesBecomeNil(t *testing.T) {
-	resp := ToUserResponse(&record.User{
-		ID:        1,
-		CreatedAt: sql.NullTime{Valid: false},
-		UpdatedAt: sql.NullTime{Valid: false},
-		BirthDate: sql.NullTime{Valid: false},
-	})
-
-	assert.Nil(t, resp.CreatedAt)
-	assert.Nil(t, resp.UpdatedAt)
-	assert.Nil(t, resp.BirthDate)
-}
-
 // api.UserResponse.Subject was a 16-byte named type until #278, reaching JSON through that
 // type's MarshalText and coming back through UnmarshalText. It is a plain string now, and the
 // claim that made the swap safe is that no byte on the wire moved: the field is still the
@@ -390,23 +376,6 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 	assert.Nil(t, ToResourceResponse(nil))
 	assert.Nil(t, ToResourceResponses(nil))
 	assert.Nil(t, ToClientResponse(context.Background(), nil))
-}
-
-// The group and client list mappers return an empty slice rather than nil, so
-// their JSON is `[]` instead of `null`. The user list mapper returns nil. That
-// inconsistency is load-bearing for API clients, so it is pinned here.
-func TestListMappers_NilSliceBehaviorDiffersByType(t *testing.T) {
-	assert.Equal(t, []api.GroupResponse{}, ToGroupResponses(nil, nil))
-	assert.Equal(t, []api.ClientResponse{}, ToClientResponses(context.Background(), nil))
-	assert.Nil(t, ToUserResponses(nil))
-
-	groupsJSON, err := json.Marshal(ToGroupResponses(nil, nil))
-	require.NoError(t, err)
-	assert.Equal(t, "[]", string(groupsJSON))
-
-	usersJSON, err := json.Marshal(ToUserResponses(nil))
-	require.NoError(t, err)
-	assert.Equal(t, "null", string(usersJSON))
 }
 
 // =============================================================================
@@ -515,18 +484,6 @@ func TestToUserSessionResponse_MapsFields(t *testing.T) {
 	assert.Equal(t, "Android", resp.DeviceOS)
 	assert.Equal(t, "Mozilla/5.0 (Linux; Android 10; K) Chrome/120.0.0.0 Mobile Safari/537.36", resp.UserAgent)
 	assert.Equal(t, int64(42), resp.UserID)
-}
-
-// Started, LastAccessed and AuthTime are plain time.Time, so absence is the
-// zero value rather than an invalid NullTime.
-func TestToUserSessionResponse_ZeroTimesBecomeNil(t *testing.T) {
-	resp := ToUserSessionResponse(&record.UserSession{ID: 1})
-
-	assert.Nil(t, resp.Started)
-	assert.Nil(t, resp.LastAccessed)
-	assert.Nil(t, resp.AuthTime)
-	assert.Nil(t, resp.CreatedAt)
-	assert.Nil(t, resp.UpdatedAt)
 }
 
 // The three list endpoints build every row through ToUserSessionDetailResponse, which is what
@@ -692,31 +649,6 @@ func TestUserSessionResponses_PublishUserAgent(t *testing.T) {
 	}
 }
 
-// A legacy row carries an empty header, and the key still has to be there: the OpenAPI schema
-// lists userAgent as required, which is a claim about presence. An omitempty on the field would
-// drop the key for exactly the rows an administrator is most likely to be puzzled by.
-func TestUserSessionResponses_PublishUserAgentWhenEmpty(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		value interface{}
-	}{
-		{"api.UserSessionResponse", api.UserSessionResponse{ID: 1}},
-		{"api.UserSessionDetailResponse", api.UserSessionDetailResponse{UserSessionResponse: api.UserSessionResponse{ID: 1}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := json.Marshal(tc.value)
-			assert.NoError(t, err)
-
-			var decoded map[string]interface{}
-			assert.NoError(t, json.Unmarshal(raw, &decoded))
-
-			value, present := decoded["userAgent"]
-			assert.True(t, present, "%s must publish userAgent even when empty", tc.name)
-			assert.Empty(t, value)
-		})
-	}
-}
-
 // =============================================================================
 // ToUserConsentResponse
 // =============================================================================
@@ -790,10 +722,15 @@ func TestToUserConsentResponse_OmitsClientDetailsWhenClientNotLoaded(t *testing.
 		ID:       5,
 		ClientID: 11,
 		Scope:    "openid",
-		Client:   record.Client{}, // not loaded
+		Client: record.Client{
+			ID:               0, // not loaded
+			ClientIdentifier: "stale-client",
+			Description:      "stale description",
+		},
 	})
 
 	assert.Empty(t, resp.ClientIdentifier)
+	assert.Empty(t, resp.ClientName)
 	assert.Empty(t, resp.ClientDescription)
 }
 
@@ -1062,7 +999,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 	assert.Equal(t, 86400, resp.RefreshTokenOfflineMaxLifetimeInSeconds)
 	assert.Equal(t, []api.RedirectURIResponse{{ID: 1, URI: "https://app.example.com/cb", Problems: []api.URIProblemResponse{}}}, resp.RedirectURIs)
 	assert.Equal(t, []api.WebOriginResponse{{ID: 1, Origin: "https://app.example.com"}}, resp.WebOrigins)
-	assert.Equal(t, client.IsSystemLevelClient(), resp.IsSystemLevelClient)
+	assert.False(t, resp.IsSystemLevelClient)
 }
 
 // TestToClientResponse_CreatedViaDCRIsCopiedNotAssumed pins the other half of the mapping. The

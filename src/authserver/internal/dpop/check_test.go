@@ -730,12 +730,23 @@ func TestCheck_OneProofOfAtMost8KiB(t *testing.T) {
 
 // proofOfLength returns a valid proof exactly n bytes long, padded with a claim and a header
 // member: a segment's base64url is never 1 more than a multiple of 4 long, so the payload alone
-// cannot reach every length.
+// cannot reach every length. Because adding pad ASCII bytes grows the base64url payload by ~4/3
+// bytes per byte, starting near (n - baseLen) * 3 / 4 reaches n in a handful of signatures instead
+// of scanning linearly from 0.
 func proofOfLength(t *testing.T, k testKey, n int) string {
 	t.Helper()
 	for extra := 0; extra < 3; extra++ {
-		for pad := 0; pad < n; pad++ {
-			p := buildProof(t, k, map[string]any{"kid": strings.Repeat("k", extra)}, map[string]any{"pad": strings.Repeat("a", pad)})
+		header := map[string]any{"kid": strings.Repeat("k", extra)}
+		base := buildProof(t, k, header, map[string]any{"pad": ""})
+		if len(base) == n {
+			return base
+		}
+		if len(base) > n {
+			continue
+		}
+		start := max(1, (n-len(base))*3/4-4)
+		for pad := start; pad < n; pad++ {
+			p := buildProof(t, k, header, map[string]any{"pad": strings.Repeat("a", pad)})
 			if len(p) == n {
 				return p
 			}
@@ -783,4 +794,26 @@ func TestCheck_RunsTheSharedStructuralCheck(t *testing.T) {
 	t.Run("an access token's shape", func(t *testing.T) {
 		requireInvalid(t, c, tokenRequest(signRaw(t, k, strings.Replace(header, `"dpop+jwt"`, `"at+jwt"`, 1), claims)))
 	})
+}
+
+func TestRequestPath(t *testing.T) {
+	tests := []struct {
+		name       string
+		requestURI string
+		routedPath string
+		want       string
+	}{
+		{"empty requestURI falls back to routed path", "", "/auth/token", "/auth/token"},
+		{"origin-form preserves trailing slash and strips query", "/auth/token/?grant_type=code", "/auth/token", "/auth/token/"},
+		{"origin-form preserves percent-encoding", "/api/v1/users/a%2Fb?fields=id", "/api/v1/users/a/b", "/api/v1/users/a%2Fb"},
+		{"absolute-form extracts escaped path", "https://auth.example.com/auth/token/?x=1", "/auth/token", "/auth/token/"},
+		{"authority-only absolute-form falls back to routed path", "https://auth.example.com", "/", "/"},
+		{"opaque target falls back to routed path", "mailto:user@example.com", "/fallback", "/fallback"},
+		{"unparseable requestURI falls back to routed path", "://bad", "/fallback", "/fallback"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, dpop.RequestPath(tc.requestURI, tc.routedPath))
+		})
+	}
 }

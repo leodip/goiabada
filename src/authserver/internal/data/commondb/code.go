@@ -256,7 +256,7 @@ func (d *Database) MarkCodeAsUsed(ctx context.Context, tx *sql.Tx, codeID int64)
 	}
 
 	result, err := d.ExecSQL(ctx, tx, markCodeAsUsed.text(d.Dialect),
-		true, time.Now().UTC(), codeID, false, false)
+		true, d.currentTime().UTC(), codeID, false, false)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to mark code as used")
 	}
@@ -291,7 +291,7 @@ func (d *Database) RevokeCodesBySessionIdentifier(ctx context.Context, tx *sql.T
 	}
 
 	result, err := d.ExecSQL(ctx, tx, revokeCodesBySessionIdentifier.text(d.Dialect),
-		true, time.Now().UTC(), sessionIdentifier, false)
+		true, d.currentTime().UTC(), sessionIdentifier, false)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to revoke codes by session identifier")
 	}
@@ -327,7 +327,7 @@ func (d *Database) RevokeCodesByClientID(ctx context.Context, tx *sql.Tx, client
 	}
 
 	result, err := d.ExecSQL(ctx, tx, revokeCodesByClientID.text(d.Dialect),
-		true, time.Now().UTC(), clientID, false)
+		true, d.currentTime().UTC(), clientID, false)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to revoke codes by client id")
 	}
@@ -362,7 +362,7 @@ func (d *Database) RevokeUnusedCodesByUserIDAndClientID(ctx context.Context, tx 
 	}
 
 	result, err := d.ExecSQL(ctx, tx, revokeUnusedCodesByUserIDAndClientID.text(d.Dialect),
-		true, time.Now().UTC(), userID, clientID, false, false)
+		true, d.currentTime().UTC(), userID, clientID, false, false)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to revoke unused codes by user id and client id")
 	}
@@ -397,7 +397,7 @@ func (d *Database) RevokeUnusedCodesBySessionIdentifierAndClientID(ctx context.C
 	}
 
 	result, err := d.ExecSQL(ctx, tx, revokeUnusedCodesBySessionIdentifierAndClientID.text(d.Dialect),
-		true, time.Now().UTC(), sessionIdentifier, clientID, false, false)
+		true, d.currentTime().UTC(), sessionIdentifier, clientID, false, false)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to revoke unused codes by session identifier and client id")
 	}

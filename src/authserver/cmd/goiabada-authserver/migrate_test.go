@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb/sqlitedbtest"
 	"github.com/leodip/goiabada/core/buildinfo"
 )
 
@@ -39,6 +40,23 @@ func newTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *sql.DB) 
 	return db, m, db.DB
 }
 
+// newMigratedTestMigrator is newTestMigrator over a SQLite copy already at the head of the real
+// migration set, for tests whose subject is a command running at or stepping down from head rather
+// than migrating up from an empty database.
+func newMigratedTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *sql.DB) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "migrate_test.db")
+	sqlitedbtest.WriteMigrated(t, path)
+	db, err := sqlitedb.New(context.Background(), "file:"+path, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.DB.Close() })
+
+	m, err := db.NewMigrator(context.Background(), nil)
+	require.NoError(t, err)
+	return db, m, db.DB
+}
+
 // head is the highest version the embedded migration set carries, and headf the way this command
 // prints it. Derived from the migrator rather than written down: every migration added to the
 // repository moves it, and #281 stage 1 found six assertions in this file spelling the old number.
@@ -53,6 +71,7 @@ func headf(m *migrator.Migrator) string {
 }
 
 func TestMigrateVersion_NeverMigratedDatabase(t *testing.T) {
+	t.Parallel()
 	db, m, _ := newTestMigrator(t)
 	var out bytes.Buffer
 
@@ -65,8 +84,8 @@ func TestMigrateVersion_NeverMigratedDatabase(t *testing.T) {
 }
 
 func TestMigrateVersion_ReportsWhatTheDatabaseRecords(t *testing.T) {
-	db, m, _ := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
 	code := runMigrate(context.Background(), []string{"version"}, db, m, rollbackFloor, &out)
@@ -79,8 +98,8 @@ func TestMigrateVersion_ReportsWhatTheDatabaseRecords(t *testing.T) {
 // A dirty database is exactly when an operator runs `migrate version` first, so it has to answer
 // there and say which of the two problems it is looking at.
 func TestMigrateVersion_AnnouncesADirtyDatabase(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, sqlDB := newMigratedTestMigrator(t)
 	markDirty(t, m, sqlDB, head(m))
 
 	var out bytes.Buffer
@@ -93,6 +112,7 @@ func TestMigrateVersion_AnnouncesADirtyDatabase(t *testing.T) {
 }
 
 func TestMigrateTo_StepsUpToTheHeadAndPrintsThePlan(t *testing.T) {
+	t.Parallel()
 	db, m, _ := newTestMigrator(t)
 	var out bytes.Buffer
 
@@ -113,8 +133,8 @@ func TestMigrateTo_StepsUpToTheHeadAndPrintsThePlan(t *testing.T) {
 }
 
 func TestMigrateTo_AlreadyThereIsNotAFailure(t *testing.T) {
-	db, m, _ := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
 	code := runMigrate(context.Background(), []string{"to", headf(m)}, db, m, rollbackFloor, &out)
@@ -128,8 +148,8 @@ func TestMigrateTo_AlreadyThereIsNotAFailure(t *testing.T) {
 // production allows are few; the floor is lowered here rather than in production so that the plan
 // asserted is a long multi-step one, which is where the order and the listing matter.
 func TestMigrateTo_StepsDownUnderALoweredFloor(t *testing.T) {
-	db, m, _ := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
 	code := runMigrate(context.Background(), []string{"to", "000041"}, db, m, 24, &out)
@@ -154,8 +174,10 @@ func TestMigrateTo_StepsDownUnderALoweredFloor(t *testing.T) {
 
 // Both spellings of the same version reach the same number, and neither is read as octal.
 func TestMigrateTo_AcceptsBareAndPaddedVersions(t *testing.T) {
+	t.Parallel()
 	for _, arg := range []string{"41", "000041"} {
 		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
 			db, m, _ := newTestMigrator(t)
 			var out bytes.Buffer
 
@@ -171,8 +193,8 @@ func TestMigrateTo_AcceptsBareAndPaddedVersions(t *testing.T) {
 }
 
 func TestMigrateTo_RefusesATargetBelowTheRollbackFloor(t *testing.T) {
-	db, m, _ := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
 	code := runMigrate(context.Background(), []string{"to", "30"}, db, m, rollbackFloor, &out)
@@ -192,8 +214,8 @@ func TestMigrateTo_RefusesATargetBelowTheRollbackFloor(t *testing.T) {
 }
 
 func TestMigrateTo_RefusesATargetAboveTheHead(t *testing.T) {
-	db, m, _ := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
 	aboveHead := head(m) + 1
@@ -208,8 +230,8 @@ func TestMigrateTo_RefusesATargetAboveTheHead(t *testing.T) {
 // A dirty database is refused before the plan is printed, so nothing suggests the command is
 // about to run and the message is the runner's, which carries the two legal end states.
 func TestMigrateTo_RefusesADirtyDatabase(t *testing.T) {
-	db, m, sqlDB := newTestMigrator(t)
-	require.NoError(t, m.Up(context.Background()))
+	t.Parallel()
+	db, m, sqlDB := newMigratedTestMigrator(t)
 	markDirty(t, m, sqlDB, head(m))
 
 	var out bytes.Buffer
@@ -222,6 +244,7 @@ func TestMigrateTo_RefusesADirtyDatabase(t *testing.T) {
 }
 
 func TestRunMigrate_UsageRefusals(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args []string
@@ -238,6 +261,7 @@ func TestRunMigrate_UsageRefusals(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			db, m, _ := newTestMigrator(t)
 			var out bytes.Buffer
 

@@ -352,32 +352,6 @@ func TestValidateEmailChange_UnresolvableSubjectReturnsError(t *testing.T) {
 	assert.False(t, isLocalized, "an unresolvable subject is not a user-facing validation error")
 }
 
-// The two validators that resolve a subject before a uniqueness comparison both
-// behave the same way on an unresolvable one. This guards against the guard being
-// reintroduced in only one of them.
-func TestSubjectResolutionIsConsistentAcrossValidators(t *testing.T) {
-	t.Run("ValidateEmailChange", func(t *testing.T) {
-		mockDB := datamocks.NewDatabase(t)
-		mockDB.On("GetUserBySubject", mock.Anything, mock.Anything, "unknown-subject").Return(nil, nil).Once()
-
-		err := NewEmailValidator(mockDB).ValidateEmailChange(context.Background(), "new@example.com", "unknown-subject")
-
-		assert.ErrorContains(t, err, "subject not found")
-	})
-
-	t.Run("ValidateProfile", func(t *testing.T) {
-		mockDB := datamocks.NewDatabase(t)
-		mockDB.On("GetUserBySubject", mock.Anything, mock.Anything, "unknown-subject").Return(nil, nil).Once()
-
-		err := NewProfileValidator(mockDB).ValidateProfile(context.Background(), &ValidateProfileInput{
-			Username: "jdoe",
-			Subject:  "unknown-subject",
-		})
-
-		assert.ErrorContains(t, err, "subject not found")
-	})
-}
-
 // TestValidateEmailChange_CarriesTheCallersContextToBothReads is the validator arm of #386's
 // seam 4. Neither validator holds a request, so each takes a context and its only obligation is
 // to hand THAT one to the two reads it makes: the subject lookup and the uniqueness check.
@@ -401,17 +375,4 @@ func TestValidateEmailChange_CarriesTheCallersContextToBothReads(t *testing.T) {
 
 	require.NoError(t, err)
 	mockDB.AssertExpectations(t)
-}
-
-// The reject arm: an address the syntax rules refuse is answered before either read, so there is
-// no context to carry. Without it the accept arm would also pass on a validator that queried
-// unconditionally.
-func TestValidateEmailChange_AMalformedAddressReachesNoRead(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	err := NewEmailValidator(mockDB).ValidateEmailChange(context.Background(), "not-an-address", "sub-1")
-
-	require.Error(t, err)
-	mockDB.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
 }

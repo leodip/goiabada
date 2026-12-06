@@ -14,7 +14,7 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// present reports which of the nine values ctx carries, so a test can say which it expects.
+// present reports which of the ten values ctx carries, so a test can say which it expects.
 func present(ctx context.Context) map[string]bool {
 	_, settings := SettingsFrom(ctx)
 	_, sessionIdentifier := SessionIdentifierFrom(ctx)
@@ -25,6 +25,7 @@ func present(ctx context.Context) map[string]bool {
 	_, actingUserID := ActingUserIDFrom(ctx)
 	_, dpopProof := DPoPProofFrom(ctx)
 	_, pageClient := PageClientFrom(ctx)
+	brandSafeMode := BrandSafeMode(ctx)
 	return map[string]bool{
 		"settings":          settings,
 		"sessionIdentifier": sessionIdentifier,
@@ -35,6 +36,7 @@ func present(ctx context.Context) map[string]bool {
 		"actingUserID":      actingUserID,
 		"dpopProof":         dpopProof,
 		"pageClient":        pageClient,
+		"brandSafeMode":     brandSafeMode,
 	}
 }
 
@@ -159,6 +161,7 @@ func TestReqctx_EachWriterSetsOnlyItsOwnValue(t *testing.T) {
 		"actingUserID":      WithActingUserID(ctx, 7),
 		"dpopProof":         WithDPoPProof(ctx, &dpop.Proof{}),
 		"pageClient":        WithPageClient(ctx, &PageClient{}),
+		"brandSafeMode":     WithBrandSafeMode(ctx),
 	}
 
 	for written, writtenCtx := range cases {
@@ -234,4 +237,32 @@ func TestReqctx_PageClientIsNamedInPlace(t *testing.T) {
 	got, ok := PageClientFrom(WithPageClient(context.Background(), nil))
 	assert.False(t, ok)
 	assert.Nil(t, got)
+}
+
+// Safe mode travels in two places: on the PageClient pointer for a sign-in that asked for it, which
+// Forget clears beside the client name, and on the context itself for the operator's switch, which
+// stays independent of any PageClient (#816).
+func TestReqctx_SafeMode(t *testing.T) {
+	holder := &PageClient{}
+	ctx := WithPageClient(context.Background(), holder)
+	assert.False(t, holder.SafeMode())
+	assert.False(t, PageSafeMode(ctx))
+	assert.False(t, BrandSafeMode(ctx))
+
+	KeepPageSafeMode(ctx)
+	assert.True(t, holder.SafeMode())
+	assert.True(t, PageSafeMode(ctx))
+	assert.False(t, BrandSafeMode(ctx))
+
+	ForgetPageClient(ctx)
+	assert.False(t, holder.SafeMode())
+	assert.False(t, PageSafeMode(ctx))
+
+	bare := context.Background()
+	KeepPageSafeMode(bare)
+	assert.False(t, PageSafeMode(bare))
+
+	safeCtx := WithBrandSafeMode(bare)
+	assert.True(t, BrandSafeMode(safeCtx))
+	assert.False(t, PageSafeMode(safeCtx))
 }

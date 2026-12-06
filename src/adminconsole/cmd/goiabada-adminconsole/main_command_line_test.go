@@ -140,7 +140,9 @@ func (s *healthStub) requests() []string {
 // called on loopback, silent and exit 0, under an environment the console would refuse to start
 // with. The HTTPS certificate and key are named by files that are not there.
 func TestMain_HealthcheckAsksTheConsolesOwnListener(t *testing.T) {
+	t.Parallel()
 	t.Run("HTTP", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, false, http.StatusOK)
 
 		run := runHealthcheck(t, []string{
@@ -155,6 +157,7 @@ func TestMain_HealthcheckAsksTheConsolesOwnListener(t *testing.T) {
 	})
 
 	t.Run("HTTPS, with HTTP off", func(t *testing.T) {
+		t.Parallel()
 		stub := newHealthStub(t, true, http.StatusOK)
 
 		run := runHealthcheck(t, []string{
@@ -172,6 +175,7 @@ func TestMain_HealthcheckAsksTheConsolesOwnListener(t *testing.T) {
 	})
 
 	t.Run("HTTP answering other than 200, while HTTPS would answer", func(t *testing.T) {
+		t.Parallel()
 		plain := newHealthStub(t, false, http.StatusServiceUnavailable)
 		secure := newHealthStub(t, true, http.StatusOK)
 
@@ -191,6 +195,7 @@ func TestMain_HealthcheckAsksTheConsolesOwnListener(t *testing.T) {
 	})
 
 	t.Run("neither listener enabled", func(t *testing.T) {
+		t.Parallel()
 		run := runHealthcheck(t, []string{"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=0"}, "healthcheck")
 
 		assert.Equal(t, 1, run.code)

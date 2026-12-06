@@ -38,9 +38,9 @@ const accountPermissionID = int64(31)
 // expectAccountPermissionLookup registers the two reads that precede the transaction: the
 // authserver resource and its permissions.
 func expectAccountPermissionLookup(db *datamocks.Database, permissions []record.Permission) {
-	db.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, builtin.AuthServerResourceIdentifier).
+	db.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), builtin.AuthServerResourceIdentifier).
 		Return(&record.Resource{ID: 3}, nil).Once()
-	db.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(3)).Return(permissions, nil).Once()
+	db.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(permissions, nil).Once()
 }
 
 func accountPermissions() []record.Permission {
@@ -56,12 +56,12 @@ func TestCreator_CreateUser_WritesTheUserAndItsAccountPermissionInOneTransaction
 
 	var calls []string
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
-	db.On("CreateUser", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		created := args.Get(2).(*record.User)
 		created.ID = 77 // stand in for the generated primary key
 		calls = append(calls, "user row")
 	}).Return(nil).Once()
-	db.On("CreateUserPermission", mock.Anything, mock.Anything, mock.MatchedBy(func(up *record.UserPermission) bool {
+	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.MatchedBy(func(up *record.UserPermission) bool {
 		return up.UserID == 77 && up.PermissionID == accountPermissionID
 	})).Run(func(mock.Arguments) { calls = append(calls, "permission row") }).Return(nil).Once()
 
@@ -96,7 +96,7 @@ func TestCreator_CreateUser_AFailedUserInsertReachesTheHelperAndWritesNoPermissi
 
 	boom := errors.New("the engine refused the insert")
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
-	db.On("CreateUser", mock.Anything, mock.Anything, mock.Anything).Return(boom).Once()
+	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Return(boom).Once()
 
 	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
@@ -170,11 +170,11 @@ func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
 
 	ids := []int64{77, 78}
 	var permissionUserIDs []int64
-	db.On("CreateUser", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.User).ID = ids[0]
 		ids = ids[1:]
 	}).Return(nil).Twice()
-	db.On("CreateUserPermission", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		permissionUserIDs = append(permissionUserIDs, args.Get(2).(*record.UserPermission).UserID)
 	}).Return(nil).Twice()
 

@@ -9,29 +9,68 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/core/sessionstore"
-	"github.com/leodip/goiabada/core/sessionstore/mocks"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCookieReset(t *testing.T) {
 	const testSessionName = "test-session"
+	keyPair := sessionstore.KeyPair{
+		AuthenticationKey: []byte("12345678901234567890123456789012"),
+		EncryptionKey:     []byte("abcdefghijklmnopqrstuvwxyz123456"),
+	}
 
-	t.Run("No error", func(t *testing.T) {
-		mockStore := new(sessionstoremocks.Store)
-		mockStore.On("Get", mock.Anything, testSessionName).Return(&sessionstore.Session{}, nil)
+	newStoreWithBackend := func(t *testing.T, backend sessionstore.Backend) *sessionstore.ServerSideStore {
+		t.Helper()
+		store, err := sessionstore.NewServerSideStore(
+			backend, "SessionIdentifier", false, sessionstore.BrowserSessionCookie, keyPair, nil)
+		require.NoError(t, err)
+		return store
+	}
 
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
-		middleware := CookieReset(mockStore, testSessionName)
+	saveSeedCookie := func(t *testing.T, store *sessionstore.ServerSideStore, key, value string) *http.Cookie {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		w := httptest.NewRecorder()
+		sess, err := store.Get(req, testSessionName)
+		require.NoError(t, err)
+		sess.Values[key] = value
+		require.NoError(t, store.Save(req, w, sess))
+		cookies := w.Result().Cookies()
+		require.Len(t, cookies, 1)
+		return cookies[0]
+	}
 
-		req := httptest.NewRequest("GET", "/", nil)
+	t.Run("Primes the per-request session cache before the handler runs", func(t *testing.T) {
+		backend := newMemoryBackend()
+		store := newStoreWithBackend(t, backend)
+		cookie := saveSeedCookie(t, store, "greeting", "hello")
+
+		var loadsBeforeHandlerGet int
+		var loadedValue any
+		var handlerGetErr error
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			loadsBeforeHandlerGet = backend.loads
+			sess, err := store.Get(r, testSessionName)
+			handlerGetErr = err
+			if err == nil {
+				loadedValue = sess.Values["greeting"]
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
 		rr := httptest.NewRecorder()
 
-		middleware(handler).ServeHTTP(rr, req)
+		CookieReset(store, testSessionName)(handler).ServeHTTP(rr, req)
 
+		require.NoError(t, handlerGetErr)
 		assert.Equal(t, http.StatusOK, rr.Code)
-		mockStore.AssertExpectations(t)
+		assert.Equal(t, 1, loadsBeforeHandlerGet, "CookieReset must load the session before next runs")
+		assert.Equal(t, 1, backend.loads, "downstream Get must be served from the per-request cache")
+		assert.Equal(t, "hello", loadedValue)
+		assert.Empty(t, rr.Result().Cookies())
 	})
 
 	// A store error reaches the handler rather than the browser. There is no decode-error
@@ -42,23 +81,58 @@ func TestCookieReset(t *testing.T) {
 	// logged, and they are answered from the same memoised pair this Get installed
 	// (decision 11, #270).
 	t.Run("A storage error is passed along, with no cookie and no redirect", func(t *testing.T) {
-		mockStore := new(sessionstoremocks.Store)
-		mockStore.On("Get", mock.Anything, testSessionName).Return(nil, errors.New("the database is unreachable"))
+		backend := newMemoryBackend()
+		store := newStoreWithBackend(t, backend)
+		cookie := saveSeedCookie(t, store, "greeting", "hello")
+		storageErr := errors.New("the database is unreachable")
+		backend.loadErr = storageErr
 
 		reached := false
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true })
-		middleware := CookieReset(mockStore, testSessionName)
+		var downstreamErr error
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+			_, downstreamErr = store.Get(r, testSessionName)
+			w.WriteHeader(http.StatusOK)
+		})
 
-		req := httptest.NewRequest("GET", "/", nil)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
 		rr := httptest.NewRecorder()
 
-		middleware(handler).ServeHTTP(rr, req)
+		CookieReset(store, testSessionName)(handler).ServeHTTP(rr, req)
 
 		assert.True(t, reached, "the request continues down the chain")
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Empty(t, rr.Result().Cookies())
+		require.ErrorIs(t, downstreamErr, storageErr)
+		assert.Equal(t, 1, backend.loads, "downstream Get must reuse the memoised storage failure")
+	})
 
-		mockStore.AssertExpectations(t)
+	t.Run("A store without stale cookie names skips the sweep and still primes the session", func(t *testing.T) {
+		var gotNames []string
+		store := &plainSessionStore{
+			get: func(_ *http.Request, name string) (*sessionstore.Session, error) {
+				gotNames = append(gotNames, name)
+				return &sessionstore.Session{}, nil
+			},
+		}
+
+		reached := false
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(&http.Cookie{Name: testSessionName + "-chunk-0", Value: "leftover"})
+		rr := httptest.NewRecorder()
+
+		CookieReset(store, testSessionName)(handler).ServeHTTP(rr, req)
+
+		assert.True(t, reached)
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, []string{testSessionName}, gotNames)
+		assert.Empty(t, rr.Result().Cookies())
 	})
 }
 
@@ -181,3 +255,60 @@ func (noRowsBackend) Touch(context.Context, string, bool) (time.Time, error) {
 }
 
 func (noRowsBackend) Delete(context.Context, string) error { return nil }
+
+type memoryBackend struct {
+	rows    map[string]*sessionstore.Record
+	loads   int
+	loadErr error
+}
+
+func newMemoryBackend() *memoryBackend {
+	return &memoryBackend{rows: map[string]*sessionstore.Record{}}
+}
+
+func (b *memoryBackend) Load(_ context.Context, id string) (*sessionstore.Record, error) {
+	b.loads++
+	if b.loadErr != nil {
+		return nil, b.loadErr
+	}
+	rec, ok := b.rows[id]
+	if !ok {
+		return nil, sessionstore.ErrNotFound
+	}
+	return rec, nil
+}
+
+func (b *memoryBackend) Create(_ context.Context, id string, data []byte, _ bool) (time.Time, error) {
+	now := time.Now().UTC()
+	exp := now.Add(time.Hour)
+	b.rows[id] = &sessionstore.Record{
+		Data:         append([]byte(nil), data...),
+		LastAccessed: now,
+		ExpiresAt:    exp,
+	}
+	return exp, nil
+}
+
+func (b *memoryBackend) Update(context.Context, string, []byte, bool) (time.Time, error) {
+	return time.Time{}, sessionstore.ErrNotFound
+}
+
+func (b *memoryBackend) Touch(context.Context, string, bool) (time.Time, error) {
+	return time.Time{}, sessionstore.ErrNotFound
+}
+
+func (b *memoryBackend) Delete(context.Context, string) error { return nil }
+
+// plainSessionStore implements only sessionstore.Store (and not cookieNamer) to exercise the
+// no-leftovers branch in deleteStaleCookies without a mock framework.
+type plainSessionStore struct {
+	get func(*http.Request, string) (*sessionstore.Session, error)
+}
+
+func (s *plainSessionStore) Get(r *http.Request, name string) (*sessionstore.Session, error) {
+	return s.get(r, name)
+}
+
+func (*plainSessionStore) Save(*http.Request, http.ResponseWriter, *sessionstore.Session) error {
+	return nil
+}

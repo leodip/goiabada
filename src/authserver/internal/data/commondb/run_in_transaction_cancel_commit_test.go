@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -257,12 +258,12 @@ func TestRunInTransaction_ACommitOnADoneContextLeavesTheRollbackToDatabaseSQL(t 
 	for _, tc := range []struct {
 		name string
 		// start returns a live context and the function the body calls to end it.
-		start  func() (context.Context, func())
+		start  func(t *testing.T) (context.Context, func())
 		ctxErr error
 	}{
 		{
 			name: "cancelled",
-			start: func() (context.Context, func()) {
+			start: func(t *testing.T) (context.Context, func()) {
 				ctx, cancel := context.WithCancel(context.Background())
 				t.Cleanup(cancel)
 				return ctx, cancel
@@ -271,11 +272,12 @@ func TestRunInTransaction_ACommitOnADoneContextLeavesTheRollbackToDatabaseSQL(t 
 		},
 		{
 			name: "past its deadline",
-			start: func() (context.Context, func()) {
-				// bodyDeadline, so the statement, which the scripted driver answers at once, runs
-				// well inside it; the body then waits the timer out, so the context ends with the
-				// error a timer firing leaves rather than one a test chose.
-				ctx, cancel := context.WithTimeout(context.Background(), bodyDeadline)
+			start: func(t *testing.T) (context.Context, func()) {
+				// Run inside synctest.Test below with a 5-second timeout: the bubble's fake clock
+				// does not advance while the transaction opens or executes under scheduler load,
+				// and fires the real context.WithTimeout timer as soon as the body blocks on
+				// <-ctx.Done() after ExecSQL succeeds.
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				t.Cleanup(cancel)
 				return ctx, func() {}
 			},
@@ -283,40 +285,42 @@ func TestRunInTransaction_ACommitOnADoneContextLeavesTheRollbackToDatabaseSQL(t 
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logs := logtest.CaptureSlog(t)
-			ctx, end := tc.start()
-			d := &scriptedDriver{}
-			db := retryingDB(t, d)
-			db.logSQL = true
-			requested := recordBackoff(db)
-			ran := 0
+			synctest.Test(t, func(t *testing.T) {
+				logs := logtest.CaptureSlog(t)
+				ctx, end := tc.start(t)
+				d := &scriptedDriver{}
+				db := retryingDB(t, d)
+				db.logSQL = true
+				requested := recordBackoff(db)
+				ran := 0
 
-			err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-				ran++
-				if _, execErr := db.ExecSQL(ctx, tx, "UPDATE settings SET updated_at = updated_at"); execErr != nil {
-					return execErr
-				}
-				end()
-				<-ctx.Done()
-				return nil
+				err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+					ran++
+					if _, execErr := db.ExecSQL(ctx, tx, "UPDATE settings SET updated_at = updated_at"); execErr != nil {
+						return execErr
+					}
+					end()
+					<-ctx.Done()
+					return nil
+				})
+
+				require.Error(t, err)
+				require.ErrorIs(t, err, tc.ctxErr, "the context's own error is the answer")
+				require.NotErrorIs(t, err, data.ErrCommitOutcomeUnknown,
+					"no COMMIT reached the engine, so the transaction is known to be rolled back")
+				assert.Equal(t, 1, ran, "a cancelled run is not rerun")
+				assert.Empty(t, *requested)
+				require.Eventually(t, func() bool { return d.counts().rollbacks == 1 },
+					20*time.Second, time.Millisecond,
+					"database/sql's goroutine rolled the transaction back")
+				c := d.settled(t)
+				assert.Zero(t, c.commits, "the driver was never asked to commit")
+				assert.Equal(t, 1, c.rollbacks, "and the one rollback is database/sql's")
+				assert.Zero(t, c.openTx, "nothing was left open")
+				assert.NotContains(t, messagesAt(logs, slog.LevelInfo), "rolling back transaction",
+					"commit did not roll back on the caller's goroutine")
+				assert.Empty(t, messagesAt(logs, slog.LevelWarn), "and nothing was warned about")
 			})
-
-			require.Error(t, err)
-			require.ErrorIs(t, err, tc.ctxErr, "the context's own error is the answer")
-			require.NotErrorIs(t, err, data.ErrCommitOutcomeUnknown,
-				"no COMMIT reached the engine, so the transaction is known to be rolled back")
-			assert.Equal(t, 1, ran, "a cancelled run is not rerun")
-			assert.Empty(t, *requested)
-			require.Eventually(t, func() bool { return d.counts().rollbacks == 1 },
-				20*time.Second, time.Millisecond,
-				"database/sql's goroutine rolled the transaction back")
-			c := d.settled(t)
-			assert.Zero(t, c.commits, "the driver was never asked to commit")
-			assert.Equal(t, 1, c.rollbacks, "and the one rollback is database/sql's")
-			assert.Zero(t, c.openTx, "nothing was left open")
-			assert.NotContains(t, messagesAt(logs, slog.LevelInfo), "rolling back transaction",
-				"commit did not roll back on the caller's goroutine")
-			assert.Empty(t, messagesAt(logs, slog.LevelWarn), "and nothing was warned about")
 		})
 	}
 }

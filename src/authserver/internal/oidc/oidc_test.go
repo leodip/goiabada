@@ -258,3 +258,42 @@ func TestSupportedScopes_ReturnsAFreshSlice(t *testing.T) {
 	assert.False(t, IsClaimScope("tampered"))
 	assert.Equal(t, "openid", SupportedScopes()[0])
 }
+
+func TestIssuerValidation(t *testing.T) {
+	const baseURL = "http://localhost:9090"
+
+	cases := []struct {
+		name           string
+		issuer         string
+		baseURL        string
+		wantAcceptable bool
+		wantValidShape bool
+	}{
+		{"https origin", "https://auth.example.com", baseURL, true, true},
+		{"https with path", "https://auth.example.com/tenant", baseURL, true, true},
+		{"https with trailing slash", "https://auth.example.com/", baseURL, true, true},
+		{"http matching baseURL", baseURL, baseURL, true, true},
+		{"http not matching baseURL", "http://auth.example.com", baseURL, false, false},
+		{"http matching baseURL with extra path", "http://localhost:9090/extra", baseURL, false, false},
+		{"empty issuer", "", baseURL, false, false},
+		{"non-http scheme", "ftp://auth.example.com", baseURL, false, false},
+		{"relative path", "/auth", baseURL, false, false},
+		{"opaque URI", "https:auth.example.com", baseURL, false, false},
+		{"empty host", "https:///path", baseURL, false, false},
+		{"userinfo rejected", "https://user:pass@auth.example.com", baseURL, false, false},
+		{"query rejected", "https://auth.example.com?x=1", baseURL, false, false},
+		{"fragment rejected", "https://auth.example.com#frag", baseURL, false, false},
+		{"query on baseURL match still rejected", "http://localhost:9090?x=1", "http://localhost:9090?x=1", false, false},
+		{"whitespace rejected", "https://auth.example.com ", baseURL, false, false},
+		{"control char rejected", "https://auth.example.com/\x00", baseURL, false, false},
+		{"uppercase HTTPS scheme accepted by both", "HTTPS://auth.example.com", baseURL, true, true},
+		{"angle brackets in path pass URL shape but fail strict RFC 3986 check", "https://auth.example.com/<b>", baseURL, false, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.wantAcceptable, IssuerIsAcceptable(tc.issuer, tc.baseURL), "IssuerIsAcceptable")
+			assert.Equal(t, tc.wantValidShape, IssuerHasValidURLShape(tc.issuer, tc.baseURL), "IssuerHasValidURLShape")
+		})
+	}
+}

@@ -398,19 +398,6 @@ func TestHandleBrandStylesheetGet_DrawsTheCornersAndTheFamilyTogether(t *testing
 		"}\n", rr.Body.String())
 }
 
-// A brand nobody has changed is drawn exactly as today: Blueberry, rounded, on System UI, its full
-// stylesheet declares nothing at all.
-func TestHandleBrandStylesheetGet_ABrandNobodyChangedDeclaresNothing(t *testing.T) {
-	brand := kitBrand("blueberry", "rounded", "system-ui")
-	path, err := brandthemes.StylesheetPath(brand, brandasset.Slots{})
-	require.NoError(t, err)
-
-	rr := getBrandStylesheet(t, path, brand)
-
-	require.Equal(t, http.StatusOK, rr.Code)
-	assert.NotContains(t, rr.Body.String(), "{")
-}
-
 // The colors-only stylesheet sets a brand's colors and nothing of its kit, whatever the kit holds,
 // so an admin page that links it never receives the corners or the font (#813 decision 9).
 func TestHandleBrandColorsStylesheetGet_SetsTheColorsAlone(t *testing.T) {

@@ -21,6 +21,8 @@ func TestWorker_AuditLogRetention_Enabled(t *testing.T) {
 
 	// Worker reads retention from settings (30 days)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	// Mock GetSettingsByID with retention enabled
 	settings := &record.Settings{
@@ -41,18 +43,19 @@ func TestWorker_AuditLogRetention_Enabled(t *testing.T) {
 	mockDB.On("DeleteIdleSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	mockDB.On("DeleteExpiredSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	// Expect DeleteOldAuditLogs to be called with correct cutoff
-	expectedCutoff := time.Now().UTC().Add(-30 * 24 * time.Hour)
-	mockDB.On("DeleteOldAuditLogs", mock.Anything, mock.Anything, mock.MatchedBy(func(cutoff time.Time) bool {
-		// Allow 5 second tolerance for test execution time
-		return cutoff.Sub(expectedCutoff) < 5*time.Second && cutoff.Sub(expectedCutoff) > -5*time.Second
-	}), 1000).Return(100, nil).Once()
+	// Expect DeleteOldAuditLogs to be called with the exact UTC cutoff 30 days back.
+	var gotCutoff time.Time
+	mockDB.On("DeleteOldAuditLogs", mock.Anything, mock.Anything, mock.Anything, 1000).
+		Run(func(args mock.Arguments) { gotCutoff = args.Get(2).(time.Time) }).
+		Return(100, nil).Once()
 
 	// Execute worker task
 	worker.performTask(context.Background())
 
-	// Verify DeleteOldAuditLogs was called
+	// Verify DeleteOldAuditLogs was called with the exact UTC cutoff.
 	mockDB.AssertExpectations(t)
+	assert.Equal(t, time.UTC, gotCutoff.Location())
+	assert.Equal(t, time.Date(2026, 5, 16, 12, 30, 0, 0, time.UTC), gotCutoff)
 }
 
 func TestWorker_AuditLogRetention_Disabled(t *testing.T) {
@@ -453,6 +456,8 @@ func TestWorker_RunIfClaimed_DoesNothingWhenTheClaimErrors(t *testing.T) {
 func TestWorker_RunIfClaimed_PassesTheIntervalCutoff(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var gotNow, gotClaimableBefore time.Time
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
@@ -461,14 +466,14 @@ func TestWorker_RunIfClaimed_PassesTheIntervalCutoff(t *testing.T) {
 			gotClaimableBefore = args.Get(3).(time.Time)
 		}).Return(false, nil).Once()
 
-	before := time.Now().UTC()
 	worker.runIfClaimed(context.Background())
-	after := time.Now().UTC()
 
-	assert.False(t, gotNow.Before(before))
-	assert.False(t, gotNow.After(after))
-	assert.Equal(t, gotNow.Add(-cleanupInterval), gotClaimableBefore,
-		"the cutoff must be exactly one interval before now")
+	mockDB.AssertExpectations(t)
+	assert.Equal(t, time.UTC, gotNow.Location())
+	assert.Equal(t, time.UTC, gotClaimableBefore.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC), gotNow)
+	assert.Equal(t, time.Date(2026, 6, 15, 0, 30, 0, 0, time.UTC), gotClaimableBefore,
+		"the cutoff must be exactly 12 hours before now")
 }
 
 // =============================================================================
@@ -507,6 +512,8 @@ func TestWorker_PerformTask_MissingSettingsRowDoesNotPanic(t *testing.T) {
 func TestWorker_PerformTask_SweepsCodesPastTheGrace(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var createdBefore time.Time
 	mockDB.On("DeleteExpiredRefreshTokens", mock.Anything, mock.Anything).Return(nil).Once()
@@ -520,16 +527,12 @@ func TestWorker_PerformTask_SweepsCodesPastTheGrace(t *testing.T) {
 	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
-	before := time.Now().UTC()
 	worker.performTask(context.Background())
-	after := time.Now().UTC()
 
 	mockDB.AssertExpectations(t)
 	assert.Greater(t, codeCleanupGrace, 60*time.Second, "the grace must exceed the 60 second code lifetime")
-	assert.False(t, createdBefore.Before(before.Add(-codeCleanupGrace)),
-		"cutoff %v is further back than the grace from the start of the run", createdBefore)
-	assert.False(t, createdBefore.After(after.Add(-codeCleanupGrace)),
-		"cutoff %v is less than the grace behind the end of the run", createdBefore)
+	assert.Equal(t, time.UTC, createdBefore.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 25, 0, 0, time.UTC), createdBefore)
 }
 
 // One failing step must not stop the others: this is housekeeping, so the run
@@ -610,17 +613,14 @@ func TestWorker_DeleteOldAuditLogs_SkippedWhenRetentionIsUnlimited(t *testing.T)
 	}
 }
 
-// TestWorker_Poll_ReapsBrowserSessionsEvenWhenTheClaimIsLost is decision 19 of #266, and
-// it is the only observable difference between reaping browser sessions on the poll and
-// reaping them inside performTask beside the other sweeps.
+// TestWorker_Poll_ReapsBrowserSessionsEvenWhenTheClaimIsLost pins decision 19 of #266 and the
+// three other per-poll sweeps (#437, #394, #42, #948): browser sessions, parked requests, rate
+// limit counters, and DPoP proofs all run on every poll outside the twelve-hour claim.
 //
 // Losing the claim is the ordinary case: every instance polls every five minutes and at
 // most one wins a claim every twelve hours, so on all but one poll in thousands the claim
-// is lost. If the reap moved behind it, expired browser sessions would be deleted on the
-// twelve hour schedule instead of the five minute one, which puts the physical bound on
-// the table 24 times above the thirty minute lifetime that bound was argued from. Nothing
-// else would look different: the rows still read as absent once they expire, so no
-// behaviour test anywhere would notice.
+// is lost. If any of these four reaps moved behind it, expired rows would wait up to twelve
+// hours to be deleted while still reading as absent, so no behaviour test anywhere would notice.
 //
 // datamocks.NewDatabase(t) fails the test on any call nobody expected, so the absence of a
 // DeleteExpiredRefreshTokens expectation is the assertion that the claim really was lost.
@@ -639,30 +639,10 @@ func TestWorker_Poll_ReapsBrowserSessionsEvenWhenTheClaimIsLost(t *testing.T) {
 
 	mockDB.AssertExpectations(t)
 	mockDB.AssertNumberOfCalls(t, "DeleteExpiredBrowserSessions", 1)
-	mockDB.AssertNumberOfCalls(t, "DeleteExpiredRefreshTokens", 0)
-}
-
-// TestWorker_Poll_ReapsParkedRequestsEvenWhenTheClaimIsLost is the same pin for parked
-// requests (#437, #948). A POST to /auth/authorize or /auth/logout writes a row per request, and
-// the admission tiers bound how many per address only while the rate limiter switch is on
-// (#504, #948), so the physical bound has to sit within one poll of the five minute lifetime. Behind
-// the twelve hour claim the sweep would delete them 144 times later and no behaviour test would
-// notice, since an expired request already reads as absent.
-func TestWorker_Poll_ReapsParkedRequestsEvenWhenTheClaimIsLost(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	worker := New(mockDB, metrics.NewRegistry())
-
-	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil).Once()
-	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-
-	worker.poll(context.Background())
-
-	mockDB.AssertExpectations(t)
 	mockDB.AssertNumberOfCalls(t, "DeleteExpiredParkedRequests", 1)
+	mockDB.AssertNumberOfCalls(t, "DeleteExpiredRateLimitCounters", 1)
+	mockDB.AssertNumberOfCalls(t, "DeleteExpiredDPoPProofs", 1)
+	mockDB.AssertNumberOfCalls(t, "DeleteExpiredRefreshTokens", 0)
 }
 
 // TestWorker_Poll_ParkedRequestReapFailureStopsNothingElse: the two reaps and the claim are
@@ -684,29 +664,13 @@ func TestWorker_Poll_ParkedRequestReapFailureStopsNothingElse(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
-// TestWorker_Poll_BrowserSessionReapFailureStillReapsParkedRequests is the other direction.
-func TestWorker_Poll_BrowserSessionReapFailureStillReapsParkedRequests(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	worker := New(mockDB, metrics.NewRegistry())
-
-	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
-		Return(errors.New("database is down")).Once()
-	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil).Once()
-	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-
-	worker.poll(context.Background())
-
-	mockDB.AssertExpectations(t)
-}
-
 // TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp: the cutoff is the instant of the
 // poll, so a request expires against wall-clock time.
 func TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -717,12 +681,11 @@ func TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp(t *testing.T) {
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
-	before := time.Now().UTC()
 	worker.poll(context.Background())
-	after := time.Now().UTC()
 
-	assert.False(t, gotNow.Before(before))
-	assert.False(t, gotNow.After(after))
+	mockDB.AssertExpectations(t)
+	assert.Equal(t, time.UTC, gotNow.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC), gotNow)
 }
 
 // TestWorker_Poll_ReapsBrowserSessionsBeforeClaiming: a failing reap is logged and the poll
@@ -750,6 +713,8 @@ func TestWorker_Poll_ReapFailureDoesNotStopTheClaim(t *testing.T) {
 func TestWorker_Poll_ReapsWithACurrentTimestamp(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
@@ -760,34 +725,11 @@ func TestWorker_Poll_ReapsWithACurrentTimestamp(t *testing.T) {
 	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
-	before := time.Now().UTC()
-	worker.poll(context.Background())
-	after := time.Now().UTC()
-
-	assert.False(t, gotNow.Before(before))
-	assert.False(t, gotNow.After(after))
-}
-
-// TestWorker_Poll_ReapsRateLimitCountersEvenWhenTheClaimIsLost is the same pin for the shared
-// credential counters (#394 decision 3). A wrong password for any address writes a row, and an
-// unauthenticated caller can send as many as the per-IP tier lets through, so the sweep runs on every
-// instance at every poll, as the browser session and parked request sweeps do, rather than on the
-// twelve hour claim.
-func TestWorker_Poll_ReapsRateLimitCountersEvenWhenTheClaimIsLost(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	worker := New(mockDB, metrics.NewRegistry())
-
-	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil).Once()
-
 	worker.poll(context.Background())
 
 	mockDB.AssertExpectations(t)
-	mockDB.AssertNumberOfCalls(t, "DeleteExpiredRateLimitCounters", 1)
+	assert.Equal(t, time.UTC, gotNow.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC), gotNow)
 }
 
 // TestWorker_Poll_RateLimitCounterReapFailureStopsNothingElse: the counter sweep is housekeeping
@@ -823,6 +765,8 @@ func TestWorker_Poll_RateLimitCounterReapFailureStopsNothingElse(t *testing.T) {
 func TestWorker_Poll_ReapsRateLimitCountersWithACurrentTimestamp(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var gotNow time.Time
 	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -833,10 +777,60 @@ func TestWorker_Poll_ReapsRateLimitCountersWithACurrentTimestamp(t *testing.T) {
 	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil).Once()
 
-	before := time.Now().UTC()
 	worker.poll(context.Background())
-	after := time.Now().UTC()
 
-	assert.False(t, gotNow.Before(before))
-	assert.False(t, gotNow.After(after))
+	mockDB.AssertExpectations(t)
+	assert.Equal(t, time.UTC, gotNow.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC), gotNow)
+}
+
+// TestWorker_Poll_UsesEachPollsClockReadingEvenWhenTheClockStepsBack verifies that a backward
+// wall-clock adjustment between polls (e.g. NTP step) does not leave any sweep or claim pinned to
+// an earlier reading (#872).
+func TestWorker_Poll_UsesEachPollsClockReadingEvenWhenTheClockStepsBack(t *testing.T) {
+	mockDB := datamocks.NewDatabase(t)
+	worker := New(mockDB, metrics.NewRegistry())
+
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	clock := time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo)
+	worker.now = func() time.Time { return clock }
+
+	var browserAt, parkedAt, countersAt, dpopAt, claimAt, claimCutoff []time.Time
+	mockDB.On("DeleteExpiredBrowserSessions", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { browserAt = append(browserAt, args.Get(2).(time.Time)) }).
+		Return(nil).Times(2)
+	mockDB.On("DeleteExpiredParkedRequests", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { parkedAt = append(parkedAt, args.Get(2).(time.Time)) }).
+		Return(nil).Times(2)
+	mockDB.On("DeleteExpiredRateLimitCounters", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { countersAt = append(countersAt, args.Get(2).(time.Time)) }).
+		Return(nil).Times(2)
+	mockDB.On("DeleteExpiredDPoPProofs", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { dpopAt = append(dpopAt, args.Get(2).(time.Time)) }).
+		Return(nil).Times(2)
+	mockDB.On("TryClaimCleanupRun", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			claimAt = append(claimAt, args.Get(2).(time.Time))
+			claimCutoff = append(claimCutoff, args.Get(3).(time.Time))
+		}).Return(false, nil).Times(2)
+
+	worker.poll(context.Background())
+
+	// Step the clock back two hours before the second poll.
+	clock = time.Date(2026, 6, 15, 7, 30, 0, 0, saoPaulo)
+	worker.poll(context.Background())
+
+	mockDB.AssertExpectations(t)
+
+	first := time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC)
+	second := time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC)
+	assert.Equal(t, []time.Time{first, second}, browserAt)
+	assert.Equal(t, []time.Time{first, second}, parkedAt)
+	assert.Equal(t, []time.Time{first, second}, countersAt)
+	assert.Equal(t, []time.Time{first, second}, dpopAt)
+	assert.Equal(t, []time.Time{first, second}, claimAt)
+	assert.Equal(t, []time.Time{
+		time.Date(2026, 6, 15, 0, 30, 0, 0, time.UTC),
+		time.Date(2026, 6, 14, 22, 30, 0, 0, time.UTC),
+	}, claimCutoff)
 }

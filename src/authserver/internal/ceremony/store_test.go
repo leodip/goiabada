@@ -1962,6 +1962,55 @@ func TestUILocales(t *testing.T) {
 	})
 }
 
+// SignInUserID reads the user id of the ceremony the page belongs to, for page-language resolution
+// once the sign-in has identified a user (#631 decision 5): the URL-named ceremony first, falling
+// back to the latest ceremony when the URL names none it holds, leaving any POST body unread, and
+// answering 0 when the ceremony has no user yet, no ceremony is held, or the session cannot be read.
+func TestSignInUserID(t *testing.T) {
+	t.Run("named ceremony, fallback to latest, and zero when unidentified or absent", func(t *testing.T) {
+		ceremonyStore, store, _ := newRealStore(t)
+		cookies := seedBrowserSession(t, store, map[string]any{
+			sessionkeys.AuthContexts: heldJSON(t,
+				&AuthContext{CeremonyID: ceremonyA, UserID: 42},
+				&AuthContext{CeremonyID: ceremonyB, UserID: 99},
+			),
+		})
+
+		assert.Equal(t, int64(42), ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, ceremonyA, "")))
+		assert.Equal(t, int64(99), ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, ceremonyB, "")))
+		assert.Equal(t, int64(99), ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, "", "")),
+			"no ceremony named falls back to the latest")
+		assert.Equal(t, int64(99), ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, "never-started", "")),
+			"an unheld ceremony falls back to the latest")
+
+		postReq := namingRequest(http.MethodPost, cookies, ceremonyA, ceremonyB)
+		assert.Equal(t, int64(42), ceremonyStore.SignInUserID(postReq))
+		assert.Nil(t, postReq.PostForm, "SignInUserID reads the URL and leaves the POST body unread")
+	})
+
+	t.Run("zero before a user is identified", func(t *testing.T) {
+		ceremonyStore, store, _ := newRealStore(t)
+		cookies := seedBrowserSession(t, store, map[string]any{
+			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, UserID: 0}),
+		})
+
+		assert.Zero(t, ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, ceremonyA, "")))
+	})
+
+	t.Run("zero when no ceremony is held or the session fails to load", func(t *testing.T) {
+		ceremonyStore, store, backend := newRealStore(t)
+		cookies := seedBrowserSession(t, store, map[string]any{"unrelated": "value"})
+
+		assert.Zero(t, ceremonyStore.SignInUserID(browserRequest(cookies)))
+
+		withUser := seedBrowserSession(t, store, map[string]any{
+			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, UserID: 42}),
+		})
+		backend.failLoad = true
+		assert.Zero(t, ceremonyStore.SignInUserID(namingRequest(http.MethodGet, withUser, ceremonyA, "")))
+	})
+}
+
 // A browser holds several sign-ins side by side, and every reader reads the one the request names:
 // a step, the language of its page, and, when the request names none it holds, the one the browser
 // most recently wrote (#246).

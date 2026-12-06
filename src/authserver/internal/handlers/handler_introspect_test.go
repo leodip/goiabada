@@ -906,3 +906,21 @@ func TestHandleIntrospectPost_AClientCredentialsAccessTokenChecksClientPermissio
 		assert.Empty(t, logs.Records(), "introspection logs nothing for an inactive token")
 	})
 }
+
+// Every HTTP method at /auth/introspect except POST is refused 405 with Allow: POST, no-store
+// headers, and an empty body so no token reaches a URL or cache (RFC 7662 section 4, #676
+// decision 13).
+func TestHandleIntrospectOtherMethods_Answers405WithAllowPostAndNoStore(t *testing.T) {
+	handler := HandleIntrospectOtherMethods()
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(method, "/auth/introspect?token=secret", nil))
+
+			assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
+			assert.Equal(t, http.MethodPost, rr.Header().Get("Allow"))
+			assertNotStored(t, rr)
+			assert.Empty(t, rr.Body.String())
+		})
+	}
+}

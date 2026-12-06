@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -22,6 +24,8 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb/sqlitedbtest"
+	"github.com/leodip/goiabada/authserver/internal/encryption"
 )
 
 // TestMain_AShutdownSignalDuringStartupStopsCleanly is #390 decisions 8 and 9 at the process. A
@@ -47,6 +51,9 @@ func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
 
+			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
+			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
+			// and shuts down cleanly with exit 0 instead of failing with "no listener is enabled".
 			code, records := runMainSignalledAt(t, path, at)
 
 			require.Equalf(t, 0, code, "a stop the platform asked for, carried out cleanly, exits 0\n%s", dump(records))
@@ -108,6 +115,9 @@ func TestMain_AStopLeavesTheSQLiteDatabaseInOneFile(t *testing.T) {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
 
+			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
+			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
+			// and shuts down cleanly with exit 0 instead of failing with "no listener is enabled".
 			code, records := runMainSignalledAt(t, path, at)
 
 			require.Equalf(t, 0, code, "a stop the platform asked for, carried out cleanly, exits 0\n%s", dump(records))
@@ -154,6 +164,7 @@ func describeFilesLeftBesideTheDatabase(path string) (string, error) {
 // what a stop left beside the database file (#570): the -wal with its size and whether the -shm
 // is beside it, a -shm alone, or nothing, and an error for a file that cannot be read.
 func TestDescribeFilesLeftBesideTheDatabase(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "s.db")
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	describe := func() string {
@@ -188,12 +199,13 @@ func TestDescribeFilesLeftBesideTheDatabase(t *testing.T) {
 // exits 0 either way; what the stop adds is the last record, "auth server stopped", which a stopped
 // start writes in every phase (#390 decision 9). The legacy exit used to come before it.
 func TestMain_ASignalDuringALegacyBootstrapStillSaysTheServerStopped(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.db")
 	outFile := filepath.Join(dir, "bootstrap.env")
 	at := "database is empty, performing initial bootstrap"
 
-	code, records := runMainSignalledAtWith(t, path, at, []string{
+	code, records := runMainSignalledAtNoListener(t, path, at, []string{
 		"GOIABADA_AUTHSERVER_BOOTSTRAP_ENV_OUTFILE=" + outFile,
 	})
 
@@ -236,6 +248,18 @@ func runMainSignalledAt(t *testing.T, path, at string) (int, []map[string]any) {
 // replaces the default above. An empty at sends no signal and waits for main to exit by itself.
 func runMainSignalledAtWith(t *testing.T, path, at string, mode []string) (int, []map[string]any) {
 	t.Helper()
+	return runMainSignalledAtOnPort(t, path, at, freePort(t), mode)
+}
+
+// runMainSignalledAtNoListener is runMainSignalledAtWith with the HTTP listener disabled
+// (port 0), for tests that stop before Server.Start and bind no port.
+func runMainSignalledAtNoListener(t *testing.T, path, at string, mode []string) (int, []map[string]any) {
+	t.Helper()
+	return runMainSignalledAtOnPort(t, path, at, 0, mode)
+}
+
+func runMainSignalledAtOnPort(t *testing.T, path, at string, httpPort int, mode []string) (int, []map[string]any) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), mainProcessBound)
 	defer cancel()
@@ -250,7 +274,7 @@ func runMainSignalledAtWith(t *testing.T, path, at string, mode []string) (int, 
 		"GOIABADA_ADMIN_EMAIL=admin@example.com",
 		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
 		"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP=127.0.0.1",
-		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),
+		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=" + strconv.Itoa(httpPort),
 	}, mode...))
 	stderr, err := cmd.StderrPipe()
 	require.NoError(t, err)
@@ -383,4 +407,111 @@ func dump(records []map[string]any) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// seededDB caches one SQLite database migrated to head and seeded by the real main in single-step
+// mode under the default test data key (0xab repeated 32 times) and singleStepEnv. Tests whose
+// subject is a restart, a key refusal, a stored setting or a listener copy these bytes into their
+// own file instead of re-running migrations, RSA key generation and bcrypt hashing every time.
+var seededDB struct {
+	mu    sync.RWMutex
+	bytes []byte
+}
+
+func seededDatabaseBytes(t testing.TB) []byte {
+	t.Helper()
+	seededDB.mu.RLock()
+	data := seededDB.bytes
+	seededDB.mu.RUnlock()
+	if data != nil {
+		return data
+	}
+
+	seededDB.mu.Lock()
+	defer seededDB.mu.Unlock()
+	if seededDB.bytes != nil {
+		return seededDB.bytes
+	}
+
+	seedPath := filepath.Join(t.TempDir(), "seeded.db")
+	sqlitedbtest.WriteMigrated(t, seedPath)
+
+	ctx, cancel := context.WithTimeout(context.Background(), mainProcessBound)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0])
+	cmd.Env = withCoverDir(append([]string{
+		runMainMarker + "=1",
+		"GOIABADA_DB_TYPE=sqlite",
+		"GOIABADA_DB_DSN=file:" + seedPath,
+		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
+		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+		"GOIABADA_ADMIN_EMAIL=admin@example.com",
+		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
+		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0",
+	}, singleStepEnv...))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	err := cmd.Run()
+	require.NoErrorf(t, ctx.Err(), "seed main did not exit within %s\nstdout: %s\nstderr: %s",
+		mainProcessBound, stdout.String(), stderr.String())
+	var exitErr *exec.ExitError
+	require.ErrorAsf(t, err, &exitErr, "seed main with no listener exits 1\nstderr: %s", stderr.String())
+	require.Equalf(t, 1, exitErr.ExitCode(), "stderr: %s", stderr.String())
+	require.Contains(t, stderr.String(), "database seeded")
+	require.Contains(t, stderr.String(), "no listener is enabled")
+
+	left, statErr := describeFilesLeftBesideTheDatabase(seedPath)
+	require.NoError(t, statErr)
+	require.Empty(t, left, "seeded database must be checkpointed into one file")
+
+	data, readErr := os.ReadFile(seedPath)
+	require.NoError(t, readErr)
+	seededDB.bytes = data
+	return data
+}
+
+// writeSeededDatabase writes an independent copy of the pre-seeded SQLite database to path.
+func writeSeededDatabase(t testing.TB, path string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, seededDatabaseBytes(t), 0o600))
+}
+
+func TestWriteSeededDatabase_WritesIndependentCheckpointedCopies(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.db")
+	second := filepath.Join(dir, "second.db")
+	writeSeededDatabase(t, first)
+	writeSeededDatabase(t, second)
+
+	left, err := describeFilesLeftBesideTheDatabase(first)
+	require.NoError(t, err)
+	assert.Empty(t, left, "a seeded copy is one self-contained file with no WAL beside it")
+
+	ctx := context.Background()
+	db1, err := sqlitedb.New(ctx, "file:"+first, false)
+	require.NoError(t, err)
+	defer func() { _ = db1.DB.Close() }()
+
+	settings1, err := db1.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settings1)
+	signingKey1, err := db1.GetCurrentSigningKey(ctx, nil)
+	require.NoError(t, err)
+	require.NotNil(t, signingKey1)
+	_, err = encryption.DecryptText(signingKey1.PrivateKeyPEM, bytes.Repeat([]byte{0xab}, 32))
+	require.NoError(t, err, "the seeded signing key opens under the default test data key")
+
+	settings1.Issuer = "https://mutated.example.test"
+	require.NoError(t, db1.UpdateSettings(ctx, nil, settings1))
+
+	db2, err := sqlitedb.New(ctx, "file:"+second, false)
+	require.NoError(t, err)
+	defer func() { _ = db2.DB.Close() }()
+	settings2, err := db2.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settings2)
+	assert.NotEqual(t, settings1.Issuer, settings2.Issuer, "mutating one seeded copy must not affect another")
 }

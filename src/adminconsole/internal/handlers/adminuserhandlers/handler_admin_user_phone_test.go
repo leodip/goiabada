@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/phonecountries"
 )
 
@@ -94,4 +96,45 @@ func TestHandlePhonePost_ARefusedSaveKeepsTheCorePhoneCountryList(t *testing.T) 
 	assert.Equal(t, phonecountries.All(), rendered)
 	assert.Equal(t, "PRT_0", bind["selectedPhoneCountryUniqueId"])
 	assert.Equal(t, "912 345 678", bind["phoneNumber"])
+}
+
+type failingUserPhoneAPIClient struct {
+	err          error
+	updateCalled bool
+}
+
+func (c *failingUserPhoneAPIClient) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
+	return nil, c.err
+}
+
+func (c *failingUserPhoneAPIClient) UpdateUserPhone(_ context.Context, _ string, _ int64, _ *api.UpdateUserPhoneRequest) (*api.UserResponse, error) {
+	c.updateCalled = true
+	return nil, nil
+}
+
+// A failed user lookup before saving stops the update and delegates the error to the API error
+// classifier (restoring unit coverage of HandlePhonePost's GetUserByID error path).
+func TestHandlePhonePost_ForwardsGetUserErrorBeforeUpdating(t *testing.T) {
+	lookupErr := errs.New("auth server unavailable")
+	apiClient := &failingUserPhoneAPIClient{err: lookupErr}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	var reportedErr error
+	httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			reportedErr = args.Get(2).(error)
+		}).Return().Once()
+
+	w := httptest.NewRecorder()
+	HandlePhonePost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(
+		w,
+		handlertest.Request(http.MethodPost, "/admin/users/42/phone",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
+			handlertest.WithForm(url.Values{
+				"phoneCountryUniqueId": {"PRT_0"},
+				"phoneNumber":          {"912 345 678"},
+			})))
+
+	assert.False(t, apiClient.updateCalled, "must not update phone when user lookup fails")
+	require.ErrorIs(t, reportedErr, lookupErr)
+	assert.Empty(t, w.Header().Get("Location"))
 }

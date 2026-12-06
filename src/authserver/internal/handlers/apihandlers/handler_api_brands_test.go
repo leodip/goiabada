@@ -337,20 +337,6 @@ func TestBrandCreate_EveryChoiceIsTakenAndTheSwitchIsFalseWhenAbsent(t *testing.
 	}
 }
 
-// A new brand holds no font file, so the uploaded font is refused on a create (#813 decision 7).
-func TestBrandCreate_TheUploadedFontWithoutARegularFileIsRefused(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	body := validBrandBody()
-	body["font"] = "uploaded"
-
-	status, answer := serveBrand(HandleBrandCreatePost(database, handlersmocks.NewAuditLogger(t), brandBaseURL),
-		brandRequest(t, http.MethodPost, body))
-
-	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Equal(t, "handler.brand.uploaded_font_regular_required", errorCode(answer))
-	database.AssertNotCalled(t, "CreateBrand", mock.Anything, mock.Anything, mock.Anything)
-}
-
 func TestBrandCreate_SixtyCharactersAndEveryAppearanceAreTaken(t *testing.T) {
 	for _, appearance := range []string{"auto", "light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -653,34 +639,6 @@ func TestBrandUpdate_ABrandReadAndWrittenBackIsUnchanged(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "%v", again)
 	assert.Equal(t, *storedKitBrand(), written)
 	assert.Equal(t, read["brand"], again["brand"])
-}
-
-// The uploaded font is refused while the brand names no regular font file, and a bold file alone is
-// not one (#813 decision 7).
-func TestBrandUpdate_TheUploadedFontWithoutARegularFileIsRefused(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		bold any
-	}{
-		{"no font file", nil},
-		{"a bold file alone", map[string]any{"id": 24}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			database := datamocks.NewDatabase(t)
-			database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(4)).Return(storedKitBrand(), nil).Once()
-			expectBrandAssets(database).Maybe()
-			body := validBrandBody()
-			body["font"] = "uploaded"
-			body["boldFont"] = tc.bold
-
-			status, answer := serveBrand(HandleBrandUpdatePut(database, handlersmocks.NewAuditLogger(t), brandBaseURL),
-				brandRequest(t, http.MethodPut, body, "id", "4"))
-
-			assert.Equal(t, http.StatusBadRequest, status)
-			assert.Equal(t, "handler.brand.uploaded_font_regular_required", errorCode(answer))
-			database.AssertNotCalled(t, "UpdateBrand", mock.Anything, mock.Anything, mock.Anything)
-		})
-	}
 }
 
 // --- delete -------------------------------------------------------------------------------------

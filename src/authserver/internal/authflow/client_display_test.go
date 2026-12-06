@@ -2,11 +2,14 @@ package authflow
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
@@ -354,6 +357,7 @@ func TestGetClientDisplayInfo(t *testing.T) {
 	})
 
 	t.Run("ClientHasLogo returns error - should default to false and log warning", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
 		database := datamocks.NewDatabase(t)
 
 		client := &record.Client{
@@ -372,6 +376,13 @@ func TestGetClientDisplayInfo(t *testing.T) {
 		assert.Empty(t, info.LogoURL)
 		assert.Empty(t, info.Description)
 		assert.Empty(t, info.WebsiteURL)
+
+		records := logs.Records()
+		require.Len(t, records, 1)
+		assert.Equal(t, slog.LevelWarn, records[0].Level)
+		assert.Equal(t, "unable to check whether the client has a logo, defaulting to false", records[0].Message)
+		assert.Equal(t, "my-client", records[0].Attrs["client_identifier"])
+		assert.Equal(t, assert.AnError, records[0].Attrs["error"])
 
 		database.AssertExpectations(t)
 	})

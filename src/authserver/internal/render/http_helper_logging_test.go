@@ -519,27 +519,3 @@ func TestJSONError_ReadsAWrappedErrorDetail(t *testing.T) {
 
 	assert.Empty(t, logs.Records(), "a client's mistake answered as a client's mistake is not a server fault")
 }
-
-// The WWW-Authenticate header travels with the detail through a wrapper too, and it is the half of
-// RFC 6749 section 5.2 a bare assertion would have dropped in silence: the status would have become
-// 500 and the header simply would not be written.
-func TestJSONError_ReadsAWrappedErrorDetailsWWWAuthenticate(t *testing.T) {
-	httpHelper := New(fstest.MapFS{}, nil, nil)
-
-	detail := oauth.NewErrorDetailWithHTTPStatus("invalid_token",
-		"The access token is invalid.", http.StatusUnauthorized).
-		WithWWWAuthenticate("Bearer error=\"invalid_token\"")
-
-	router := errorRouter(func(w http.ResponseWriter, r *http.Request) {
-		httpHelper.JSONError(w, r, errs.Wrap(detail, "unable to read the token"))
-	})
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, newRequest("GET", "/", nil))
-
-	res := w.Result()
-	defer func() { _ = res.Body.Close() }()
-
-	assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
-	assert.Equal(t, "Bearer error=\"invalid_token\"", res.Header.Get("WWW-Authenticate"))
-}

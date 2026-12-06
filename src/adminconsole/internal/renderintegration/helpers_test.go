@@ -22,7 +22,11 @@ import (
 )
 
 // rawKeyRe matches a leaked catalog key (dotted, in visible HTML).
-var rawKeyRe = regexp.MustCompile(`\b(adminconsole|common|auth|account|admin|consent|validator|handler|email|system)\.[a-z0-9_]+(?:\.[a-z0-9_]+)+`)
+var (
+	rawKeyRe       = regexp.MustCompile(`\b(adminconsole|common|auth|account|admin|consent|validator|handler|email|system)\.[a-z0-9_]+(?:\.[a-z0-9_]+)+`)
+	scriptTagRe    = regexp.MustCompile(`(?s)<script.*?</script>`)
+	sharedRenderer = render.New(web.TemplateFS(), web.StaticFS())
+)
 
 func renderMenuPage(t *testing.T, page string, bind map[string]interface{}) string {
 	t.Helper()
@@ -91,9 +95,8 @@ func renderPageWith(t *testing.T, path, layout, page string, bind map[string]int
 	}
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, locale))
 
-	h := render.New(web.TemplateFS(), web.StaticFS())
 	w := httptest.NewRecorder()
-	err := h.RenderTemplate(w, req, layout, page, bind)
+	err := sharedRenderer.RenderTemplate(w, req, layout, page, bind)
 	require.NoErrorf(t, err, "render %s in %s (template referenced data the bind lacks?)", page, locale)
 
 	out := w.Body.String()
@@ -101,7 +104,7 @@ func renderPageWith(t *testing.T, path, layout, page string, bind map[string]int
 	assert.Containsf(t, out, `lang="`+locale+`"`, "%s: <html lang> not localized", page)
 	// No raw catalog key should leak into visible HTML (scripts hold the JS
 	// bootstrap keys legitimately, so strip them first).
-	visible := regexp.MustCompile(`(?s)<script.*?</script>`).ReplaceAllString(out, "")
+	visible := scriptTagRe.ReplaceAllString(out, "")
 	if leak := rawKeyRe.FindString(visible); leak != "" {
 		t.Errorf("%s: raw i18n key leaked into visible HTML: %q", page, leak)
 	}

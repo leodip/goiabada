@@ -1100,6 +1100,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 	} {
 		for _, dialect := range allDialects {
 			t.Run(c.name+"/"+string(dialect), func(t *testing.T) {
+				t.Parallel()
 				problems := checkMapping(t, dialect, c)
 				assert.Empty(t, problems, "\n%s", strings.Join(problems, "\n"))
 			})

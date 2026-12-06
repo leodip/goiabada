@@ -21,9 +21,10 @@ import (
 )
 
 func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -38,7 +39,6 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -65,7 +65,7 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 	}
 	user := &record.User{
 		ID:                            1,
-		UpdatedAt:                     sql.NullTime{Time: time.Now().Add(-1 * time.Minute), Valid: true},
+		UpdatedAt:                     sql.NullTime{Time: now.Add(-1 * time.Minute), Valid: true},
 		Subject:                       sub,
 		Email:                         "test@example.com",
 		EmailVerified:                 true,
@@ -131,7 +131,7 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 
 	// validate ID token --------------------------------------------
 
-	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, idClaims["iss"])
 	assert.Equal(t, user.Subject, idClaims["sub"])
 	assert.Equal(t, client.ClientIdentifier, idClaims["aud"])
@@ -140,11 +140,11 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), idClaims["amr"])
 	assert.Equal(t, sessionIdentifier, idClaims["sid"])
 
-	assertTimeClaimWithinRange(t, idClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, idClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, idClaims, "exp", 900*time.Second, testStart, "exp should be 900 seconds from now")
-	assertTimeClaimWithinRange(t, idClaims, "updated_at", -60*time.Second, testStart, "updated_at should be 60 seconds ago")
-	assertTimeClaimWithinRange(t, idClaims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, idClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, idClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, idClaims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
+	assertTimeClaimEqual(t, idClaims, "updated_at", now.Add(-60*time.Second), "updated_at should be 60 seconds ago")
+	assertTimeClaimEqual(t, idClaims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 
 	assert.Contains(t, idClaims, "auth_time")
 	authTimeUnix := idClaims["auth_time"].(float64)
@@ -192,7 +192,7 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 
 	// validate Access token --------------------------------------------
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	assert.Equal(t, "authserver", accessClaims["aud"])
@@ -207,11 +207,11 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 	assert.NotContains(t, accessClaims, "sid")
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 900*time.Second, testStart, "exp should be 900 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "updated_at", -60*time.Second, testStart, "updated_at should be 60 seconds ago")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "updated_at", now.Add(-60*time.Second), "updated_at should be 60 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
@@ -255,17 +255,17 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 
 	// validate Refresh token --------------------------------------------
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, "https://test-issuer.com", refreshClaims["aud"])
 	assert.Equal(t, "https://test-issuer.com", refreshClaims["iss"])
 	assert.Equal(t, "Offline", refreshClaims["typ"])
 	assert.Equal(t, "openid profile email address phone groups attributes offline_access", refreshClaims["scope"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 3600*time.Second, testStart, "exp should be 3600 seconds from now")
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "offline_access_max_lifetime", 7200*time.Second, testStart, "offline_access_max_lifetime should be 7200 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(3600*time.Second), "exp should be 3600 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "offline_access_max_lifetime", now.Add(7200*time.Second), "offline_access_max_lifetime should be 7200 seconds from now")
 
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err)
@@ -274,9 +274,10 @@ func TestMintAuthorizationCodeTokens_FullOpenIDConnect(t *testing.T) {
 }
 
 func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -291,7 +292,6 @@ func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -336,7 +336,6 @@ func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
 	}, nil)
 
 	response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, response)
@@ -346,11 +345,11 @@ func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
 	assert.NotEmpty(t, response.IDToken)
 	assert.NotEmpty(t, response.RefreshToken)
 	assert.Equal(t, "openid", response.Scope)
-	assertCountdown(t, response.RefreshExpiresIn, 600, now, after, "what the session's maximum lifetime leaves")
+	assert.Equal(t, int64(600), response.RefreshExpiresIn, "what the session's maximum lifetime leaves")
 
 	// validate ID token --------------------------------------------
 
-	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, publicKeyBytes, now)
 	assert.Equal(t, "https://test-issuer.com", idClaims["iss"])
 	assert.Equal(t, user.Subject, idClaims["sub"])
 	assert.Equal(t, client.ClientIdentifier, idClaims["aud"])
@@ -359,17 +358,17 @@ func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), idClaims["amr"])
 	assert.Equal(t, sessionIdentifier, idClaims["sid"])
 
-	assertTimeClaimWithinRange(t, idClaims, "auth_time", -120*time.Second, testStart, "auth_time should be 2 minutes ago")
-	assertTimeClaimWithinRange(t, idClaims, "exp", 600*time.Second, testStart, "exp should be 10 minutes in the future")
-	assertTimeClaimWithinRange(t, idClaims, "iat", 0, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, idClaims, "nbf", 0, testStart, "nbf should be now")
+	assertTimeClaimEqual(t, idClaims, "auth_time", now.Add(-120*time.Second), "auth_time should be 2 minutes ago")
+	assertTimeClaimEqual(t, idClaims, "exp", now.Add(600*time.Second), "exp should be 10 minutes in the future")
+	assertTimeClaimEqual(t, idClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, idClaims, "nbf", now, "nbf should be now")
 
 	_, err = uuidtest.Parse(idClaims["jti"].(string))
 	require.NoError(t, err)
 
 	// validate Access token --------------------------------------------
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, "https://test-issuer.com", accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	assert.NotContains(t, accessClaims, "nonce", "no access token carries the sign-in's nonce")
@@ -379,26 +378,26 @@ func TestMintAuthorizationCodeTokens_MinimalScope(t *testing.T) {
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 	assert.Equal(t, "openid", accessClaims["scope"])
 
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -120*time.Second, testStart, "auth_time should be 2 minutes ago")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 600*time.Second, testStart, "exp should be 10 minutes in the future")
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0, testStart, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-120*time.Second), "auth_time should be 2 minutes ago")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(600*time.Second), "exp should be 10 minutes in the future")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
 
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
 
 	// validate Refresh token --------------------------------------------
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, "https://test-issuer.com", refreshClaims["aud"])
 	assert.Equal(t, "Refresh", refreshClaims["typ"])
 	assert.Equal(t, sessionIdentifier, refreshClaims["sid"])
 	assert.Equal(t, "openid", refreshClaims["scope"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 600*time.Second, testStart, "exp should be 10 minutes in the future")
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0, testStart, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(600*time.Second), "exp should be 10 minutes in the future")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
 
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err)
@@ -520,9 +519,10 @@ func TestMintAuthorizationCodeTokens_RefreshTokenInsertFails(t *testing.T) {
 }
 
 func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -536,7 +536,6 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -600,7 +599,6 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 	}, nil)
 
 	response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, response)
@@ -610,11 +608,11 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 	assert.NotEmpty(t, response.IDToken)
 	assert.NotEmpty(t, response.RefreshToken)
 	assert.Equal(t, "openid profile email resource1:read resource2:write", response.Scope)
-	assertCountdown(t, response.RefreshExpiresIn, 600, now, after, "what the session's maximum lifetime leaves")
+	assert.Equal(t, int64(600), response.RefreshExpiresIn, "what the session's maximum lifetime leaves")
 
 	// validate ID token --------------------------------------------
 
-	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, idClaims["iss"])
 	assert.Equal(t, user.Subject, idClaims["sub"])
 	assert.Equal(t, client.ClientIdentifier, idClaims["aud"])
@@ -623,11 +621,11 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), idClaims["amr"])
 	assert.Equal(t, sessionIdentifier, idClaims["sid"])
 
-	assertTimeClaimWithinRange(t, idClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, idClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, idClaims, "exp", 1500*time.Second, testStart, "exp should be 1500 seconds from now")
-	assertTimeClaimWithinRange(t, idClaims, "auth_time", -60*time.Second, testStart, "auth_time should be 60 seconds ago")
-	assertTimeClaimWithinRange(t, idClaims, "updated_at", -24*time.Hour, testStart, "updated_at should be 24 hours ago")
+	assertTimeClaimEqual(t, idClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, idClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, idClaims, "exp", now.Add(1500*time.Second), "exp should be 1500 seconds from now")
+	assertTimeClaimEqual(t, idClaims, "auth_time", now.Add(-60*time.Second), "auth_time should be 60 seconds ago")
+	assertTimeClaimEqual(t, idClaims, "updated_at", now.Add(-24*time.Hour), "updated_at should be 24 hours ago")
 
 	_, err = uuidtest.Parse(idClaims["jti"].(string))
 	require.NoError(t, err)
@@ -645,7 +643,7 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 
 	// validate Access token --------------------------------------------
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	assert.Equal(t, []interface{}{"authserver", "resource1", "resource2"}, accessClaims["aud"])
@@ -655,11 +653,11 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 	assert.Equal(t, sessionIdentifier, accessClaims["sid"])
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 1500*time.Second, testStart, "exp should be 1500 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -60*time.Second, testStart, "auth_time should be 60 seconds ago")
-	assertTimeClaimWithinRange(t, accessClaims, "updated_at", -24*time.Hour, testStart, "updated_at should be 24 hours ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(1500*time.Second), "exp should be 1500 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-60*time.Second), "auth_time should be 60 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "updated_at", now.Add(-24*time.Hour), "updated_at should be 24 hours ago")
 
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
@@ -678,7 +676,7 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 
 	// validate Refresh token --------------------------------------------
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, settings.Issuer, refreshClaims["aud"])
 	assert.Equal(t, settings.Issuer, refreshClaims["iss"])
@@ -686,9 +684,9 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 	assert.Equal(t, sessionIdentifier, refreshClaims["sid"])
 	assert.Equal(t, "openid profile email resource1:read resource2:write", refreshClaims["scope"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
 
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err)
@@ -697,9 +695,10 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndMixedScopes(t *testing.T) 
 }
 
 func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -713,7 +712,6 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) 
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -767,7 +765,7 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) 
 	assert.Equal(t, "resource1:read resource2:write offline_access", response.Scope)
 	assert.Equal(t, int64(3000), response.RefreshExpiresIn)
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	// offline_access names authserver (#676 decision 3).
@@ -783,10 +781,10 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) 
 	assert.NotContains(t, accessClaims, "sid")
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 1200*time.Second, testStart, "exp should be 1200 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -30*time.Second, testStart, "auth_time should be 30 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(1200*time.Second), "exp should be 1200 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-30*time.Second), "auth_time should be 30 seconds ago")
 
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
@@ -795,17 +793,17 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) 
 	assert.NotContains(t, accessClaims, "email")
 	assert.NotContains(t, accessClaims, "name")
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, settings.Issuer, refreshClaims["aud"])
 	assert.Equal(t, settings.Issuer, refreshClaims["iss"])
 	assert.Equal(t, "Offline", refreshClaims["typ"])
 	assert.Equal(t, "resource1:read resource2:write offline_access", refreshClaims["scope"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 3000*time.Second, testStart, "exp should be 3000 seconds from now")
-	assertTimeClaimWithinRange(t, refreshClaims, "offline_access_max_lifetime", 6000*time.Second, testStart, "offline_access_max_lifetime should be 6000 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(3000*time.Second), "exp should be 3000 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "offline_access_max_lifetime", now.Add(6000*time.Second), "offline_access_max_lifetime should be 6000 seconds from now")
 
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err)
@@ -814,9 +812,10 @@ func TestMintAuthorizationCodeTokens_ClientOverrideAndCustomScope(t *testing.T) 
 }
 
 func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -830,7 +829,6 @@ func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -875,7 +873,6 @@ func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
 	}, nil)
 
 	response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, response)
@@ -885,9 +882,9 @@ func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
 	assert.Empty(t, response.IDToken)
 	assert.NotEmpty(t, response.RefreshToken)
 	assert.Equal(t, "resource1:read", response.Scope)
-	assertCountdown(t, response.RefreshExpiresIn, 600, now, after, "what the session's maximum lifetime leaves")
+	assert.Equal(t, int64(600), response.RefreshExpiresIn, "what the session's maximum lifetime leaves")
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	assert.Equal(t, "resource1", accessClaims["aud"])
@@ -897,10 +894,10 @@ func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
 	assert.Equal(t, sessionIdentifier, accessClaims["sid"])
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -30*time.Second, testStart, "auth_time should be 30 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-30*time.Second), "auth_time should be 30 seconds ago")
 
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
@@ -909,16 +906,16 @@ func TestMintAuthorizationCodeTokens_CustomScope(t *testing.T) {
 	assert.NotContains(t, accessClaims, "email")
 	assert.NotContains(t, accessClaims, "name")
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, settings.Issuer, refreshClaims["aud"])
 	assert.Equal(t, settings.Issuer, refreshClaims["iss"])
 	assert.Equal(t, "Refresh", refreshClaims["typ"])
 	assert.Equal(t, "resource1:read", refreshClaims["scope"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
 
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err)

@@ -27,12 +27,10 @@ const publishedSampleDataKey = "00112233445566778899aabbccddeeff0011223344556677
 // connection error the failure used to be reported under.
 func TestMain_AKeyThatDoesNotOpenTheStoredDataStopsTheStart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "k.db")
-
-	code, records := runMainSignalledAt(t, path, "starting the http listener")
-	require.Equalf(t, 0, code, "the first start seeds the database under its key\n%s", dump(records))
+	writeSeededDatabase(t, path)
 
 	another := append(append([]string{}, singleStepEnv...), "GOIABADA_AES_ENCRYPTION_KEY="+strings.Repeat("cd", 32))
-	code, records = runMainSignalledAtWith(t, path, "", another)
+	code, records := runMainSignalledAtWith(t, path, "", another)
 
 	require.Equalf(t, 1, code, "a key that opens none of the stored data stops the start\n%s", dump(records))
 	refusal := recordNamed(records, "the data encryption key does not decrypt the stored data, so the auth server cannot start")
@@ -67,8 +65,7 @@ func TestMain_ASetUpDatabaseWithNoUsableCurrentSigningKeyStopsTheStart(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "k.db")
-			code, records := runMainSignalledAt(t, path, "starting the http listener")
-			require.Equalf(t, 0, code, "the first start seeds the database\n%s", dump(records))
+			writeSeededDatabase(t, path)
 
 			db, err := sqlitedb.New(context.Background(), "file:"+path, false)
 			require.NoError(t, err)
@@ -82,7 +79,7 @@ func TestMain_ASetUpDatabaseWithNoUsableCurrentSigningKeyStopsTheStart(t *testin
 			require.NotEmpty(t, remaining, "the seeded database still holds its other signing keys")
 			require.NoError(t, db.DB.Close())
 
-			code, records = runMainSignalledAtWith(t, path, "", singleStepEnv)
+			code, records := runMainSignalledAtWith(t, path, "", singleStepEnv)
 
 			require.Equalf(t, 1, code, "a set-up database with no usable current signing key stops the start\n%s", dump(records))
 			refusal := recordNamed(records, "the database holds no current signing key, so the auth server cannot start")
@@ -132,10 +129,11 @@ const stillUnderPreviousRecord = "the stored data is still under the previous da
 // and moves nothing itself (#492 decision 3): the signing key is still under the old key alone.
 func TestMain_AStartUnderThePreviousKeyServesAndSaysSo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "k.db")
-	oldKey := bytes.Repeat([]byte{0xab}, 32) // the key runMainSignalledAt seeds under
+	writeSeededDatabase(t, path)
+	oldKey := bytes.Repeat([]byte{0xab}, 32) // the key writeSeededDatabase seeded under
 
 	code, records := runMainSignalledAt(t, path, "starting the http listener")
-	require.Equalf(t, 0, code, "the first start seeds the database under its key\n%s", dump(records))
+	require.Equalf(t, 0, code, "the start under the current key succeeds\n%s", dump(records))
 	assert.Nil(t, recordNamed(records, stillUnderPreviousRecord), "a start with one key warns of nothing")
 
 	swapped := append(append([]string{}, singleStepEnv...),

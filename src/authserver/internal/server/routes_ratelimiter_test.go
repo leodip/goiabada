@@ -465,8 +465,10 @@ func routesTestWrongOTPCode(t *testing.T) string {
 }
 
 func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
+	t.Parallel()
 
 	t.Run("POST /account/register is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 
 		// Every request counts here, failures and successes alike: the budget bounds
@@ -481,6 +483,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/v1/account/email/verification is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		const wrongCode = `{"verificationCode":"ABCD1234"}`
 
@@ -491,6 +494,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/v1/account/email/verification/send is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 
 		// Every request counts. SMTP is off on these, so the handler answers each with
@@ -512,6 +516,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// would pass with two separate buckets, which is the arrangement decision 10 rejected
 	// for handing an attacker ten guesses by alternating.
 	t.Run("PUT /api/v1/account/password and PUT /api/v1/account/otp share one bucket", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
 		otpBody := `{"password":"` + routesTestWrongPassword + `","enabled":false}`
@@ -582,6 +587,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name+" is limited", func(t *testing.T) {
+			t.Parallel()
 			server := newRoutesTestServer(t)
 			assertRefused(t, exhaust(t, server, tc.budget, tc.request), tc.window, tc.shape)
 		})
@@ -592,11 +598,13 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// password grant from a public client the grant is enabled for. A distinct account per
 	// guess, so the tight account tier of 10 cannot be what refuses.
 	t.Run("POST /auth/pwd is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, pwdIPBudget, pwdGuess(t, server)), pwdIPWindow, shapeBrowser)
 	})
 
 	t.Run("POST /auth/token is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, pwdIPBudget, ropcGuess), pwdIPWindow, shapeOAuth)
 	})
@@ -605,6 +613,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// failure at all: a form and a grant with no password, which the handler answers without
 	// guessing anything, as it answers a right password without charging one (#564).
 	t.Run("POST /auth/pwd has a ceiling on every check", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		cookie := pwdCeremonyCookie(t, server)
 		noPassword := func(attempt int) *http.Request {
@@ -617,6 +626,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /auth/token has a ceiling on every password grant", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		noPassword := func(attempt int) *http.Request {
 			return browserForm(http.MethodPost, "/auth/token", "grant_type=password&client_id="+routesTestROPCClientID+
@@ -631,6 +641,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// Driven on the enrollment branch, where the secret being verified comes from the
 	// session rather than from the encrypted column, so the case needs no data cipher.
 	t.Run("POST /auth/otp is limited", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		cookie := otpCeremonyCookie(t, server)
 		wrongCode := routesTestWrongOTPCode(t)
@@ -646,6 +657,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/otp spends the same bucket", func(t *testing.T) {
+		t.Parallel()
 		// The mirror of the case above, which alone would pass with the OTP route
 		// unwrapped: there the OTP request only reads a budget the password route filled.
 		server := newRoutesTestServer(t)
@@ -663,6 +675,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/email spends the same bucket", func(t *testing.T) {
+		t.Parallel()
 		// The email change verifies the same password, so it is the third route in that
 		// one bucket (#404 decision 3). Refusing the password route after the email route
 		// spent the budget is what says the wrapper is that bucket's and not a lookalike's.
@@ -686,6 +699,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/v1/account/otp/recovery-codes spends the same bucket", func(t *testing.T) {
+		t.Parallel()
 		// A new set of recovery codes verifies the same password (#257 decision 8). Refusing the
 		// password route after the new set spent the budget is what says the wrapper is that
 		// bucket's and not a lookalike's.
@@ -704,6 +718,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
+		t.Parallel()
 		// Past the password the change mails a verification code to whatever address the caller
 		// asks for, whatever the resend cooldown, so every request counts, not only a wrong
 		// password (#683, #947 decision 7). An empty password is refused before it is checked
@@ -723,6 +738,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the password, two-factor and recovery-code changes share one budget of every request", func(t *testing.T) {
+		t.Parallel()
 		// Each of the three sends the user a notice, so every request counts, on the three
 		// together (#724 decision 3). An empty password is refused before it is checked and
 		// spends nothing on account_password, which keeps the case about this tier. Taking turns
@@ -757,6 +773,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the credential changes' tier counts what account_password refuses, mounted ahead of it", func(t *testing.T) {
+		t.Parallel()
 		// Five wrong passwords spend account_password, which refuses the sixth to the tenth with
 		// its quarter hour. Counted ahead of it, those refusals spend this tier too, so the
 		// eleventh is refused with this tier's hour; mounted behind it, they would never reach
@@ -777,6 +794,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the email change's budget is not the credential changes'", func(t *testing.T) {
+		t.Parallel()
 		// The mirror: the email change spends its own tier, and leaves the three credential
 		// changes theirs, so the email change wired to LimitAccountCredentialChange, or the
 		// credential changes to LimitAccountEmailChange, is caught by spending either.
@@ -800,6 +818,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// counter: spending one leaves its lookalike with its own budget intact (#219).
 
 	t.Run("registration, activation and forgot-password hold separate budgets", func(t *testing.T) {
+		t.Parallel()
 		// All three are 20 requests per 5 minutes on the client block, in the browser
 		// class, so the only thing that tells them apart is whose counter moved. Wiring
 		// /account/register to LimitActivate, or /forgot-password to either of the other
@@ -815,6 +834,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("activation holds a separate budget from registration", func(t *testing.T) {
+		t.Parallel()
 		// The mirror, which the case above cannot make: there, registration is the route
 		// whose wrapper was spent, so /account/activate wired to LimitRegister is caught
 		// only by spending activation's budget and finding registration still open.
@@ -828,6 +848,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("registration bounds one address as well as one client block", func(t *testing.T) {
+		t.Parallel()
 		// The second tier #207 decision 5 added, at forgot-password's per-address budget: the
 		// same address five times is allowed and the sixth is refused, far below the 20 the IP
 		// tier would take, while a second address is still let through.
@@ -845,6 +866,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("forgot-password bounds one address as well as one client block", func(t *testing.T) {
+		t.Parallel()
 		// Its second tier, which activation does not have at all: the same address five
 		// times is allowed and the sixth is refused, far below the 20 the IP tier would take.
 		// A route wired to LimitActivate answers the sixth normally; one wired to
@@ -861,6 +883,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("email verification and the account password check hold separate budgets", func(t *testing.T) {
+		t.Parallel()
 		// Both are 5 failures per 15 minutes keyed on the token subject, in the API class,
 		// so one bucket serving all three routes is invisible to every case above. It is
 		// also the arrangement decision 10 rejected in the other direction: the two
@@ -877,6 +900,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the account password budget is not the email verification budget", func(t *testing.T) {
+		t.Parallel()
 		// The mirror again, and the one that catches both account-password registrations
 		// being moved onto LimitEmailVerification together: they would still share with
 		// each other, so the mirrored pair above stays green, and only a spent password
@@ -893,6 +917,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the email change and the verification send hold separate budgets", func(t *testing.T) {
+		t.Parallel()
 		// Both are 5 requests per 60 minutes keyed on the token subject, in the API class, so
 		// wiring the email change to LimitEmailVerificationSend left every case above green.
 		// SMTP is off on the send, for the send's own case's reason.
@@ -907,6 +932,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the verification send budget is not the email change budget", func(t *testing.T) {
+		t.Parallel()
 		// The mirror, spending the send's counter rather than the email change's, so each of
 		// the two routes is caught wired to the other's limiter by spending its own.
 		server := newRoutesTestServer(t)
@@ -920,6 +946,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("both reset-password registrations share one bucket", func(t *testing.T) {
+		t.Parallel()
 		// The positive half of the same property. One limiter instance covers the GET and
 		// the POST on one client block, so the budget is spent jointly; giving either its
 		// own limiter would be a wiring change nothing else here would see.
@@ -935,6 +962,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("both activation registrations share one bucket", func(t *testing.T) {
+		t.Parallel()
 		// The same property for activation, whose POST joined its GET under one tier (#207
 		// decision 9). The reset routes publish the same budget over the same window in the
 		// same class, so the reset GET still answering is what says this is activation's own
@@ -951,6 +979,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("the password form and the ROPC grant hold separate IP budgets", func(t *testing.T) {
+		t.Parallel()
 		// Both are 30 failures per minute on the client block. The reject class already
 		// separates them, browser against OAuth, and this says the counters are separate
 		// too, which is what decision 7's split of the old composite key rests on.
@@ -962,6 +991,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /auth/logout and /auth/authorize hold separate budgets", func(t *testing.T) {
+		t.Parallel()
 		// Both are 120 requests per minute on the client block in the browser class (#504, #948
 		// decision 5). Wiring POST /auth/logout to LimitAuthorize would leave every single-route
 		// check green and let a burst of sign-outs refuse sign-ins from the same address.
@@ -979,6 +1009,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	})
 
 	t.Run("authorize's budget is not logout's", func(t *testing.T) {
+		t.Parallel()
 		// The mirror, spending authorize's counter rather than logout's, so wiring /auth/authorize
 		// to LimitLogout or sharing one bucket across both is caught in either direction.
 		server := newRoutesTestServer(t)
@@ -995,6 +1026,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 	// and a password grant naming a client the grant is not enabled for, which this test server
 	// can answer without a real account; the middleware's own tests drive successful checks.
 	t.Run("password checks that do not fail spend no per-address budget", func(t *testing.T) {
+		t.Parallel()
 		server := newRoutesTestServer(t)
 		cookie := pwdCeremonyCookie(t, server)
 		for i := 0; i < 2*pwdIPBudget; i++ {
@@ -1192,10 +1224,12 @@ func pwdCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 // pwd_account_net's 10, and the hundred and first refused with an hour's Retry-After is the account-wide
 // tier and no other.
 func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T) {
+	t.Parallel()
 	const pwdAccountBudget = 100 // failures per 60 minutes per account, shared with the password grant
 	const pwdAccountWindow = 3600
 
 	t.Run("100 wrong passwords for one email from one address reach the handler, the 101st is refused, and so is the password grant", func(t *testing.T) {
+		t.Parallel()
 		server := newDefaultRoutesTestServer(t)
 		cookie := pwdCeremonyCookie(t, server)
 
@@ -1228,6 +1262,7 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 	})
 
 	t.Run("the 6th wrong one-time code is refused", func(t *testing.T) {
+		t.Parallel()
 		server := newDefaultRoutesTestServer(t)
 		cookie := otpCeremonyCookie(t, server)
 		wrongCode := routesTestWrongOTPCode(t)
@@ -1240,6 +1275,7 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 	})
 
 	t.Run("the 6th forgot-password request for one address is refused", func(t *testing.T) {
+		t.Parallel()
 		server := newDefaultRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, forgotPwdEmailBudget, func(int) *http.Request {
 			return browserForm(http.MethodPost, "/forgot-password", "email=one@example.com")
@@ -1251,6 +1287,7 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 	})
 
 	t.Run("the 6th registration for one address is refused", func(t *testing.T) {
+		t.Parallel()
 		server := newDefaultRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, registerEmailBudget, func(int) *http.Request {
 			return browserForm(http.MethodPost, "/account/register", "email=one@example.com")
@@ -1264,6 +1301,7 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 	// The tiers the switch still governs, each spent well past its budget from one address with a
 	// fresh account or address each time, so only a per-IP tier could refuse.
 	t.Run("the tiers counted by an address stay off", func(t *testing.T) {
+		t.Parallel()
 		server := newDefaultRoutesTestServer(t)
 		for i := 0; i < 2*forgotPwdIPBudget; i++ {
 			require.True(t, reachesHandler(server, browserForm(http.MethodPost, "/forgot-password",

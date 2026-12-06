@@ -32,13 +32,6 @@ func TestT_MissingKeyReturnsKey(t *testing.T) {
 	assert.Equal(t, "nope.this.key.does.not.exist", got)
 }
 
-func TestLocalizer_NoCtxFallsBackToEnglish(t *testing.T) {
-	loc := localizer(context.Background())
-	require.NotNil(t, loc)
-	// T against an empty context resolves through the English fallback.
-	assert.Equal(t, "Sign in", T(context.Background(), "auth.pwd.title"))
-}
-
 // ctxFor builds a context carrying the translator the built-in bundle resolves
 // for prefs — the shape Locale produces, without the HTTP layer.
 func ctxFor(prefs ...string) context.Context {

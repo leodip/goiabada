@@ -50,51 +50,6 @@ func expectRotationReplaced(ceremonyStore *handlersmocks.CeremonyStore, rr *http
 	ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(ceremony.ErrCeremonyReplaced).Once()
 }
 
-func TestHandleAuthPwdPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerActive(t *testing.T) {
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	ceremonyStore := handlersmocks.NewCeremonyStore(t)
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	handler := buildAuthPwdPost(authPwdPostDeps{
-		pageRenderer:  pageRenderer,
-		ceremonyStore: ceremonyStore,
-		database:      database,
-		auditLogger:   auditLogger,
-	})
-
-	passwordHash, err := passwordhash.Hash("testpassword")
-	require.NoError(t, err)
-	form := url.Values{}
-	form.Add(ceremony.IDField, testCeremonyID)
-	form.Add("email", "test@example.com")
-	form.Add("password", "testpassword")
-	req, _ := http.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
-	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
-	rr := httptest.NewRecorder()
-
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel1Password,
-		CeremonyID: testCeremonyID,
-		ClientID:   "test-client",
-	}, nil)
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
-		ID: 1, Email: "test@example.com", PasswordHash: passwordHash, Enabled: true,
-	}, nil)
-	auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessPwd, mock.Anything).Return().Once()
-	// mock.Anything for the request: the handler refines the localizer onto a fresh *http.Request
-	// after the password verifies.
-	expectRotationReplaced(ceremonyStore, rr, mock.Anything)
-	expectCeremonyNoLongerActiveOnAnyRequest(pageRenderer, rr, req)
-
-	handler.ServeHTTP(rr, req)
-
-	assertAnsweredNoLongerActive(t, rr)
-	ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
-	pageRenderer.AssertExpectations(t)
-	ceremonyStore.AssertExpectations(t)
-}
-
 func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerActive(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)

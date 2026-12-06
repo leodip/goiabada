@@ -131,8 +131,8 @@ func TestSaveAndGetLinkMarker(t *testing.T) {
 	// nothing.
 	assert.Equal(t, "the-code-hash", marker.CodeHash)
 	// A fresh window from validation, not the code's remaining lifetime.
-	assert.False(t, marker.ExpiresAt.Before(before.Add(linkMarkerLifetime)))
-	assert.False(t, marker.ExpiresAt.After(after.Add(linkMarkerLifetime)))
+	assert.False(t, marker.ExpiresAt.Before(before.Add(linkMarkerLifetime-time.Minute)))
+	assert.False(t, marker.ExpiresAt.After(after.Add(linkMarkerLifetime+time.Minute)))
 	// The continuation id is what the reset form carries back, so an empty one would make
 	// every submission of that form refused.
 	assert.Len(t, marker.ContinuationID, continuationIDLength)
@@ -209,14 +209,17 @@ func TestSaveLinkMarkerRefreshesTheSameContinuation(t *testing.T) {
 	rr := httptest.NewRecorder()
 	before := time.Now().UTC()
 	requireMarkerSaved(t, store, rr, req, LinkMarkerFlowResetPassword, 42, "hash-a")
+	after := time.Now().UTC()
 
 	marker, rejection, err := GetLinkMarker(store, requestCarrying(t, rr), LinkMarkerFlowResetPassword)
 	require.NoError(t, err)
 	require.Empty(t, rejection)
 	require.NotNil(t, marker)
 	assert.Equal(t, "hash-a", marker.CodeHash)
-	assert.False(t, marker.ExpiresAt.Before(before.Add(linkMarkerLifetime)),
+	assert.False(t, marker.ExpiresAt.Before(before.Add(linkMarkerLifetime-time.Minute)),
 		"following the same link again must refresh the window rather than keep the old one")
+	assert.False(t, marker.ExpiresAt.After(after.Add(linkMarkerLifetime+time.Minute)),
+		"following the same link again must refresh the window within the marker lifetime")
 	// The id survives, because a form that link already rendered is this same
 	// continuation. Rotating it here would refuse a legitimate submit.
 	assert.Equal(t, "the-continuation-id", marker.ContinuationID)

@@ -72,6 +72,10 @@ type Database struct {
 	// correct helper. A field and not a package variable, so that replacing it changes one value
 	// and leaves every other test free to run in parallel with the one that did (#438).
 	sleep func(ctx context.Context, d time.Duration) error
+
+	// now returns the current instant; defaults to time.Now so tests can pin the clock for
+	// cutoff calculations and narrow-write timestamps without bounding against wall time (#872).
+	now func() time.Time
 }
 
 // New builds the shared implementation over db, running each statement's version for dialect.
@@ -83,6 +87,13 @@ func New(db *sql.DB, dialect data.Dialect, logSQL bool) *Database {
 		logSQL:  logSQL,
 		sleep:   waitOrCancel,
 	}
+}
+
+func (d *Database) currentTime() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
 }
 
 // Close closes the connection pool, once nothing uses it any more: main defers it past the

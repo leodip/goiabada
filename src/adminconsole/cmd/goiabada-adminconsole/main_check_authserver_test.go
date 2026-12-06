@@ -85,7 +85,9 @@ func answering(status int, body string) http.HandlerFunc {
 // naming the URL that answered and exit 0, under an environment the console would refuse to start
 // with and without its session keys or client secret.
 func TestMain_CheckAuthServerFetchesThePublicSettings(t *testing.T) {
+	t.Parallel()
 	t.Run("the internal URL, when set", func(t *testing.T) {
+		t.Parallel()
 		stub := newSettingsStub(t, answering(http.StatusOK, publicSettingsBody))
 		public := newWatchedListener(t)
 
@@ -102,6 +104,7 @@ func TestMain_CheckAuthServerFetchesThePublicSettings(t *testing.T) {
 	})
 
 	t.Run("the base URL, when the internal URL is blank", func(t *testing.T) {
+		t.Parallel()
 		stub := newSettingsStub(t, answering(http.StatusOK, publicSettingsBody))
 
 		run := runCheckAuthServer(t, []string{
@@ -176,6 +179,7 @@ func TestMain_CheckAuthServerReportsWhatItMet(t *testing.T) {
 // private CA signed answers once GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE names that CA, as the
 // console's own calls do, and without it is refused as untrusted before anything is asked.
 func TestMain_CheckAuthServerVerifiesTheCertificate(t *testing.T) {
+	t.Parallel()
 	ca, caKey := newTestCA(t, "the internal CA check-authserver is told of")
 	var seen []string
 	var mu sync.Mutex
@@ -369,6 +373,7 @@ func TestMain_CheckAuthServerRefusesMalformedAuthServerURLs(t *testing.T) {
 // TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL: check-authserver never reads
 // GOIABADA_ADMINCONSOLE_BASEURL, so a malformed admin console URL does not fail it (#713).
 func TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		value string
@@ -381,6 +386,7 @@ func TestMain_CheckAuthServerIgnoresMalformedAdminConsoleBaseURL(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stub := newSettingsStub(t, answering(http.StatusOK, publicSettingsBody))
 
 			run := runCheckAuthServer(t, []string{

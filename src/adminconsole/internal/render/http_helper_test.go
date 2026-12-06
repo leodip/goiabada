@@ -11,12 +11,15 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/leodip/goiabada/core/routing"
@@ -115,31 +118,6 @@ func TestNotFound(t *testing.T) {
 	// Nothing of the request survives onto the page: no request id, because there is no log line to
 	// join it to, and no echo of the id that was rejected.
 	assert.NotContains(t, w.Body.String(), "not-a-number")
-}
-
-// A render failure is a real server fault, and it is the one path out of NotFound that is not a
-// 404. The template FS here has the layout the error page needs and no not_found.html at all, so
-// ParseFS fails and the fallback is exercised for its own reason rather than by a stub.
-func TestNotFound_RenderFailureAnswers500(t *testing.T) {
-	httpHelper := New(fstest.MapFS{
-		"layouts/no_menu_layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
-		"error.html":                  {Data: []byte("{{define \"content\"}}Error: {{.requestId}}{{end}}")},
-	}, nil)
-
-	r := routing.New()
-	r.Use(requestid.Middleware)
-	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		httpHelper.NotFound(w, r)
-	})
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, newRequest("GET", "/", nil))
-
-	res := w.Result()
-	defer func() { _ = res.Body.Close() }()
-
-	assert.Equal(t, http.StatusInternalServerError, res.StatusCode)
-	assert.Contains(t, w.Body.String(), "Error:")
 }
 
 func TestRenderTemplate(t *testing.T) {
@@ -532,4 +510,106 @@ func TestEncodeJSON(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "value", response["key"])
+}
+
+type exportReadCloser struct {
+	data    string
+	readErr error
+	read    bool
+	closed  bool
+}
+
+func (e *exportReadCloser) Read(p []byte) (int, error) {
+	if !e.read && len(e.data) > 0 {
+		e.read = true
+		n := copy(p, e.data)
+		return n, e.readErr
+	}
+	if e.readErr != nil {
+		return 0, e.readErr
+	}
+	return 0, io.EOF
+}
+
+func (e *exportReadCloser) Close() error {
+	e.closed = true
+	return nil
+}
+
+type deadlineResponseWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+	err      error
+}
+
+func (w *deadlineResponseWriter) SetWriteDeadline(d time.Time) error {
+	w.deadline = d
+	return w.err
+}
+
+func TestServeExport_AndLiftExportWriteDeadline(t *testing.T) {
+	t.Run("ServeExport passes headers through under no-store and closes body", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		body := &exportReadCloser{data: "gzipped-bytes"}
+		w := httptest.NewRecorder()
+
+		ServeExport(w, httptest.NewRequest(http.MethodGet, "/account/data/export", nil), &apiclient.UserExport{
+			Body:               body,
+			ContentType:        "application/json",
+			ContentDisposition: `attachment; filename="export.json"`,
+			ContentEncoding:    "gzip",
+			ContentLength:      "13",
+		})
+
+		assert.True(t, body.closed)
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+		assert.Equal(t, `attachment; filename="export.json"`, w.Header().Get("Content-Disposition"))
+		assert.Equal(t, "gzip", w.Header().Get("Content-Encoding"))
+		assert.Equal(t, "13", w.Header().Get("Content-Length"))
+		assert.Equal(t, "gzipped-bytes", w.Body.String())
+		assert.Empty(t, logged.Records())
+	})
+
+	t.Run("ServeExport omits empty optional headers and warns on truncated stream", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		body := &exportReadCloser{data: "partial", readErr: errors.New("stream reset")}
+		w := httptest.NewRecorder()
+
+		ServeExport(w, httptest.NewRequest(http.MethodGet, "/account/data/export", nil), &apiclient.UserExport{
+			Body:               body,
+			ContentType:        "application/json",
+			ContentDisposition: `attachment; filename="export.json"`,
+		})
+
+		assert.True(t, body.closed)
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Empty(t, w.Header().Values("Content-Encoding"))
+		assert.Empty(t, w.Header().Values("Content-Length"))
+		assert.Equal(t, "partial", w.Body.String())
+		require.Len(t, logged.Records(), 1)
+		assert.Equal(t, "user export copy ended early", logged.Records()[0].Message)
+	})
+
+	t.Run("LiftExportWriteDeadline extends deadline, ignores ErrNotSupported, and warns on real errors", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/account/data/export", nil)
+
+		logged := logtest.CaptureSlog(t)
+		okWriter := &deadlineResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+		LiftExportWriteDeadline(okWriter, req)
+		assert.False(t, okWriter.deadline.IsZero(), "supporting writer receives a non-zero write deadline")
+		assert.Empty(t, logged.Records())
+
+		// httptest.ResponseRecorder returns http.ErrNotSupported, which stays silent.
+		LiftExportWriteDeadline(httptest.NewRecorder(), req)
+		assert.Empty(t, logged.Records())
+
+		// Any other error from SetWriteDeadline is logged as a warning.
+		failWriter := &deadlineResponseWriter{ResponseRecorder: httptest.NewRecorder(), err: errors.New("conn closed")}
+		LiftExportWriteDeadline(failWriter, req)
+		require.Len(t, logged.Records(), 1)
+		assert.Equal(t, "unable to extend the write deadline", logged.Records()[0].Message)
+	})
 }

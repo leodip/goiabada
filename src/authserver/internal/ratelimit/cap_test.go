@@ -184,6 +184,20 @@ func TestLimiter_NewCappedPanicsOnNonPositiveCap(t *testing.T) {
 			NewCapped(5, testWindow, capVal)
 		})
 	}
+
+	t.Run("maxKeys=1 is the lowest valid cap", func(t *testing.T) {
+		c := newClock()
+		l := newCappedAt(c, 5, testWindow, 1)
+		if got := l.MaxKeys(); got != 1 {
+			t.Fatalf("MaxKeys() = %d, want 1", got)
+		}
+		if got := l.Check("k1"); got != VerdictAllowed {
+			t.Fatalf("Check(k1) = %v, want VerdictAllowed", got)
+		}
+		if got := l.Check("k2"); got != VerdictLimiterFull {
+			t.Errorf("Check(k2) = %v, want VerdictLimiterFull", got)
+		}
+	})
 }
 
 // TestLimiter_CappedConcurrentCheckRespectsCap verifies that concurrent callers with

@@ -19,9 +19,10 @@ import (
 )
 
 func TestMintCodeRefreshTokens(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -34,7 +35,6 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-123"
 
@@ -100,7 +100,6 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	}, nil)
 
 	response, err := tokenIssuer.mintCodeRefreshTokens(ctx, nil, settings, code, refreshToken, "openid profile resource1:read", "")
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, response)
@@ -110,11 +109,11 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.NotEmpty(t, response.IDToken)
 	assert.NotEmpty(t, response.RefreshToken)
 	assert.Equal(t, "openid profile resource1:read", response.Scope)
-	assertCountdown(t, response.RefreshExpiresIn, 600, now, after, "remaining time based on session max lifetime")
+	assert.Equal(t, int64(600), response.RefreshExpiresIn, "remaining time based on session max lifetime")
 
 	// validate ID token --------------------------------------------
 
-	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, idClaims["iss"])
 	assert.Equal(t, user.Subject, idClaims["sub"])
 	assert.Equal(t, client.ClientIdentifier, idClaims["aud"])
@@ -122,10 +121,10 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, code.ACRLevel.String(), idClaims["acr"])
 	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), idClaims["amr"])
 	assert.Equal(t, sessionIdentifier, idClaims["sid"])
-	assertTimeClaimWithinRange(t, idClaims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
-	assertTimeClaimWithinRange(t, idClaims, "exp", 900*time.Second, testStart, "exp should be 900 seconds from now")
-	assertTimeClaimWithinRange(t, idClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, idClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
+	assertTimeClaimEqual(t, idClaims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, idClaims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
+	assertTimeClaimEqual(t, idClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, idClaims, "nbf", now, "nbf should be now")
 	assert.Equal(t, user.FamilyName, idClaims["family_name"])
 	assert.Equal(t, user.GivenName, idClaims["given_name"])
 	assert.Equal(t, personname.FullName(user.GivenName, user.MiddleName, user.FamilyName), idClaims["name"])
@@ -133,11 +132,11 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, "http://localhost:9091/account/profile", idClaims["profile"])
 	_, err = uuidtest.Parse(idClaims["jti"].(string))
 	require.NoError(t, err)
-	assertTimeClaimWithinRange(t, idClaims, "updated_at", -1*time.Hour, testStart, "updated_at should be 1 hour ago")
+	assertTimeClaimEqual(t, idClaims, "updated_at", now.Add(-1*time.Hour), "updated_at should be 1 hour ago")
 
 	// validate Access token --------------------------------------------
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	assert.ElementsMatch(t, []string{builtin.AuthServerResourceIdentifier, "resource1"}, accessClaims["aud"])
@@ -154,17 +153,17 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, "openid profile resource1:read", accessClaims["scope"])
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
-	assertTimeClaimWithinRange(t, accessClaims, "updated_at", -1*time.Hour, testStart, "updated_at should be 1 hour ago")
+	assertTimeClaimEqual(t, accessClaims, "updated_at", now.Add(-1*time.Hour), "updated_at should be 1 hour ago")
 
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 900*time.Second, testStart, "exp should be 900 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -300*time.Second, testStart, "auth_time should be 300 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 
 	// validate Refresh token --------------------------------------------
 	// RFC 6749 Section 6: New refresh token scope MUST be identical to original refresh token's scope
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, "https://test-issuer.com", refreshClaims["aud"])
 	assert.Equal(t, "https://test-issuer.com", refreshClaims["iss"])
@@ -174,9 +173,9 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, sessionIdentifier, refreshClaims["sid"])
 
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 600*time.Second, testStart, "exp should be 600 seconds from now")
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(600*time.Second), "exp should be 600 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
 
 	// validate Refresh token passed to CreateRefreshToken --------------------------------------------
 	// RFC 6749 Section 6: New refresh token scope MUST be identical to original refresh token's scope
@@ -192,19 +191,18 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, sessionIdentifier, capturedRefreshToken.SessionIdentifier)
 	assert.False(t, capturedRefreshToken.Revoked)
 	assert.True(t, capturedRefreshToken.IssuedAt.Valid)
-	assert.WithinRange(t, capturedRefreshToken.IssuedAt.Time, now, after)
+	assert.True(t, now.Equal(capturedRefreshToken.IssuedAt.Time))
 	assert.True(t, capturedRefreshToken.ExpiresAt.Valid)
-	// The row's expiry is the claim's, in whole seconds, so it can sit up to a second below now plus
-	// the lifetime.
-	assert.WithinRange(t, capturedRefreshToken.ExpiresAt.Time, now.Truncate(time.Second).Add(600*time.Second), after.Add(600*time.Second))
+	assert.True(t, now.Truncate(time.Second).Add(600*time.Second).Equal(capturedRefreshToken.ExpiresAt.Time))
 
 	mockDB.AssertExpectations(t)
 }
 
 func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -216,7 +214,6 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
 	sub := fake.UUID()
 	sessionIdentifier := "test-session-offline"
 
@@ -284,7 +281,6 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 	}, nil)
 
 	response, err := tokenIssuer.mintCodeRefreshTokens(ctx, nil, settings, code, refreshToken, "resource1:write offline_access", "")
-	after := time.Now().UTC()
 
 	require.NoError(t, err)
 	assert.NotNil(t, response)
@@ -298,7 +294,7 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 
 	// validate Access token --------------------------------------------
 
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, user.Subject, accessClaims["sub"])
 	// offline_access names authserver (#676 decision 3).
@@ -317,26 +313,26 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 	assert.EqualValues(t, 7, accessClaims["auth_state_generation"])
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 	assert.Equal(t, "resource1:write offline_access", accessClaims["scope"])
-	assertTimeClaimWithinRange(t, accessClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, accessClaims, "exp", 1200*time.Second, testStart, "exp should be 1200 seconds from now")
-	assertTimeClaimWithinRange(t, accessClaims, "auth_time", -600*time.Second, testStart, "auth_time should be 600 seconds ago")
+	assertTimeClaimEqual(t, accessClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, accessClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, accessClaims, "exp", now.Add(1200*time.Second), "exp should be 1200 seconds from now")
+	assertTimeClaimEqual(t, accessClaims, "auth_time", now.Add(-600*time.Second), "auth_time should be 600 seconds ago")
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err, "Access token jti should be a valid UUID")
 
 	// validate Refresh token --------------------------------------------
 	// RFC 6749 Section 6: New refresh token scope MUST be identical to original refresh token's scope
 
-	refreshClaims := verifyAndDecodeToken(t, response.RefreshToken, publicKeyBytes)
+	refreshClaims := verifyAndDecodeTokenAt(t, response.RefreshToken, publicKeyBytes, now)
 	assert.Equal(t, user.Subject, refreshClaims["sub"])
 	assert.Equal(t, settings.Issuer, refreshClaims["aud"])
 	assert.Equal(t, settings.Issuer, refreshClaims["iss"])
 	assert.Equal(t, "Offline", refreshClaims["typ"])
 	assert.Equal(t, "openid profile offline_access", refreshClaims["scope"]) // Original scope preserved
-	assertTimeClaimWithinRange(t, refreshClaims, "iat", 0*time.Second, testStart, "iat should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "nbf", 0*time.Second, testStart, "nbf should be now")
-	assertTimeClaimWithinRange(t, refreshClaims, "exp", 7200*time.Second, testStart, "exp should be 7200 seconds from now")
-	assertTimeClaimWithinRange(t, refreshClaims, "offline_access_max_lifetime", 172800*time.Second, testStart, "offline_access_max_lifetime should be 172800 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "iat", now, "iat should be now")
+	assertTimeClaimEqual(t, refreshClaims, "nbf", now, "nbf should be now")
+	assertTimeClaimEqual(t, refreshClaims, "exp", now.Add(7200*time.Second), "exp should be 7200 seconds from now")
+	assertTimeClaimEqual(t, refreshClaims, "offline_access_max_lifetime", now.Add(172800*time.Second), "offline_access_max_lifetime should be 172800 seconds from now")
 	_, err = uuidtest.Parse(refreshClaims["jti"].(string))
 	require.NoError(t, err, "Refresh token jti should be a valid UUID")
 
@@ -357,13 +353,11 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 	assert.Empty(t, capturedRefreshToken.SessionIdentifier)
 	assert.False(t, capturedRefreshToken.Revoked)
 	assert.True(t, capturedRefreshToken.IssuedAt.Valid)
-	assert.WithinRange(t, capturedRefreshToken.IssuedAt.Time, now, after)
+	assert.True(t, now.Equal(capturedRefreshToken.IssuedAt.Time))
 	assert.True(t, capturedRefreshToken.ExpiresAt.Valid)
-	// The row's expiry and maximum lifetime are the claims', in whole seconds, so each can sit up to a
-	// second below now plus its lifetime.
-	assert.WithinRange(t, capturedRefreshToken.ExpiresAt.Time, now.Truncate(time.Second).Add(7200*time.Second), after.Add(7200*time.Second))
+	assert.True(t, now.Truncate(time.Second).Add(7200*time.Second).Equal(capturedRefreshToken.ExpiresAt.Time))
 	assert.True(t, capturedRefreshToken.MaxLifetime.Valid)
-	assert.WithinRange(t, capturedRefreshToken.MaxLifetime.Time, now.Truncate(time.Second).Add(172800*time.Second), after.Add(172800*time.Second))
+	assert.True(t, now.Truncate(time.Second).Add(172800*time.Second).Equal(capturedRefreshToken.MaxLifetime.Time))
 
 	mockDB.AssertExpectations(t)
 }
@@ -384,7 +378,8 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	now := time.Now().UTC()
+	now := fixedIssuanceNow
+	pinIssuerClock(tokenIssuer, now)
 	authenticatedAt := now.Add(-72 * time.Hour).Truncate(time.Second)
 	userSubject := fake.UUID()
 
@@ -448,7 +443,7 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 	assert.Equal(t, "Bearer", response.TokenType)
 
 	// Verify access token claims
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, publicKeyBytes, now)
 	assert.Equal(t, userSubject, accessClaims["sub"])
 	// Level 1, the advertised meaning of password-only, not the unadvertised urn:goiabada:pwd (#433).
 	assert.Equal(t, "urn:goiabada:level1", accessClaims["acr"])
@@ -458,12 +453,12 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 	// The password grant's instant, which RFC 9068 section 2.2.1 holds fixed across refreshes,
 	// while iat is this refresh.
 	assert.EqualValues(t, authenticatedAt.Unix(), accessClaims["auth_time"])
-	assert.GreaterOrEqual(t, accessClaims["iat"], float64(now.Unix()), "iat is the refresh")
+	assert.EqualValues(t, now.Unix(), accessClaims["iat"], "iat is the refresh")
 	// ROPC is sessionless, so no sid on either token.
 	assert.NotContains(t, accessClaims, "sid")
 
 	// Verify id token claims
-	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, publicKeyBytes, now)
 	assert.Equal(t, userSubject, idClaims["sub"])
 	assert.Equal(t, "ropc-client", idClaims["aud"])
 	assert.Equal(t, "urn:goiabada:level1", idClaims["acr"])
@@ -472,7 +467,7 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 	// OpenID Connect Core 1.0 section 12.2: "the time of the original authentication - not the
 	// time that the new ID token is issued".
 	assert.EqualValues(t, authenticatedAt.Unix(), idClaims["auth_time"])
-	assert.GreaterOrEqual(t, idClaims["iat"], float64(now.Unix()), "iat is the refresh")
+	assert.EqualValues(t, now.Unix(), idClaims["iat"], "iat is the refresh")
 
 	// The CHILD refresh token must inherit the parent's generation too. Without this, a
 	// regression that forwards the parent to generateROPCAccessToken but not to

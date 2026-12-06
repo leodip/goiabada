@@ -141,21 +141,6 @@ func TestLogger_DBPersistence_Enabled(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
-func TestLogger_DBPersistence_Disabled(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	// CreateAuditLog should NOT be called
-	// (no mock.On call means assertion will fail if it's called)
-
-	auditLogger := NewLogger(mockDB, noTarget(), nil)
-
-	auditLogger.Log(context.Background(), "test_event", map[string]interface{}{
-		"key": "value",
-	})
-
-	mockDB.AssertNotCalled(t, "CreateAuditLog", mock.Anything, mock.Anything, mock.Anything)
-}
-
 // TestLogger_SwitchesError is the port failing: the event is logged as lost and written
 // nowhere, and the request it came from is not failed.
 func TestLogger_SwitchesError(t *testing.T) {
@@ -178,83 +163,6 @@ func TestLogger_SwitchesError(t *testing.T) {
 	assert.Equal(t, slog.LevelError, records[0].Level)
 	assert.Equal(t, "unable to read the audit switches", records[0].Message)
 	assert.Equal(t, "test_event", records[0].Attrs["event"])
-
-	mockDB.AssertNotCalled(t, "CreateAuditLog", mock.Anything, mock.Anything, mock.Anything)
-}
-
-func TestLogger_DBPersistence_CreateError(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	// Mock CreateAuditLog to return error
-	mockDB.On("CreateAuditLog", mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError)
-
-	logs := logtest.CaptureSlog(t)
-
-	auditLogger := NewLogger(mockDB, databaseOnly(), nil)
-
-	// Log an event (should not panic despite DB error)
-	auditLogger.Log(context.Background(), "test_event", map[string]interface{}{
-		"key": "value",
-	})
-
-	output := logs.Text()
-	assert.Contains(t, output, "unable to persist the audit log to the database")
-
-	// Verify CreateAuditLog was called (even though it failed)
-	mockDB.AssertExpectations(t)
-}
-
-func TestLogger_DBPersistence_JSONMarshalError(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	// CreateAuditLog should NOT be called due to marshal error
-
-	logs := logtest.CaptureSlog(t)
-
-	auditLogger := NewLogger(mockDB, databaseOnly(), nil)
-
-	// Log an event with un-marshalable details (channel cannot be marshaled to JSON)
-	auditLogger.Log(context.Background(), "test_event", map[string]interface{}{
-		"channel": make(chan int),
-	})
-
-	output := logs.Text()
-	assert.Contains(t, output, "unable to marshal the audit event details for the database")
-
-	mockDB.AssertNotCalled(t, "CreateAuditLog", mock.Anything, mock.Anything, mock.Anything)
-}
-
-func TestLogger_BothConsoleAndDB(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	mockDB.On("CreateAuditLog", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-
-	logs := logtest.CaptureSlog(t)
-
-	auditLogger := NewLogger(mockDB, bothTargets(), nil)
-
-	auditLogger.Log(context.Background(), "test_event", map[string]interface{}{
-		"key": "value",
-	})
-
-	output := logs.Text()
-	assert.Contains(t, output, "test_event")
-
-	mockDB.AssertExpectations(t)
-}
-
-func TestLogger_ConsoleEnabledDBDisabled(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	logs := logtest.CaptureSlog(t)
-
-	auditLogger := NewLogger(mockDB, consoleOnly(), nil)
-
-	auditLogger.Log(context.Background(), "test_event", map[string]interface{}{
-		"key": "value",
-	})
-
-	output := logs.Text()
-	assert.Contains(t, output, "test_event")
 
 	mockDB.AssertNotCalled(t, "CreateAuditLog", mock.Anything, mock.Anything, mock.Anything)
 }

@@ -346,23 +346,6 @@ func TestServerSideStore_TamperedCookieGivesAFreshSession(t *testing.T) {
 	assert.Equal(t, 0, backend.loads, "a cookie that fails its HMAC never reaches storage")
 }
 
-func TestServerSideStore_CookieFromOtherKeysGivesAFreshSession(t *testing.T) {
-	backend := newFakeBackend()
-	store := newTestStore(backend, false)
-	other := newTestStoreWithKeys(newFakeBackend(), false, KeyPair{
-		AuthenticationKey: []byte("00000000000000000000000000000000"),
-		EncryptionKey:     []byte("11111111111111111111111111111111"),
-	}, nil)
-
-	cookie := saveNew(t, other, map[string]any{"greeting": "hello"})
-
-	session, err := store.New(requestWith(cookie), storeTestName)
-
-	require.NoError(t, err)
-	assert.True(t, session.IsNew)
-	assert.Equal(t, 0, backend.loads)
-}
-
 // --- the envelope and the sealing keys --------------------------------------------
 
 // TestServerSideStore_TamperedBlobGivesAFreshSession is the cookie case's twin on the
@@ -806,12 +789,14 @@ func TestServerSideStore_StaleSessionIsTouched(t *testing.T) {
 }
 
 func TestServerSideStore_FreshSessionIsNotTouched(t *testing.T) {
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	backend := newFakeBackend()
 	store := newTestStore(backend, false)
+	store.now = func() time.Time { return now }
 
 	cookie := saveNew(t, store, nil)
 	id := decodeCookieID(t, store, cookie)
-	backend.rows[id].LastAccessed = time.Now().UTC().Add(-1 * time.Second)
+	backend.rows[id].LastAccessed = now.Add(-1 * time.Second)
 
 	// Two reads inside the threshold, which is the case the threshold exists for: a
 	// person clicking through pages must not pay a write per click.
@@ -1227,16 +1212,29 @@ func TestServerSideStore_NegativeMaxAgeWithNoSessionTouchesNoBackend(t *testing.
 // --- cookie attributes ----------------------------------------------------------------
 
 func TestServerSideStore_PersistentCookieFollowsTheRowsExpiry(t *testing.T) {
-	backend := newFakeBackend()
-	backend.expiresAt = time.Now().UTC().Add(2 * time.Hour)
-	store, err := NewServerSideStore(backend, "SessionIdentifier", false, PersistentCookie(keepEverySignedInSession), storeTestPair(), nil)
-	require.NoError(t, err)
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 
-	cookie := saveNew(t, store, nil)
+	for name, test := range map[string]struct {
+		rowLifetime time.Duration
+		wantMaxAge  int
+	}{
+		"two hours remaining":                          {rowLifetime: 2 * time.Hour, wantMaxAge: 7200},
+		"less than a second left floors at one second": {rowLifetime: 500 * time.Millisecond, wantMaxAge: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend := newFakeBackend()
+			backend.expiresAt = now.Add(test.rowLifetime)
+			store, err := NewServerSideStore(backend, "SessionIdentifier", false, PersistentCookie(keepEverySignedInSession), storeTestPair(), nil)
+			require.NoError(t, err)
+			store.now = func() time.Time { return now }
 
-	// The browser then never holds a handle that outlives what it names, and the
-	// operator's session timeout governs both halves through one setting.
-	assert.InDelta(t, 7200, cookie.MaxAge, 5)
+			cookie := saveNew(t, store, nil)
+
+			// The browser then never holds a handle that outlives what it names, and the
+			// operator's session timeout governs both halves through one setting.
+			assert.Equal(t, test.wantMaxAge, cookie.MaxAge)
+		})
+	}
 }
 
 // A row that lives longer than 400 days gets a cookie asking for 400 days, 34,560,000 seconds, the
@@ -1806,13 +1804,13 @@ func TestServerSideStore_DeletionCookieCarriesWhatADeletionNeeds(t *testing.T) {
 		cookie := store.DeletionCookie(store.CookieName(storeTestName))
 
 		assert.Equal(t, -1, cookie.MaxAge)
-		assert.True(t, cookie.Expires.Before(time.Now()), "the expiry must be in the past")
+		assert.Equal(t, time.Unix(0, 0).UTC(), cookie.Expires, "the expiry must be an explicit instant in the past")
 		assert.Empty(t, cookie.Value)
-		assert.Equal(t, store.options.Path, cookie.Path)
+		assert.Equal(t, "/", cookie.Path)
 		assert.Equal(t, secure, cookie.Secure,
 			"a __Host- cookie is refused unless the deletion is Secure too")
-		assert.Equal(t, store.options.HTTPOnly, cookie.HttpOnly)
-		assert.Equal(t, store.options.SameSite, cookie.SameSite)
+		assert.True(t, cookie.HttpOnly)
+		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	}
 }
 

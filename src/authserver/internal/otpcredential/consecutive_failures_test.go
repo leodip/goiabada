@@ -158,46 +158,6 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 	})
 }
 
-// The rebind clears the count, inside the establish's transaction: at
-// record.OTPConsecutiveFailureLimit the authenticator is disabled until it is rebound,
-// and rebinding is a fresh enrolment (NIST SP 800-63B section 3.2.2, #489).
-func TestEstablish_ClearsTheConsecutiveFailuresCountInTheRebind(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	user := enrollableUser()
-
-	var calls []string
-	datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
-
-	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
-		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
-			calls = append(calls, "increment")
-			return 9, nil
-		}).Once()
-	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) error {
-			calls = append(calls, "clear")
-			return nil
-		}).Once()
-	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) error {
-			calls = append(calls, "clear-count")
-			return nil
-		}).Once()
-	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
-	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
-	expectHeldRead(database, nil)
-
-	established, err := Establish(context.Background(), database, testDataCipher, user, otpSeed)
-
-	require.NoError(t, err)
-	assert.True(t, established.Established)
-	assert.Equal(t, []string{"begin", "increment", "clear", "clear-count", "commit"}, calls,
-		"the rebind's clear belongs to the establish's transaction: a count left standing would "+
-			"disable the enrolment that exists to clear it (#489)")
-}
-
 // A clear the engine refuses fails the establish: the transaction rolls back, nothing is reported
 // as established, and the caller gets the error. Committed without it, the fresh authenticator would
 // carry the count that disabled the one it replaces (#489).

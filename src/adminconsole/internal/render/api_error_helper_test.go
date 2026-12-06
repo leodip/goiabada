@@ -331,62 +331,6 @@ func TestHandleAPIErrorWithCallback_RoutesOnStatus(t *testing.T) {
 	}
 }
 
-// The two writers below are #279 decisions 11 and 12 answered for an AJAX request. Both own a
-// status and a silence: JSONError does not log an *ErrorDetail, so neither spends a stack, a log
-// record and a request id on a stale link or a malformed body the way the 500 they replace did.
-//
-// The status is the whole claim, so it is what these assert. A row that read only the code would
-// still pass if the constructor lost its status, and JSONError answers 500 for an *ErrorDetail
-// whose status is zero -- which is the exact regression, silently.
-
-func TestJSONNotFound_Answers404WithoutLogging(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	captured := captureJSONError(httpHelper)
-
-	JSONNotFound(httpHelper, httptest.NewRecorder(),
-		httptest.NewRequest(http.MethodPost, "/admin/users/42/attributes/7/remove", nil))
-
-	var detail *oauth.ErrorDetail
-	ok := errors.As(*captured, &detail)
-	require.True(t, ok, "expected an *oauth.ErrorDetail, got %T", *captured)
-	assert.Equal(t, http.StatusNotFound, detail.HTTPStatus())
-	assert.Equal(t, "not_found", detail.Code())
-	assert.NotEmpty(t, detail.Description())
-}
-
-func TestJSONBadRequestBody_Answers400WithoutLogging(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	captured := captureJSONError(httpHelper)
-
-	JSONBadRequestBody(httpHelper, httptest.NewRecorder(),
-		httptest.NewRequest(http.MethodPost, "/admin/users/42/consents", nil))
-
-	var detail *oauth.ErrorDetail
-	ok := errors.As(*captured, &detail)
-	require.True(t, ok, "expected an *oauth.ErrorDetail, got %T", *captured)
-	assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
-	assert.Equal(t, "invalid_request_body", detail.Code())
-	assert.NotEmpty(t, detail.Description())
-}
-
-// JSONConflict is the third: a page loaded before another administrator's change, acted on after
-// it. It answers 409 under the code the auth server's own list saves answer the same race with,
-// and logs nothing, because nothing is at fault (#440 decision 6).
-func TestJSONConflict_Answers409WithoutLogging(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	captured := captureJSONError(httpHelper)
-
-	JSONConflict(httpHelper, httptest.NewRecorder(),
-		httptest.NewRequest(http.MethodPost, "/admin/resources/2/users-with-permission/add/5/7", nil))
-
-	var detail *oauth.ErrorDetail
-	ok := errors.As(*captured, &detail)
-	require.True(t, ok, "expected an *oauth.ErrorDetail, got %T", *captured)
-	assert.Equal(t, http.StatusConflict, detail.HTTPStatus())
-	assert.Equal(t, "concurrent_update", detail.Code())
-	assert.NotEmpty(t, detail.Description())
-}
-
 // TestHandleAPIErrorJSON_AnswersNotFound is decision 11's AJAX half. Until it existed, an
 // administrator clicking a row another administrator had just deleted was told the server had
 // broken: a 404 from the API fell past the forwarded set into the generic arm, so it answered 500

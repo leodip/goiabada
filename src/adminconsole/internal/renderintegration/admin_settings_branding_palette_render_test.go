@@ -58,16 +58,37 @@ func basicPalette() adminsettingshandlers.BrandPaletteForm {
 	return adminsettingshandlers.BrandPaletteForm{Mode: "basic", StoredMode: "basic", Light: renderColors("e0de"), Dark: renderColors("f0de")}
 }
 
+var hiddenAttrRe = regexp.MustCompile(`\shidden(\s|>|=)`)
+
 // tagWith is the whole start tag holding attr, which must be in exactly one.
 func tagWith(t *testing.T, out, attr string) string {
 	t.Helper()
-	tags := regexp.MustCompile(`<[a-z]+\b[^>]*`+regexp.QuoteMeta(attr)+`[^>]*>`).FindAllString(out, -1)
+	var tags []string
+	for off := 0; off < len(out); {
+		idx := strings.Index(out[off:], attr)
+		if idx < 0 {
+			break
+		}
+		pos := off + idx
+		open := strings.LastIndexByte(out[:pos], '<')
+		closeRel := strings.IndexByte(out[pos:], '>')
+		if open >= 0 && closeRel >= 0 && strings.IndexByte(out[open+1:pos], '>') < 0 {
+			end := pos + closeRel + 1
+			tag := out[open:end]
+			if len(tag) >= 2 && tag[1] >= 'a' && tag[1] <= 'z' {
+				tags = append(tags, tag)
+				off = end
+				continue
+			}
+		}
+		off = pos + len(attr)
+	}
 	require.Len(t, tags, 1, "one tag with %s", attr)
 	return tags[0]
 }
 
 func isHidden(tag string) bool {
-	return regexp.MustCompile(`\shidden(\s|>|=)`).MatchString(tag)
+	return hiddenAttrRe.MatchString(tag)
 }
 
 // The Custom card is the ninth theme card, after the built-in ones, checked while the brand is

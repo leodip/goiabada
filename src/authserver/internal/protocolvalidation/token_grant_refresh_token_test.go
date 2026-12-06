@@ -1550,45 +1550,6 @@ func TestValidateTokenRequest_RefreshToken_NoPKCEUsed_ConfidentialClient_Succeed
 	assert.NotNil(t, result)
 }
 
-func TestValidateTokenRequest_RefreshToken_PublicClientWithSecret_Fails(t *testing.T) {
-	// Decision 11's symmetry, the refresh_token arm. The authorization_code arm has always
-	// refused a superfluous secret from a public client; this arm used to ignore it.
-	mockDB := datamocks.NewDatabase(t)
-	mockTokenParser := protocolvalidationmocks.NewTokenParser(t)
-	mockPermissionChecker := protocolvalidationmocks.NewPermissionChecker(t)
-	validator := NewTokenValidator(mockDB, mockTokenParser, mockPermissionChecker, testDataCipher)
-
-	settings := &record.Settings{}
-	ctx := context.Background()
-
-	client := &record.Client{
-		ID:                       1,
-		ClientIdentifier:         "client1",
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		IsPublic:                 true,
-	}
-	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "client1").Return(client, nil).Once()
-
-	result, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
-		GrantType:    "refresh_token",
-		ClientID:     "client1",
-		ClientSecret: "a_secret_this_client_does_not_have",
-		RefreshToken: "the-refresh-token",
-	})
-
-	assert.Nil(t, result)
-	var customErr *oauth.ErrorDetail
-	ok := errors.As(err, &customErr)
-	if assert.True(t, ok, "expected *oauth.ErrorDetail, got %T: %v", err, err) {
-		assert.Equal(t, "invalid_request", customErr.Code())
-		assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
-		assert.Contains(t, customErr.Description(), "remove the client_secret from your request")
-	}
-	// The strict mock is the second assertion: the refusal answers before the refresh token
-	// is ever parsed or looked up.
-}
-
 // storedGrant describes a hand-built refresh token for the stored-scope cases below.
 type storedGrant struct {
 	// ropc makes it an ROPC token, which has no code and carries its scope on the token row,

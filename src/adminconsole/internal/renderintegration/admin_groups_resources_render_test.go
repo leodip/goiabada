@@ -1,13 +1,20 @@
 package renderintegration
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The group permissions page draws the grants it loaded as rows, which permission-list.js reads
@@ -198,4 +205,107 @@ func TestRender_AdminResourcePermissions_SendsTheLoadedList(t *testing.T) {
 	assert.Contains(t, out, `data-list-key="permissions" data-expected-key="expectedPermissions"`)
 	assert.Contains(t, out, `src="/static/pages/resource-permissions.js`)
 	assertListScriptSendsTheLoadedList(t, "pages/resource-permissions.js", "loadedEntries", "entries()")
+}
+
+type resourceGroupsWithPermissionRenderAPI struct {
+	resource        *api.ResourceResponse
+	permissions     []api.PermissionResponse
+	annotatedGroups []api.GroupWithPermissionResponse
+	allGroups       []api.GroupResponse
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) GetAllGroups(_ context.Context, _ string) ([]api.GroupResponse, error) {
+	return a.allGroups, nil
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) GetGroupPermissions(_ context.Context, _ string, _ int64) (*api.GroupResponse, []api.PermissionResponse, error) {
+	return nil, nil, nil
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
+	return a.permissions, nil
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	return a.resource, nil
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) SearchGroupsWithPermissionAnnotation(_ context.Context, _ string, _ int64, _, _ int) ([]api.GroupWithPermissionResponse, int, error) {
+	return a.annotatedGroups, len(a.annotatedGroups), nil
+}
+
+func (a *resourceGroupsWithPermissionRenderAPI) UpdateGroupPermissions(_ context.Context, _ string, _ int64, _ *api.UpdateGroupPermissionsRequest) error {
+	return nil
+}
+
+// The resource groups-with-permission page through its real handler and renderer: granted rows show
+// Granted and Remove (with escaped confirmation and description) while hiding Grant, ungranted rows
+// invert that state, and the empty-groups and no-permissions arms render cleanly.
+func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
+	serve := func(apiClient *resourceGroupsWithPermissionRenderAPI, target string) string {
+		t.Helper()
+		handler := adminresourcehandlers.HandleGroupsWithPermissionGet(
+			render.New(web.TemplateFS(), web.StaticFS()),
+			apiClient,
+		)
+		req := handlertest.Request(http.MethodGet, target,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("resourceId", "2"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithLocale("en"))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	resource := &api.ResourceResponse{ID: 2, ResourceIdentifier: "billing"}
+	perms := []api.PermissionResponse{
+		{ID: 10, PermissionIdentifier: "read", Description: "Read invoices"},
+		{ID: 11, PermissionIdentifier: "write", Description: "Write invoices"},
+	}
+
+	t.Run("granted and ungranted rows", func(t *testing.T) {
+		out := serve(&resourceGroupsWithPermissionRenderAPI{
+			resource:    resource,
+			permissions: perms,
+			annotatedGroups: []api.GroupWithPermissionResponse{
+				{ID: 3, GroupIdentifier: "ops", Description: "<b>Ops</b>", HasPermission: true},
+				{ID: 4, GroupIdentifier: "viewers", HasPermission: false},
+			},
+		}, "/admin/resources/2/groups-with-permission?permission=11")
+
+		assert.Contains(t, out, `<option value="11" selected>`)
+		assert.Contains(t, out, `<bdi>&lt;b&gt;Ops&lt;/b&gt;</bdi>`)
+		assert.NotContains(t, out, "<b>Ops</b>", "stored group description must be HTML-escaped")
+		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state>Granted</span>`)
+		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state hidden>Granted</span>`)
+		assert.Regexp(t, `<button [^>]*id="grant-3"[^>]*data-action-url="/admin/resources/2/groups-with-permission/add/3/11"[^>]* hidden>`, out)
+		assert.Regexp(t, `<button [^>]*id="remove-3"[^>]*data-action-url="/admin/resources/2/groups-with-permission/remove/3/11"[^>]*data-confirm="Remove billing:write from ops\?[^"]*" data-done="Permission removed from the group\.">Remove<span class="sr-only"> ops</span></button>`, out)
+		assert.Regexp(t, `<button [^>]*id="grant-4"[^>]*data-action-url="/admin/resources/2/groups-with-permission/add/4/11"[^>]*data-done="Permission granted to the group\.">Grant<span class="sr-only"> viewers</span></button>`, out)
+		assert.Regexp(t, `<button [^>]*id="remove-4"[^>]*data-action-url="/admin/resources/2/groups-with-permission/remove/4/11"[^>]* hidden>`, out)
+		assert.NotContains(t, out, "No groups yet.")
+	})
+
+	t.Run("no groups", func(t *testing.T) {
+		out := serve(&resourceGroupsWithPermissionRenderAPI{
+			resource:        resource,
+			permissions:     perms,
+			annotatedGroups: []api.GroupWithPermissionResponse{},
+		}, "/admin/resources/2/groups-with-permission?permission=11")
+
+		assert.Contains(t, out, "No groups yet.")
+		assert.NotContains(t, out, `id="groupsTable"`)
+	})
+
+	t.Run("no permissions", func(t *testing.T) {
+		out := serve(&resourceGroupsWithPermissionRenderAPI{
+			resource:    resource,
+			permissions: []api.PermissionResponse{},
+		}, "/admin/resources/2/groups-with-permission")
+
+		assert.Contains(t, out, "This resource has no permissions yet.")
+		assert.NotContains(t, out, `id="permissionSelect"`)
+		assert.NotContains(t, out, `id="groupsTable"`)
+	})
 }

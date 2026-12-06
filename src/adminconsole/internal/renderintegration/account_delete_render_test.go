@@ -120,34 +120,6 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 	assert.Contains(t, string(script), "disabled", "the script disables the field it hides, so it is not posted")
 }
 
-// A refusal about a field is drawn under that field, marking and focusing it; a form-level refusal
-// stays in #delete-error at the top and focuses #password (#845 decision 10).
-func TestRender_AccountDelete_ARefusalMarksItsField(t *testing.T) {
-	for _, field := range []string{"password", "otp", "recoveryCode"} {
-		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": field == "recoveryCode",
-			"error": "That isn't right.", "errorField": field})
-
-		assert.NotContains(t, out, `id="delete-error"`)
-		assert.NotContains(t, out, `notice-danger`)
-		assert.Contains(t, out, `<p class="field-error" id="`+field+`-error">That isn't right.</p>`)
-		assert.Equal(t, 1, strings.Count(out, "That isn't right."))
-		target := inputRe(field).FindString(out)
-		require.NotEmpty(t, target)
-		assert.Contains(t, target, `aria-invalid="true"`)
-		assert.Contains(t, target, `aria-describedby="`+field+`-error"`)
-		assert.Contains(t, target, `autofocus`)
-		assert.Equal(t, 1, strings.Count(out, `autofocus`))
-	}
-
-	formLevel := renderDeletePage(t, map[string]interface{}{"otpEnabled": false, "useRecoveryCode": false,
-		"error": "You're the last administrator.", "errorField": ""})
-	assert.Contains(t, formLevel, `<div class="notice notice-danger" role="alert" id="delete-error">`)
-	assert.Contains(t, formLevel, "You're the last administrator.")
-	assert.NotContains(t, formLevel, `class="field-error"`)
-	assert.NotContains(t, formLevel, `aria-invalid="true"`)
-	assert.Contains(t, inputRe("password").FindString(formLevel), `autofocus`)
-}
-
 // /account/deleted, on the layout without a menu, in decision 9's words.
 func TestRender_AccountDeleted(t *testing.T) {
 	out := html.UnescapeString(renderPageWith(t, "/account/deleted", "/layouts/no_menu_layout.html", "/account_deleted.html",

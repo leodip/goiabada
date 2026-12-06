@@ -89,6 +89,7 @@ func TestHandleLogoutPost_ParksConfirmedHintAndRedirectsToGet(t *testing.T) {
 
 	before := time.Now().UTC()
 	handler.ServeHTTP(rr, req)
+	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusSeeOther, rr.Code)
 	assert.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
@@ -103,7 +104,10 @@ func TestHandleLogoutPost_ParksConfirmedHintAndRedirectsToGet(t *testing.T) {
 	require.NotNil(t, stored)
 	assert.Equal(t, string(parkedrequest.EndpointLogout), stored.Endpoint)
 	assert.Equal(t, hashutil.HashString(handle), stored.HandleHash)
-	assert.False(t, stored.ExpiresAt.Before(before.Add(parkedrequest.Lifetime)))
+	// Decision 6 rule 3 (#872): parkedrequest.Park is a package-level function reading
+	// time.Now().UTC(), so allow a 1-minute tolerance for wall-clock steps either side.
+	assert.False(t, stored.ExpiresAt.Before(before.Add(parkedrequest.Lifetime-time.Minute)))
+	assert.False(t, stored.ExpiresAt.After(after.Add(parkedrequest.Lifetime+time.Minute)))
 
 	parked, err := url.ParseQuery(stored.RequestForm)
 	require.NoError(t, err)

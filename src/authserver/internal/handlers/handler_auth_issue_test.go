@@ -19,7 +19,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
-	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/errs"
@@ -1700,73 +1699,9 @@ func assertWarnedSessionGone(t *testing.T, logs *logtest.SlogCapture) {
 		return
 	}
 	attrs := warning.Attrs
-	assert.NotContains(t, attrs, "sessionUserId")
-	assert.NotContains(t, attrs, "ceremonyUserId")
+	assert.NotContains(t, attrs, "session_user_id")
+	assert.NotContains(t, attrs, "ceremony_user_id")
 	noRecordSays(t, logs, "belongs to a different user")
-}
-
-func TestIsImplicitFlow(t *testing.T) {
-	tests := []struct {
-		name         string
-		responseType string
-		expected     bool
-	}{
-		// Implicit flow response types (should return true)
-		{
-			name:         "token only",
-			responseType: "token",
-			expected:     true,
-		},
-		{
-			name:         "id_token only",
-			responseType: "id_token",
-			expected:     true,
-		},
-		{
-			name:         "id_token token",
-			responseType: "id_token token",
-			expected:     true,
-		},
-		{
-			name:         "token id_token (reversed order)",
-			responseType: "token id_token",
-			expected:     true,
-		},
-		// Authorization code flow (should return false)
-		{
-			name:         "code only",
-			responseType: "code",
-			expected:     false,
-		},
-		{
-			name:         "empty response type",
-			responseType: "",
-			expected:     false,
-		},
-		// Hybrid flows (contain code, should return false)
-		{
-			name:         "code token (hybrid)",
-			responseType: "code token",
-			expected:     false,
-		},
-		{
-			name:         "code id_token (hybrid)",
-			responseType: "code id_token",
-			expected:     false,
-		},
-		{
-			name:         "code id_token token (hybrid)",
-			responseType: "code id_token token",
-			expected:     false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := protocolvalidation.ParseResponseType(tt.responseType).IsImplicitFlow()
-			assert.Equal(t, tt.expected, result, "IsImplicitFlow(%q) = %v, want %v", tt.responseType, result, tt.expected)
-		})
-	}
 }
 
 func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
@@ -2816,82 +2751,6 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 	})
-}
-
-func TestIsImplicitFlow_EdgeCases(t *testing.T) {
-	tests := []struct {
-		name         string
-		responseType string
-		expected     bool
-	}{
-		// Edge cases
-		{
-			name:         "multiple spaces between tokens",
-			responseType: "id_token  token",
-			expected:     true,
-		},
-		{
-			name:         "leading space",
-			responseType: " token",
-			expected:     true,
-		},
-		{
-			name:         "trailing space",
-			responseType: "token ",
-			expected:     true,
-		},
-		{
-			name:         "all whitespace",
-			responseType: "   ",
-			expected:     false,
-		},
-		// The space alone separates (#244), so a tab or a newline joins two values into one the
-		// parser does not recognise, which names no implicit flow. The rows above are malformed and
-		// ValidateRequest refuses them, but their values are still read, so an error answers in the
-		// mode the client asked for.
-		{
-			name:         "tab character",
-			responseType: "token\tid_token",
-			expected:     false,
-		},
-		{
-			name:         "newline character",
-			responseType: "token\nid_token",
-			expected:     false,
-		},
-		{
-			name:         "unknown response type",
-			responseType: "unknown",
-			expected:     false,
-		},
-		{
-			name:         "partial match - tokens",
-			responseType: "tokens",
-			expected:     false,
-		},
-		{
-			name:         "partial match - id_tokens",
-			responseType: "id_tokens",
-			expected:     false,
-		},
-		{
-			name:         "case sensitivity - TOKEN",
-			responseType: "TOKEN",
-			expected:     false, // OAuth is case-sensitive
-		},
-		{
-			name:         "case sensitivity - ID_TOKEN",
-			responseType: "ID_TOKEN",
-			expected:     false, // OAuth is case-sensitive
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := protocolvalidation.ParseResponseType(tt.responseType).IsImplicitFlow()
-			assert.Equal(t, tt.expected, result, "IsImplicitFlow(%q) = %v, want %v", tt.responseType, result, tt.expected)
-		})
-	}
 }
 
 func TestIssueAuthCode(t *testing.T) {

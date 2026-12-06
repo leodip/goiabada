@@ -470,7 +470,7 @@ func (d *Database) MarkRefreshTokenAsRevoked(ctx context.Context, tx *sql.Tx, re
 	}
 
 	result, err := d.ExecSQL(ctx, tx, markRefreshTokenAsRevoked.text(d.Dialect),
-		true, time.Now().UTC(), refreshTokenID, false)
+		true, d.currentTime().UTC(), refreshTokenID, false)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to mark refresh token as revoked")
 	}
@@ -511,7 +511,7 @@ func (d *Database) RevokeRefreshTokenFamily(ctx context.Context, tx *sql.Tx, fir
 	}
 
 	result, err := d.ExecSQL(ctx, tx, revokeRefreshTokenFamily.text(d.Dialect),
-		true, time.Now().UTC(), firstRefreshTokenJTI, false)
+		true, d.currentTime().UTC(), firstRefreshTokenJTI, false)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to revoke refresh token family")
 	}
@@ -796,7 +796,7 @@ func (d *Database) deleteRefreshTokensByColumn(ctx context.Context, tx *sql.Tx, 
 // The storage cost is accepted: with the default 30-day offline idle timeout, a grant
 // rotated every five minutes retains roughly 8,640 detection-relevant revoked rows.
 func (d *Database) DeleteExpiredRefreshTokens(ctx context.Context, tx *sql.Tx) error {
-	now := time.Now().UTC()
+	now := d.currentTime().UTC()
 	_, err := d.ExecSQL(ctx, tx, deleteExpiredRefreshTokens.text(d.Dialect), now, now)
 	if err != nil {
 		return errs.Wrap(err, "unable to delete expired refresh tokens")
@@ -971,7 +971,7 @@ func (d *Database) PromoteRefreshTokenGenerations(ctx context.Context, tx *sql.T
 
 	// One instant for the whole promotion rather than one per statement, so a long list does not
 	// leave the rows it promoted carrying updated_at values a few milliseconds apart.
-	updatedAt := time.Now().UTC()
+	updatedAt := d.currentTime().UTC()
 
 	// A long id list is promoted in several statements (see forEachIDBatch). The caller always
 	// holds a transaction -- this is only reachable from the revocation sweep -- so the several

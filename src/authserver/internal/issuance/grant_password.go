@@ -82,7 +82,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 
 	scopes := strings.Split(input.Scope, " ")
 	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, nil, input.User, scopes)

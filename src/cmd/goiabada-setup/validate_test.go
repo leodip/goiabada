@@ -274,3 +274,91 @@ func TestValidateEmail(t *testing.T) {
 		}
 	}
 }
+
+// validateNamespace, validateObjectName, validateDatabaseName and validatePort refuse empty,
+// overlong, out-of-range and malformed values at their exact boundaries before anything is written
+// to a manifest, Compose file or environment file.
+func TestValidateNamesAndPort(t *testing.T) {
+	t.Run("validateNamespace", func(t *testing.T) {
+		for _, ns := range []string{"goiabada", "a", "team-1", "a" + strings.Repeat("b", 62)} {
+			if err := validateNamespace(ns); err != nil {
+				t.Errorf("validateNamespace(%q) = %v, want accepted", ns, err)
+			}
+		}
+		for ns, want := range map[string]string{
+			"":                            "namespace cannot be empty",
+			"a" + strings.Repeat("b", 63): "namespace too long (max 63 characters)",
+			"Upper":                       "invalid character 'U'",
+			"my_ns":                       "invalid character '_'",
+			"1ns":                         "namespace must start with a letter",
+			"-ns":                         "namespace cannot start with '-'",
+			"ns-":                         "namespace cannot end with '-'",
+		} {
+			if err := validateNamespace(ns); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("validateNamespace(%q) = %v, want error containing %q", ns, err, want)
+			}
+		}
+	})
+
+	t.Run("validateObjectName", func(t *testing.T) {
+		name253 := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
+		for _, name := range []string{"eg", "goiabada-tls-auth", "1-issuer", "cert.example.com", name253} {
+			if err := validateObjectName(name); err != nil {
+				t.Errorf("validateObjectName(%q) = %v, want accepted", name, err)
+			}
+		}
+		for name, want := range map[string]string{
+			"":            "the name cannot be empty",
+			name253 + "x": "is too long (max 253 characters)",
+			"a..b":        "has an empty part between dots",
+			".leading":    "has an empty part between dots",
+			"trailing.":   "has an empty part between dots",
+			"BadName":     "has 'B'",
+			"bad_name":    "has '_'",
+			"-bad":        "starting or ending with '-'",
+			"bad-":        "starting or ending with '-'",
+			"good.-bad":   "starting or ending with '-'",
+		} {
+			if err := validateObjectName(name); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("validateObjectName(%q) = %v, want error containing %q", name, err, want)
+			}
+		}
+	})
+
+	t.Run("validateDatabaseName", func(t *testing.T) {
+		for _, name := range []string{"goiabada", "Goiabada_1", "_internal", "a" + strings.Repeat("b", 62)} {
+			if err := validateDatabaseName(name); err != nil {
+				t.Errorf("validateDatabaseName(%q) = %v, want accepted", name, err)
+			}
+		}
+		for name, want := range map[string]string{
+			"":                            "database name cannot be empty",
+			"a" + strings.Repeat("b", 63): "database name too long (max 63 characters)",
+			"my-db":                       "invalid character '-'",
+			"1db":                         "database name must start with a letter",
+		} {
+			if err := validateDatabaseName(name); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("validateDatabaseName(%q) = %v, want error containing %q", name, err, want)
+			}
+		}
+	})
+
+	t.Run("validatePort", func(t *testing.T) {
+		for _, port := range []string{"1", "5432", "65535"} {
+			if err := validatePort(port); err != nil {
+				t.Errorf("validatePort(%q) = %v, want accepted", port, err)
+			}
+		}
+		for port, want := range map[string]string{
+			"":      "port cannot be empty",
+			"http":  "port must be a number",
+			"-1":    "port must be a number",
+			"0":     "port must be between 1 and 65535",
+			"65536": "port must be between 1 and 65535",
+		} {
+			if err := validatePort(port); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("validatePort(%q) = %v, want error containing %q", port, err, want)
+			}
+		}
+	})
+}

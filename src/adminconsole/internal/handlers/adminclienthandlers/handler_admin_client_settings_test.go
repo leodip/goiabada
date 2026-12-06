@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -269,9 +270,13 @@ func TestHandleSettingsPost_NeverWritesASystemLevelClientsAllowance(t *testing.T
 // form, so it switches nothing on.
 func TestHandleSettingsPost_IgnoresTheSwitchInTheQuery(t *testing.T) {
 	apiClient := &stubAdministrativeScopesAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "ops-tool"}}
+	httpHelper := &stubHTTPHelper{}
 
-	postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{}, "administrativeScopesAllowed=on")
+	rec := postSettings(t, apiClient, httpHelper, url.Values{}, "administrativeScopesAllowed=on")
 
+	require.NoError(t, httpHelper.err)
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, 1, apiClient.settingsWrites, "the settings save itself still succeeded")
 	assert.Zero(t, apiClient.allowanceWrites, "the stored allowance is off and the body says off")
 }
 
@@ -586,9 +591,13 @@ func TestHandleSettingsPost_WritesTheBrandOnlyWhenItChanged(t *testing.T) {
 func TestHandleSettingsPost_IgnoresTheBrandInTheQuery(t *testing.T) {
 	apiClient := &stubAdministrativeScopesAPIClient{brands: testBrands,
 		client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", BrandID: brandIDPtr(6)}}
+	httpHelper := &stubHTTPHelper{}
 
-	postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{}, "brandId=")
+	rec := postSettings(t, apiClient, httpHelper, url.Values{}, "brandId=")
 
+	require.NoError(t, httpHelper.err)
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, 1, apiClient.settingsWrites, "the settings save itself still succeeded")
 	assert.Zero(t, apiClient.brandWrites)
 }
 
@@ -666,6 +675,107 @@ func TestHandleSettingsPost_TheConsolesOwnBrandDropsItsCachedSettings(t *testing
 
 			assert.Equal(t, http.StatusFound, rec.Code)
 			assert.Equal(t, tc.want, cache.invalidations)
+		})
+	}
+}
+
+type stubOAuth2FlowsAPIClient struct {
+	client *api.ClientResponse
+	sent   *api.UpdateClientOAuth2FlowsRequest
+}
+
+func (s *stubOAuth2FlowsAPIClient) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
+	return s.client, nil
+}
+
+func (*stubOAuth2FlowsAPIClient) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
+	panic("unexpected call to GetSettingsGeneral")
+}
+
+func (s *stubOAuth2FlowsAPIClient) UpdateClientOAuth2Flows(_ context.Context, _ string, _ int64,
+	request *api.UpdateClientOAuth2FlowsRequest) (*api.ClientResponse, error) {
+	s.sent = request
+	return s.client, nil
+}
+
+// HandleOAuth2FlowsPost forces ClientCredentialsEnabled off for public clients even when submitted
+// on, maps tri-state PKCE/Implicit/ROPC fields ("on" -> *true, "off" -> *false, "global"/empty ->
+// nil), saves the savedSuccessfully flash, and redirects to the OAuth2 flows tab under baseURL.
+func TestHandleOAuth2FlowsPost_EnforcesPublicClientFlowsAndTriStateOverrides(t *testing.T) {
+	boolVal := func(v bool) *bool { return &v }
+	testCases := []struct {
+		name     string
+		isPublic bool
+		form     url.Values
+		want     api.UpdateClientOAuth2FlowsRequest
+	}{
+		{
+			name:     "public client suppresses client_credentials and maps tri-state overrides",
+			isPublic: true,
+			form: url.Values{
+				"authCodeEnabled":          {"on"},
+				"clientCredentialsEnabled": {"on"},
+				"pkceRequired":             {"on"},
+				"implicitGrantEnabled":     {"off"},
+				"ropcEnabled":              {"global"},
+			},
+			want: api.UpdateClientOAuth2FlowsRequest{
+				AuthorizationCodeEnabled:                true,
+				ClientCredentialsEnabled:                false,
+				PKCERequired:                            boolVal(true),
+				ImplicitGrantEnabled:                    boolVal(false),
+				ResourceOwnerPasswordCredentialsEnabled: nil,
+			},
+		},
+		{
+			name:     "confidential client keeps client_credentials and maps off/on/empty tri-states",
+			isPublic: false,
+			form: url.Values{
+				"clientCredentialsEnabled": {"on"},
+				"pkceRequired":             {"off"},
+				"implicitGrantEnabled":     {"on"},
+				"ropcEnabled":              {"on"},
+			},
+			want: api.UpdateClientOAuth2FlowsRequest{
+				AuthorizationCodeEnabled:                false,
+				ClientCredentialsEnabled:                true,
+				PKCERequired:                            boolVal(false),
+				ImplicitGrantEnabled:                    boolVal(true),
+				ResourceOwnerPasswordCredentialsEnabled: boolVal(true),
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestSessionStore()
+			httpHelper := &stubHTTPHelper{}
+			apiClient := &stubOAuth2FlowsAPIClient{
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "app", IsPublic: tc.isPublic},
+			}
+			req := handlertest.Request(http.MethodPost, "/admin/clients/7/oauth2-flows",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("clientId", "7"),
+				handlertest.WithForm(tc.form))
+			rec := httptest.NewRecorder()
+
+			HandleOAuth2FlowsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+			require.NoError(t, httpHelper.err)
+			require.NotNil(t, apiClient.sent)
+			assert.Equal(t, tc.want, *apiClient.sent)
+			assert.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, consoleBaseURL+"/admin/clients/7/oauth2-flows", rec.Header().Get("Location"))
+
+			reloadReq := httptest.NewRequest(http.MethodGet, "/admin/clients/7/oauth2-flows", nil)
+			for _, c := range rec.Result().Cookies() {
+				reloadReq.AddCookie(c)
+			}
+			sess, err := store.Get(reloadReq, builtin.AdminConsoleSessionName)
+			require.NoError(t, err)
+			val, ok := sess.TakeFlash("/admin/clients/7/oauth2-flows", "savedSuccessfully")
+			assert.True(t, ok)
+			assert.Equal(t, "true", val)
 		})
 	}
 }

@@ -184,7 +184,7 @@ func TestHandleBrandingGet_ListsTheBrandsInTheServersOrderWithTheirLookInWords(t
 
 // A theme the console has no name for, as a newer auth server's could be, is named by its key
 // rather than by a catalog key leaking onto the page.
-func TestHandleBrandingGet_ATheConsoleDoesNotKnowIsNamedByItsKey(t *testing.T) {
+func TestHandleBrandingGet_AThemeTheConsoleDoesNotKnowIsNamedByItsKey(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding.html").Once()

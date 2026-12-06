@@ -167,3 +167,45 @@ func TestDCRErrorCodes_AreTheRFC7591Spellings(t *testing.T) {
 	assert.Equal(t, "invalid_redirect_uri", DCRErrorInvalidRedirectURI)
 	assert.Equal(t, "invalid_client_metadata", DCRErrorInvalidClientMetadata)
 }
+
+// Both boolean DCR flags refuse JSON null and non-boolean JSON types with a *NotABooleanError
+// naming the exact wire member, while accepting true and false (#784 decision 10, #42 decision 12).
+func TestDCRBooleanFlags_RefuseNonBooleans(t *testing.T) {
+	t.Run("accepts true and false for both flags", func(t *testing.T) {
+		var req DynamicClientRegistrationRequest
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"backchannel_logout_session_required":true,"dpop_bound_access_tokens":false}`),
+			&req,
+		))
+		assert.Equal(t, BackchannelLogoutSessionRequiredFlag(true), req.BackchannelLogoutSessionRequired)
+		assert.Equal(t, DPoPBoundAccessTokensFlag(false), req.DPoPBoundAccessTokens)
+	})
+
+	members := []string{"backchannel_logout_session_required", "dpop_bound_access_tokens"}
+	badValues := []struct {
+		name      string
+		rawJSON   string
+		wantValue string
+	}{
+		{"null", "null", "null"},
+		{"string", `"true"`, "string"},
+		{"number", "1", "number"},
+		{"object", "{}", "object"},
+		{"array", "[]", "array"},
+	}
+
+	for _, member := range members {
+		for _, tc := range badValues {
+			t.Run(member+"/"+tc.name, func(t *testing.T) {
+				var req DynamicClientRegistrationRequest
+				err := json.Unmarshal([]byte(`{"`+member+`":`+tc.rawJSON+`}`), &req)
+
+				var notBool *NotABooleanError
+				require.ErrorAs(t, err, &notBool)
+				assert.Equal(t, member, notBool.Member)
+				assert.Equal(t, tc.wantValue, notBool.Value)
+				assert.Equal(t, "json: cannot read "+tc.wantValue+" as a boolean for "+member, notBool.Error())
+			})
+		}
+	}
+}

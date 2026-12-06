@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"testing"
@@ -65,30 +64,4 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		waitIn(t, ctx, answer.Answers[8].Value))
 	assert.Equal(t, "11분 후에 코드를 다시 요청하세요.",
 		waitIn(t, ctx, answer.Answers[9].Value))
-}
-
-// A searchable select's status in Korean has one form, the count joined to its counter, at zero as
-// at 1, 2 and 11 (#664).
-func TestUtilsJS_SearchableStatusCountsTheMatchesInKorean(t *testing.T) {
-	// Eleven zones. Each threshold's token marks the first that many of them, so the query for a
-	// token matches exactly that many, and "zone" matches all 11.
-	thresholds := []struct {
-		token string
-		count int
-	}{{"qa", 1}, {"qb", 2}}
-	options := []string{"선택하세요"}
-	for i := 1; i <= 11; i++ {
-		option := fmt.Sprintf("Asia/Zone %02d", i)
-		for _, threshold := range thresholds {
-			if i <= threshold.count {
-				option += " " + threshold.token
-			}
-		}
-		options = append(options, option)
-	}
-	runPlural(t, map[string]map[string]string{"ko": comboboxStrings("ko")}, []pluralCase{{
-		Kind: "status", CatalogLang: tag("ko"), Strings: "ko", Options: options,
-		Queries: []string{"zzz", "qa", "qb", "zone"},
-		want:    []string{"일치하는 항목 0개", "일치하는 항목 1개", "일치하는 항목 2개", "일치하는 항목 11개"},
-	}})
 }

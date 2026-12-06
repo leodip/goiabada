@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -126,6 +127,25 @@ func flipFirstByte(t *testing.T, compactJWE string, i int) string {
 }
 
 func TestDeriveKey(t *testing.T) {
+	// Independent FIPS 180-4 SHA-256 test vectors pin the exact derivation so an RP
+	// implementing SHA-256(client_secret) stays interoperable with Decrypt.
+	vectors := []struct {
+		secret  string
+		wantHex string
+	}{
+		{"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+		{"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+	}
+	for _, tc := range vectors {
+		got := DeriveKey(tc.secret)
+		if len(got) != 32 {
+			t.Fatalf("DeriveKey(%q) length = %d, want 32", tc.secret, len(got))
+		}
+		if gotHex := hex.EncodeToString(got); gotHex != tc.wantHex {
+			t.Errorf("DeriveKey(%q) = %s, want %s", tc.secret, gotHex, tc.wantHex)
+		}
+	}
+
 	k1 := DeriveKey(testClientSecret)
 	if len(k1) != 32 {
 		t.Fatalf("derived key length = %d, want 32", len(k1))

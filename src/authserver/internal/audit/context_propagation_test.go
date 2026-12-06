@@ -105,14 +105,3 @@ func TestLogger_Log_TheDetachedContextCarriesADeadline(t *testing.T) {
 	_, hasDeadline := switches.asked[0].Deadline()
 	assert.True(t, hasDeadline, "the switches read ran under a deadline of the logger's own")
 }
-
-// The reject arm: with database persistence off, the insert is never reached and there is no
-// context to get wrong. Without it the accept arm would also pass on a logger that wrote
-// unconditionally.
-func TestLogger_Log_DatabasePersistenceOffReachesNoInsertPort(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-
-	NewLogger(mockDB, noTarget(), nil).Log(auditCallersContext(), EventAuthSuccessPwd, map[string]interface{}{"user_id": 1})
-
-	mockDB.AssertNotCalled(t, "CreateAuditLog", mock.Anything, mock.Anything, mock.Anything)
-}

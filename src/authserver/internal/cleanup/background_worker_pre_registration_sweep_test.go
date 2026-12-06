@@ -24,6 +24,8 @@ import (
 func TestWorker_PerformTask_SweepsDeadPreRegistrationsTenMinutesBack(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var order []string
 	recordStep := func(step string) func(mock.Arguments) {
@@ -45,17 +47,12 @@ func TestWorker_PerformTask_SweepsDeadPreRegistrationsTenMinutesBack(t *testing.
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).
 		Run(recordStep("settings")).Return(nil, nil).Once()
 
-	before := time.Now().UTC()
 	worker.performTask(context.Background())
-	after := time.Now().UTC()
 
 	mockDB.AssertExpectations(t)
 	assert.Equal(t, []string{"codes", "pre-registrations", "settings"}, order)
-	assert.False(t, deadBefore.Before(before.Add(-10*time.Minute)),
-		"cutoff %v is further back than ten minutes from the start of the run", deadBefore)
-	assert.False(t, deadBefore.After(after.Add(-10*time.Minute)),
-		"cutoff %v is less than ten minutes behind the end of the run, so it would sweep a pending "+
-			"registration that can still complete", deadBefore)
+	assert.Equal(t, time.UTC, deadBefore.Location())
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 20, 0, 0, time.UTC), deadBefore)
 }
 
 // A failing sweep is logged and every step after it still runs: the settings read, the two session

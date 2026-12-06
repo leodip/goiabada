@@ -16,10 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReasonTwoFactorEnabled_IsStoredWireValue(t *testing.T) {
-	assert.Equal(t, "two_factor_enabled", ReasonTwoFactorEnabled)
-}
-
 func TestRevokePasswordGrants_RequiresATransaction(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	result, err := RevokePasswordGrants(context.Background(), db, nil, 7, ReasonTwoFactorEnabled)

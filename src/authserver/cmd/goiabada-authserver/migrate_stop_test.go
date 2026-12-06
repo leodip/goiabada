@@ -401,6 +401,7 @@ func runHeldMigrateChild(path string) int {
 // The command ignores the broken pipe instead: the write fails, the file runs to its end, and the
 // command exits 1 with the schema clean, as it does with a reader.
 func TestMigrateTo_AStopWhoseReaderIsGoneStillFinishesTheFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "held.db")
 
 	ctx, cancel := context.WithTimeout(context.Background(), mainProcessBound)
@@ -467,6 +468,7 @@ func TestMigrateTo_AStopWhoseReaderIsGoneStillFinishesTheFile(t *testing.T) {
 // A stop that arrives before the runner has the database, during a wait for the connection or the
 // lock, ends that wait and runs nothing.
 func TestMigrateTo_AStopBeforeAnyFileRunsLeavesTheDatabaseUnchanged(t *testing.T) {
+	t.Parallel()
 	db, m, _ := newTestMigrator(t)
 
 	ctx, stop := context.WithCancel(context.Background())
@@ -490,6 +492,7 @@ func TestMigrateTo_AStopBeforeAnyFileRunsLeavesTheDatabaseUnchanged(t *testing.T
 // were. A second Ctrl-C, which changes nothing, is answered at the held file below, where the
 // landing of the signal is not a matter of when.
 func TestMain_MigrateStopsCleanlyOnSIGINT(t *testing.T) {
+	t.Parallel()
 	_, m, _ := newTestMigrator(t)
 	path := filepath.Join(t.TempDir(), "m.db")
 

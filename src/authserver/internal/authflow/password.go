@@ -191,6 +191,9 @@ type passwordProofBrowser interface {
 // the same order. Built by the route table, or by a handler over its audit log.
 type PasswordProof struct {
 	auditLogger auditLogger
+	// now supplies the clock for recording the verified password instant; defaults to time.Now().UTC()
+	// via nowUTC when nil.
+	now func() time.Time
 }
 
 // NewPasswordProof builds the operation over the audit log.
@@ -230,7 +233,7 @@ func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser
 		"user_id": user.ID,
 	})
 
-	authContext.RecordPasswordVerified(user, time.Now(), keepSignedIn)
+	authContext.RecordPasswordVerified(user, nowUTC(o.now), keepSignedIn)
 
 	result := PasswordProofResult{NextStep: "/auth/level1completed"}
 	if result.SaveErr = browser.RegenerateSession(authContext.CeremonyID, authContext.UserID); result.SaveErr != nil {

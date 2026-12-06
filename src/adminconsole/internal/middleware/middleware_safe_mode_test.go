@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/httpmw"
 )
 
@@ -116,4 +118,78 @@ func TestSafeMode_ASignedOutSessionIsNotInSafeMode(t *testing.T) {
 	safe, reached := h.safeModeSeen("/admin/users", cookies)
 	require.True(t, reached)
 	assert.False(t, safe)
+}
+
+// SafeMode renders the error page and stops the chain when loading or saving a signed-in
+// session fails, and skips saving when a signed-in session is already in safe mode and the
+// URL repeats goiabada_safe_mode=true.
+func TestSafeMode_SessionStoreErrorsRenderErrorPageAndAlreadySafeSkipsSave(t *testing.T) {
+	t.Run("session load failure renders 500 and stops chain", func(t *testing.T) {
+		h := newSessionHarness(t)
+		cookies := h.seed(signedIn(notDue()))
+		h.backend.mu.Lock()
+		h.backend.loadFault = func(int) error { return errs.New("session read failed") }
+		h.backend.mu.Unlock()
+
+		req := httptest.NewRequest(http.MethodGet, "/admin/users?goiabada_safe_mode=true", nil)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		req = req.WithContext(reqctx.WithJWTInfo(req.Context(), oauthclient.JWTInfo{}))
+
+		reached := false
+		page := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+			reached = true
+		})
+		rr := httptest.NewRecorder()
+		SafeMode(h.store, sessionTestName, h.errorPage)(page).ServeHTTP(rr, req)
+
+		assert.False(t, reached)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.Equal(t, 1, h.errorPage.calls)
+		require.Error(t, h.errorPage.err)
+		assert.Contains(t, h.errorPage.err.Error(), "unable to get the session")
+	})
+
+	t.Run("session save failure renders 500 and stops chain", func(t *testing.T) {
+		h := newSessionHarness(t)
+		h.verifiesTheStoredIDToken()
+		cookies := h.seed(signedIn(notDue()))
+		h.backend.mu.Lock()
+		h.backend.updateFault = func(int) error { return errs.New("session save failed") }
+		h.backend.mu.Unlock()
+
+		req := httptest.NewRequest(http.MethodGet, "/admin/users?goiabada_safe_mode=true", nil)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		reached := false
+		page := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+			reached = true
+		})
+		rr := httptest.NewRecorder()
+		chain := httpmw.CookieReset(h.store, sessionTestName)(
+			h.middleware(h.parser).SessionHandler()(SafeMode(h.store, sessionTestName, h.errorPage)(page)))
+		chain.ServeHTTP(rr, req)
+
+		assert.False(t, reached)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.Equal(t, 1, h.errorPage.calls)
+		require.Error(t, h.errorPage.err)
+		assert.Contains(t, h.errorPage.err.Error(), "unable to save the session")
+	})
+
+	t.Run("already safe session with query parameter does not save again", func(t *testing.T) {
+		h := newSessionHarness(t)
+		h.verifiesTheStoredIDToken()
+		cookies := h.seed(signedInInSafeMode())
+		h.backend.mu.Lock()
+		h.backend.writes = nil
+		h.backend.mu.Unlock()
+
+		safe, reached := h.safeModeSeen("/admin/users?goiabada_safe_mode=true", cookies)
+		require.True(t, reached)
+		assert.True(t, safe)
+		assert.Empty(t, h.backend.recordedWrites(), "an already-safe session writes nothing")
+	})
 }

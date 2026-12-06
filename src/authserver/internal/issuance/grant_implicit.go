@@ -137,7 +137,7 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 
 	scopes := strings.Split(input.Scope, " ")
 	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, input.User, scopes)

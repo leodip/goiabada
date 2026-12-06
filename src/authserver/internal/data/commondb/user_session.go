@@ -479,7 +479,7 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 		return false, errs.New("can't acquire a user session row with an empty session identifier")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, acquireUserSessionRow.text(d.Dialect), time.Now().UTC(), sessionIdentifier)
+	result, err := d.ExecSQL(ctx, tx, acquireUserSessionRow.text(d.Dialect), d.currentTime().UTC(), sessionIdentifier)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to acquire user session row")
 	}
@@ -498,7 +498,7 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 
 // Deletes user sessions that have been idle longer than the specified timeout
 func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), time.Now().UTC().Add(-idleTimeout))
+	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), d.currentTime().UTC().Add(-idleTimeout))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete idle sessions")
 	}
@@ -508,7 +508,7 @@ func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeo
 
 // Deletes user sessions that have existed longer than the specified maximum lifetime
 func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), time.Now().UTC().Add(-maxLifetime))
+	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), d.currentTime().UTC().Add(-maxLifetime))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete expired sessions")
 	}
@@ -530,7 +530,7 @@ func (d *Database) PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx,
 	}
 
 	result, err := d.ExecSQL(ctx, tx, promoteUserSessionGeneration.text(d.Dialect),
-		generation, time.Now().UTC(), userSessionID)
+		generation, d.currentTime().UTC(), userSessionID)
 	if err != nil {
 		return errs.Wrap(err, "unable to promote user session generation")
 	}
@@ -569,7 +569,7 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 	}
 
 	result, err := d.ExecSQL(ctx, tx, promoteUserSessionOTPConfigGeneration.text(d.Dialect),
-		generation, time.Now().UTC(), userSessionID)
+		generation, d.currentTime().UTC(), userSessionID)
 	if err != nil {
 		return errs.Wrap(err, "unable to promote user session otp config generation")
 	}
@@ -619,7 +619,7 @@ func (d *Database) LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, 
 
 	mandatory, optional := record.ACRLevel2Mandatory.String(), record.ACRLevel2Optional.String()
 	if _, err := d.ExecSQL(ctx, tx, lowerUserSessionsToPassword.text(d.Dialect),
-		passwordMethods, mandatory, optional, time.Now().UTC(), userID, passwordMethods, mandatory); err != nil {
+		passwordMethods, mandatory, optional, d.currentTime().UTC(), userID, passwordMethods, mandatory); err != nil {
 		return errs.Wrap(err, "unable to lower user sessions")
 	}
 	return nil

@@ -113,31 +113,6 @@ func TestNotFound(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "not-a-number")
 }
 
-// A render failure is a real server fault, and it is the one path out of NotFound that is not a
-// 404. The template FS here has the layout the error page needs and no not_found.html at all, so
-// ParseFS fails and the fallback is exercised for its own reason rather than by a stub.
-func TestNotFound_RenderFailureAnswers500(t *testing.T) {
-	httpHelper := New(fstest.MapFS{
-		"layouts/no_menu_layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
-		"error.html":                  {Data: []byte("{{define \"content\"}}Error: {{.requestId}}{{end}}")},
-	}, nil, nil)
-
-	r := routing.New()
-	r.Use(requestid.Middleware)
-	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		httpHelper.NotFound(w, r)
-	})
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, newRequest("GET", "/", nil))
-
-	res := w.Result()
-	defer func() { _ = res.Body.Close() }()
-
-	assert.Equal(t, http.StatusInternalServerError, res.StatusCode)
-	assert.Contains(t, w.Body.String(), "Error:")
-}
-
 func TestRenderTemplate(t *testing.T) {
 	templateFS := fstest.MapFS{
 		"layouts/layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},

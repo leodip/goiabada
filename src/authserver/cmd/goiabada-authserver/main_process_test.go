@@ -129,6 +129,7 @@ func recordedVersion(t *testing.T, path string) int {
 // migrate the configuration its flags were parsed into; every function below it can be right
 // while that wiring is wrong.
 func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args func(target, decoy string) []string
@@ -148,6 +149,7 @@ func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 			sqlitedbtest.WriteMigrated(t, target)
@@ -166,7 +168,9 @@ func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
 // recover. These fail if main stops dispatching `recover`, stops handing it the flags after it, or
 // stops handing it its stdin; every function below it can be right while that wiring is wrong.
 func TestMain_RecoverRunsThroughTheRealMain(t *testing.T) {
+	t.Parallel()
 	t.Run("a grant, the database named after recover", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, manage := newRecoverDatabaseAt(t, target)
@@ -187,6 +191,7 @@ func TestMain_RecoverRunsThroughTheRealMain(t *testing.T) {
 
 	// The lost-authenticator recovery, --remove-otp and nothing else (#498 review round 10 F1).
 	t.Run("an authenticator removed, the one action", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -203,6 +208,7 @@ func TestMain_RecoverRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("a password read from stdin", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -219,6 +225,7 @@ func TestMain_RecoverRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("an empty password from stdin opens nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 
@@ -236,20 +243,26 @@ func TestMain_RecoverRunsThroughTheRealMain(t *testing.T) {
 // migrated the database up. Now it prints the one refusal and exits 2, and no database named
 // anywhere on the command line or in the environment is created.
 func TestMain_RefusesAStrayArgumentBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	flagged, decoy := filepath.Join(dir, "g.db"), filepath.Join(dir, "d.db")
 
 	code, stderr := runMainProcess(t, decoy, "-db-dsn=file:"+flagged, "migrat", "to", "44")
 
 	require.Equal(t, migrateExitUsage, code)
-	_, _, err := dispatch([]string{"migrat"})
-	require.Error(t, err)
-	assert.Equal(t, err.Error()+"\n", stderr)
+	assert.Equal(t, `unknown command "migrat": run goiabada-authserver [flags] with no command `+
+		`to start the server, goiabada-authserver [flags] migrate version, or `+
+		`goiabada-authserver [flags] migrate to <version>, to manage the schema, `+
+		`goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for `+
+		`one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the `+
+		`current data key, or goiabada-authserver healthcheck, alone, to check the running `+
+		`server's health; the server's flags go before the command`+"\n", stderr)
 	assert.NoFileExists(t, flagged)
 	assert.NoFileExists(t, decoy)
 }
 
 func TestMain_RefusesAServerFlagAfterMigrateBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	flagged, decoy := filepath.Join(dir, "g.db"), filepath.Join(dir, "d.db")
 
@@ -270,6 +283,7 @@ func TestMain_RefusesAServerFlagAfterMigrateBeforeOpeningAnything(t *testing.T) 
 // the whole load. The exit code alone proves little under `migrate version`, which would also exit
 // on the decoy database; the exact stderr and the decoy never being created are what fail.
 func TestMain_RefusesAMalformedVariableBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	const want = `malformed configuration: GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP is "90 90", not an integer; ` +
 		`GOIABADA_DB_CREATE is "yes", not a boolean (true or false)` + "\n"
 	env := []string{
@@ -288,6 +302,7 @@ func TestMain_RefusesAMalformedVariableBeforeOpeningAnything(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			decoy := filepath.Join(t.TempDir(), "d.db")
 
 			code, stderr := runMainProcessWith(t, decoy, env, tc.args...)
@@ -307,6 +322,7 @@ func TestMain_RefusesAMalformedVariableBeforeOpeningAnything(t *testing.T) {
 // the data-encryption key this harness never sets. The variable's name in stderr does, because
 // only this refusal writes it.
 func TestMain_RefusesAMalformedTrustedProxyListBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	decoy := filepath.Join(t.TempDir(), "d.db")
 
 	code, stderr := runMainProcess(t, decoy, "--authserver-trusted-proxies=not-an-ip,10.0.0.0/33")
@@ -331,7 +347,9 @@ func TestMain_RefusesAMalformedTrustedProxyListBeforeOpeningAnything(t *testing.
 // missing half, which only the rule writes, and the listener refusal's absence are what fail. The
 // seed's record is what shows the refusal came after bootstrap rather than before it.
 func TestMain_RefusesAMalformedPreviousSessionKeyAfterBootstrap(t *testing.T) {
+	t.Parallel()
 	decoy := filepath.Join(t.TempDir(), "d.db")
+	sqlitedbtest.WriteMigrated(t, decoy)
 
 	code, stderr := runMainProcessWith(t, decoy, []string{
 		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
@@ -355,7 +373,9 @@ func TestMain_RefusesAMalformedPreviousSessionKeyAfterBootstrap(t *testing.T) {
 
 // Startup must reach the stored-issuer warning, then continue to the listener check (#589).
 func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "issuer.db")
+	writeSeededDatabase(t, path)
 	const baseURL = "https://auth.example.com"
 	env := []string{
 		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
@@ -368,10 +388,6 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0",
 		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
 	}
-	code, stderr := runMainProcessWith(t, path, env)
-	require.Equal(t, 1, code, "stderr: %s", stderr)
-	require.Contains(t, stderr, "database seeded")
-	require.Contains(t, stderr, "no listener is enabled")
 
 	ctx := context.Background()
 	db, err := sqlitedb.New(ctx, "file:"+path, false)
@@ -383,7 +399,7 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 	require.NoError(t, db.UpdateSettings(ctx, nil, settings))
 	require.NoError(t, db.DB.Close())
 
-	code, stderr = runMainProcessWith(t, path, env)
+	code, stderr := runMainProcessWith(t, path, env)
 	require.Equal(t, 1, code, "stderr: %s", stderr)
 	assert.Contains(t, stderr, "no listener is enabled", "the warning does not stop startup")
 	var warnings []map[string]any
@@ -411,27 +427,13 @@ func TestMain_ReportsAStoredIssuerTheRuleRefusesAndContinues(t *testing.T) {
 // query-bearing issuer in the logs (#713).
 func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issuer-query.db")
+	writeSeededDatabase(t, path)
 	const (
 		baseURL      = "https://auth.example.com"
 		marker       = "inert-query-marker-713"
 		storedIssuer = "https://auth.example.com?token=" + marker
 		wantMsg      = "the stored issuer is neither a valid https URL with no query, fragment or user info nor the auth server's valid base URL, as RFC 8414, RFC 9207 and OpenID Connect Discovery require of an issuer; it is served unchanged until it is changed"
 	)
-
-	seedEnv := []string{
-		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
-		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("ef", 32),
-		"GOIABADA_ADMIN_EMAIL=admin@example.com",
-		"GOIABADA_ADMIN_PASSWORD=a-long-enough-password-for-the-seed",
-		"GOIABADA_AUTHSERVER_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("ab", 64),
-		"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY=" + strings.Repeat("cd", 32),
-		"GOIABADA_AUTHSERVER_BASEURL=" + baseURL,
-		"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP=0",
-		"GOIABADA_AUTHSERVER_LOG_FORMAT=json",
-	}
-	code, stderr := runMainProcessWith(t, path, seedEnv)
-	require.Equal(t, 1, code, "stderr: %s", stderr)
-	require.Contains(t, stderr, "database seeded")
 
 	ctx := context.Background()
 	db, err := sqlitedb.New(ctx, "file:"+path, false)
@@ -483,6 +485,7 @@ func TestMain_ServesAStoredIssuerWithAQueryAndWarnsOnce(t *testing.T) {
 
 // A base URL with a query is refused at configuration load before any database is opened (#713).
 func TestMain_RefusesABaseURLWithAQueryBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	decoy := filepath.Join(t.TempDir(), "d.db")
 
 	code, stderr := runMainProcessWith(t, decoy, []string{
@@ -501,7 +504,9 @@ func TestMain_RefusesABaseURLWithAQueryBeforeOpeningAnything(t *testing.T) {
 // is silenced by running recover --register-admin-console-uris with the same configuration, and
 // warns without a registration remedy when admin-console-client is absent (#738 decisions 9 and 13).
 func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "console-uris.db")
+	sqlitedbtest.WriteMigrated(t, path)
 	baseEnv := func(consoleURL string) []string {
 		return []string{
 			"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
@@ -609,6 +614,7 @@ func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
 // The exit code alone proves little under `migrate version`, which would also exit on the decoy
 // database; the exact stderr and the decoy never being created are what fail.
 func TestMain_RefusesATimeZoneItCannotLoadBeforeOpeningAnything(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		tz   string
@@ -636,6 +642,7 @@ func TestMain_RefusesATimeZoneItCannotLoadBeforeOpeningAnything(t *testing.T) {
 			{"migrate version", []string{"migrate", "version"}},
 		} {
 			t.Run(tc.name+", "+command.name, func(t *testing.T) {
+				t.Parallel()
 				decoy := filepath.Join(t.TempDir(), "d.db")
 
 				code, stderr := runMainProcessWith(t, decoy, []string{
@@ -662,6 +669,7 @@ func TestMain_RefusesATimeZoneItCannotLoadBeforeOpeningAnything(t *testing.T) {
 // got past the check. On this host the zone database is present, so these cases hold with the
 // re-resolution reverted too; what they pin is that every honored form stays honored.
 func TestMain_HonorsATimeZoneFromTheFirstRecord(t *testing.T) {
+	t.Parallel()
 	for _, tz := range []string{
 		"Asia/Kolkata",
 		":Asia/Kolkata",
@@ -669,6 +677,7 @@ func TestMain_HonorsATimeZoneFromTheFirstRecord(t *testing.T) {
 		":/usr/share/zoneinfo/Asia/Kolkata",
 	} {
 		t.Run(tz, func(t *testing.T) {
+			t.Parallel()
 			if strings.Contains(tz, "/usr/share/zoneinfo/") {
 				require.FileExists(t, strings.TrimPrefix(tz, ":"), "the case reads the host's own zone file")
 			}
@@ -689,7 +698,9 @@ func TestMain_HonorsATimeZoneFromTheFirstRecord(t *testing.T) {
 // empty means UTC, as they did before #331, so neither is refused. An empty TZ is the one form
 // whose result is fixed whatever the host, and its first record is in UTC.
 func TestMain_LeavesAnUnsetOrEmptyTimeZoneAsItWas(t *testing.T) {
+	t.Parallel()
 	t.Run("unset", func(t *testing.T) {
+		t.Parallel()
 		decoy := filepath.Join(t.TempDir(), "d.db")
 
 		code, stderr := runMainProcessWith(t, decoy, nil)
@@ -699,6 +710,7 @@ func TestMain_LeavesAnUnsetOrEmptyTimeZoneAsItWas(t *testing.T) {
 	})
 	for _, tz := range []string{"", ":"} {
 		t.Run("TZ="+tz, func(t *testing.T) {
+			t.Parallel()
 			decoy := filepath.Join(t.TempDir(), "d.db")
 
 			code, stderr := runMainProcessWith(t, decoy, []string{"TZ=" + tz})
@@ -716,6 +728,7 @@ func TestMain_LeavesAnUnsetOrEmptyTimeZoneAsItWas(t *testing.T) {
 // record and its attribute are what that page names, so renaming either here fails rather than
 // leaving the page pointing at a record no start writes.
 func TestMain_TheBuildInformationRecordNamesTheVersion(t *testing.T) {
+	t.Parallel()
 	decoy := filepath.Join(t.TempDir(), "d.db")
 
 	code, stderr := runMainProcess(t, decoy)

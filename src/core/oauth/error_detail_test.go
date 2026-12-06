@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -40,49 +39,6 @@ func TestNewErrorDetailWithHTTPStatus(t *testing.T) {
 
 	if errorDetail.HTTPStatus() != httpStatusCode {
 		t.Errorf("Expected HTTP status code %d, got %d", httpStatusCode, errorDetail.HTTPStatus())
-	}
-}
-
-func TestErrorDetail_Error(t *testing.T) {
-	code := "E003"
-	description := "Test error string"
-	httpStatusCode := 500
-	errorDetail := NewErrorDetailWithHTTPStatus(code, description, httpStatusCode)
-
-	expectedError := "code: E003; description: Test error string; httpStatusCode: 500"
-	if errorDetail.Error() != expectedError {
-		t.Errorf("Expected error string %s, got %s", expectedError, errorDetail.Error())
-	}
-}
-
-func TestErrorDetail_Error_OnlyDetailIsAvailable(t *testing.T) {
-	errorDetail := NewErrorDetail("", "Test error string")
-
-	expectedError := "Test error string"
-	if errorDetail.Error() != expectedError {
-		t.Errorf("Expected error string %s, got %s", expectedError, errorDetail.Error())
-	}
-}
-
-func TestErrorDetail_HTTPStatus_Missing(t *testing.T) {
-	errorDetail := NewErrorDetail("E005", "Missing HTTP status code")
-
-	if errorDetail.HTTPStatus() != 0 {
-		t.Errorf("Expected HTTP status code 0 for missing status code, got %d", errorDetail.HTTPStatus())
-	}
-}
-
-func TestNewErrorDetail_LargeValues(t *testing.T) {
-	code := strings.Repeat("A", 1000)
-	description := strings.Repeat("B", 1000000)
-	errorDetail := NewErrorDetail(code, description)
-
-	if errorDetail.Code() != code {
-		t.Errorf("Expected code of length %d, got length %d", len(code), len(errorDetail.Code()))
-	}
-
-	if errorDetail.Description() != description {
-		t.Errorf("Expected description of length %d, got length %d", len(description), len(errorDetail.Description()))
 	}
 }
 

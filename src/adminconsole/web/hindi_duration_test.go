@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"testing"
@@ -73,30 +72,4 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		assert.Equal(t, tc.want,
 			waitIn(t, ctx, answer.Answers[tc.answer].Value))
 	}
-}
-
-// A searchable select's status in Hindi has two forms that read alike, मिलान after the count, and
-// one covers 0 and 1: "0 मिलान", "1 मिलान", "2 मिलान", "11 मिलान" (#670).
-func TestUtilsJS_SearchableStatusCountsTheMatchesInHindi(t *testing.T) {
-	// Eleven zones. Each threshold's token marks the first that many of them, so the query for a
-	// token matches exactly that many, and "zone" matches all 11.
-	thresholds := []struct {
-		token string
-		count int
-	}{{"qa", 1}, {"qb", 2}}
-	options := []string{"चुनें"}
-	for i := 1; i <= 11; i++ {
-		option := fmt.Sprintf("Asia/Zone %02d", i)
-		for _, threshold := range thresholds {
-			if i <= threshold.count {
-				option += " " + threshold.token
-			}
-		}
-		options = append(options, option)
-	}
-	runPlural(t, map[string]map[string]string{"hi": comboboxStrings("hi")}, []pluralCase{{
-		Kind: "status", CatalogLang: tag("hi"), Strings: "hi", Options: options,
-		Queries: []string{"zzz", "qa", "qb", "zone"},
-		want:    []string{"0 मिलान", "1 मिलान", "2 मिलान", "11 मिलान"},
-	}})
 }

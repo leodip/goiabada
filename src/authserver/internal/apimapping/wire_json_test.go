@@ -700,11 +700,10 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 // The list mappers, and the paginated wrappers
 // -----------------------------------------------------------------------------
 
-// TestWireJSON_ListMapperNilShapes pins what a nil slice becomes on the wire.
-// mapping_test.go's TestListMappers_NilSliceBehaviorDiffersByType owns the same
-// split at the Go level; this owns it as bytes, because null and [] are a
-// difference a consumer has to write code for and neither spelling is recorded
-// anywhere else.
+// TestWireJSON_ListMapperNilShapes pins what a nil slice becomes on the wire:
+// [] for groups and clients, null for the other seven list mappers, because null
+// and [] are a difference a consumer has to write code for and neither spelling
+// is recorded anywhere else.
 func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 	runWireCases(t, []wireCase{
 		{name: "ToGroupResponses", value: ToGroupResponses(nil, nil), literal: `[]`},

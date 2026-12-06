@@ -24,6 +24,8 @@ import (
 func TestWorker_PerformTask_SweepsRevokedAccessTokensFiveMinutesPastExpiry(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	worker.now = func() time.Time { return time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo) }
 
 	var order []string
 	recordStep := func(step string) func(mock.Arguments) {
@@ -45,17 +47,11 @@ func TestWorker_PerformTask_SweepsRevokedAccessTokensFiveMinutesPastExpiry(t *te
 	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
-	before := time.Now().UTC()
 	worker.performTask(context.Background())
-	after := time.Now().UTC()
 
-	wantEarliest := before.Add(-5 * time.Minute)
-	wantLatest := after.Add(-5 * time.Minute)
 	assert.Equal(t, []string{"families", "access tokens", "codes"}, order)
 	assert.Equal(t, time.UTC, sweptAt.Location(), "the cutoff is read in UTC, as expires_at is written")
-	assert.False(t, sweptAt.Before(wantEarliest) || sweptAt.After(wantLatest),
-		"the sweep deletes tokens expired more than five minutes before the run (%v to %v), got %v",
-		wantEarliest, wantLatest, sweptAt)
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 25, 0, 0, time.UTC), sweptAt)
 	mockDB.AssertExpectations(t)
 }
 

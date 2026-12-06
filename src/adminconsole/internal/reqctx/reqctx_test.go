@@ -115,3 +115,32 @@ func TestReqctx_BothValuesTravelTogether(t *testing.T) {
 		})
 	}
 }
+
+func TestReqctx_SafeModeRoundTripAndKeyIsolation(t *testing.T) {
+	assert.False(t, SafeModeFrom(context.Background()), "absent safe-mode key answers false")
+	assert.True(t, SafeModeFrom(WithSafeMode(context.Background(), true)))
+	assert.False(t, SafeModeFrom(WithSafeMode(context.Background(), false)))
+
+	jwtInfo := oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: "a"}}
+	settings := &api.PublicSettingsResponse{AppName: "sentinel app"}
+
+	t.Run("safe mode does not overwrite or surface other keys", func(t *testing.T) {
+		ctx := WithSafeMode(context.Background(), true)
+		assert.Equal(t, map[string]bool{"jwtInfo": false, "settings": false}, present(ctx))
+	})
+
+	t.Run("all three values travel together", func(t *testing.T) {
+		ctx := WithSafeMode(WithSettings(WithJWTInfo(context.Background(), jwtInfo), settings), true)
+		assert.True(t, SafeModeFrom(ctx))
+		gotJWT, ok := JWTInfoFrom(ctx)
+		require.True(t, ok)
+		assert.Equal(t, jwtInfo, gotJWT)
+		gotSettings, ok := SettingsFrom(ctx)
+		require.True(t, ok)
+		assert.Same(t, settings, gotSettings)
+
+		// Writing JWTInfo and Settings after SafeMode preserves SafeMode too.
+		ctx2 := WithJWTInfo(WithSettings(WithSafeMode(context.Background(), true), settings), jwtInfo)
+		assert.True(t, SafeModeFrom(ctx2))
+	})
+}

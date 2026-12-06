@@ -3,6 +3,8 @@ package issuance
 import (
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -84,6 +86,51 @@ func TestHasIDTokenHeader(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, HasIDTokenHeader(tc.header))
+		})
+	}
+}
+
+func TestAccessTokenThumbprint(t *testing.T) {
+	testCases := []struct {
+		name   string
+		claims jwt.MapClaims
+		want   string
+	}{
+		{
+			name:   "bound token with cnf.jkt",
+			claims: jwt.MapClaims{"cnf": map[string]interface{}{"jkt": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"}},
+			want:   "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+		},
+		{
+			name:   "bearer token with no cnf",
+			claims: jwt.MapClaims{"sub": "user-1"},
+			want:   "",
+		},
+		{
+			name:   "nil claims",
+			claims: nil,
+			want:   "",
+		},
+		{
+			name:   "cnf is not a map",
+			claims: jwt.MapClaims{"cnf": "not-an-object"},
+			want:   "",
+		},
+		{
+			name:   "cnf without jkt",
+			claims: jwt.MapClaims{"cnf": map[string]interface{}{"kid": "k1"}},
+			want:   "",
+		},
+		{
+			name:   "cnf.jkt is not a string",
+			claims: jwt.MapClaims{"cnf": map[string]interface{}{"jkt": 42}},
+			want:   "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, AccessTokenThumbprint(oauth.JWTToken{Claims: tc.claims}))
 		})
 	}
 }

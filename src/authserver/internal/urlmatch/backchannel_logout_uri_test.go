@@ -73,3 +73,23 @@ func TestCheckBackchannelLogoutURI(t *testing.T) {
 			"CheckBackchannelLogoutURI(%q, allowHTTP %v)", tc.uri, tc.allowHTTP)
 	}
 }
+
+func TestBackchannelLogoutHTTPAllowed(t *testing.T) {
+	cases := []struct {
+		name          string
+		isPublic      bool
+		createdViaDCR bool
+		want          bool
+	}{
+		{"confidential admin-created client", false, false, true},
+		{"confidential DCR client", false, true, false},
+		{"public admin-created client", true, false, false},
+		{"public DCR client", true, true, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, BackchannelLogoutHTTPAllowed(tc.isPublic, tc.createdViaDCR))
+		})
+	}
+}

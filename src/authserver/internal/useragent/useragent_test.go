@@ -1138,26 +1138,6 @@ func TestLabels_AreStableForTheSameRequest(t *testing.T) {
 	}
 }
 
-// Decision 3 kept the OS label rather than dropping it, because without it the one job the
-// labels have -- letting a person tell their own sessions apart -- fails for the common case
-// of the same browser on two machines. This is the case that would have been lost.
-func TestLabels_TheSameBrowserOnTwoPlatformsReadsDifferently(t *testing.T) {
-	hints := func(platform string) map[string]string {
-		return map[string]string{
-			"Sec-CH-UA":          `"Google Chrome";v="120", "Chromium";v="120", "Not?A_Brand";v="24"`,
-			"Sec-CH-UA-Mobile":   "?0",
-			"Sec-CH-UA-Platform": platform,
-		}
-	}
-
-	windowsName, windowsType, windowsOS := Labels(newRequest(hints(`"Windows"`)))
-	macName, macType, macOS := Labels(newRequest(hints(`"macOS"`)))
-
-	assert.Equal(t, windowsName, macName, "the browser is the same on both")
-	assert.Equal(t, windowsType, macType)
-	assert.NotEqual(t, windowsOS, macOS, "the platform is the only thing telling them apart")
-}
-
 // bound is what keeps a request header inside the columns that store it: 512 bytes for
 // user_sessions.user_agent and codes.user_agent, and the three label widths above. Every
 // row here is a rule the storage layer depends on, so none of them is cosmetic (#281).

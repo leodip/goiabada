@@ -69,49 +69,48 @@ func newROPCGrantFixture(t *testing.T) ropcGrantFixture {
 // refresh reads it back from.
 func TestIssuePasswordGrant_EveryTokenCarriesTheGrantsInstant(t *testing.T) {
 	f := newROPCGrantFixture(t)
+	now := fixedIssuanceNow
+	pinIssuerClock(f.issuer, now)
 
-	before := time.Now().UTC()
 	response, err := f.issuer.IssuePasswordGrant(context.Background(), f.settings, f.input)
-	after := time.Now().UTC()
 	require.NoError(t, err)
 
 	written := *f.written
 	require.NotNil(t, written, "the grant wrote no refresh token")
 	require.True(t, written.AuthenticatedAt.Valid, "the first refresh token records no instant")
-	assert.False(t, written.AuthenticatedAt.Time.Before(before), "the instant is before the grant")
-	assert.False(t, written.AuthenticatedAt.Time.After(after), "the instant is after the grant")
+	assert.True(t, now.Equal(written.AuthenticatedAt.Time), "the stored instant is the pinned grant instant")
 
-	instant := written.AuthenticatedAt.Time.Unix()
-	accessClaims := verifyAndDecodeToken(t, response.AccessToken, f.publicKey)
-	idClaims := verifyAndDecodeToken(t, response.IDToken, f.publicKey)
-	assert.EqualValues(t, instant, accessClaims["auth_time"])
-	assert.EqualValues(t, instant, idClaims["auth_time"])
+	accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, f.publicKey, now)
+	idClaims := verifyAndDecodeTokenAt(t, response.IDToken, f.publicKey, now)
+	assert.EqualValues(t, now.Unix(), accessClaims["auth_time"])
+	assert.EqualValues(t, now.Unix(), idClaims["auth_time"])
 }
 
 // The issuer writes the instant, not the caller: the password is checked for this request, so a
 // value the caller left on the input is not an authentication anybody performed, and the input is
 // not written through either.
 func TestIssuePasswordGrant_TheIssuerStampsTheInstantNotTheCaller(t *testing.T) {
+	now := fixedIssuanceNow
 	for _, tc := range []struct {
 		name  string
 		given time.Time
 	}{
 		{"left zero", time.Time{}},
-		{"set by the caller to a year ago", time.Now().UTC().AddDate(-1, 0, 0)},
+		{"set by the caller to a year ago", now.AddDate(-1, 0, 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newROPCGrantFixture(t)
+			pinIssuerClock(f.issuer, now)
 			f.input.AuthenticatedAt = tc.given
 
-			before := time.Now().UTC()
 			response, err := f.issuer.IssuePasswordGrant(context.Background(), f.settings, f.input)
 			require.NoError(t, err)
 
 			written := *f.written
 			require.NotNil(t, written)
-			assert.False(t, written.AuthenticatedAt.Time.Before(before), "the caller's value was recorded")
-			accessClaims := verifyAndDecodeToken(t, response.AccessToken, f.publicKey)
-			assert.GreaterOrEqual(t, accessClaims["auth_time"], float64(before.Unix()))
+			assert.True(t, now.Equal(written.AuthenticatedAt.Time), "the issuer's instant was recorded, not the caller's")
+			accessClaims := verifyAndDecodeTokenAt(t, response.AccessToken, f.publicKey, now)
+			assert.EqualValues(t, now.Unix(), accessClaims["auth_time"])
 
 			assert.Equal(t, tc.given, f.input.AuthenticatedAt, "the caller's input was written through")
 		})

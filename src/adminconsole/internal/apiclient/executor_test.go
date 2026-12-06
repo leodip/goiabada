@@ -54,8 +54,10 @@ func TestExecutor_ABodyExactlyAtTheCeilingIsAccepted(t *testing.T) {
 }
 
 // Decision 4: the answer is refused rather than cut, so the overrun is its own classified failure
-// and no prefix reaches a decoder. One byte is the whole difference, which is why the case above
-// exists beside this one.
+// and no prefix reaches a decoder. It also must not arrive looking like the auth server's own
+// refusal (*APIError), because the console routes on *APIError and would otherwise show the
+// administrator a status the auth server never sent. One byte is the whole difference, which is
+// why the case above exists beside this one.
 func TestExecutor_ABodyOneByteOverTheCeilingIsRefusedAndNeverDecoded(t *testing.T) {
 	body := settingsGeneralBodyOf(t, maxAPIResponseBytes+1)
 	require.Len(t, body, maxAPIResponseBytes+1)
@@ -65,18 +67,8 @@ func TestExecutor_ABodyOneByteOverTheCeilingIsRefusedAndNeverDecoded(t *testing.
 	got, err := client.GetSettingsGeneral(context.Background(), charAccessToken)
 	require.Error(t, err)
 	assert.Nil(t, got, "nothing decoded out of an oversized answer")
-	assert.ErrorIs(t, err, boundedread.ErrResponseTooLarge,
+	require.ErrorIs(t, err, boundedread.ErrResponseTooLarge,
 		"an overrun is its own failure, not a parse failure: got %v", err)
-}
-
-// The oversized answer must not arrive looking like the auth server's own refusal, because the
-// console routes on *APIError and would otherwise show the administrator a status the auth server
-// never sent.
-func TestExecutor_AnOversizedAnswerIsNotAnAPIError(t *testing.T) {
-	client, _ := charServer(t, http.StatusOK, settingsGeneralBodyOf(t, maxAPIResponseBytes+1))
-
-	_, err := client.GetSettingsGeneral(context.Background(), charAccessToken)
-	require.Error(t, err)
 
 	var apiErr *APIError
 	assert.NotErrorAs(t, err, &apiErr, "it falls through to the console's generic 500")
@@ -165,9 +157,10 @@ func TestNewAuthServerClient_CarriesADeadline(t *testing.T) {
 		"every request this client makes is bounded, by decision 6's value, matching the three request-path clients already in the tree")
 }
 
-// #718 decision 8. The three calls that make the auth server send mail during the request wait
-// 50 seconds: the test email, creating a user with a setup email, and sending an email
-// verification code. Every other call keeps the console's 10 seconds.
+// #718 decision 8, #947 decision 7. The five calls that make the auth server send mail during the
+// request wait 50 seconds: the test email, the test email template, creating a user with a setup
+// email, sending an email verification code, and updating an account email. Every other call keeps
+// the console's 10 seconds.
 //
 // The slow server answers each call 10.75 seconds after it arrives, a little past the general
 // deadline and far inside the long one. The cases run side by side, so the whole test waits that

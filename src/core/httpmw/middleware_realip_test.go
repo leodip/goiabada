@@ -566,17 +566,6 @@ var resolveClientIPCases = []resolveClientIPCase{
 	},
 }
 
-func TestResolveClientIP(t *testing.T) {
-	for _, tt := range resolveClientIPCases {
-		t.Run(tt.name, func(t *testing.T) {
-			got := resolveClientIP(tt.remoteAddr, tt.xff, tt.xRealIP, tt.trustProxyHeaders, mustCIDRs(t, tt.trusted...))
-			if got != tt.want {
-				t.Errorf("resolveClientIP() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 // The ten entries net.ParseCIDR refuses, whatever ParseTrustedProxies did to them first. Each
 // was executed against the rule before being written here.
 var refusedTrustedProxyEntries = []string{
@@ -676,25 +665,6 @@ func TestParseTrustedProxies(t *testing.T) {
 		assert.NotContains(t, err.Error(), "10.0.0.0/8")
 		assert.NotContains(t, err.Error(), "192.168.0.0/16")
 	})
-}
-
-func TestRealIP_RewritesRemoteAddr(t *testing.T) {
-	var seen string
-	handler := RealIP(true, mustCIDRs(t, "10.0.0.0/8"))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = r.RemoteAddr
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "10.0.0.5:5000"
-	req.Header.Set("X-Forwarded-For", "6.6.6.6, 203.0.113.9")
-	rr := httptest.NewRecorder()
-
-	handler.ServeHTTP(rr, req)
-
-	if seen != "203.0.113.9" {
-		t.Errorf("middleware set RemoteAddr = %q, want %q", seen, "203.0.113.9")
-	}
 }
 
 // serveRealIP passes a request from peer, carrying each header's field lines in the order

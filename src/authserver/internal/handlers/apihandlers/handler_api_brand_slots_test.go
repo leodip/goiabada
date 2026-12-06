@@ -106,6 +106,10 @@ var brandSlotRefusals = []struct {
 	// The bold file draws the heavier weights beside the regular one (#813 decision 7).
 	{"a bold font without a regular one", func(b map[string]any) { b["boldFont"] = map[string]any{"id": 24} }, "handler.brand.bold_font_regular_required"},
 	{"the uploaded font without a font file", func(b map[string]any) { b["font"] = "uploaded" }, "handler.brand.uploaded_font_regular_required"},
+	{"the uploaded font with a bold file alone", func(b map[string]any) {
+		b["font"] = "uploaded"
+		b["boldFont"] = map[string]any{"id": 24}
+	}, "handler.brand.uploaded_font_regular_required"},
 }
 
 func TestBrandCreate_SlotRefusals(t *testing.T) {

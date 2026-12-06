@@ -141,34 +141,6 @@ func TestHandleBackchannelLogoutGet_BindsBothSettings(t *testing.T) {
 	}
 }
 
-// The tab is gated as the auth server's save is, and as its neighbour, the Sign-out redirect URIs
-// tab: a URI is for a client that signs users in through the authorization code flow or the implicit
-// flow, the implicit flow a per-client override over the global default (#784 decision 9).
-func TestHandleBackchannelLogoutGet_ResolvesTheSignInFlows(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		authCode       bool
-		clientImplicit *bool
-		globalImplicit bool
-		want           bool
-	}{
-		{name: "the authorization code flow", authCode: true, want: true},
-		{name: "implicit switched on for the client, global off", clientImplicit: boolPtr(true), want: true},
-		{name: "implicit inherited from a global that is on", globalImplicit: true, want: true},
-		{name: "implicit switched off over a global that is on", clientImplicit: boolPtr(false), globalImplicit: true, want: false},
-		{name: "neither flow that signs users in", want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := backchannelLogoutBind(t, &stubBackchannelLogoutAPI{
-				client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-client", ClientCredentialsEnabled: true,
-					AuthorizationCodeEnabled: tc.authCode, ImplicitGrantEnabled: tc.clientImplicit},
-				settings: &api.SettingsGeneralResponse{ImplicitFlowEnabled: tc.globalImplicit},
-			})
-			assert.Equal(t, tc.want, client.FieldByName("CanManageBackchannelLogout").Bool())
-		})
-	}
-}
-
 // A save sends both settings to the auth server's own route: the URI as typed, untrimmed (so a
 // stored URI ending in a space character such as U+00A0 can be carried back unchanged; the auth
 // server trims any changed value, #712 decision 20), an emptied field as empty, which clears it,

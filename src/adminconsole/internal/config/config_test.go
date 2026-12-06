@@ -654,7 +654,7 @@ func ptr(s string) *string { return &s }
 // loadLogSettings drives Load with its own flag set, which is the whole
 // reason it takes one: the flags are registered on the set handed in, so
 // each case gets a fresh registration instead of panicking on the second.
-func loadLogSettings(t *testing.T, env map[string]string, args []string) logSettings {
+func loadLogSettings(t *testing.T, env map[string]string) logSettings {
 	t.Helper()
 
 	for _, key := range logEnvVars {
@@ -666,7 +666,7 @@ func loadLogSettings(t *testing.T, env map[string]string, args []string) logSett
 
 	fs := flag.NewFlagSet(t.Name(), flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	c, err := Load(fs, args)
+	c, err := Load(fs, nil)
 	if err != nil {
 		t.Fatalf("Load() = %v, want no error", err)
 	}
@@ -678,48 +678,15 @@ func loadLogSettings(t *testing.T, env map[string]string, args []string) logSett
 }
 
 func TestLoad_LogSettings(t *testing.T) {
-	// Every flag case sets its variable to a value the flag does not use, so a
-	// pass cannot come from the environment having supplied the same answer.
+	// Defaults, environment reads, and flag overrides for both log variables are held by
+	// load_matrix_test.go. This table holds only what the matrix does not check: unrecognised
+	// values pass through to logging.Install unchanged, and an empty variable is kept rather
+	// than replaced with the default.
 	tests := []struct {
 		name string
 		env  map[string]string
-		args []string
 		want logSettings
 	}{
-		{
-			name: "nothing set at all",
-			want: logSettings{"info", "text"},
-		},
-		{
-			name: "the level, from the environment",
-			env:  map[string]string{"GOIABADA_ADMINCONSOLE_LOG_LEVEL": "debug"},
-			want: logSettings{"debug", "text"},
-		},
-		{
-			name: "the format, from the environment",
-			env:  map[string]string{"GOIABADA_ADMINCONSOLE_LOG_FORMAT": "json"},
-			want: logSettings{"info", "json"},
-		},
-		{
-			name: "the level, from the command line",
-			env:  map[string]string{"GOIABADA_ADMINCONSOLE_LOG_LEVEL": "debug"},
-			args: []string{"--adminconsole-log-level=warn"},
-			want: logSettings{"warn", "text"},
-		},
-		{
-			name: "the format, from the command line",
-			env:  map[string]string{"GOIABADA_ADMINCONSOLE_LOG_FORMAT": "text"},
-			args: []string{"--adminconsole-log-format=json"},
-			want: logSettings{"info", "json"},
-		},
-		{
-			name: "both at once, each with its own value",
-			env: map[string]string{
-				"GOIABADA_ADMINCONSOLE_LOG_LEVEL":  "debug",
-				"GOIABADA_ADMINCONSOLE_LOG_FORMAT": "json",
-			},
-			want: logSettings{"debug", "json"},
-		},
 		{
 			name: "an unrecognised value is carried through unchanged",
 			env:  map[string]string{"GOIABADA_ADMINCONSOLE_LOG_LEVEL": "verbose"},
@@ -737,7 +704,7 @@ func TestLoad_LogSettings(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := loadLogSettings(t, test.env, test.args)
+			got := loadLogSettings(t, test.env)
 
 			if got != test.want {
 				t.Errorf("got %+v, want %+v", got, test.want)

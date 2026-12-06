@@ -507,7 +507,7 @@ func TestLoad_TheUploadSizeMustBePositive(t *testing.T) {
 		{name: "unset is 3 MiB", want: 3 << 20},
 		{name: "one byte", env: map[string]string{key: "1"}, want: 1},
 		{name: "a raised size", env: map[string]string{key: "10485760"}, want: 10 << 20},
-		{name: "the largest accepted size", env: map[string]string{key: "9223372036854710271"}, want: MaxProfilePictureMaxSizeBytes},
+		{name: "the largest accepted size", env: map[string]string{key: "9223372036854710271"}, want: 9223372036854710271},
 		{name: "zero", env: map[string]string{key: "0"},
 			refusal: key + ` is "0", not a positive integer`},
 		{name: "a negative size", env: map[string]string{key: " -1 "},
@@ -595,6 +595,8 @@ func TestLoad_ThePoolSettingsAreHeldToTheirRanges(t *testing.T) {
 			refusal: `GOIABADA_DB_MAX_IDLE_CONNS is "-1", not at least 0`},
 		{name: "a negative idle cap from the flag", args: []string{"-db-max-idle-conns=-1"},
 			refusal: `--db-max-idle-conns is "-1", not at least 0`},
+		{name: "a non-numeric idle cap from the flag", args: []string{"-db-max-idle-conns=five"},
+			refusal: `invalid value "five" for flag -db-max-idle-conns: parse error`},
 		{name: "an idle cap above the default open cap is refused, not lowered",
 			env:     map[string]string{"GOIABADA_DB_MAX_IDLE_CONNS": "21"},
 			refusal: `GOIABADA_DB_MAX_IDLE_CONNS (--db-max-idle-conns) is "21", not at most GOIABADA_DB_MAX_OPEN_CONNS (--db-max-open-conns), which is 20`},
@@ -869,23 +871,6 @@ func TestLoad_RegistersExactlyTheAuthServerFlags(t *testing.T) {
 	for _, name := range sortedKeys(registered) {
 		if !expected[name] {
 			t.Errorf("Load registers %q, which is not one of the auth server's flags", name)
-		}
-	}
-}
-
-// TestLoad_RefusesTheAdminConsolesOwnFlags is decision 3's narrowing asserted as a refusal.
-// Registering the peer's listener, logging and directory flags is loading the peer's
-// configuration, and a flag this binary cannot act on reads to an operator as having configured
-// something.
-func TestLoad_RefusesTheAdminConsolesOwnFlags(t *testing.T) {
-	fs, _ := loadMatrix(t, nil, nil)
-
-	registered := map[string]bool{}
-	fs.VisitAll(func(f *flag.Flag) { registered[f.Name] = true })
-
-	for _, name := range refusedFlags {
-		if registered[name] {
-			t.Errorf("the auth server registers %q, which belongs to the admin console and which this binary cannot act on", name)
 		}
 	}
 }

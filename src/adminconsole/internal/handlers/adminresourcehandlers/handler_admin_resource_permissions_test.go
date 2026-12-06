@@ -2,7 +2,6 @@ package adminresourcehandlers
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,8 +54,7 @@ func validatePermissionResponse(t *testing.T, identifier string, description str
 }
 
 func TestValidatePermissionPost_DescriptionAngleBrackets(t *testing.T) {
-	htmlNotAllowed := i18n.NewLocalizedError(i18n.ErrCodeAdminResourcePermissionsDescriptionHTMLNotAllowed, nil).
-		Localize(context.Background())
+	const htmlNotAllowed = "The description contains invalid characters, as we do not permit the use of HTML in the description."
 
 	testCases := []struct {
 		name        string
@@ -92,7 +90,7 @@ func TestValidatePermissionPost_DescriptionAngleBrackets(t *testing.T) {
 // The identifier reached IdentifierValidator.Validate sanitized, so "valid<b" arrived as "valid" and this
 // endpoint reported a well-formed identifier the user had not typed. It is now checked raw.
 func TestValidatePermissionPost_TheIdentifierIsValidatedRaw(t *testing.T) {
-	invalidFormat := i18n.NewLocalizedError(i18n.ErrCodeIdentifierInvalidFormat, nil).Localize(context.Background())
+	const invalidFormat = "Invalid identifier format. It must start with a letter, can include letters, numbers, dashes, and underscores, but cannot end with a dash or underscore, or have two consecutive dashes or underscores."
 
 	result := validatePermissionResponse(t, "valid<b", "")
 	assert.False(t, result.Valid, "the identifier the user typed is what gets validated")
@@ -125,7 +123,7 @@ func TestValidatePermissionPost_AWrappedRefusalStillReachesTheForm(t *testing.T)
 		{
 			name: "a wrapped LocalizedError",
 			err:  errs.Wrap(i18n.NewLocalizedError(i18n.ErrCodeIdentifierInvalidFormat, nil), "validating"),
-			want: i18n.NewLocalizedError(i18n.ErrCodeIdentifierInvalidFormat, nil).Localize(context.Background()),
+			want: "Invalid identifier format. It must start with a letter, can include letters, numbers, dashes, and underscores, but cannot end with a dash or underscore, or have two consecutive dashes or underscores.",
 		},
 		{
 			name: "a wrapped ErrorDetail",

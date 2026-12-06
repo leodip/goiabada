@@ -25,22 +25,23 @@ import (
 )
 
 // assertWholeAccessToken checks an access token's header and every claim it carries, given the
-// claims that do not change from one issue to the next and the lifetime it must have.
-func assertWholeAccessToken(t *testing.T, token string, testStart time.Time, lifetime int64,
+// pinned issue instant, the lifetime it must have, and the claims that do not change from one
+// issue to the next.
+func assertWholeAccessToken(t *testing.T, token string, issuedAt time.Time, lifetime int64,
 	want map[string]interface{}) {
 	t.Helper()
 
 	assert.Equal(t, map[string]interface{}{"alg": "RS256", "typ": "at+jwt", "kid": "test-key-id"}, tokenHeader(t, token),
 		"the access token's header")
 
-	claims := verifyAndDecodeToken(t, token, getTestPublicKey(t))
+	claims := verifyAndDecodeTokenAt(t, token, getTestPublicKey(t), issuedAt)
 
 	jti, ok := claims["jti"].(string)
 	require.True(t, ok, "jti is a string")
 	_, err := uuidtest.Parse(jti)
 	require.NoError(t, err, "jti is a UUID")
 
-	assertTimeClaimWithinRange(t, claims, "iat", 0, testStart, "iat is the moment of issue")
+	assertTimeClaimEqual(t, claims, "iat", issuedAt, "iat is the moment of issue")
 	assert.Equal(t, claims["iat"], claims["nbf"], "nbf is iat")
 	iat, ok := claims["iat"].(float64)
 	require.True(t, ok, "iat is a number")
@@ -60,10 +61,11 @@ func assertWholeAccessToken(t *testing.T, token string, testStart time.Time, lif
 }
 
 func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	code := sessionBoundCode(testStart)
+	pinIssuerClock(tokenIssuer, now)
+	code := sessionBoundCode(now)
 	code.ClientID = 7
 	code.Client.ID = 7
 	code.Scope = "openid email product-api:read"
@@ -79,7 +81,7 @@ func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
-		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
+		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
@@ -89,13 +91,13 @@ func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 	assert.Equal(t, "Bearer", response.TokenType)
 	assert.Equal(t, int64(900), response.ExpiresIn, "the client's lifetime")
 	require.NotEmpty(t, row.FirstRefreshTokenJTI)
-	assertWholeAccessToken(t, response.AccessToken, testStart, 900, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 900, map[string]interface{}{
 		"iss":                   "https://test-issuer.com",
 		"sub":                   code.User.Subject,
 		"client_id":             "web-app",
 		"client_internal_id":    float64(7),
 		"grant_id":              row.FirstRefreshTokenJTI,
-		"auth_time":             float64(testStart.Add(-5 * time.Minute).Unix()),
+		"auth_time":             float64(now.Add(-5 * time.Minute).Unix()),
 		"acr":                   "urn:goiabada:level2_optional",
 		"amr":                   []interface{}{"pwd", "otp"},
 		"auth_state_generation": float64(4),
@@ -109,10 +111,11 @@ func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 }
 
 func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	code := sessionBoundCode(testStart)
+	pinIssuerClock(tokenIssuer, now)
+	code := sessionBoundCode(now)
 	code.ClientID = 7
 	code.Client.ID = 7
 	code.Nonce = "n-0S6_WzA2Mj"
@@ -129,7 +132,7 @@ func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 	mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
-		Return(&record.UserSession{ID: 1, UserID: 1, Started: testStart.Add(-10 * time.Minute)}, nil)
+		Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil)
 	expectSigningKey(t, mockDB)
 	captureRefreshTokenRow(mockDB)
 
@@ -138,13 +141,13 @@ func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 
 	assert.Equal(t, "Bearer", response.TokenType)
 	assert.Equal(t, int64(600), response.ExpiresIn, "the server's lifetime")
-	assertWholeAccessToken(t, response.AccessToken, testStart, 600, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 600, map[string]interface{}{
 		"iss":                   "https://test-issuer.com",
 		"sub":                   code.User.Subject,
 		"client_id":             "web-app",
 		"client_internal_id":    float64(7),
 		"grant_id":              "family-jti",
-		"auth_time":             float64(testStart.Add(-5 * time.Minute).Unix()),
+		"auth_time":             float64(now.Add(-5 * time.Minute).Unix()),
 		"acr":                   "urn:goiabada:level1",
 		"amr":                   []interface{}{"pwd"},
 		"auth_state_generation": float64(6),
@@ -156,9 +159,10 @@ func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 }
 
 func TestAccessToken_PasswordGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 	user := &record.User{ID: 1, Subject: fake.UUID(), AuthStateGeneration: 2}
@@ -174,15 +178,14 @@ func TestAccessToken_PasswordGrant(t *testing.T) {
 	assert.Equal(t, "Bearer", response.TokenType)
 	assert.Equal(t, int64(900), response.ExpiresIn, "the client's lifetime")
 	require.NotEmpty(t, row.FirstRefreshTokenJTI)
-	claims := verifyAndDecodeToken(t, response.AccessToken, getTestPublicKey(t))
-	assertWholeAccessToken(t, response.AccessToken, testStart, 900, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 900, map[string]interface{}{
 		"iss":                "https://test-issuer.com",
 		"sub":                user.Subject,
 		"client_id":          "legacy-app",
 		"client_internal_id": float64(3),
 		"grant_id":           row.FirstRefreshTokenJTI,
 		// The password was checked for this request, so it was checked when the token was issued.
-		"auth_time":             claims["iat"],
+		"auth_time":             float64(now.Unix()),
 		"acr":                   "urn:goiabada:level1",
 		"amr":                   []interface{}{"pwd"},
 		"auth_state_generation": float64(2),
@@ -193,10 +196,11 @@ func TestAccessToken_PasswordGrant(t *testing.T) {
 }
 
 func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-	authenticatedAt := testStart.Add(-time.Hour)
+	pinIssuerClock(tokenIssuer, now)
+	authenticatedAt := now.Add(-time.Hour)
 	parent := &record.RefreshToken{
 		ID:                   2,
 		RefreshTokenJTI:      "parent-jti",
@@ -204,7 +208,7 @@ func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 		Scope:                "openid product-api:read",
 		RefreshTokenType:     TokenTypeOffline.String(),
 		AuthStateGeneration:  5,
-		MaxLifetime:          sql.NullTime{Time: testStart.Add(time.Hour), Valid: true},
+		MaxLifetime:          sql.NullTime{Time: now.Add(time.Hour), Valid: true},
 		AuthenticatedAt:      sql.NullTime{Time: authenticatedAt, Valid: true},
 		User:                 record.User{ID: 1, Subject: fake.UUID(), AuthStateGeneration: 9},
 		Client:               record.Client{ID: 3, ClientIdentifier: "legacy-app"},
@@ -219,7 +223,7 @@ func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 
 	assert.Equal(t, "Bearer", response.TokenType)
 	assert.Equal(t, int64(600), response.ExpiresIn, "the server's lifetime")
-	assertWholeAccessToken(t, response.AccessToken, testStart, 600, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 600, map[string]interface{}{
 		"iss":                   "https://test-issuer.com",
 		"sub":                   parent.User.Subject,
 		"client_id":             "legacy-app",
@@ -238,9 +242,10 @@ func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 // The client credentials token names the client as its subject and carries none of a user's
 // claims. A claim scope in its request names no audience, unlike in a user grant's token.
 func TestAccessToken_ClientCredentialsGrant(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
@@ -278,7 +283,7 @@ func TestAccessToken_ClientCredentialsGrant(t *testing.T) {
 			assert.Equal(t, tc.scope, response.Scope)
 			assert.Empty(t, response.IDToken)
 			assert.Empty(t, response.RefreshToken)
-			assertWholeAccessToken(t, response.AccessToken, testStart, tc.lifetime, map[string]interface{}{
+			assertWholeAccessToken(t, response.AccessToken, now, tc.lifetime, map[string]interface{}{
 				"iss":                "https://test-issuer.com",
 				"sub":                "billing-service",
 				"client_id":          "billing-service",
@@ -292,15 +297,16 @@ func TestAccessToken_ClientCredentialsGrant(t *testing.T) {
 }
 
 func TestAccessToken_ImplicitFlow(t *testing.T) {
-	testStart := time.Now().UTC()
+	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	pinIssuerClock(tokenIssuer, now)
 	user := &record.User{ID: 1, Subject: fake.UUID()}
 	mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
-	authenticatedAt := testStart.Add(-2 * time.Minute)
+	authenticatedAt := now.Add(-2 * time.Minute)
 	input := &ImplicitGrantInput{
 		Client:              &record.Client{ID: 5, ClientIdentifier: "old-spa", TokenExpirationInSeconds: 900},
 		User:                user,
@@ -319,7 +325,7 @@ func TestAccessToken_ImplicitFlow(t *testing.T) {
 
 	assert.Equal(t, "Bearer", response.TokenType)
 	assert.Equal(t, int64(900), response.ExpiresIn, "the client's lifetime")
-	assertWholeAccessToken(t, response.AccessToken, testStart, 900, map[string]interface{}{
+	assertWholeAccessToken(t, response.AccessToken, now, 900, map[string]interface{}{
 		"iss":                   "https://test-issuer.com",
 		"sub":                   user.Subject,
 		"client_id":             "old-spa",

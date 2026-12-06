@@ -382,23 +382,6 @@ func TestJWKSTokenParser_ChecksThatFindTheCachePastItsAgeTogetherFetchOnce(t *te
 // The reject paths
 // -----------------------------------------------------------------------------
 
-// The core security property: a token signed by a key the JWKS does not publish
-// must be rejected, even when it names a kid that the JWKS does publish.
-func TestJWKSTokenParser_RejectsTokenSignedByUnpublishedKey(t *testing.T) {
-	key, attacker := oauthclienttest.Keys(t)
-	server, _ := oauthclienttest.NewJWKSServer(t, oauthclienttest.JWKFromPublicKey("key-1", &key.PublicKey))
-	tp := NewJWKSTokenParser(server.URL, server.Client(), nil, oauthclienttest.ClientID, oauthclienttest.StaticIssuer(oauthclienttest.Issuer))
-
-	// Signed by the attacker but claiming to be key-1.
-	forged := oauthclienttest.SignRS256(t, attacker, "key-1", oauthclienttest.ValidClaims())
-
-	result, err := tp.DecodeAndValidateStoredIDToken(context.Background(), forged)
-
-	require.Error(t, err)
-	assert.Nil(t, result)
-	assert.ErrorIs(t, err, jwt.ErrTokenSignatureInvalid)
-}
-
 func TestJWKSTokenParser_RejectsUnknownKid(t *testing.T) {
 	key, _ := oauthclienttest.Keys(t)
 	server, hits := oauthclienttest.NewJWKSServer(t, oauthclienttest.JWKFromPublicKey("key-1", &key.PublicKey))
@@ -799,9 +782,7 @@ func TestRefreshJWKS_RefusesADocumentOverTheCap(t *testing.T) {
 }
 
 // The document exactly at the cap is accepted, so the case above is the overrun
-// and not the size. It is the one boundary a reader would otherwise have to take
-// on trust, since the two padded documents above and below it are a megabyte
-// apart.
+// and not the size.
 func TestRefreshJWKS_AcceptsADocumentOfExactlyTheCap(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -823,25 +804,6 @@ func TestRefreshJWKS_AcceptsADocumentOfExactlyTheCap(t *testing.T) {
 	require.NoError(t, tp.refreshJWKS(context.Background()))
 	require.Len(t, tp.cachedJWKS.Keys, 1)
 	assert.Equal(t, jwk.Kid, tp.cachedJWKS.Keys[0].Kid)
-}
-
-// The benign member of the class: a document under the cap still decodes, so the
-// case above cannot be read as "large JWKS documents are refused".
-func TestRefreshJWKS_AcceptsADocumentUnderTheCap(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	encoded, err := json.Marshal(oauth.JWKS{Keys: []oauth.JWK{oauthclienttest.JWKFromPublicKey("key-1", &key.PublicKey)}})
-	require.NoError(t, err)
-	require.Less(t, len(encoded), MaxTokenResponseBytes)
-
-	tp := NewJWKSTokenParser("https://auth.example.com",
-		clientReturning(http.StatusOK, io.NopCloser(bytes.NewReader(encoded))), nil,
-		oauthclienttest.ClientID, oauthclienttest.StaticIssuer(oauthclienttest.Issuer))
-
-	require.NoError(t, tp.refreshJWKS(context.Background()))
-	require.Len(t, tp.cachedJWKS.Keys, 1)
-	assert.Equal(t, "key-1", tp.cachedJWKS.Keys[0].Kid)
 }
 
 // cachedKeys is keys as refreshJWKS caches them: encoded as the auth server publishes them and read

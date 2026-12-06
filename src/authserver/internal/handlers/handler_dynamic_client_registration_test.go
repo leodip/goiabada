@@ -1217,3 +1217,59 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAcceptedCompanions(
 		assert.Equal(t, "https://app.example.com/terms[1]", resp.TOSURI)
 	})
 }
+
+// Untrusted input validation paths in DCR: an unsupported token_endpoint_auth_method (RFC 7591
+// section 2), a client_name carrying angle brackets (#275), and an authorization_code registration
+// with no redirect_uris (RFC 7591 section 5) are each refused 400 before any transaction opens.
+func TestHandleDynamicClientRegistrationPost_RefusesUnsupportedAuthMethodMarkupNameAndMissingRedirectURIs(t *testing.T) {
+	tests := []struct {
+		name     string
+		request  oidc.DynamicClientRegistrationRequest
+		wantCode string
+		wantDesc string
+	}{
+		{
+			name: "unsupported token_endpoint_auth_method",
+			request: oidc.DynamicClientRegistrationRequest{
+				RedirectURIs:            []string{"https://client.example.com/cb"},
+				TokenEndpointAuthMethod: "private_key_jwt",
+			},
+			wantCode: oidc.DCRErrorInvalidClientMetadata,
+			wantDesc: "unsupported token_endpoint_auth_method: private_key_jwt",
+		},
+		{
+			name: "client_name containing angle brackets",
+			request: oidc.DynamicClientRegistrationRequest{
+				ClientName:   "<script>alert(1)</script>",
+				RedirectURIs: []string{"https://client.example.com/cb"},
+			},
+			wantCode: oidc.DCRErrorInvalidClientMetadata,
+			wantDesc: "client_name cannot contain the characters < or >",
+		},
+		{
+			name: "authorization_code registration without redirect_uris",
+			request: oidc.DynamicClientRegistrationRequest{
+				ClientName: "Missing Redirects",
+				GrantTypes: []string{"authorization_code"},
+			},
+			wantCode: oidc.DCRErrorInvalidRedirectURI,
+			wantDesc: "redirect_uris required for authorization_code grant type",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			rr := serveDCR(t, tc.request, database, auditLogger)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			envelope := decodeDCRError(t, rr)
+			assert.Equal(t, tc.wantCode, envelope.Error)
+			assert.Equal(t, tc.wantDesc, envelope.ErrorDescription)
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}

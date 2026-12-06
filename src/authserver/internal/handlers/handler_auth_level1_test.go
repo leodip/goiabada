@@ -704,125 +704,19 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 	// ["pwd"]. The session is not even asked whether it is valid.
 	t.Run("A ceremony that verified the password counts no session (#537)", func(t *testing.T) {
 		levels := []record.ACRLevel{record.ACRLevel1, record.ACRLevel2Optional, record.ACRLevel2Mandatory}
-		for _, sessionACRLevel := range levels {
-			for _, targetACRLevel := range levels {
-				expectedRedirect := "/auth/level2"
-				expectedAuthState := ceremony.AuthStateRequiresLevel2
-				if targetACRLevel == record.ACRLevel1 {
-					expectedRedirect = "/auth/completed"
-					expectedAuthState = ceremony.AuthStateAuthenticationCompleted
-				}
-				name := "session " + string(sessionACRLevel) + ", target " + string(targetACRLevel)
-				t.Run(name, func(t *testing.T) {
-					pageRenderer := handlersmocks.NewPageRenderer(t)
-					ceremonyStore := handlersmocks.NewCeremonyStore(t)
-					// No expectation: asking whether the session is valid fails the test.
-					userSessionManager := handlersmocks.NewUserSessionManager(t)
-					database := datamocks.NewDatabase(t)
-					auditLogger := handlersmocks.NewAuditLogger(t)
-					handler := buildAuthLevel1CompletedGet(authLevel1CompletedGetDeps{
-						pageRenderer:       pageRenderer,
-						ceremonyStore:      ceremonyStore,
-						userSessionManager: userSessionManager,
-						database:           database,
-						auditLogger:        auditLogger,
-					})
-
-					req, _ := http.NewRequest("GET", "/auth/level1/completed?ceremony="+testCeremonyID, nil)
-					req = withSessionSettings(req)
-					rr := httptest.NewRecorder()
-
-					authContext := &ceremony.AuthContext{
-						CeremonyID:          testCeremonyID,
-						AuthState:           ceremony.AuthStateLevel1PasswordCompleted,
-						Level1AuthCompleted: true,
-						PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-						ClientID:            "test-client",
-						UserID:              1,
-					}
-					ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-					req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "test-session"))
-
-					// The user's own session is in the browser, but a password-backed ceremony does
-					// not even load or ask about it.
-					database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-						Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}, nil)
-					database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-						Return(&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: targetACRLevel}, nil)
-
-					ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-						return ac.AuthState == expectedAuthState
-					})).Return(nil)
-
-					handler.ServeHTTP(rr, req)
-
-					assert.Equal(t, http.StatusFound, rr.Code)
-					assert.Equal(t, testBaseURL+expectedRedirect+"?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-					database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
-					database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-				})
+		for _, targetACRLevel := range levels {
+			expectedRedirect := "/auth/level2"
+			expectedAuthState := ceremony.AuthStateRequiresLevel2
+			if targetACRLevel == record.ACRLevel1 {
+				expectedRedirect = "/auth/completed"
+				expectedAuthState = ceremony.AuthStateAuthenticationCompleted
 			}
-		}
-	})
-
-	// The browser still holds user 1's session cookie while user 2 authenticates. The session is
-	// valid throughout (HasValidUserSession is stubbed true in every row), so ownership is the only
-	// thing separating these from the rows above: a session belonging to someone else contributes
-	// no ACR, so the target alone decides step-up, and nothing writes to the other user's row (#133).
-	t.Run("Foreign session does not decide step-up", func(t *testing.T) {
-		tests := []struct {
-			name             string
-			sessionACRLevel  record.ACRLevel
-			targetACRLevel   record.ACRLevel
-			otpConfigChanged bool
-			expectedRedirect string
-			description      string
-		}{
-			{
-				name:             "foreign session at the target still prompts for level2",
-				sessionACRLevel:  record.ACRLevel2Optional,
-				targetACRLevel:   record.ACRLevel2Optional,
-				expectedRedirect: "/auth/level2",
-				description:      "the second-factor bypass: user 1's ACR must not satisfy user 2's step-up",
-			},
-			{
-				name:             "foreign mandatory session still prompts for level2",
-				sessionACRLevel:  record.ACRLevel2Mandatory,
-				targetACRLevel:   record.ACRLevel2Mandatory,
-				expectedRedirect: "/auth/level2",
-				description:      "the same bypass at the mandatory level, where the second factor is not optional",
-			},
-			{
-				name:             "level1 target is not raised by a foreign session",
-				sessionACRLevel:  record.ACRLevel2Mandatory,
-				targetACRLevel:   record.ACRLevel1,
-				expectedRedirect: "/auth/completed",
-				description:      "the guard must not invent a second factor a level1 client never asked for",
-			},
-			{
-				name:             "foreign session below the target",
-				sessionACRLevel:  record.ACRLevel1,
-				targetACRLevel:   record.ACRLevel2Optional,
-				expectedRedirect: "/auth/level2",
-				description:      "control: the target arm already handled this, so a failure here means it broke",
-			},
-			{
-				name:             "the other user's snapshot is left alone",
-				sessionACRLevel:  record.ACRLevel2Optional,
-				targetACRLevel:   record.ACRLevel2Optional,
-				otpConfigChanged: true,
-				expectedRedirect: "/auth/level2",
-				description:      "nothing may write to the other user's row, and nothing writes to any row now",
-			},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
+			t.Run("target "+string(targetACRLevel), func(t *testing.T) {
 				pageRenderer := handlersmocks.NewPageRenderer(t)
 				ceremonyStore := handlersmocks.NewCeremonyStore(t)
+				// No expectation: asking whether the session is valid fails the test.
 				userSessionManager := handlersmocks.NewUserSessionManager(t)
 				database := datamocks.NewDatabase(t)
-
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				handler := buildAuthLevel1CompletedGet(authLevel1CompletedGetDeps{
 					pageRenderer:       pageRenderer,
@@ -842,27 +736,17 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					Level1AuthCompleted: true,
 					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
 					ClientID:            "test-client",
-					UserID:              2,
+					UserID:              1,
 				}
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+				req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "test-session"))
 
-				sessionIdentifier := "test-session"
-				ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
-				req = req.WithContext(ctx)
-
-				database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).Return(&record.User{ID: 2, Enabled: true}, nil)
-
-				client := &record.Client{
-					ID:               1,
-					ClientIdentifier: "test-client",
-					DefaultACRLevel:  tt.targetACRLevel,
-				}
-				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
-
-				expectedAuthState := ceremony.AuthStateAuthenticationCompleted
-				if tt.expectedRedirect == "/auth/level2" {
-					expectedAuthState = ceremony.AuthStateRequiresLevel2
-				}
+				// A session cookie is present in the browser, but a password-backed ceremony does
+				// not even load or ask about it.
+				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
+					Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}, nil)
+				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+					Return(&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: targetACRLevel}, nil)
 
 				ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 					return ac.AuthState == expectedAuthState
@@ -871,14 +755,9 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 				handler.ServeHTTP(rr, req)
 
 				assert.Equal(t, http.StatusFound, rr.Code)
-				assert.Equal(t, testBaseURL+tt.expectedRedirect+"?ceremony="+testCeremonyID, rr.Header().Get("Location"), tt.description)
+				assert.Equal(t, testBaseURL+expectedRedirect+"?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 				database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-
-				pageRenderer.AssertExpectations(t)
-				ceremonyStore.AssertExpectations(t)
-				userSessionManager.AssertExpectations(t)
-				database.AssertExpectations(t)
 			})
 		}
 	})

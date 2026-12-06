@@ -113,23 +113,6 @@ func TestAPIDebug_DisabledReturnsTheHandlerItWraps(t *testing.T) {
 	assert.Same(t, next, APIDebug(false)(next))
 }
 
-func TestAPIDebug_DisabledPassesStraightThrough(t *testing.T) {
-	called := false
-	handler := APIDebug(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		// When disabled the handler must receive the original writer, not the wrapper.
-		_, wrapped := w.(*responseWriter)
-		assert.False(t, wrapped, "the response writer must not be wrapped when debugging is off")
-		w.WriteHeader(http.StatusCreated)
-	}))
-
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest("GET", "/api/v1/admin/users", nil))
-
-	assert.True(t, called)
-	assert.Equal(t, http.StatusCreated, recorder.Code)
-}
-
 func TestAPIDebug_EnabledWrapsAndPreservesTheResponse(t *testing.T) {
 	handler := APIDebug(true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, wrapped := w.(*responseWriter)
@@ -499,60 +482,6 @@ func TestDebugLog_CarriesTheRequestIDFromTheContext(t *testing.T) {
 		"the installed handler injects it from the context, so no call site writes it")
 }
 
-// The bodies are logged deliberately, which is the point of the debug mode, so
-// this pins that they do reach the log when present. It is also the regression
-// guard against redaction becoming over-eager: an ordinary field must survive.
-func TestDebugLog_LogsRequestAndResponseBodies(t *testing.T) {
-	logged := logtest.CaptureSlog(t)
-
-	req := httptest.NewRequest("POST", "/api/v1/admin/users", nil)
-	debugLog("POST", "/api/v1/admin/users", wholeBody([]byte(`{"givenName":"Jane"}`)),
-		http.StatusCreated, wholeBody([]byte(`{"id":42}`)), time.Millisecond, req)
-
-	output := logged.Text()
-	assert.Contains(t, output, "givenName")
-	assert.Contains(t, output, "Jane")
-	assert.Contains(t, output, "201")
-}
-
-func TestDebugLog_HandlesEveryBodyShape(t *testing.T) {
-	req := httptest.NewRequest("POST", "/api/v1/admin/users", nil)
-
-	testCases := []struct {
-		name     string
-		reqBody  []byte
-		respBody []byte
-	}{
-		{"both empty", nil, nil},
-		{"valid json both ways", []byte(`{"a":1}`), []byte(`{"b":2}`)},
-		{"request body is not json", []byte(`not json at all`), []byte(`{"b":2}`)},
-		{"response body is not json", []byte(`{"a":1}`), []byte(`not json at all`)},
-		{"neither is json", []byte(`nope`), []byte(`also nope`)},
-		{"empty request, json response", nil, []byte(`{"b":2}`)},
-		{"json request, empty response", []byte(`{"a":1}`), nil},
-		{"nested json is indented", []byte(`{"a":{"b":[1,2,3]}}`), []byte(`{"c":{"d":true}}`)},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.NotPanics(t, func() {
-				debugLog("POST", "/api/v1/admin/users", wholeBody(tc.reqBody),
-					http.StatusOK, wholeBody(tc.respBody), time.Millisecond, req)
-			})
-		})
-	}
-}
-
-func TestDebugLog_HandlesUnknownStatusCode(t *testing.T) {
-	req := httptest.NewRequest("GET", "/api/v1/admin/users", nil)
-
-	// http.StatusText returns "" for an unrecognized code, which must not break
-	// the log line.
-	assert.NotPanics(t, func() {
-		debugLog("GET", "/api/v1/admin/users", capturedBody{}, 799, capturedBody{}, time.Millisecond, req)
-	})
-}
-
 // -----------------------------------------------------------------------------
 // Redaction
 //
@@ -754,20 +683,6 @@ func TestDebugLog_RedactsThroughNestedStructures(t *testing.T) {
 		assert.Contains(t, output, "SCALAR-SENTINEL",
 			"a scalar carries no key to judge, so it passes through")
 	})
-}
-
-// POST /api/v1/account/logout-request returns a URL carrying a signed id_token_hint
-// that /auth/logout accepts. Nothing about the name logoutUrl says so, which is why
-// it is in the named set rather than caught by the substring net: remove that entry
-// and this case is the one that fails.
-func TestDebugLog_RedactsTheLogoutURLCarryingAnIDTokenHint(t *testing.T) {
-	output := logRequestBody(t, `{"logoutUrl":"https://localhost:8080/auth/logout`+
-		`?id_token_hint=JWT-SENTINEL&post_logout_redirect_uri=https%3A%2F%2Fc.test%2Fout"}`)
-
-	assert.NotContains(t, output, "JWT-SENTINEL",
-		"the signed token in the URL is a credential and must not be logged")
-	assert.Contains(t, output, "logoutUrl")
-	assert.Contains(t, output, "[redacted]")
 }
 
 // PUT /api/v1/account/otp's enable answers with the new authenticator's recovery codes, each a

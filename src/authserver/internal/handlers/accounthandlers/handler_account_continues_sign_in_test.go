@@ -26,6 +26,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
@@ -401,4 +402,115 @@ func TestHandleActivatePost_ActivatesWhereTheSignInIsNotHeld(t *testing.T) {
 			assert.Nil(t, signIns.saved, "the sign-in is not saved")
 		})
 	}
+}
+
+// A completed password reset carries on the sign-in the link named with the new authentication
+// generation the revocation sweep produced (#812 decision 10), and refuses to carry on when the
+// locked account read is disabled.
+func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
+	const code = "the-reset-code"
+	codeHash := hashutil.HashString(code)
+
+	postResetTo := func(t *testing.T, store *sessionstore.ConditionalStore, query string) *http.Request {
+		t.Helper()
+		marked := postWithMarker(t, store, newAccountPassword, newAccountPassword,
+			emaillinks.LinkMarkerFlowResetPassword, newAccountID, codeHash)
+		require.NoError(t, marked.ParseForm())
+		req := newResetPost(emaillinks.ResetPasswordPath+query, strings.NewReader(marked.PostForm.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, c := range marked.Cookies() {
+			req.AddCookie(c)
+		}
+		return req
+	}
+
+	setupReset := func(t *testing.T, signIns *signInsHeld, lockedEnabled bool) (*handlersmocks.PageRenderer, *sessionstore.ConditionalStore, *[]string, http.HandlerFunc) {
+		t.Helper()
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		store := newMarkerTestStore()
+		database := datamocks.NewDatabase(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		preUser := &record.User{
+			ID:                     newAccountID,
+			Email:                  activateTestEmail,
+			Enabled:                true,
+			EmailVerified:          true,
+			AuthStateGeneration:    4,
+			OTPConfigGeneration:    2,
+			PasswordHash:           "old-password-hash",
+			ForgotPasswordCodeHash: codeHash,
+			ForgotPasswordCodeIssuedAt: sql.NullTime{
+				Time:  time.Now().UTC().Add(-time.Minute),
+				Valid: true,
+			},
+		}
+		lockedUser := *preUser
+		lockedUser.Enabled = lockedEnabled
+
+		database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preUser, nil).Once()
+		passwordValidator.On("ValidatePassword", mock.Anything, newAccountPassword, mock.Anything).Return(nil).Once()
+		stubRevocationSweepTx(database, newAccountID, 5)
+		database.On("AcquireUserRow", mock.Anything, revokeTx, newAccountID).Return(nil).Once()
+		database.On("GetUserByID", mock.Anything, revokeTx, newAccountID).Return(&lockedUser, nil).Once()
+		database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, newAccountID, codeHash, mock.AnythingOfType("string")).
+			Return(true, nil).Once()
+
+		audited := &[]string{}
+		auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			*audited = append(*audited, args.String(1))
+		}).Return()
+
+		handler := HandleResetPasswordPost(pageRenderer, store, signIns, database, passwordValidator, auditLogger,
+			testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		return pageRenderer, store, audited, handler
+	}
+
+	t.Run("carries on the sign-in with the new auth state generation", func(t *testing.T) {
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
+		pageRenderer, store, audited, handler := setupReset(t, signIns, true)
+
+		rr := httptest.NewRecorder()
+		sent := postResetTo(t, store, "?ceremony="+aCeremonyID)
+		handler.ServeHTTP(rr, sent)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, continuedSignIn, rr.Header().Get("Location"))
+		assertCarriedOn(t, signIns)
+		assert.Equal(t, int64(5), signIns.saved.AuthStateGeneration,
+			"the carried-on sign-in must record the post-revocation generation")
+		require.NotNil(t, signIns.saved.OTPConfigGeneration)
+		assert.Equal(t, int64(2), *signIns.saved.OTPConfigGeneration)
+		assert.Contains(t, *audited, audit.EventAuthSuccessPwd)
+		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+		_, rejection, err := emaillinks.GetLinkMarker(store, nextBrowserRequest(t, sent, rr, resetCleanGetRequest),
+			emaillinks.LinkMarkerFlowResetPassword)
+		require.NoError(t, err)
+		assert.Equal(t, emaillinks.LinkMarkerMissing, rejection, "the link's marker is cleared all the same")
+	})
+
+	t.Run("a concurrently disabled account does not carry on the sign-in", func(t *testing.T) {
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
+		pageRenderer, store, audited, handler := setupReset(t, signIns, false)
+		var bound map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/reset_password.html", mock.Anything).
+			Run(func(args mock.Arguments) { bound = args.Get(4).(map[string]interface{}) }).Return(nil).Once()
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, postResetTo(t, store, "?ceremony="+aCeremonyID))
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, map[string]interface{}{
+			"passwordReset":       true,
+			"email":               activateTestEmail,
+			"adminConsoleBaseUrl": testAdminConsoleBaseURL,
+			"returnToApp":         true,
+		}, bound)
+		assert.Empty(t, signIns.steps, "a disabled account must not rotate or save the sign-in")
+		assert.Nil(t, signIns.saved)
+		assert.NotContains(t, *audited, audit.EventAuthSuccessPwd)
+	})
 }

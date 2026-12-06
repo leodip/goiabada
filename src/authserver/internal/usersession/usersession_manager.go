@@ -50,9 +50,18 @@ const sessionCleanupTimeout = 10 * time.Second
 // caller (authflow.Completion, through the handler's per-request adapter).
 type Manager struct {
 	database userSessionManagerDatabase
-	// now is the clock HasValidUserSession judges a session against, a field so a test can fix
-	// it, as sessionbackend's is.
+	// now is the clock the manager stamps sessions with and judges validity against, a field so
+	// a test can fix it, as sessionbackend's is (#872).
 	now func() time.Time
+}
+
+// currentTime reads the manager's clock in UTC, falling back to time.Now().UTC() when a struct
+// literal in tests did not go through NewManager.
+func (u *Manager) currentTime() time.Time {
+	if u.now != nil {
+		return u.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 // NewManager builds the manager over the database.
@@ -73,7 +82,7 @@ func (u *Manager) HasValidUserSession(userSession *record.UserSession, idleTimeo
 	if userSession == nil {
 		return false
 	}
-	return userSession.IsValid(u.now(), idleTimeoutInSeconds, maxLifetimeInSeconds, requestedMaxAgeInSeconds)
+	return userSession.IsValid(u.currentTime(), idleTimeoutInSeconds, maxLifetimeInSeconds, requestedMaxAgeInSeconds)
 }
 
 // Authentication is what a sign-in writes onto the session it creates or binds to.
@@ -229,7 +238,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		subject = user.Subject
 	}
 
-	utcNow := time.Now().UTC()
+	utcNow := u.currentTime()
 
 	observedOTPConfigGeneration := int64(0)
 	if otpConfigGeneration != nil {
@@ -599,7 +608,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			return err
 		}
 
-		utcNow := time.Now().UTC()
+		utcNow := u.currentTime()
 		userSession.LastAccessed = utcNow
 
 		// The latest address the browser was seen from, not a history. Appending every new one

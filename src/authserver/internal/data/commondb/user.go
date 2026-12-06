@@ -933,7 +933,7 @@ func (d *Database) IncrementUserAuthStateGeneration(ctx context.Context, tx *sql
 		return 0, errs.New("incrementing the auth state generation requires a transaction: the increment and the read-back must not be separable")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, incrementUserAuthStateGeneration.text(d.Dialect), time.Now().UTC(), userID)
+	result, err := d.ExecSQL(ctx, tx, incrementUserAuthStateGeneration.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to increment user auth state generation")
 	}
@@ -1012,7 +1012,7 @@ func (d *Database) IncrementUserOTPConfigGeneration(ctx context.Context, tx *sql
 		return 0, errs.New("incrementing the otp config generation requires a transaction: it must commit with the write that changed the authenticator")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, incrementUserOTPConfigGeneration.text(d.Dialect), time.Now().UTC(), userID)
+	result, err := d.ExecSQL(ctx, tx, incrementUserOTPConfigGeneration.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to increment user otp config generation")
 	}
@@ -1090,7 +1090,7 @@ func (d *Database) SetUserPasswordHash(ctx context.Context, tx *sql.Tx, userID i
 		return errs.New("can't set the password hash of user with id 0")
 	}
 
-	_, err := d.ExecSQL(ctx, tx, setUserPasswordHash.text(d.Dialect), passwordHash, time.Now().UTC(), userID)
+	_, err := d.ExecSQL(ctx, tx, setUserPasswordHash.text(d.Dialect), passwordHash, d.currentTime().UTC(), userID)
 	if err != nil {
 		return errs.Wrap(err, "unable to set user password hash")
 	}
@@ -1224,7 +1224,7 @@ func (d *Database) SetUserPhone(ctx context.Context, tx *sql.Tx, user *record.Us
 func (d *Database) setUserColumns(ctx context.Context, tx *sql.Tx, user *record.User, group string,
 	stmt statement, values ...any) error {
 
-	now := time.Now().UTC()
+	now := d.currentTime().UTC()
 	if _, err := d.ExecSQL(ctx, tx, stmt.text(d.Dialect), append(values, now, user.ID)...); err != nil {
 		return errs.Wrapf(err, "unable to set user %s", group)
 	}
@@ -1412,7 +1412,7 @@ func (d *Database) TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, u
 		return false, time.Time{}, errs.New("can't store an empty email verification code")
 	}
 
-	updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+	updatedAt := d.currentTime().UTC().Truncate(time.Microsecond)
 	args := []any{pendingEmail, codeEncrypted, issuedAt, updatedAt, userID, fromEmail, fromVerified, fromPasswordHash}
 	var stmt statement
 	hasPending := fromPendingEmail.Valid
@@ -1508,7 +1508,7 @@ func (d *Database) TryStoreEmailVerificationCode(ctx context.Context, tx *sql.Tx
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryStoreEmailVerificationCode.text(d.Dialect),
-		codeEncrypted, issuedAt, time.Now().UTC(), userID, email, false, issuedNotAfter,
+		codeEncrypted, issuedAt, d.currentTime().UTC(), userID, email, false, issuedNotAfter,
 		record.PendingEmailChangeLapsedBefore(issuedAt))
 	if err != nil {
 		return false, errs.Wrap(err, "unable to store email verification code")
@@ -1568,7 +1568,7 @@ func (d *Database) TryStorePendingEmailVerificationCode(ctx context.Context, tx 
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryStorePendingEmailVerificationCode.text(d.Dialect),
-		codeEncrypted, issuedAt, time.Now().UTC(), userID, email, pendingEmail,
+		codeEncrypted, issuedAt, d.currentTime().UTC(), userID, email, pendingEmail,
 		record.PendingEmailChangeLapsedBefore(issuedAt), issuedNotAfter)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to store pending email verification code")
@@ -1621,7 +1621,7 @@ func (d *Database) TryIssueEmailVerificationCode(ctx context.Context, tx *sql.Tx
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryIssueEmailVerificationCode.text(d.Dialect),
-		false, codeEncrypted, issuedAt, time.Now().UTC(), userID, email)
+		false, codeEncrypted, issuedAt, d.currentTime().UTC(), userID, email)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to issue email verification code")
 	}
@@ -1681,7 +1681,7 @@ func (d *Database) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID in
 		return false, time.Time{}, errs.New("can't verify an email against an empty code")
 	}
 
-	updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+	updatedAt := d.currentTime().UTC().Truncate(time.Microsecond)
 	result, err := d.ExecSQL(ctx, tx, tryVerifyUserEmail.text(d.Dialect),
 		true, updatedAt, userID, email, false, codeEncrypted)
 	if err != nil {
@@ -1753,7 +1753,7 @@ func (d *Database) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx,
 		return false, time.Time{}, errs.New("can't confirm a pending email change against an empty code")
 	}
 
-	updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+	updatedAt := d.currentTime().UTC().Truncate(time.Microsecond)
 	result, err := d.ExecSQL(ctx, tx, tryConfirmPendingEmailChange.text(d.Dialect),
 		pendingEmail, true, updatedAt, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
 	if err != nil {
@@ -1804,7 +1804,7 @@ func (d *Database) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, us
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryDropPendingEmailChange.text(d.Dialect),
-		time.Now().UTC(), userID, pendingEmail, codeEncrypted)
+		d.currentTime().UTC(), userID, pendingEmail, codeEncrypted)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to drop pending email change")
 	}
@@ -1871,7 +1871,7 @@ func (d *Database) TryCancelPendingEmailChange(ctx context.Context, tx *sql.Tx, 
 
 	var stmt statement
 	var args []any
-	updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+	updatedAt := d.currentTime().UTC().Truncate(time.Microsecond)
 	if len(codeEncrypted) > 0 {
 		stmt = tryCancelPendingEmailChangeWithCode
 		args = []any{updatedAt, userID, email, pendingEmail, codeEncrypted, lapsedBefore}
@@ -2014,7 +2014,7 @@ func (d *Database) TryConsumeForgotPasswordCode(ctx context.Context, tx *sql.Tx,
 	// enabled is in the predicate so a disable landing between the reset handler's read and
 	// this write refuses the reset instead of setting a password (#404 decision 2).
 	result, err := d.ExecSQL(ctx, tx, tryConsumeForgotPasswordCode.text(d.Dialect),
-		passwordHash, true, time.Now().UTC(), userID, codeHash, true)
+		passwordHash, true, d.currentTime().UTC(), userID, codeHash, true)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to consume forgot password code")
 	}
@@ -2071,7 +2071,7 @@ func (d *Database) TryStoreForgotPasswordCode(ctx context.Context, tx *sql.Tx, u
 
 	// Bound Go bools, as TrySetUserEnabled does against users.enabled.
 	result, err := d.ExecSQL(ctx, tx, tryStoreForgotPasswordCode.text(d.Dialect),
-		codeEncrypted, codeHash, issuedAt, time.Now().UTC(), userID, email, true, true)
+		codeEncrypted, codeHash, issuedAt, d.currentTime().UTC(), userID, email, true, true)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to store forgot password code")
 	}
@@ -2115,7 +2115,7 @@ func (d *Database) TrySetUserEnabled(ctx context.Context, tx *sql.Tx, userID int
 	}
 
 	result, err := d.ExecSQL(ctx, tx, trySetUserEnabled.text(d.Dialect),
-		desired, time.Now().UTC(), userID, expected)
+		desired, d.currentTime().UTC(), userID, expected)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to set user enabled")
 	}
@@ -2242,7 +2242,7 @@ func (d *Database) consumeUserOTPStep(ctx context.Context, tx *sql.Tx, userID in
 	}
 
 	query := consumeUserOTPStep.text(d.Dialect)
-	args := []any{step, time.Now().UTC(), userID, step}
+	args := []any{step, d.currentTime().UTC(), userID, step}
 	if enrolledAt != nil {
 		query = consumeEnrolledUserOTPStep.text(d.Dialect)
 		args = append(args, true, *enrolledAt, record.OTPConsecutiveFailureLimit)
@@ -2293,7 +2293,7 @@ func (d *Database) ResetUserOTPStep(ctx context.Context, tx *sql.Tx, userID int6
 		return errs.New("can't reset the OTP step of user with id 0")
 	}
 
-	_, err := d.ExecSQL(ctx, tx, resetUserOTPStep.text(d.Dialect), time.Now().UTC(), userID)
+	_, err := d.ExecSQL(ctx, tx, resetUserOTPStep.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
 		return errs.Wrap(err, "unable to reset user OTP step")
 	}
@@ -2429,7 +2429,7 @@ func (d *Database) ClearUserOTPConsecutiveFailures(ctx context.Context, tx *sql.
 		return errs.New("clearing the OTP consecutive failures requires a transaction: it must commit with the write that rebinds the authenticator")
 	}
 
-	_, err := d.ExecSQL(ctx, tx, clearUserOTPConsecutiveFailures.text(d.Dialect), time.Now().UTC(), userID)
+	_, err := d.ExecSQL(ctx, tx, clearUserOTPConsecutiveFailures.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
 		return errs.Wrap(err, "unable to clear user OTP consecutive failures")
 	}
@@ -2514,7 +2514,7 @@ func (d *Database) TryInstallPendingOTPEnrollment(ctx context.Context, tx *sql.T
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryInstallPendingOTPEnrollment.text(d.Dialect),
-		secretEncrypted, issuedAt, time.Now().UTC(), userID, false, staleBefore)
+		secretEncrypted, issuedAt, d.currentTime().UTC(), userID, false, staleBefore)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to install pending OTP enrollment")
 	}
@@ -2558,7 +2558,7 @@ func (d *Database) ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, us
 		return errs.New("can't clear the pending OTP enrollment of user with id 0")
 	}
 
-	_, err := d.ExecSQL(ctx, tx, clearPendingOTPEnrollment.text(d.Dialect), time.Now().UTC(), userID)
+	_, err := d.ExecSQL(ctx, tx, clearPendingOTPEnrollment.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
 		return errs.Wrap(err, "unable to clear pending OTP enrollment")
 	}
@@ -2606,7 +2606,7 @@ func (d *Database) TryEstablishUserOTP(ctx context.Context, tx *sql.Tx, userID i
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryEstablishUserOTP.text(d.Dialect),
-		secretEncrypted, true, time.Now().UTC(), userID, false, expectedGeneration)
+		secretEncrypted, true, d.currentTime().UTC(), userID, false, expectedGeneration)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to establish user OTP")
 	}
@@ -2651,7 +2651,7 @@ func (d *Database) TryRemoveUserOTP(ctx context.Context, tx *sql.Tx, userID int6
 	}
 
 	result, err := d.ExecSQL(ctx, tx, tryRemoveUserOTP.text(d.Dialect),
-		false, time.Now().UTC(), userID, true, expectedGeneration)
+		false, d.currentTime().UTC(), userID, true, expectedGeneration)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to remove user OTP")
 	}

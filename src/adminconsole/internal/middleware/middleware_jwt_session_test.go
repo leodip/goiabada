@@ -122,6 +122,7 @@ type contextHonouringBackend struct {
 	writes       []observedContext
 	loads        []observedContext
 	loadFault    func(n int) error
+	updateFault  func(n int) error
 	beforeUpdate func()
 }
 
@@ -177,9 +178,17 @@ func (b *contextHonouringBackend) Update(ctx context.Context, id string, data []
 	if before != nil {
 		before()
 	}
-	b.record(ctx)
+	b.mu.Lock()
+	b.writes = append(b.writes, observe(ctx))
+	n, fault := len(b.writes), b.updateFault
+	b.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
+	}
+	if fault != nil {
+		if err := fault(n); err != nil {
+			return time.Time{}, err
+		}
 	}
 	return b.MemoryBackend.Update(ctx, id, data, authenticated)
 }
@@ -845,19 +854,21 @@ func TestSessionHandler_ARefreshIsValidatedThenStored(t *testing.T) {
 		},
 	}
 
+	fixedNow := time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)
+
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newSessionHarness(t)
-			cookies := h.seed(signedIn(due()))
+			cookies := h.seed(signedIn(fixedNow.Add(10 * time.Second).Unix()))
 			h.parser.On("DecodeAndValidateStoredIDToken", mock.Anything, storedIDTokenRaw).Return(verifiedStored, nil)
 			h.refresher.answer = &tc.answer
 			var held any
 			h.expectRefreshValidation(cookies,
 				&oauthclient.JWTInfo{TokenResponse: tc.accepted, IDToken: tc.acceptedID}, nil, &held)
 
-			before := time.Now().Unix()
-			out := h.serve(h.parser, cookies)
-			after := time.Now().Unix()
+			m := h.middleware(h.parser)
+			m.now = func() time.Time { return fixedNow }
+			out := h.serveThrough(context.Background(), m, cookies)
 
 			calls, sent := h.refresher.sent()
 			require.Equal(t, 1, calls, "one refresh grant")
@@ -879,8 +890,7 @@ func TestSessionHandler_ARefreshIsValidatedThenStored(t *testing.T) {
 			if tc.wantLifetime == 0 {
 				assert.Zero(t, expiresAt, "an absent expires_in is an unknown expiry")
 			} else {
-				assert.GreaterOrEqual(t, expiresAt, before+tc.wantLifetime)
-				assert.LessOrEqual(t, expiresAt, after+tc.wantLifetime)
+				assert.Equal(t, fixedNow.Unix()+tc.wantLifetime, expiresAt)
 			}
 
 			assert.True(t, out.reached)
@@ -968,4 +978,73 @@ func TestSessionHandler_TheCheckAndTheWriteOutliveTheBrowser(t *testing.T) {
 	assert.True(t, checked.deadline.Equal(writes[0].deadline),
 		"one deadline covers the check and the write together")
 	assert.Equal(t, wantRequestID, writes[0].requestID, "and the write keeps request_id")
+}
+
+// When saving the accepted refresh response fails, refreshToken returns an error and
+// refreshUnderLock logs a warning and clears the session tokens; if the follow-up clearTokens
+// save also fails, the error page is rendered and the chain stops instead of continuing
+// unauthenticated.
+func TestSessionHandler_RefreshSaveFailureSignsOutAndStopsOnClearSaveFailure(t *testing.T) {
+	t.Run("refresh save fails and sign-out clear succeeds", func(t *testing.T) {
+		h := newSessionHarness(t)
+		cookies := h.seed(signedIn(due()))
+		h.parser.On("DecodeAndValidateStoredIDToken", mock.Anything, storedIDTokenRaw).Return(verifiedStored, nil)
+		answer := oauth.TokenResponse{
+			AccessToken:  "the-new-access-token",
+			IDToken:      refreshedIDTokenRaw,
+			RefreshToken: "the-new-refresh-token",
+			ExpiresIn:    600,
+		}
+		h.refresher.answer = &answer
+		h.parser.On("DecodeAndValidateRefreshResponse", mock.Anything, &answer, verifiedStored).Return(
+			&oauthclient.JWTInfo{TokenResponse: answer, IDToken: &oauth.JWTToken{TokenBase64: refreshedIDTokenRaw}}, nil)
+
+		h.backend.mu.Lock()
+		h.backend.writes = nil
+		h.backend.updateFault = func(n int) error {
+			if n == 1 {
+				return errs.New("refresh save failed")
+			}
+			return nil
+		}
+		h.backend.mu.Unlock()
+
+		out := h.serve(h.parser, cookies)
+
+		h.assertContinuedUnauthenticated(out)
+		h.assertSignedOut(cookies)
+		h.assertOneRecord(slog.LevelWarn, "unable to refresh the access token, signing the session out", "refresh save failed")
+		assert.Zero(t, h.errorPage.calls, "a recoverable sign-out continues without rendering the error page")
+	})
+
+	t.Run("refresh save fails and follow-up clear save also fails", func(t *testing.T) {
+		h := newSessionHarness(t)
+		cookies := h.seed(signedIn(due()))
+		h.parser.On("DecodeAndValidateStoredIDToken", mock.Anything, storedIDTokenRaw).Return(verifiedStored, nil)
+		answer := oauth.TokenResponse{
+			AccessToken:  "the-new-access-token",
+			IDToken:      refreshedIDTokenRaw,
+			RefreshToken: "the-new-refresh-token",
+			ExpiresIn:    600,
+		}
+		h.refresher.answer = &answer
+		h.parser.On("DecodeAndValidateRefreshResponse", mock.Anything, &answer, verifiedStored).Return(
+			&oauthclient.JWTInfo{TokenResponse: answer, IDToken: &oauth.JWTToken{TokenBase64: refreshedIDTokenRaw}}, nil)
+
+		h.backend.mu.Lock()
+		h.backend.writes = nil
+		h.backend.updateFault = func(int) error {
+			return errs.New("session store unavailable")
+		}
+		h.backend.mu.Unlock()
+
+		out := h.serve(h.parser, cookies)
+
+		assert.False(t, out.reached, "the chain stops when clearTokens fails to save")
+		assert.Equal(t, http.StatusInternalServerError, out.recorder.Code)
+		require.Equal(t, 1, h.errorPage.calls)
+		require.Error(t, h.errorPage.err)
+		assert.Contains(t, h.errorPage.err.Error(), "unable to save the session")
+		h.assertOneRecord(slog.LevelWarn, "unable to refresh the access token, signing the session out", "session store unavailable")
+	})
 }

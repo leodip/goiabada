@@ -2,6 +2,9 @@ package render
 
 import (
 	"io/fs"
+	"reflect"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -90,6 +93,7 @@ func (f *pausedReadFS) ReadFile(name string) ([]byte, error) {
 // second waits for the first's fingerprint rather than computing it again, and both link the file
 // by it.
 func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
+	t.Parallel()
 	fsys := &pausedReadFS{
 		FS:      fstest.MapFS{"main.css": {Data: []byte("body{color:red}")}},
 		started: make(chan struct{}, 2),
@@ -98,6 +102,16 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 	assets := newAssetFingerprints(fsys)
 
 	var wg sync.WaitGroup
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			close(fsys.release)
+		})
+	}
+	defer func() {
+		release()
+		wg.Wait()
+	}()
 	urls := make([]string, 2)
 	failures := make([]error, len(urls))
 	link := func(i int) func() {
@@ -109,12 +123,13 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first link did not read the file for its fingerprint")
 	}
-	wg.Go(link(1))
-	select {
-	case <-fsys.started:
-	case <-time.After(time.Second):
-	}
-	close(fsys.release)
+	secondDone := make(chan struct{})
+	wg.Go(func() {
+		defer close(secondDone)
+		urls[1], failures[1] = assets.url("/static/main.css")
+	})
+	waitForConcurrentFingerprintLookup(t, fsys.started, secondDone, (*assetFingerprints).fingerprint)
+	release()
 	wg.Wait()
 
 	for i, got := range urls {
@@ -122,4 +137,71 @@ func TestAssetFingerprints_ConcurrentFirstLinksReadAFileOnce(t *testing.T) {
 		assert.Equal(t, "/static/main.css?v=15c42ab7768d", got)
 	}
 	assert.Equal(t, int64(1), fsys.reads.Load(), "the file is read once for its fingerprint")
+}
+
+// waitForConcurrentFingerprintLookup blocks until the second goroutine either enters the paused
+// file read (catching a duplicate read), finishes early, or is blocked waiting inside lookupFn
+// while the first lookup still holds the paused read.
+func waitForConcurrentFingerprintLookup(t *testing.T, started <-chan struct{}, secondDone <-chan struct{}, lookupFn any) {
+	t.Helper()
+	testName, _, _ := strings.Cut(t.Name(), "/")
+	lookupName := runtimeFuncName(lookupFn)
+	require.NotEmpty(t, lookupName, "lookup function name must resolve")
+	pausedReadName := runtimeFuncName((*pausedReadFS).ReadFile)
+	require.NotEmpty(t, pausedReadName, "paused read function name must resolve")
+
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-started:
+			return
+		case <-secondDone:
+			return
+		case <-deadline.C:
+			t.Fatal("the second lookup never reached the fingerprint cache while the first read was paused")
+		case <-ticker.C:
+			if goroutineBlockedIn(testName, lookupName+"(", pausedReadName+"(") {
+				return
+			}
+		}
+	}
+}
+
+func runtimeFuncName(fn any) string {
+	pc := reflect.ValueOf(fn).Pointer()
+	if info := runtime.FuncForPC(pc); info != nil {
+		return strings.TrimSuffix(info.Name(), "-fm")
+	}
+	return ""
+}
+
+func goroutineBlockedIn(testName, lookupFrame, pausedReadFrame string) bool {
+	buf := make([]byte, 64*1024)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, len(buf)*2)
+	}
+	for _, block := range strings.Split(string(buf), "\n\n") {
+		header, _, ok := strings.Cut(block, "\n")
+		if !ok {
+			continue
+		}
+		if strings.Contains(header, "[running") || strings.Contains(header, "[runnable") {
+			continue
+		}
+		if strings.Contains(block, testName) &&
+			strings.Contains(block, lookupFrame) &&
+			!strings.Contains(block, pausedReadFrame) {
+			return true
+		}
+	}
+	return false
 }

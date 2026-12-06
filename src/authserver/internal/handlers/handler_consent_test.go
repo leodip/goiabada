@@ -2275,12 +2275,6 @@ func TestHandleConsentPost(t *testing.T) {
 
 		cases := []consentCase{
 			{
-				// The regression guard. Under the substring match index 1 was granted anyway,
-				// because "consent1" appears inside consent10.
-				name: "11 scopes, index 1 denied", scopeCount: 11,
-				body: checked(allBut(11, 1)...), granted: allBut(11, 1),
-			},
-			{
 				// Two collisions at once: consent1 sits inside consent10..19 and the count
 				// crosses 20 as well.
 				name: "21 scopes, index 1 denied", scopeCount: 21,
@@ -2415,8 +2409,9 @@ func TestHandleConsentPost(t *testing.T) {
 			},
 		}
 
-		// Case 2 of the plan's table: every index of an 11-scope request denied in turn, so the
-		// whole collision boundary is covered rather than only its first member.
+		// Every index of an 11-scope request denied in turn, covering the full collision boundary
+		// (under the old substring match index 1 was granted anyway because "consent1" sits inside
+		// "consent10").
 		for denied := 0; denied < 11; denied++ {
 			cases = append(cases, consentCase{
 				name:       fmt.Sprintf("11 scopes, only index %d denied", denied),

@@ -2,11 +2,13 @@ package adminsettingshandlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -239,4 +242,86 @@ func TestSettingsKey_EveryFieldDeclaresItsKey(t *testing.T) {
 	}
 	assert.Equal(t, []string{"Id", "CreatedAt", "State", "KeyIdentifier", "Type", "Algorithm",
 		"PublicKeyASN1DER", "PublicKeyPEM", "PublicKeyJWK"}, tags)
+}
+
+type revokeKeyAPIClient struct {
+	deleted []int64
+	err     error
+}
+
+func (*revokeKeyAPIClient) GetSettingsKeys(context.Context, string) ([]api.SettingsSigningKeyResponse, error) {
+	panic("unexpected call to GetSettingsKeys")
+}
+
+func (*revokeKeyAPIClient) RotateSettingsKeys(context.Context, string) error {
+	panic("unexpected call to RotateSettingsKeys")
+}
+
+func (c *revokeKeyAPIClient) DeleteSettingsKey(_ context.Context, _ string, id int64) error {
+	c.deleted = append(c.deleted, id)
+	return c.err
+}
+
+// HandleKeysRevokePost refuses malformed JSON or a missing/non-numeric id with 400
+// invalid_request_body without calling the API, revokes the requested key id on success, and
+// forwards API refusals (such as attempting to revoke a non-previous key) as JSON.
+func TestHandleKeysRevokePost_ValidatesIDAndForwardsRefusals(t *testing.T) {
+	t.Run("malformed body or invalid id answers 400 without calling the API", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "invalid JSON", body: "{not json"},
+			{name: "missing id", body: `{"other":7}`},
+			{name: "string id", body: `{"id":"7"}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &revokeKeyAPIClient{}
+				rec := httptest.NewRecorder()
+				req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
+					handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(tc.body)))
+
+				HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+
+				assert.Equal(t, http.StatusBadRequest, rec.Code)
+				assert.Empty(t, apiClient.deleted)
+				var resp map[string]string
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, "invalid_request_body", resp["error"])
+			})
+		}
+	})
+
+	t.Run("valid id deletes the key and answers Success true", func(t *testing.T) {
+		apiClient := &revokeKeyAPIClient{}
+		rec := httptest.NewRecorder()
+		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
+			handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(`{"id":7}`)))
+
+		HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []int64{7}, apiClient.deleted)
+		assert.JSONEq(t, `{"Success":true}`, rec.Body.String())
+	})
+
+	t.Run("API refusal is forwarded as JSON with its status and description", func(t *testing.T) {
+		apiClient := &revokeKeyAPIClient{err: &apiclient.APIError{
+			Code:       "KEY_NOT_PREVIOUS",
+			Message:    "Only a previous signing key can be revoked.",
+			StatusCode: http.StatusBadRequest,
+		}}
+		rec := httptest.NewRecorder()
+		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
+			handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(`{"id":7}`)))
+
+		HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Equal(t, []int64{7}, apiClient.deleted)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "KEY_NOT_PREVIOUS", resp["error"])
+		assert.Equal(t, "Only a previous signing key can be revoked.", resp["error_description"])
+	})
 }

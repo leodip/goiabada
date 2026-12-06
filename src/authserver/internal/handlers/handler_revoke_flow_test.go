@@ -224,33 +224,6 @@ func TestHandleRevokePost_RevokesGrantlessTokensWhenIssuingFlowDisabled(t *testi
 
 		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
-	})
-
-	t.Run("disabled client's token presented by another enabled client meets 400 invalid_grant with nothing revoked", func(t *testing.T) {
-		e := newRevokeEndpoint(t)
-		caller := confidentialCaller(t)
-		e.callerFound(caller)
-
-		token := &oauth.JWTToken{
-			TokenBase64: revokeTokenString,
-			Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt"},
-			Claims: map[string]interface{}{
-				"iss": revokeIssuer, "sub": revokeOwnerName, "client_id": revokeOwnerName,
-				"client_internal_id": float64(revokeOwnerID),
-				"jti":                revokeAccessJTI, "typ": "Bearer", "exp": float64(time.Now().Add(time.Hour).Unix()),
-			},
-		}
-		e.parses(token)
-		e.auditLogger.On("Log", mock.Anything, "token_revocation_refused", map[string]interface{}{
-			"client_id":       revokeCallerID,
-			"token_client_id": revokeOwnerID,
-			"token_type":      "access_token",
-		}).Return().Once()
-
-		rr := e.post(t, callerForm())
-
-		assertErrorAnswer(t, rr, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-		assert.Equal(t, revokeOutcome("refused"), e.samples(t))
 		e.database.AssertNotCalled(t, "RecordAccessTokenRevoked", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }

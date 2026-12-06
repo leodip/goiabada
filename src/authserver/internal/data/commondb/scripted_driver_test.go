@@ -116,6 +116,10 @@ type scriptedExec struct {
 	rowsAffected int64
 	lastInsertID int64
 	err          error
+	// onEnter, when set, runs inside the statement before its delay wait begins. It is how a test
+	// ends a handCtx once database/sql has entered StmtExecContext, so spendInsideTheCall observes
+	// the cancellation immediately without waiting on a wall-clock timeout.
+	onEnter func()
 	// delay is how long the engine spends inside this statement before answering, and it is
 	// interruptible: the wait is a select on the call's context, so a deadline landing inside
 	// the statement is reported as the context's error and not slept through. It is the only
@@ -300,6 +304,9 @@ func (s *scriptedStmt) exec(ctx context.Context, args []driver.Value) (driver.Re
 
 	if scripted == nil {
 		return driver.RowsAffected(1), nil
+	}
+	if scripted.onEnter != nil {
+		scripted.onEnter()
 	}
 	if err := spendInsideTheCall(ctx, scripted.delay); err != nil {
 		return nil, err

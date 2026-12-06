@@ -377,7 +377,9 @@ func TestRegisterRoutes_ANonCanonicalPathIs404(t *testing.T) {
 func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
 	// No settings read is expected, so a static request that reached the application chain would
 	// fail the test on the unexpected call.
+	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	s := newRoutingTestServer(t, datamocks.NewDatabase(t))
+	s.now = func() time.Time { return fixedNow }
 
 	for _, file := range []struct{ name, contentType string }{
 		{"main.css", "text/css; charset=utf-8"},
@@ -387,7 +389,6 @@ func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
 			want, err := fs.ReadFile(web.StaticFS(), file.name)
 			require.NoError(t, err)
 
-			before := time.Now().Truncate(time.Second)
 			rr := serveRouting(s, http.MethodGet, "/static/"+file.name, nil)
 
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -397,7 +398,7 @@ func TestRegisterRoutes_TheStaticFilesTheFaviconAndHealth(t *testing.T) {
 			assert.Equal(t, []string{"Accept-Encoding"}, rr.Header().Values("Vary"))
 			expires, err := http.ParseTime(rr.Header().Get("Expires"))
 			require.NoError(t, err, "Expires is an HTTP date")
-			assert.WithinRange(t, expires, before.Add(5*time.Minute), time.Now().Add(5*time.Minute+time.Second))
+			assert.Equal(t, fixedNow.Add(5*time.Minute), expires)
 		})
 	}
 

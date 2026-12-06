@@ -374,7 +374,10 @@ func assertTheFixtureDocument(t *testing.T, body []byte, before, after time.Time
 	var exportedAt time.Time
 	require.NoError(t, json.Unmarshal(parts["exportedAt"], &exportedAt))
 	assert.True(t, strings.HasSuffix(string(parts["exportedAt"]), `Z"`), "exportedAt in UTC: %s", parts["exportedAt"])
-	assert.False(t, exportedAt.Before(before.Truncate(time.Second)) || exportedAt.After(after), "exportedAt %v is not within the request", exportedAt)
+	// exportedAt was serialized to RFC3339 and lost its monotonic clock reading; allow up to a
+	// minute of wall-clock step either way (#872).
+	assert.False(t, exportedAt.Before(before.Truncate(time.Second).Add(-time.Minute)) || exportedAt.After(after.Add(time.Minute)),
+		"exportedAt %v is not within a minute of the request", exportedAt)
 
 	delete(parts, "exportedAt")
 	rest, err := json.Marshal(parts)
@@ -482,11 +485,13 @@ func TestHandleUserExportGet_LiftsTheWriteDeadlineToFiveMinutes(t *testing.T) {
 func TestHandleUserExportGet_AWriterWithNoDeadlineStillAnswers(t *testing.T) {
 	rr := httptest.NewRecorder()
 	auditLogger := &exportAudit{recorder: rr}
+	before := time.Now()
 
 	HandleUserExportGet(exportDatabase(), auditLogger, "https://auth.example.com").ServeHTTP(rr, exportRequest("42"))
 
+	after := time.Now()
 	require.Equal(t, http.StatusOK, rr.Code)
-	assertTheFixtureDocument(t, rr.Body.Bytes(), time.Now().Add(-time.Minute), time.Now())
+	assertTheFixtureDocument(t, rr.Body.Bytes(), before, after)
 	assert.Len(t, auditLogger.events, 1)
 }
 

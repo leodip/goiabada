@@ -167,7 +167,9 @@ func TestRecoverUsage_NamesRegisterAdminConsoleURIsAndConfiguration(t *testing.T
 }
 
 func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("added both addresses with no other addresses prints URL, lists and zero counts", func(t *testing.T) {
+		t.Parallel()
 		db, _ := newRecoverDatabase(t)
 		console := seedRecoverAdminConsoleClient(t, db, nil, nil)
 		recorder := &recoverAuditRecorder{}
@@ -189,6 +191,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	})
 
 	t.Run("other addresses kept are counted on each list", func(t *testing.T) {
+		t.Parallel()
 		db, _ := newRecoverDatabase(t)
 		seedRecoverAdminConsoleClient(t, db,
 			[]string{"https://old.example.com/auth/callback"},
@@ -208,6 +211,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	})
 
 	t.Run("both addresses already there names URL, counts retained entries and writes nothing", func(t *testing.T) {
+		t.Parallel()
 		db, _ := newRecoverDatabase(t)
 		seedRecoverAdminConsoleClient(t, db,
 			[]string{"https://old.example.com/auth/callback", "https://admin.example.com/auth/callback"},
@@ -231,6 +235,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	})
 
 	t.Run("list already at 60 adds the 61st and notes next save must remove entries", func(t *testing.T) {
+		t.Parallel()
 		db, _ := newRecoverDatabase(t)
 		sixtyRedirects := make([]string, record.RedirectURIsMaxPerClient)
 		for i := range record.RedirectURIsMaxPerClient {
@@ -253,6 +258,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	})
 
 	t.Run("refused URL without @ repeats URL and names setting and rule with exit 1", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name     string
 			url      string
@@ -266,6 +272,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 			{"empty value", "", `""`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				db, _ := newRecoverDatabase(t)
 				seedRecoverAdminConsoleClient(t, db, nil, nil)
 				recorder := &recoverAuditRecorder{}
@@ -288,6 +295,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	// Decision 14: a URL containing @ anywhere is never repeated on stderr, and a parser's own
 	// error text is never printed, so credentials in an unparseable URL cannot leak to stderr.
 	t.Run("refused URL with @ omits URL, password and parser error text", func(t *testing.T) {
+		t.Parallel()
 		const secret = "s3cr3t-P@ss-token"
 		for _, tc := range []struct {
 			name string
@@ -298,6 +306,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 			{"at-sign in path with fragment", "https://admin.example.com/user@tenant#frag"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				db, _ := newRecoverDatabase(t)
 				seedRecoverAdminConsoleClient(t, db, nil, nil)
 				recorder := &recoverAuditRecorder{}
@@ -320,6 +329,7 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 	})
 
 	t.Run("database with no admin-console-client exits 1 and writes nothing", func(t *testing.T) {
+		t.Parallel()
 		db, _ := newRecoverDatabase(t)
 		recorder := &recoverAuditRecorder{}
 
@@ -341,7 +351,9 @@ func TestRecover_RegisterAdminConsoleURIs_OutputAndExitStatus(t *testing.T) {
 // opening anything on malformed command lines or malformed base URLs (#713), and returning exit 1
 // when recover itself refuses a syntactically valid console URL (such as plain http off loopback).
 func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
+	t.Parallel()
 	t.Run("flag before recover overrides GOIABADA_ADMINCONSOLE_BASEURL", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -367,6 +379,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	})
 
 	t.Run("GOIABADA_ADMINCONSOLE_BASEURL is used when no flag is given", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -390,6 +403,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	})
 
 	t.Run("malformed command lines exit 2 and open nothing", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name string
 			args []string
@@ -398,6 +412,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 			{"value typed after flag", []string{"recover", "--register-admin-console-uris", "https://admin.example.com"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				dir := t.TempDir()
 				target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 				args := append(append([]string{}, tc.args...), "--db-dsn=file:"+target)
@@ -412,6 +427,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	})
 
 	t.Run("refused console URL with password and parse error exits 2 at config load without leaking password", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -431,6 +447,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	})
 
 	t.Run("plain http console URL off loopback exits 1 and repeats the URL", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)
@@ -448,6 +465,7 @@ func TestMain_RecoverAdminConsoleURIsThroughProcess(t *testing.T) {
 	})
 
 	t.Run("whitespace-only flag value exits 2 at config load and writes nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db, _ := newRecoverDatabaseAt(t, target)

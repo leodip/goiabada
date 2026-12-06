@@ -53,13 +53,15 @@ func TestRecordAcceptances_WritesEachVersionNotYetAccepted(t *testing.T) {
 
 	before := time.Now().UTC()
 	written, err := RecordAcceptances(context.Background(), database, 42, []int64{11, 12, 71})
+	after := time.Now().UTC()
 	require.NoError(t, err)
 
 	require.Len(t, *stored, 2, "version 11 was already accepted and is not written again")
 	assert.Equal(t, []int64{12, 71}, []int64{(*stored)[0].LegalDocumentVersionID, (*stored)[1].LegalDocumentVersionID})
 	for _, acceptance := range *stored {
 		assert.Equal(t, int64(42), acceptance.UserID)
-		assert.False(t, acceptance.AcceptedAt.Before(before), "stamped now")
+		assert.False(t, acceptance.AcceptedAt.Before(before.Add(-time.Minute)), "stamped now")
+		assert.False(t, acceptance.AcceptedAt.After(after.Add(time.Minute)), "stamped now")
 	}
 	assert.Equal(t, *stored, written, "it answers what it wrote, for the audit records")
 }

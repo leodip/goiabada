@@ -1,8 +1,11 @@
 package render
 
 import (
+	"context"
+	"database/sql"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,11 +14,35 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/web"
 )
 
 // hexColor is a color as an email writes it: #rrggbb, never a variable or a name a client may not
 // know.
 var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+type readOnlyBrandStub struct {
+	brand  *record.Brand
+	assets []record.BrandAsset
+}
+
+func (s readOnlyBrandStub) GetDefaultBrand(context.Context, *sql.Tx) (*record.Brand, error) {
+	return s.brand, nil
+}
+
+func (s readOnlyBrandStub) GetClientPageBrand(context.Context, *sql.Tx, string) (*record.Brand, error) {
+	return nil, nil
+}
+
+func (s readOnlyBrandStub) GetBrandAssetsByIDs(_ context.Context, _ *sql.Tx, ids []int64) ([]record.BrandAsset, error) {
+	var found []record.BrandAsset
+	for _, asset := range s.assets {
+		if slices.Contains(ids, asset.ID) {
+			found = append(found, asset)
+		}
+	}
+	return found, nil
+}
 
 // TestEmails_EveryDefinedEmailIsDrawnInlineAlone holds every built-in email, sent from its definition
 // (#818), in each built-in language, to what an email client draws (#817): many clients drop a
@@ -32,11 +59,19 @@ func TestEmails_EveryDefinedEmailIsDrawnInlineAlone(t *testing.T) {
 	light.FooterLinks = threeLinks
 	light.SupportEmail, light.SupportURL, light.SupportPhone = "help@acme.example", "https://acme.example/support", "+442079460958"
 
+	brands := []*record.Brand{dark, light}
+	renderers := make([]*Renderer, len(brands))
+	for i, brand := range brands {
+		renderers[i] = New(web.TemplateFS(), web.StaticFS(), readOnlyBrandStub{brand: brand, assets: kitAssets}).WithBaseURL(emailBaseURL)
+	}
+
 	for _, email := range emailtemplate.BuiltIns() {
 		for _, lang := range emailtemplate.Languages {
-			for _, brand := range []*record.Brand{dark, light} {
+			for i, brand := range brands {
+				renderer := renderers[i]
 				t.Run(email.ID+"/"+lang+"/"+string(brand.Appearance), func(t *testing.T) {
-					html := renderDefinition(t, email, lang, brand).HTML
+					t.Parallel()
+					html := renderDefinitionWith(t, renderer, email, lang).HTML
 					assertDrawnInlineAlone(t, html)
 					if len(brand.FooterLinks) > 0 && !strings.Contains(html, "<footer") {
 						t.Error("an email of a brand with footer links draws its footer")

@@ -398,14 +398,10 @@ func TestRunInTransaction_ACancelledContextIsRefusedBeforeTheFirstAttempt(t *tes
 	assert.Empty(t, *requested, "nothing precedes the first attempt, cancelled or not")
 }
 
-// bodyDeadline is the deadline the cases below hand RunInTransaction, to end while their statement
-// is blocked. What runs before that statement takes microseconds, so only a stall of most of the
-// deadline could spend it first. Each statement blocks for statementBlock, far past it, and gives
-// way the moment the deadline ends it.
-const (
-	bodyDeadline   = 5 * time.Second
-	statementBlock = time.Minute
-)
+// statementBlock is a delay long enough that mid-statement cancellation tests always end their
+// handCtx from scriptedExec.onEnter while spendInsideTheCall is blocked on ctx.Done(), rather than
+// ever racing a wall-clock timer.
+const statementBlock = time.Minute
 
 // TestRunInTransaction_ADeadlineInsideTheBodyComesBackUnretried is the exit that does NOT go
 // through abandoned, because on a first attempt there is no deadlock waiting to be joined: the
@@ -415,12 +411,15 @@ const (
 // that classified a context error as retryable -- would spend three attempts and two backoffs on
 // a caller that has already gone.
 func TestRunInTransaction_ADeadlineInsideTheBodyComesBackUnretried(t *testing.T) {
-	// The statement takes longer than the deadline allows, interruptibly.
-	d := &scriptedDriver{execs: []*scriptedExec{{delay: statementBlock}}}
+	// The statement is entered on a live context and then meets its deadline while blocked.
+	ctx := newHandCtx()
+	defer ctx.end(context.Canceled, true)
+	d := &scriptedDriver{execs: []*scriptedExec{{
+		onEnter: func() { ctx.end(context.DeadlineExceeded, true) },
+		delay:   statementBlock,
+	}}}
 	db := retryingDB(t, d)
 	requested := recordBackoff(db)
-	ctx, cancel := context.WithTimeout(context.Background(), bodyDeadline)
-	defer cancel()
 	ran := 0
 
 	err := db.RunInTransaction(ctx, oneStatementOn(ctx, db, &ran))
@@ -448,13 +447,16 @@ func TestRunInTransaction_ADeadlineInsideTheBodyComesBackUnretried(t *testing.T)
 // error the body was handed is the error the caller gets (#386 decision 13, final review round 3
 // finding 1).
 func TestRunInTransaction_ACancellationWithNothingToJoinComesBackUntouched(t *testing.T) {
-	// The same shape as the case above: one attempt, blocked inside its statement for longer
-	// than the deadline allows, so no deadlock ever reaches lastDeadlock.
-	d := &scriptedDriver{execs: []*scriptedExec{{delay: statementBlock}}}
+	// The same shape as the case above: one attempt, meeting its deadline inside its statement,
+	// so no deadlock ever reaches lastDeadlock.
+	ctx := newHandCtx()
+	defer ctx.end(context.Canceled, true)
+	d := &scriptedDriver{execs: []*scriptedExec{{
+		onEnter: func() { ctx.end(context.DeadlineExceeded, true) },
+		delay:   statementBlock,
+	}}}
 	db := retryingDB(t, d)
 	requested := recordBackoff(db)
-	ctx, cancel := context.WithTimeout(context.Background(), bodyDeadline)
-	defer cancel()
 	ran := 0
 	var captured error
 
@@ -478,11 +480,14 @@ func TestRunInTransaction_ACancellationWithNothingToJoinComesBackUntouched(t *te
 // transaction, which is an operator sent after a non-event (#386).
 func TestRunInTransaction_ACancelledTransactionsRollbackIsNotRecordedAsAFailure(t *testing.T) {
 	logs := logtest.CaptureSlog(t)
-	d := &scriptedDriver{execs: []*scriptedExec{{delay: statementBlock}}}
+	ctx := newHandCtx()
+	defer ctx.end(context.Canceled, true)
+	d := &scriptedDriver{execs: []*scriptedExec{{
+		onEnter: func() { ctx.end(context.DeadlineExceeded, true) },
+		delay:   statementBlock,
+	}}}
 	db := retryingDB(t, d)
 	recordBackoff(db)
-	ctx, cancel := context.WithTimeout(context.Background(), bodyDeadline)
-	defer cancel()
 	ran := 0
 
 	err := db.RunInTransaction(ctx, oneStatementOn(ctx, db, &ran))
@@ -590,15 +595,17 @@ func TestRunInTransaction_ACancellationBetweenADeadlockAndItsRerunStopsTheLoop(t
 // joined abort, and the attempt error the join is built from (#386 decision 13, final review
 // round 2 finding 1 and round 3 finding 2).
 func TestRunInTransaction_ACancellationInsideARerunJoinsTheDeadlockItWasRerunFor(t *testing.T) {
-	// The first attempt is aborted as a victim; the second blocks inside its statement for far
-	// longer than the deadline allows, which is what puts the cancellation INSIDE the rerun
-	// rather than between the two attempts. The recorded backoff is instant, so the whole
-	// deadline is still unspent when the second attempt begins.
-	d := &scriptedDriver{execs: []*scriptedExec{{err: errDeadlock}, {delay: statementBlock}}}
+	// The first attempt is aborted as a victim; the second enters its statement on a live context
+	// and then meets its deadline while blocked, putting the cancellation INSIDE the rerun rather
+	// than between the two attempts.
+	ctx := newHandCtx()
+	defer ctx.end(context.Canceled, true)
+	d := &scriptedDriver{execs: []*scriptedExec{
+		{err: errDeadlock},
+		{onEnter: func() { ctx.end(context.DeadlineExceeded, true) }, delay: statementBlock},
+	}}
 	db := retryingDB(t, d)
 	requested := recordBackoff(db)
-	ctx, cancel := context.WithTimeout(context.Background(), bodyDeadline)
-	defer cancel()
 	ran := 0
 	var captured error
 
@@ -655,4 +662,21 @@ func TestRunInTransaction_OpensWithTheDefaultIsolationLevel(t *testing.T) {
 	assert.Equal(t, sql.LevelDefault, sql.IsolationLevel(d.txOptions[0].Isolation),
 		"BeginTx is called with nil options, which is LevelDefault")
 	assert.False(t, d.txOptions[0].ReadOnly)
+}
+
+func TestScriptedExec_OnEnterEndsContextBeforeWait(t *testing.T) {
+	ctx := newHandCtx()
+	defer ctx.end(context.Canceled, true)
+	d := &scriptedDriver{execs: []*scriptedExec{{
+		onEnter: func() { ctx.end(context.DeadlineExceeded, true) },
+		delay:   50 * time.Millisecond,
+	}}}
+	db := retryingDB(t, d)
+	ran := 0
+
+	err := db.RunInTransaction(ctx, oneStatementOn(ctx, db, &ran))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, ran)
+	assert.Equal(t, 1, d.settled(t).rollbacks)
 }

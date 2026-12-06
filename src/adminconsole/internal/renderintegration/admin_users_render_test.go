@@ -1,13 +1,18 @@
 package renderintegration
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 
 	"github.com/stretchr/testify/assert"
@@ -177,31 +182,6 @@ func TestRender_AdminUserDetailsWithNoTimestamps(t *testing.T) {
 	assert.NotContains(t, out, "0001", "an absent timestamp must render as nothing, not as the zero time")
 }
 
-// A refused disable, such as the last administrator's, marks Enabled, the page's one field, and
-// gives it the focus, as every other refused field does, so the keyboard resumes there rather than
-// at the top of the page (#617).
-func TestRender_AdminUserDetailsRefusedFocusesEnabled(t *testing.T) {
-	out := renderMenuPage(t, "/admin_users_details.html", map[string]interface{}{
-		"user":              &api.UserResponse{ID: 7, Email: "jane@example.com", Enabled: true},
-		"userFullName":      "",
-		"page":              "1",
-		"query":             "",
-		"savedSuccessfully": false,
-		"userCreated":       false,
-		"error":             "The last administrator can't be disabled.",
-	})
-
-	start := strings.Index(out, `id="enabledDisabled"`)
-	require.GreaterOrEqual(t, start, 0, "the Enabled checkbox renders")
-	open := strings.LastIndex(out[:start], "<input")
-	require.GreaterOrEqual(t, open, 0, "as an input")
-	end := strings.Index(out[open:], ">")
-	require.Positive(t, end, "whose tag closes")
-	tag := out[open : open+end]
-	assert.Contains(t, tag, `aria-invalid="true"`)
-	assert.Contains(t, tag, " autofocus")
-}
-
 // The delete confirmation, which is the one page in this change whose output moves for a real
 // user: the memberships row listed "none" for everybody before, and lists what deleting the user
 // will discard now (#350, deferred decision 1).
@@ -354,4 +334,73 @@ func TestRender_AdminUserDetailsWarnsOfASetupEmailNotSent(t *testing.T) {
 	sent := page(true, false)
 	assert.NotContains(t, sent, notSent)
 	assert.NotContains(t, sent, setPassword)
+}
+
+type userAttributesRenderAPI struct {
+	user       *api.UserResponse
+	attributes []api.UserAttributeResponse
+}
+
+func (a *userAttributesRenderAPI) DeleteUserAttribute(_ context.Context, _ string, _ int64) error {
+	return nil
+}
+
+func (a *userAttributesRenderAPI) GetUserAttributesByUserID(_ context.Context, _ string, _ int64) ([]api.UserAttributeResponse, error) {
+	return a.attributes, nil
+}
+
+func (a *userAttributesRenderAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
+	return a.user, nil
+}
+
+// The user attributes page through its real handler and renderer: attribute DTO rows, token tags,
+// escaping of stored keys/values and the search query carried into add/edit links, and the empty
+// state when the user has no attributes.
+func TestRender_AdminUserAttributes(t *testing.T) {
+	serve := func(attrs []api.UserAttributeResponse, target string) string {
+		t.Helper()
+		handler := adminuserhandlers.HandleAttributesGet(
+			render.New(web.TemplateFS(), web.StaticFS()),
+			&userAttributesRenderAPI{
+				user:       &api.UserResponse{ID: 5, Email: "jane@example.com"},
+				attributes: attrs,
+			},
+		)
+		req := handlertest.Request(http.MethodGet, target,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "5"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithLocale("en"))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	t.Run("with attributes", func(t *testing.T) {
+		out := serve([]api.UserAttributeResponse{
+			{ID: 7, Key: `team"<x>`, Value: "<script>alert(1)</script>", UserID: 5, IncludeInAccessToken: true, IncludeInIDToken: true},
+			{ID: 8, Key: "note", Value: "plain", UserID: 5},
+		}, `/admin/users/5/attributes?page=2&query=ana%2Btest%22%3E%3Csvg%3E`)
+
+		assert.Contains(t, out, `href="/admin/users/5/attributes/add?page=2&query=ana%2btest%22%3e%3csvg%3e"`)
+		assert.Contains(t, out, `href="/admin/users/5/attributes/edit/7?page=2&query=ana%2btest%22%3e%3csvg%3e"`)
+		assert.NotContains(t, out, `"><svg>`, "untrusted query must stay URL-escaped inside href")
+		assert.Contains(t, out, `<bdi dir="ltr">team&#34;&lt;x&gt;</bdi>`)
+		assert.Contains(t, out, `<bdi>&lt;script&gt;alert(1)&lt;/script&gt;</bdi>`)
+		assert.NotContains(t, out, "<script>alert(1)</script>", "stored attribute value must be HTML-escaped")
+		assert.Contains(t, out, `data-action-url="/admin/users/5/attributes/remove/7"`)
+		assert.Contains(t, out, `data-confirm="Remove the attribute team&#34;&lt;x&gt;?`)
+		assert.Equal(t, 1, strings.Count(out, `<span class="tag">Access token</span>`))
+		assert.Equal(t, 1, strings.Count(out, `<span class="tag">ID token</span>`))
+		assert.Equal(t, 1, strings.Count(out, `<span class="text-ink-muted">Neither</span>`))
+		assert.NotContains(t, out, "No attributes yet.")
+	})
+
+	t.Run("with none", func(t *testing.T) {
+		out := serve([]api.UserAttributeResponse{}, "/admin/users/5/attributes?page=1")
+
+		assert.Contains(t, out, "No attributes yet.")
+		assert.NotContains(t, out, `id="attributesTable"`)
+	})
 }

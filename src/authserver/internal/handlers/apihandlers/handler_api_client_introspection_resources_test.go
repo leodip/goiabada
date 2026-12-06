@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -211,4 +212,66 @@ func TestHandleClientAuthenticationPut_AFailedClearingOfTheIntrospectionResource
 	require.EqualError(t, stub.BodyErr, "connection reset")
 	assertNotAttemptedOnClientDatabase(t, database, "UpdateClient", "RevokeCodesByClientID", "GetRefreshTokensByClientID")
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// Only authserver:manage may add the authserver resource to a client's introspection list: a
+// granular caller adding it is refused 403 MANAGE_SCOPE_REQUIRED under the grant ceiling with
+// resource_ids naming it, writes nothing, and does not reach the client target ceiling (#676
+// decision 14). Keeping an authserver resource that expectedResourceIds already lists passes the
+// grant ceiling.
+func TestHandleClientIntrospectionResourcesPut_GranularCallerAddingAuthServerIsRefused(t *testing.T) {
+	const authServerResID = int64(1)
+
+	t.Run("adding authserver is refused under the grant ceiling", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
+		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), authServerResID).
+			Return(&record.Resource{ID: authServerResID, ResourceIdentifier: builtin.AuthServerResourceIdentifier}, nil).Once()
+		records := recordLoggedEvents(auditLogger)
+
+		rr := httptest.NewRecorder()
+		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/introspection-resources",
+			`{"resourceIds":[1],"expectedResourceIds":[]}`, "authserver:manage-clients")
+		HandleClientIntrospectionResourcesPut(database, auditLogger).ServeHTTP(rr, r)
+
+		code, description := decodeErrorEnvelope(t, rr)
+		assertManageScopeRequired(t, rr, rr.Code, code, description)
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction", "CreateClientIntrospectionResource",
+			"GetClientPermissionsByClientID", "GetClientIntrospectionResourcesByClientID")
+
+		require.Len(t, *records, 1, "one refusal record for the refused request")
+		refusal := (*records)[0]
+		assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+		assert.Equal(t, "grant", refusal.details["ceiling"])
+		assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+		assert.Equal(t, targetClientID, refusal.details["target_id"])
+		assert.Equal(t, []int64{authServerResID}, refusal.details["resource_ids"])
+		assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+	})
+
+	t.Run("keeping authserver already in expectedResourceIds passes the grant ceiling", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
+		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), authServerResID).
+			Return(&record.Resource{ID: authServerResID, ResourceIdentifier: builtin.AuthServerResourceIdentifier}, nil).Once()
+		// Passing the grant ceiling reaches the client target ceiling, which reads the client's
+		// permissions first; return an error there to prove the grant ceiling did not refuse it.
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(nil, errors.New("reached target ceiling")).Once()
+
+		rr := httptest.NewRecorder()
+		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/introspection-resources",
+			`{"resourceIds":[1],"expectedResourceIds":[1]}`, "authserver:manage-clients")
+		HandleClientIntrospectionResourcesPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		assert.Empty(t, rr.Header().Get("WWW-Authenticate"))
+		database.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }

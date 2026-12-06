@@ -66,7 +66,7 @@ func TestCaptureSlog_CapturesEveryLevelIncludingDebug(t *testing.T) {
 
 // The injection is why the recorder sits under the servers' own wrapper instead of being installed
 // bare. Every level test and level pin the later stages write reads request_id through this path.
-func TestCaptureSlog_ARecordLoggedWithChisRequestIDCarriesIt(t *testing.T) {
+func TestCaptureSlog_ARecordLoggedWithARequestIDCarriesIt(t *testing.T) {
 	capture := CaptureSlog(t)
 
 	ctx := requestid.NewContext(context.Background(), "req-abc-123")

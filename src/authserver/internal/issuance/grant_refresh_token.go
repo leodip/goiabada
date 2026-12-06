@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
@@ -367,7 +366,7 @@ func (t *TokenIssuer) mintCodeRefreshTokens(ctx context.Context, tx *sql.Tx, set
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 
 	// access_token -----------------------------------------------------------------------
 
@@ -456,7 +455,7 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 
 	scopes := strings.Split(scopeToUse, " ")
 	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, &parent.User, scopes)

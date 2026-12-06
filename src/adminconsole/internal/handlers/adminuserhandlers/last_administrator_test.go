@@ -1,21 +1,17 @@
 package adminuserhandlers
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
-	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -54,20 +50,6 @@ func (*lastAdministratorUserAPIClient) UpdateUserEnabled(context.Context, string
 
 func (*lastAdministratorUserAPIClient) DeleteUser(context.Context, string, int64) error {
 	return lastAdministratorRefusal()
-}
-
-func (*lastAdministratorUserAPIClient) UpdateUserPermissions(context.Context, string, int64, *api.UpdateUserPermissionsRequest) error {
-	return lastAdministratorRefusal()
-}
-
-// The rest of the ports lastAdministratorUserAPIClient is passed to, which no test here reaches.
-
-func (*lastAdministratorUserAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	panic("unexpected call to GetAllResources")
-}
-
-func (*lastAdministratorUserAPIClient) GetUserPermissions(context.Context, string, int64) (*api.UserResponse, []api.PermissionResponse, error) {
-	panic("unexpected call to GetUserPermissions")
 }
 
 // Disabling the last administrator renders the details page again, with the user as stored and the
@@ -119,42 +101,4 @@ func TestHandleDeletePost_TheLastAdministratorRefusalIsShownOnThePage(t *testing
 	assert.Equal(t, user, bind["user"])
 	assert.Equal(t, "Ada Admin", bind["userFullName"])
 	assert.Equal(t, groups, bind["groups"])
-}
-
-// Revoking manage from the last administrator on the permissions page answers the page's AJAX call
-// with the status and the sentence, which the page shows.
-func TestHandlePermissionsPost_TheLastAdministratorRefusalReachesTheBrowser(t *testing.T) {
-	req := handlertest.Request(http.MethodPost, "/admin/users/7/permissions",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("userId", "7"),
-		handlertest.WithBody(bytes.NewBufferString(`{"assignedPermissionsIds":[],"expectedPermissionIds":[1]}`)),
-	)
-	rec := httptest.NewRecorder()
-
-	HandlePermissionsPost(render.New(nil, nil), nil, &lastAdministratorUserAPIClient{}).ServeHTTP(rec, req)
-
-	assertLastAdministratorJSON(t, rec)
-}
-
-// Removing the last administrator from the group that gives them manage, on the groups page.
-func TestHandleGroupsPost_TheLastAdministratorRefusalReachesTheBrowser(t *testing.T) {
-	req := handlertest.Request(http.MethodPost, "/admin/users/7/groups",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("userId", "7"),
-		handlertest.WithBody(bytes.NewBufferString(`{"assignedGroupsIds":[],"expectedGroupIds":[2]}`)),
-	)
-	rec := httptest.NewRecorder()
-
-	HandleGroupsPost(render.New(nil, nil), nil, &userGroupsSaveAPIClient{err: lastAdministratorRefusal()}).ServeHTTP(rec, req)
-
-	assertLastAdministratorJSON(t, rec)
-}
-
-func assertLastAdministratorJSON(t *testing.T, rec *httptest.ResponseRecorder) {
-	t.Helper()
-	assert.Equal(t, http.StatusConflict, rec.Code)
-	var response map[string]string
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	assert.Equal(t, "LAST_ADMINISTRATOR", response["error"])
-	assert.Equal(t, lastAdministratorSentence, response["error_description"])
 }

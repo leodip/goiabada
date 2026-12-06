@@ -544,6 +544,12 @@ func TestTokenClient_ARefusalNeverCarriesTheRawBody(t *testing.T) {
 			body:   `{"error":{"nested":"secret-peer-text"}}`,
 			want:   "the auth server's token endpoint answered 400",
 		},
+		{
+			name:   "JSON whose error_description is not a string",
+			status: http.StatusBadRequest,
+			body:   `{"error":"invalid_grant","error_description":{"nested":"secret-peer-text"}}`,
+			want:   "the auth server's token endpoint answered 400",
+		},
 	}
 
 	for _, g := range grants {

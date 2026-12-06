@@ -376,15 +376,15 @@ func TestSharedFailureLimiter_TheRateIsTheOneWhenAdmitIsAsked(t *testing.T) {
 
 func TestSharedFailureLimiter_AWindowThatKeepsMovingIsAFault(t *testing.T) {
 	store := newCountingStore()
-	store.moved = maxPlacements
+	store.moved = 3
 	f := newSharedAt(newClock(), store, "pwd_account", 5, testWindow)
 
 	r, err := f.Reserve(context.Background(), "k")
 	if r != nil || err == nil {
-		t.Errorf("Reserve = (%v, %v), want no reservation and an error after %d placements", r, err, maxPlacements)
+		t.Errorf("Reserve = (%v, %v), want no reservation and an error after 3 placements", r, err)
 	}
-	if len(store.reserves) != maxPlacements {
-		t.Errorf("the store was asked %d times, want %d", len(store.reserves), maxPlacements)
+	if len(store.reserves) != 3 {
+		t.Errorf("the store was asked %d times, want 3", len(store.reserves))
 	}
 }
 
@@ -552,6 +552,24 @@ func TestAccountLimiter_ABackstopStoreFailureRefundsTheTightSlot(t *testing.T) {
 	if len(tightStore.refunds) != 1 || tightStore.refunds[0].keyHash != tightStore.reserves[0].keyHash {
 		t.Errorf("the tight tier's charge was refunded %d times, want once", len(tightStore.refunds))
 	}
+
+	t.Run("a failed refund joins both errors", func(t *testing.T) {
+		tight, backstop := newCountingStore(), newCountingStore()
+		backstop.reserveErr = errors.New("backstop unavailable")
+		tight.refundErr = errors.New("tight refund failed")
+		a := NewAccountLimiter(
+			newSharedAt(c, tight, "pwd_account_net", 2, 15*time.Minute),
+			newSharedAt(c, backstop, "pwd_account", 5, time.Hour),
+		)
+
+		r, refusal, err := a.Reserve(context.Background(), "203.0.113.7|victim@example.com", "victim@example.com")
+		if r != nil || refusal != RefusedBackstop {
+			t.Fatalf("Reserve = (%v, %v, %v), want (nil, RefusedBackstop, joined error)", r, refusal, err)
+		}
+		if !errors.Is(err, backstop.reserveErr) || !errors.Is(err, tight.refundErr) {
+			t.Errorf("Reserve error = %v, want both the backstop error and the refund error", err)
+		}
+	})
 }
 
 func TestAccountLimiter_ATightStoreFailureNeverReachesTheBackstop(t *testing.T) {

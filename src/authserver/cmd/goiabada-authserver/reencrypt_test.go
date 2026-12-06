@@ -233,6 +233,12 @@ func TestParseReencryptArgs(t *testing.T) {
 		assert.Contains(t, err.Error(), "--email is not a flag reencrypt accepts")
 		assert.Contains(t, err.Error(), "only the --db-* flags can follow reencrypt")
 	})
+
+	t.Run("a malformed database flag value is refused", func(t *testing.T) {
+		_, err := parseReencryptArgs([]string{"--db-tls-mode=strict"}, migrateArgsBase())
+		require.Error(t, err)
+		assert.Equal(t, `malformed configuration: --db-tls-mode is "strict", not one of disable, prefer, require, verify-ca, verify-full`, err.Error())
+	})
 }
 
 // TestReencryptUsage_NamesEveryDatabaseFlag: every flag config.RegisterDatabaseFlags registers can
@@ -282,6 +288,20 @@ func TestReencryptCommand_RefusesAUsageMistakeBeforeOpeningAnything(t *testing.T
 			assert.NoFileExists(t, a)
 		})
 	}
+
+	t.Run("malformed database TLS settings are refused in one line without usage", func(t *testing.T) {
+		a := filepath.Join(t.TempDir(), "a.db")
+		ca := filepath.Join(t.TempDir(), "absent.pem")
+
+		var stderr bytes.Buffer
+		_, ok := readReencryptCommand([]string{"--db-type=postgres", "--db-tls-mode=require", "--db-tls-ca-file=" + ca},
+			sqliteBase(a), &stderr)
+
+		require.False(t, ok)
+		assert.Equal(t, `malformed configuration: GOIABADA_DB_TLS_CA_FILE (--db-tls-ca-file) is "`+ca+
+			`" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which checks no certificate: only verify-ca and verify-full read a CA file`+"\n", stderr.String())
+		assert.NoFileExists(t, a)
+	})
 }
 
 // TestReencryptCommand_RefusesADataKeyItCannotUseBeforeOpeningAnything: a current key that is
@@ -795,10 +815,12 @@ func TestReencryptCommand_AStopSignalEndsItBetweenValues(t *testing.T) {
 // the flags after it, or drops either data key on its way to the command; every function below it
 // can be right while that wiring is wrong.
 func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
+	t.Parallel()
 	newKey := "GOIABADA_AES_ENCRYPTION_KEY=" + hex.EncodeToString(reencryptNewKey)
 	oldKeyAsPrevious := "GOIABADA_AES_ENCRYPTION_KEY_PREVIOUS=" + hex.EncodeToString(reencryptOldKey)
 
 	t.Run("the swap, then the previous key removed", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db := newReencryptDatabaseAt(t, target, allUnder(reencryptOldKey))
@@ -822,6 +844,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("the previous key removed too soon", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 		db := newReencryptDatabaseAt(t, target, allUnder(reencryptOldKey))
@@ -835,6 +858,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("a stray argument opens nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 
@@ -849,6 +873,7 @@ func TestMain_ReencryptRunsThroughTheRealMain(t *testing.T) {
 	})
 
 	t.Run("the published sample key opens nothing", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
 

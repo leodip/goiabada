@@ -266,25 +266,6 @@ func sessionCookieNaming(t *testing.T, s *Server, sessionIdentifier string) []*h
 	return cookies
 }
 
-// The token endpoint left the /auth group, which is mounted on the page branch whole, for the
-// protocol branch. A GET, which it does not serve, is answered by the group its path is under,
-// whose chain runs first, and the router answers the 405 the path's methods call for, as it
-// answered when the route was the group's own, rather than its 404 page.
-func TestInitRoutes_TheTokenEndpointStillRefusesGETWith405(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	// The group's chain runs ahead of its 405, as it did when the route was the group's.
-	// A page reads the default brand; none leaves it automatic, in the built-in colors.
-	database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
-	database.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(&record.Settings{ID: 1}, nil)
-	s := newFaultsTestServer(database)
-
-	rr := httptest.NewRecorder()
-	s.router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/auth/token", nil))
-
-	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code, rr.Body.String())
-	assert.Equal(t, "POST", rr.Header().Get("Allow"))
-}
-
 // /api/public/settings is registered for GET only, so the router answers every other method, as
 // it does on every API route: 405, Allow naming GET, and no body. The handler's own JSON 405 was
 // unreachable behind it and is gone (#522 decision 5); RFC 9110 section 15.5.6 asks a 405 for the

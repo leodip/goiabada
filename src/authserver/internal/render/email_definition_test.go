@@ -32,14 +32,19 @@ var definitionValues = emailtemplate.Values{
 // base URL is emailBaseURL.
 func renderDefinition(t *testing.T, email *emailtemplate.Email, locale string, brand *record.Brand) emailtemplate.Message {
 	t.Helper()
-	ctx := reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"})
-	ctx = i18n.WithLocale(ctx, true, locale, "en")
-	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
 	var brands PageBrandReader
 	if brand != nil {
 		brands = &defaultBrandStub{brand: brand, assets: kitAssets}
 	}
-	message, err := New(web.TemplateFS(), web.StaticFS(), brands).WithBaseURL(emailBaseURL).RenderEmail(req, email, definitionValues)
+	return renderDefinitionWith(t, New(web.TemplateFS(), web.StaticFS(), brands).WithBaseURL(emailBaseURL), email, locale)
+}
+
+func renderDefinitionWith(t *testing.T, renderer *Renderer, email *emailtemplate.Email, locale string) emailtemplate.Message {
+	t.Helper()
+	ctx := reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"})
+	ctx = i18n.WithLocale(ctx, true, locale, "en")
+	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	message, err := renderer.RenderEmail(req, email, definitionValues)
 	require.NoError(t, err)
 	return message
 }

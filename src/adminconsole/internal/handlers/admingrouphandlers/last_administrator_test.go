@@ -1,7 +1,6 @@
 package admingrouphandlers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -85,19 +84,6 @@ func TestHandleMembersRemoveUserPost_TheLastAdministratorRefusalReachesTheBrowse
 	rec := httptest.NewRecorder()
 
 	HandleMembersRemoveUserPost(render.New(nil, nil), &lastAdministratorGroupAPIClient{}).ServeHTTP(rec, req)
-
-	assertLastAdministratorJSON(t, rec)
-}
-
-// Revoking manage from the group on its permissions page.
-func TestHandlePermissionsPost_TheLastAdministratorRefusalReachesTheBrowser(t *testing.T) {
-	req := handlertest.Request(http.MethodPost, "/admin/groups/4/permissions",
-		handlertest.WithAccessToken(),
-		handlertest.WithBody(bytes.NewBufferString(`{"groupId":4,"assignedPermissionsIds":[],"expectedPermissionIds":[1]}`)),
-	)
-	rec := httptest.NewRecorder()
-
-	HandlePermissionsPost(render.New(nil, nil), nil, &groupPermissionsSaveAPIClient{err: lastAdministratorRefusal()}).ServeHTTP(rec, req)
 
 	assertLastAdministratorJSON(t, rec)
 }

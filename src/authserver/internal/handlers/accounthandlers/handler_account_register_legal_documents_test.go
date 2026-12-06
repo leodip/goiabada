@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -167,4 +168,139 @@ type failingCeremonies struct{ err error }
 
 func (f failingCeremonies) HeldAuthContext(*http.Request, string) (*ceremony.AuthContext, error) {
 	return nil, f.err
+}
+
+// recordingVerifier records the form and token passed to Check and answers with outcome.
+type recordingVerifier struct {
+	called bool
+	form   turnstile.Form
+	token  string
+	decide func(token string) turnstile.Outcome
+}
+
+func (v *recordingVerifier) Check(_ context.Context, _ *record.Settings, form turnstile.Form, token string) turnstile.Outcome {
+	v.called = true
+	v.form = form
+	v.token = token
+	return v.decide(token)
+}
+
+// requireChallenge passes through when Turnstile is off or the verifier does not refuse, reads the
+// challenge token from the POST body alone (never the query string), and redraws the forgot-password
+// form with the typed email when refused (#642).
+func TestRequireChallenge_EnforcesTurnstileFromPostBodyOnly(t *testing.T) {
+	const siteKey = "1x00000000000000000000AA"
+
+	enabledSettings := func() *record.Settings {
+		return &record.Settings{
+			SelfRegistrationEnabled: true,
+			TurnstileEnabled:        true,
+			TurnstileSiteKey:        siteKey,
+		}
+	}
+
+	t.Run("disabled challenge passes through on both forms", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			wrap func(ChallengeVerifier) func(http.Handler) http.Handler
+			path string
+		}{
+			{
+				name: "registration",
+				wrap: func(v ChallengeVerifier) func(http.Handler) http.Handler {
+					return RequireRegistrationChallenge(handlersmocks.NewPageRenderer(t), heldCeremonies{},
+						legalDocumentsInEffect{}, v, testAdminConsoleBaseURL)
+				},
+				path: "/account/register",
+			},
+			{
+				name: "forgot password",
+				wrap: func(v ChallengeVerifier) func(http.Handler) http.Handler {
+					return RequireForgotPasswordChallenge(handlersmocks.NewPageRenderer(t), v, testAdminConsoleBaseURL)
+				},
+				path: "/forgot-password",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				v := &recordingVerifier{decide: func(string) turnstile.Outcome { return turnstile.Refused }}
+				reached := false
+				next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
+
+				req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(""))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{TurnstileEnabled: false}))
+
+				tc.wrap(v)(next).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.True(t, reached)
+				assert.False(t, v.called, "verifier must not be called while Turnstile is off")
+			})
+		}
+	})
+
+	t.Run("non-refusing outcomes pass through with the POST body token", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			outcome turnstile.Outcome
+		}{
+			{"passed", turnstile.Passed},
+			{"unavailable fails open", turnstile.Unavailable},
+			{"misconfigured fails open", turnstile.Misconfigured},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				v := &recordingVerifier{decide: func(string) turnstile.Outcome { return tc.outcome }}
+				reached := false
+				next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
+
+				body := url.Values{turnstile.ResponseField: {"body-token"}}.Encode()
+				target := "/forgot-password?" + url.Values{turnstile.ResponseField: {"query-token"}}.Encode()
+				req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(reqctx.WithSettings(req.Context(), enabledSettings()))
+
+				RequireForgotPasswordChallenge(handlersmocks.NewPageRenderer(t), v, testAdminConsoleBaseURL)(next).
+					ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.True(t, reached)
+				assert.True(t, v.called)
+				assert.Equal(t, turnstile.FormForgotPassword, v.form)
+				assert.Equal(t, "body-token", v.token)
+			})
+		}
+	})
+
+	t.Run("query-only token is ignored and refused on forgot password", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		var bound map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/forgot_password.html", mock.Anything).
+			Run(func(args mock.Arguments) { bound = args.Get(4).(map[string]interface{}) }).Return(nil).Once()
+
+		v := &recordingVerifier{decide: func(token string) turnstile.Outcome {
+			if token == "query-token" {
+				return turnstile.Passed
+			}
+			return turnstile.Missing
+		}}
+		next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Fatal("a query-only Turnstile token must not reach the handler")
+		})
+
+		body := url.Values{"email": {"User@Example.com"}}.Encode()
+		target := "/forgot-password?" + url.Values{turnstile.ResponseField: {"query-token"}}.Encode()
+		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), enabledSettings()))
+
+		RequireForgotPasswordChallenge(pageRenderer, v, testAdminConsoleBaseURL)(next).
+			ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.True(t, v.called)
+		assert.Equal(t, turnstile.FormForgotPassword, v.form)
+		assert.Empty(t, v.token, "challenge token must be read from the POST body alone, never the query")
+		require.NotNil(t, bound)
+		assert.Equal(t, "User@Example.com", bound["email"])
+		assert.Equal(t, "Complete the security check, then try again. The check needs JavaScript.", bound["error"])
+		assert.Equal(t, siteKey, bound["turnstileSiteKey"])
+	})
 }

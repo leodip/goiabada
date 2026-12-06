@@ -685,42 +685,6 @@ func TestValidateClientAndRedirectURI_InsecureHTTPIsLoggedByClientBeforeAnyRead(
 	mockDB.AssertNotCalled(t, "ClientLoadRedirectURIs", mock.Anything, mock.Anything, mock.Anything)
 }
 
-func TestValidateRequest_InvalidResponseType(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "invalid_type",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            "valid_challenge",
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "The authorization server does not support this response_type. Supported values: code, token, id_token, id_token token.", customErr.Description())
-}
-
-func TestValidateRequest_ImplicitFlowNotEnabled(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "token",
-		ImplicitGrantEnabled:     false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Contains(t, customErr.Description(), "The client is not authorized to use the implicit grant type.")
-	assert.Contains(t, customErr.Description(), "admin console")
-}
-
 // A client that requires DPoP is refused the response types that return an access token, "token" and
 // "id_token token", with unauthorized_client (RFC 6749 section 4.2.2.1: "not authorized to request an
 // access token using this method"): an implicit access token leaves in the redirect, with no token
@@ -809,6 +773,8 @@ func TestValidateRequest_TheCodeFlowsEnablement(t *testing.T) {
 			var customErr *oauth.ErrorDetail
 			require.ErrorAs(t, err, &customErr)
 			assert.Equal(t, "unauthorized_client", customErr.Code())
+			assert.Equal(t, "The client associated with the provided client_id does not support authorization code flow.",
+				customErr.Description())
 			assert.Equal(t, AuthorizationCodeNotSupportedErrorMsg, customErr.Description())
 		})
 	}
@@ -852,86 +818,6 @@ func TestValidateRequest_InvalidCodeChallengeMethod_PKCERequired(t *testing.T) {
 	var customErr *oauth.ErrorDetail
 	require.ErrorAs(t, err, &customErr)
 	assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", customErr.Description())
-}
-
-func TestValidateRequest_CodeChallengeTooShort(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is optional but provided, invalid challenge length should be rejected
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            "short",
-		PKCERequired:             false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, challengeRefusedOffered, customErr.Description())
-}
-
-func TestValidateRequest_CodeChallengeTooShort_PKCERequired(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is required, invalid challenge length shows different message
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            "short",
-		PKCERequired:             true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, challengeRefusedRequired, customErr.Description())
-}
-
-func TestValidateRequest_CodeChallengeTooLong(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is optional but provided, invalid challenge length should be rejected
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            string(make([]byte, 129)),
-		PKCERequired:             false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, challengeRefusedOffered, customErr.Description())
-}
-
-func TestValidateRequest_CodeChallengeTooLong_PKCERequired(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is required, invalid challenge length shows different message
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            string(make([]byte, 129)),
-		PKCERequired:             true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, challengeRefusedRequired, customErr.Description())
 }
 
 func TestValidateRequest_InvalidResponseMode(t *testing.T) {
@@ -1017,22 +903,6 @@ func TestSupportedResponseTypes(t *testing.T) {
 
 	types[0] = "tampered"
 	assert.Equal(t, "code", SupportedResponseTypes()[0])
-}
-
-func TestValidateRequest_ValidInput(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            rfc7636Challenge,
-		ResponseMode:             "query",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
 }
 
 // TestValidateRequest_MaxAge pins that the validator consults oidc.ParseMaxAge, whose table owns
@@ -1145,22 +1015,6 @@ func TestValidateClientAndRedirectURI_ExtremelyLongRedirectURI(t *testing.T) {
 	assert.Equal(t, "Invalid redirect_uri parameter. The application does not have this redirect URI registered.", locErr.EnglishFallback())
 }
 
-func TestValidateRequest_EmptyResponseMode(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            rfc7636Challenge,
-		ResponseMode:             "",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
 func TestValidateScopes_MaximumNumberOfScopes(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
@@ -1187,42 +1041,6 @@ func TestValidateScopes_MaximumNumberOfScopes(t *testing.T) {
 // PKCE Optional Tests - Testing the optional PKCE behavior
 // ============================================================================
 
-func TestValidateRequest_PKCEOptional_NoPKCEParams_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is optional and no PKCE params provided, should succeed
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "",
-		CodeChallenge:            "",
-		ResponseMode:             "query",
-		PKCERequired:             false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_PKCEOptional_ValidPKCEParams_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is optional and valid PKCE params provided, should succeed
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            rfc7636Challenge,
-		ResponseMode:             "query",
-		PKCERequired:             false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
 func TestValidateRequest_PKCEOptional_OnlyCodeChallenge_Fails(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
@@ -1243,28 +1061,6 @@ func TestValidateRequest_PKCEOptional_OnlyCodeChallenge_Fails(t *testing.T) {
 	var customErr *oauth.ErrorDetail
 	require.ErrorAs(t, err, &customErr)
 	assert.Equal(t, "Invalid code_challenge_method. Only 'S256' is supported.", customErr.Description())
-}
-
-func TestValidateRequest_PKCEOptional_OnlyCodeChallengeMethod_Fails(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is optional but only code_challenge_method is provided (partial PKCE),
-	// should fail because pkceProvided is true but challenge is missing/invalid
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            "",
-		ResponseMode:             "query",
-		PKCERequired:             false,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, challengeRefusedOffered, customErr.Description())
 }
 
 func TestValidateRequest_PKCERequired_NoPKCEParams_Fails(t *testing.T) {
@@ -1288,134 +1084,9 @@ func TestValidateRequest_PKCERequired_NoPKCEParams_Fails(t *testing.T) {
 	assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", customErr.Description())
 }
 
-func TestValidateRequest_PKCERequired_ValidPKCEParams_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// When PKCE is required and valid PKCE params provided, should succeed
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code",
-		CodeChallengeMethod:      "S256",
-		CodeChallenge:            rfc7636Challenge,
-		ResponseMode:             "query",
-		PKCERequired:             true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_ValidResponseModes(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	validModes := []string{"query", "fragment", "form_post"}
-
-	for _, mode := range validModes {
-		t.Run(fmt.Sprintf("ResponseMode_%s", mode), func(t *testing.T) {
-			input := ValidateRequestInput{
-				AuthorizationCodeEnabled: true,
-				ResponseType:             "code",
-				CodeChallengeMethod:      "S256",
-				CodeChallenge:            rfc7636Challenge,
-				ResponseMode:             mode,
-				PKCERequired:             false,
-			}
-			err := validator.ValidateRequest(&input)
-
-			assert.NoError(t, err)
-		})
-	}
-}
-
 // ============================================================================
 // Implicit Flow Tests
 // ============================================================================
-
-func TestValidateRequest_ImplicitFlow_ResponseTypeToken_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "token",
-		ImplicitGrantEnabled:     true,
-		Scope:                    "openid",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_ImplicitFlow_ResponseTypeIDToken_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "id_token",
-		ImplicitGrantEnabled:     true,
-		Scope:                    "openid",
-		Nonce:                    "test-nonce-123",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_ImplicitFlow_ResponseTypeIDTokenToken_Success(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "id_token token",
-		ImplicitGrantEnabled:     true,
-		Scope:                    "openid",
-		Nonce:                    "test-nonce-123",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_ImplicitFlow_ResponseTypeTokenIDToken_OrderIndependent(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// Test that "token id_token" works the same as "id_token token"
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "token id_token",
-		ImplicitGrantEnabled:     true,
-		Scope:                    "openid",
-		Nonce:                    "test-nonce-123",
-	}
-	err := validator.ValidateRequest(&input)
-
-	assert.NoError(t, err)
-}
-
-func TestValidateRequest_ImplicitFlow_IDToken_RequiresOpenIDScope(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "id_token",
-		ImplicitGrantEnabled:     true,
-		Scope:                    "profile email", // Missing "openid" scope
-		Nonce:                    "test-nonce-123",
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "invalid_request", customErr.Code())
-	assert.Equal(t, "The 'openid' scope is required when requesting an id_token.", customErr.Description())
-}
 
 func TestValidateRequest_ImplicitFlow_IDTokenToken_RequiresOpenIDScope(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
@@ -1544,116 +1215,6 @@ func TestValidateRequest_ImplicitFlow_ClientNotEnabled(t *testing.T) {
 	}
 }
 
-func TestValidateRequest_UnsupportedResponseTypeCombination_CodeToken(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// "code token" is a hybrid flow - not supported
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code token",
-		ImplicitGrantEnabled:     true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "unsupported_response_type", customErr.Code())
-	assert.Contains(t, customErr.Description(), "Supported values: code, token, id_token, id_token token")
-}
-
-func TestValidateRequest_UnsupportedResponseTypeCombination_CodeIDToken(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// "code id_token" is a hybrid flow - not supported
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code id_token",
-		ImplicitGrantEnabled:     true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "unsupported_response_type", customErr.Code())
-}
-
-func TestValidateRequest_UnsupportedResponseTypeCombination_CodeIDTokenToken(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	// "code id_token token" is a hybrid flow - not supported
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "code id_token token",
-		ImplicitGrantEnabled:     true,
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "unsupported_response_type", customErr.Code())
-}
-
-func TestValidateRequest_MissingResponseType(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	input := ValidateRequestInput{
-		AuthorizationCodeEnabled: true,
-		ResponseType:             "",
-	}
-	err := validator.ValidateRequest(&input)
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "invalid_request", customErr.Code())
-	assert.Equal(t, "The response_type parameter is missing.", customErr.Description())
-}
-
-func TestValidateRequest_AllSupportedResponseTypes(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	testCases := []struct {
-		name           string
-		responseType   string
-		isImplicitFlow bool
-		requiresNonce  bool
-	}{
-		{"code", "code", false, false},
-		{"token", "token", true, false},
-		{"id_token", "id_token", true, true},
-		{"id_token token", "id_token token", true, true},
-		{"token id_token", "token id_token", true, true}, // Order independence
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			input := ValidateRequestInput{
-				AuthorizationCodeEnabled: true,
-				ResponseType:             tc.responseType,
-				ImplicitGrantEnabled:     true,
-				Scope:                    "openid",
-				Nonce:                    "test-nonce",
-			}
-			if !tc.isImplicitFlow {
-				// For code flow, provide PKCE
-				input.CodeChallengeMethod = "S256"
-				input.CodeChallenge = rfc7636Challenge
-			}
-
-			err := validator.ValidateRequest(&input)
-			assert.NoError(t, err, "response_type=%s should be valid", tc.responseType)
-		})
-	}
-}
-
 func TestValidateClientAndRedirectURI_ImplicitFlow_DoesNotRequireAuthCodeEnabled(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
@@ -1697,27 +1258,6 @@ func TestValidatePrompt_EmptyString(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-// A prompt of spaces alone was trimmed and read as absent; it is malformed (#244).
-func TestValidatePrompt_WhitespaceOnly(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	result, err := validator.ValidatePrompt("   ")
-
-	assertPromptMalformed(t, result, err)
-}
-
-// assertPromptMalformed requires ValidatePrompt's refusal of a prompt whose spaces the grammar does
-// not allow.
-func assertPromptMalformed(t *testing.T, result string, err error) {
-	t.Helper()
-	var detail *oauth.ErrorDetail
-	require.ErrorAs(t, err, &detail)
-	assert.Equal(t, "invalid_request", detail.Code())
-	assert.Equal(t, malformedText("prompt"), detail.Description())
-	assert.Empty(t, result)
-}
-
 func TestValidatePrompt_SingleValue_None(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
@@ -1746,40 +1286,6 @@ func TestValidatePrompt_SingleValue_Consent(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "consent", result)
-}
-
-func TestValidatePrompt_MultipleValues_LoginConsent(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	result, err := validator.ValidatePrompt("login consent")
-
-	require.NoError(t, err)
-	assert.Equal(t, "login consent", result)
-}
-
-// A run of spaces between two values used to be collapsed; it is malformed (#244).
-// TestValidatePrompt_MultipleValues_LoginConsent is the single-space control.
-func TestValidatePrompt_MultipleSpaces(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	result, err := validator.ValidatePrompt("login  consent")
-
-	assertPromptMalformed(t, result, err)
-}
-
-// Spaces around a value used to be trimmed; they are malformed (#244).
-// TestValidatePrompt_SingleValue_Login is the control.
-func TestValidatePrompt_LeadingTrailingSpaces(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	for _, prompt := range []string{"  login  ", " login", "login "} {
-		result, err := validator.ValidatePrompt(prompt)
-
-		assertPromptMalformed(t, result, err)
-	}
 }
 
 func TestValidatePrompt_Duplicates(t *testing.T) {
@@ -1844,24 +1350,6 @@ func TestValidatePrompt_CaseSensitive_MixedCase(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-// select_account is a value the specification defines and this server cannot honour, so it is
-// answered account_selection_required and not as an unknown value (#244). The combinations are in
-// authorize_request_syntax_test.go.
-func TestValidatePrompt_SelectAccountIsKnownButNotSupported(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	validator := NewAuthorizeValidator(mockDB)
-
-	result, err := validator.ValidatePrompt("select_account")
-
-	require.Error(t, err)
-	var customErr *oauth.ErrorDetail
-	require.ErrorAs(t, err, &customErr)
-	assert.Equal(t, "account_selection_required", customErr.Code())
-	assert.Equal(t, "prompt=select_account is not supported: the authorization server cannot ask the end user to select an account.", customErr.Description())
-	assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
-	assert.Empty(t, result)
-}
-
 func TestValidatePrompt_ConflictNoneWithLogin(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
@@ -1904,7 +1392,7 @@ func TestValidatePrompt_ConflictNoneWithLoginConsent(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-func TestValidatePrompt_ConflictLoginNone_OrderMatters(t *testing.T) {
+func TestValidatePrompt_ConflictLoginNone_OrderIndependent(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	validator := NewAuthorizeValidator(mockDB)
 

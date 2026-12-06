@@ -2,6 +2,7 @@ package apihandlers
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
@@ -107,6 +108,22 @@ func decodeAssetRefusal(t *testing.T, rr *httptest.ResponseRecorder) (string, st
 	return code, description
 }
 
+type brandAssetStoreStub struct {
+	created   []*record.BrandAsset
+	createdTx []*sql.Tx
+}
+
+func (s *brandAssetStoreStub) CreateBrandAsset(_ context.Context, tx *sql.Tx, asset *record.BrandAsset) error {
+	asset.ID = 41
+	s.created = append(s.created, asset)
+	s.createdTx = append(s.createdTx, tx)
+	return nil
+}
+
+func (s *brandAssetStoreStub) GetBrandAssetsByIDs(context.Context, *sql.Tx, []int64) ([]record.BrandAsset, error) {
+	return nil, nil
+}
+
 func TestBrandAssetPost_StoresEachKindUnattachedAndAnswersItsURL(t *testing.T) {
 	tests := []struct {
 		kind        record.BrandAssetKind
@@ -127,16 +144,10 @@ func TestBrandAssetPost_StoresEachKindUnattachedAndAnswersItsURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.kind), func(t *testing.T) {
-			database := datamocks.NewDatabase(t)
+			database := &brandAssetStoreStub{}
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			handler := HandleBrandAssetPost(database, auditLogger, testBaseURL, tt.kind)
 
-			var stored *record.BrandAsset
-			database.On("CreateBrandAsset", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.BrandAsset")).
-				Run(func(args mock.Arguments) {
-					stored = args.Get(2).(*record.BrandAsset)
-					stored.ID = 41
-				}).Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventUploadedBrandAsset, map[string]interface{}{
 				"brand_asset_id": int64(41),
 				"kind":           string(tt.kind),
@@ -147,8 +158,12 @@ func TestBrandAssetPost_StoresEachKindUnattachedAndAnswersItsURL(t *testing.T) {
 			handler.ServeHTTP(rr, brandAssetUpload(t, string(tt.kind), "file", tt.data, "admin-sub"))
 
 			require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
-			require.NotNil(t, stored)
+			require.Len(t, database.created, 1)
+			assert.Nil(t, database.createdTx[0])
+			stored := database.created[0]
 			fingerprint := sha256Fingerprint(tt.data)
+			storedWithoutContent := *stored
+			storedWithoutContent.Content = nil
 			assert.Equal(t, record.BrandAsset{
 				ID:          41,
 				Kind:        tt.kind,
@@ -156,8 +171,8 @@ func TestBrandAssetPost_StoresEachKindUnattachedAndAnswersItsURL(t *testing.T) {
 				Fingerprint: fingerprint,
 				Width:       tt.width,
 				Height:      tt.height,
-				Content:     tt.data,
-			}, *stored)
+			}, storedWithoutContent)
+			assert.True(t, bytes.Equal(tt.data, stored.Content), "stored content must match uploaded bytes")
 			assert.JSONEq(t, `{"brandAsset":{"id":41,"kind":"`+string(tt.kind)+`",`+
 				`"url":"https://auth.test/brand-assets/41?v=`+fingerprint+`",`+
 				`"contentType":"`+tt.contentType+`","width":`+strconv.Itoa(tt.width)+`,"height":`+strconv.Itoa(tt.height)+`}}`,

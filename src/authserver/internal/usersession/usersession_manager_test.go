@@ -556,9 +556,10 @@ func TestBumpUserSession_ClientTracking(t *testing.T) {
 
 	t.Run("Existing client updates LastAccessed", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		manager := &Manager{database: database}
+		fixedNow := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+		manager := &Manager{database: database, now: func() time.Time { return fixedNow }}
 
-		oldTime := time.Now().UTC().Add(-1 * time.Hour)
+		oldTime := fixedNow.Add(-1 * time.Hour)
 		userSession := &record.UserSession{
 			ID:                1,
 			SessionIdentifier: "test-session-id",
@@ -580,8 +581,7 @@ func TestBumpUserSession_ClientTracking(t *testing.T) {
 		datamocks.ExpectRunInTransaction(database, txSentinel)
 		database.On("UpdateUserSession", mock.Anything, mock.Anything, userSession).Return(nil)
 		database.On("UpdateUserSessionClient", mock.Anything, mock.Anything, mock.MatchedBy(func(c *record.UserSessionClient) bool {
-			// LastAccessed should be updated to a newer time
-			return c.ClientID == 100 && c.LastAccessed.After(oldTime)
+			return c.ClientID == 100 && c.LastAccessed.Equal(fixedNow)
 		})).Return(nil)
 
 		// Same client 100 again
@@ -589,6 +589,7 @@ func TestBumpUserSession_ClientTracking(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NotNil(t, result)
+		assert.Equal(t, fixedNow, result.LastAccessed)
 		assert.Len(t, result.Clients, 1, "Should still have 1 client")
 
 		database.AssertExpectations(t)

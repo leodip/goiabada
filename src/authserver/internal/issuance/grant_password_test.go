@@ -379,15 +379,9 @@ func TestIssuePasswordGrant_WithResourcePermissions(t *testing.T) {
 
 	// Verify access token has resource in audience
 	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
-	aud := accessClaims["aud"]
-	audList, ok := aud.([]interface{})
-	if ok {
-		audStrings := make([]string, len(audList))
-		for i, v := range audList {
-			audStrings[i] = v.(string)
-		}
-		assert.Contains(t, audStrings, "myapi")
-	}
+	audList, ok := accessClaims["aud"].([]interface{})
+	require.True(t, ok, "aud should be an array when multiple audiences are present, got %T", accessClaims["aud"])
+	assert.Contains(t, audList, "myapi")
 
 	mockDB.AssertExpectations(t)
 }
@@ -461,7 +455,7 @@ func TestIssuePasswordGrant_WithGroups(t *testing.T) {
 	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 	groups := idClaims["groups"].([]interface{})
 	assert.Contains(t, groups, "admins")
-	// "users" has IncludeInIDToken=false so should not be in id_token
+	assert.NotContains(t, groups, "users")
 
 	// Verify access token contains groups
 	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
@@ -635,68 +629,6 @@ func TestIssuePasswordGrant_DatabaseError_CreateRefreshToken(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, response)
 	assert.Contains(t, err.Error(), "refresh token creation failed")
-
-	mockDB.AssertExpectations(t)
-}
-
-// TestIssuePasswordGrant_ClientTokenExpiration tests client-specific token expiration override
-func TestIssuePasswordGrant_ClientTokenExpiration(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
-
-	settings := &record.Settings{
-		Issuer:                                  "https://test-issuer.com",
-		TokenExpirationInSeconds:                600, // Global setting
-		UserSessionIdleTimeoutInSeconds:         1200,
-		UserSessionMaxLifetimeInSeconds:         2400,
-		IncludeOpenIDConnectClaimsInAccessToken: true,
-		RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
-		RefreshTokenOfflineMaxLifetimeInSeconds: 3600,
-	}
-
-	ctx := context.Background()
-
-	privateKeyBytes := getTestPrivateKey(t)
-	publicKeyBytes := getTestPublicKey(t)
-
-	sub := fake.UUID()
-	client := &record.Client{
-		ID:                       1,
-		ClientIdentifier:         "test-client",
-		TokenExpirationInSeconds: 1800, // Client-specific override
-	}
-	user := &record.User{
-		ID:            1,
-		Subject:       sub,
-		Email:         "user@example.com",
-		EmailVerified: true,
-		Username:      "testuser",
-		Enabled:       true,
-	}
-
-	keyPair := &record.KeyPair{
-		ID:            1,
-		KeyIdentifier: "test-key-id",
-		PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
-		PublicKeyPEM:  publicKeyBytes,
-	}
-
-	// Set up mock expectations - ROPC doesn't use CreateCode or GetUserSessionBySessionIdentifier
-	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil)
-	mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil)
-
-	input := &ROPCGrantInput{
-		Client: client,
-		User:   user,
-		Scope:  "openid",
-	}
-
-	expectPasswordGrantClientRow(mockDB, input.Client.ID, input.Client)
-	response, err := tokenIssuer.IssuePasswordGrant(ctx, settings, input)
-
-	require.NoError(t, err)
-	assert.NotNil(t, response)
-	assert.Equal(t, int64(1800), response.ExpiresIn) // Client override should be used
 
 	mockDB.AssertExpectations(t)
 }

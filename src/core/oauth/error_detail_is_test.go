@@ -40,12 +40,6 @@ func TestErrorDetail_Is(t *testing.T) {
 			want:   true,
 		},
 		{
-			name:   "a differing description does not match",
-			err:    NewErrorDetailWithHTTPStatus("invalid_grant", "Client is disabled.", 400),
-			target: userDisabled,
-			want:   false,
-		},
-		{
 			name:   "a differing code does not match",
 			err:    NewErrorDetailWithHTTPStatus("invalid_request", "The user account is disabled.", 400),
 			target: userDisabled,

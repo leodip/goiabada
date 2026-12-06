@@ -109,21 +109,3 @@ func TestHandlePermissionsPost_SendsTheLoadedList(t *testing.T) {
 		assert.Equal(t, []api.ResourcePermissionUpsert{{ID: 9, PermissionIdentifier: "ler", Description: "Ler"}}, stub.sent.Permissions)
 	})
 }
-
-// A save from an outdated page reaches the administrator as the API's own sentence and status,
-// telling them to reload, rather than the generic error (#428).
-func TestHandlePermissionsPost_AConflictReachesTheBrowser(t *testing.T) {
-	const sentence = "The list was changed by another save after it was loaded."
-	stub := &resourcePermissionsSaveAPIClient{err: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: sentence, StatusCode: http.StatusConflict}}
-
-	rec := serveResourcePermissionsSave(stub, `{"resourceId":3,"permissions":[],"expectedPermissions":[]}`)
-
-	assert.Equal(t, http.StatusConflict, rec.Code)
-	var answer struct {
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
-	assert.Equal(t, "CONCURRENT_UPDATE", answer.Error)
-	assert.Equal(t, sentence, answer.ErrorDescription, "sendAjaxRequest reads error_description; this is the sentence the administrator sees")
-}

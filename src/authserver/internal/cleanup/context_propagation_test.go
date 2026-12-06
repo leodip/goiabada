@@ -35,10 +35,9 @@ func lifecycleContext() context.Context {
 // TryClaimCleanupRun and GetSettingsByID only took a context from that stage onward, and adds the
 // audit-log batch loop, which is the one sweep whose statement runs up to a hundred times.
 
-// The accept arm: the browser-session reap runs on the poll's own context. It is the sweep that
-// runs outside the claim, every five minutes, and the one whose DELETE grows with an
-// unauthenticated caller's request rate (#266 decision 19) -- so it is the sweep most worth being
-// able to abandon when the process is shutting down.
+// The accept and reject arm together: the four per-poll sweeps and TryClaimCleanupRun run on the
+// poll's lifecycle context, and datamocks.NewDatabase(t) fails on any unexpected call, so losing
+// the claim also pins that none of performTask's sweeps is reached.
 func TestWorker_Poll_ReapsUnderTheWorkersContext(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
@@ -55,33 +54,6 @@ func TestWorker_Poll_ReapsUnderTheWorkersContext(t *testing.T) {
 	worker.poll(lifecycleContext())
 
 	mockDB.AssertExpectations(t)
-}
-
-// The reject arm: losing the claim stops the poll before performTask, so none of the sweeps
-// inside it is reached and there is no context to get wrong. Without it the accept arm would also
-// pass on a worker that swept unconditionally.
-func TestWorker_Poll_LostClaimReachesNoSweepPort(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	worker := New(mockDB, metrics.NewRegistry())
-
-	mockDB.On("DeleteExpiredBrowserSessions", theWorkersContext(), mock.Anything, mock.Anything).
-		Return(nil).Once()
-	mockDB.On("DeleteExpiredParkedRequests", theWorkersContext(), mock.Anything, mock.Anything).
-		Return(nil).Once()
-	mockDB.On("TryClaimCleanupRun", theWorkersContext(), mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil).Once()
-	mockDB.On("DeleteExpiredDPoPProofs", theWorkersContext(), mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("DeleteExpiredRateLimitCounters", theWorkersContext(), mock.Anything, mock.Anything).Return(nil).Once()
-
-	worker.poll(lifecycleContext())
-
-	mockDB.AssertNotCalled(t, "DeleteExpiredRefreshTokens", mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "DeleteCodesWithoutRefreshTokens", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "DeleteDeadPreRegistrations", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "DeleteUnattachedBrandAssets", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "DeleteIdleSessions", mock.Anything, mock.Anything, mock.Anything)
-	mockDB.AssertNotCalled(t, "DeleteExpiredSessions", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // performTask's own sweeps run on the context runIfClaimed was given, which is the same lifecycle

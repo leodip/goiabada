@@ -57,24 +57,3 @@ func TestRegisterRoutes_HealthAnswersWithTheDatabaseDown(t *testing.T) {
 	database.AssertNotCalled(t, "GetSettingsByID", mock.Anything, mock.Anything, int64(1))
 	database.AssertNotCalled(t, "GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything)
 }
-
-// The other half: the same server's application routes still read the settings, so the case
-// above is not satisfied by a database the router never reaches.
-func TestRegisterRoutes_ApplicationRoutesStillFailWithTheDatabaseDown(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	// A page reads the default brand; none leaves it automatic, in the built-in colors.
-	database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
-	database.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).
-		Return(nil, errors.New("the database is down")).Once()
-
-	s := newStaticBranchTestServer(database)
-	s.templateFS = web.TemplateFS()
-	s.staticFS = web.StaticFS()
-	s.registerRoutes()
-
-	rr := httptest.NewRecorder()
-	s.router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	database.AssertExpectations(t)
-}

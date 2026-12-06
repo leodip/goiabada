@@ -584,7 +584,7 @@ func renderValue(v driver.Value, started time.Time) string {
 	case []byte:
 		return "bytes(" + string(v) + ")"
 	case time.Time:
-		if !v.Before(started) && v.Sub(started) < time.Minute {
+		if !started.IsZero() && v.Equal(started) {
 			return "<now>"
 		}
 		return v.UTC().Format(time.RFC3339)
@@ -618,9 +618,13 @@ func assertNarrowWritesOnEveryEngine(t *testing.T, writes []narrowWrite, elideCo
 func assertNarrowWriteOn(t *testing.T, w narrowWrite, dialect data.Dialect, elideColumns bool) {
 	t.Helper()
 	script := &scriptedDriver{execs: w.execs, rows: w.rows}
-	started := time.Now().UTC().Truncate(time.Microsecond)
+	// Pin the database clock to a fixed instant far from wall time so every timestamp written by
+	// a narrow-write method must come from Database.currentTime and match exactly (#872).
+	fixedNow := time.Date(2004, 5, 6, 7, 8, 9, 0, time.UTC)
+	db := scriptedDBFor(t, script, dialect)
+	db.now = func() time.Time { return fixedNow }
 
-	answer, err := w.run(context.Background(), scriptedDBFor(t, script, dialect))
+	answer, err := w.run(context.Background(), db)
 	require.NoError(t, err)
 	assert.Equal(t, w.answer, answer)
 
@@ -637,7 +641,7 @@ func assertNarrowWriteOn(t *testing.T, w narrowWrite, dialect data.Dialect, elid
 			args = script.execArgs[execs]
 			execs++
 		}
-		rendered, found := renderStatement(dialect, query, args, started)
+		rendered, found := renderStatement(dialect, query, args, fixedNow)
 		if elideColumns {
 			rendered = severalColumns.ReplaceAllString(rendered, "SELECT <columns> FROM")
 		}
@@ -657,19 +661,19 @@ func assertNarrowWriteOn(t *testing.T, w narrowWrite, dialect data.Dialect, elid
 
 func TestUserNarrowWrites_TheRendererRefusesAnotherEnginesPlaceholder(t *testing.T) {
 	_, problems := renderStatement(data.Postgres, "UPDATE users SET enabled = ? WHERE id = $2",
-		[]driver.Value{true, int64(7)}, time.Now())
+		[]driver.Value{true, int64(7)}, time.Time{})
 	assert.NotEmpty(t, problems)
 }
 
 func TestUserNarrowWrites_TheRendererRefusesAnArgumentBoundByNothing(t *testing.T) {
 	_, problems := renderStatement(data.MSSQL, "UPDATE users SET enabled = @p1 WHERE id = @p1",
-		[]driver.Value{true, int64(7)}, time.Now())
+		[]driver.Value{true, int64(7)}, time.Time{})
 	assert.NotEmpty(t, problems)
 }
 
 func TestUserNarrowWrites_TheRendererBindsEachNumberedPlaceholderToItsArgument(t *testing.T) {
 	rendered, problems := renderStatement(data.Postgres, "UPDATE users SET enabled = $2 WHERE id = $1",
-		[]driver.Value{int64(7), true}, time.Now())
+		[]driver.Value{int64(7), true}, time.Time{})
 	assert.Empty(t, problems)
 	assert.Equal(t, "UPDATE users SET enabled = true WHERE id = 7", rendered)
 }

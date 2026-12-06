@@ -260,11 +260,11 @@ func TestHandleEmailGet_BindsPendingEmail(t *testing.T) {
 	assert.Equal(t, "old@example.com", bind["accountEmail"])
 }
 
-func TestHandleEmailPost_RedirectsToEmailVerificationWhenChangingAddress(t *testing.T) {
+func TestHandleEmailPost_StaysOnEmailPageWhenSubmittingCurrentAddress(t *testing.T) {
 	apiClient := &emailRecordingAPIClient{}
 	form := url.Values{
-		"email":             {"new@example.com"},
-		"emailConfirmation": {"new@example.com"},
+		"email":             {"old@example.com"},
+		"emailConfirmation": {"old@example.com"},
 		"currentPassword":   {accountEmailFormPassword},
 	}
 	req := handlertest.Request(http.MethodPost, "/account/email",
@@ -275,39 +275,16 @@ func TestHandleEmailPost_RedirectsToEmailVerificationWhenChangingAddress(t *test
 	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
-}
-
-func TestHandleEmailPost_StaysOnEmailPageWhenSubmittingCurrentAddress(t *testing.T) {
-	apiClient := &emailRecordingAPIClient{}
-	store := newFlashTestStore()
-	jar := seedAccountSession(t, store, nil)
-	form := url.Values{
-		"email":             {"old@example.com"},
-		"emailConfirmation": {"old@example.com"},
-		"currentPassword":   {accountEmailFormPassword},
-	}
-	req := jar.send(handlertest.Request(http.MethodPost, "/account/email",
-		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
-		handlertest.WithForm(form)))
-	rr := httptest.NewRecorder()
-
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
-	jar.keep(rr)
-
-	require.Equal(t, http.StatusFound, rr.Code)
 	assert.Equal(t, consoleBaseURL+"/account/email", rr.Header().Get("Location"))
-
-	// Submitting the current address changes nothing, so no "Email changed." flash is left.
-	sess := readAccountSession(t, store, jar)
-	_, saved := sess.TakeFlash("/account/email", "savedSuccessfully")
-	assert.False(t, saved, "submitting the current address must not leave a savedSuccessfully flash")
+	assert.Empty(t, rr.Result().Cookies(), "submitting the current address writes no session flash")
 }
 
 func TestHandleEmailPost_WithSMTPOffClearsErrorFieldAndKeepsPendingEmail(t *testing.T) {
+	// Use a field-mapped refusal (AUTHENTICATION_FAILED maps to currentPassword when SMTP is on)
+	// so the !settings.SMTPEnabled guard that clears errorField is actually exercised.
 	apiClient := &emailRecordingAPIClient{
 		profile: &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "pending@example.com"},
-		refusal: &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "SMTP_NOT_ENABLED", Message: "SMTP is not enabled"},
+		refusal: &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "AUTHENTICATION_FAILED", Message: "Current password is incorrect."},
 	}
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
@@ -324,7 +301,7 @@ func TestHandleEmailPost_WithSMTPOffClearsErrorFieldAndKeepsPendingEmail(t *test
 	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, "SMTP is not enabled", bind["error"])
+	assert.Equal(t, "Current password is incorrect.", bind["error"])
 	assert.Empty(t, bind["errorField"])
 	assert.Equal(t, false, bind["smtpEnabled"])
 	assert.Equal(t, "pending@example.com", bind["pendingEmail"])

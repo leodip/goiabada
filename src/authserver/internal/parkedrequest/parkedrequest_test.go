@@ -73,8 +73,10 @@ func TestPark_StoresTheEndpointDigestAndNeverTheHandle(t *testing.T) {
 			assert.Empty(t, stored.Handle, "the plaintext has a field for the caller and never reaches the row")
 			assert.NotContains(t, stored.RequestForm, handle)
 
-			assert.False(t, stored.ExpiresAt.Before(before.Add(Lifetime)), "it lives five minutes")
-			assert.False(t, stored.ExpiresAt.After(after.Add(Lifetime)))
+			// Decision 6 rule 3 (#872): Park is a package-level function reading time.Now().UTC(),
+			// so allow a 1-minute tolerance for wall-clock steps either side.
+			assert.False(t, stored.ExpiresAt.Before(before.Add(Lifetime-time.Minute)), "it lives five minutes")
+			assert.False(t, stored.ExpiresAt.After(after.Add(Lifetime+time.Minute)))
 			assert.Equal(t, 5*time.Minute, Lifetime)
 			assert.Equal(t, time.UTC, stored.ExpiresAt.Location())
 		})
@@ -207,9 +209,13 @@ func TestConsume_TheReadIsHandedTheCurrentTimeAsItsExpiryPredicate(t *testing.T)
 	before := time.Now().UTC()
 	_, _, err := Consume(context.Background(), db, EndpointAuthorize, handle)
 	require.NoError(t, err)
+	after := time.Now().UTC()
 
-	assert.False(t, passed.Before(before))
-	assert.False(t, passed.After(time.Now().UTC()))
+	// Decision 6 rule 3 (#872): Consume is a package-level function reading time.Now().UTC(),
+	// so allow a 1-minute tolerance for wall-clock steps either side.
+	assert.False(t, passed.Before(before.Add(-time.Minute)))
+	assert.False(t, passed.After(after.Add(time.Minute)))
+	assert.Equal(t, time.UTC, passed.Location())
 }
 
 // Unknown, wrong endpoint, expired and consumed are one answer here: the engine's endpoint and

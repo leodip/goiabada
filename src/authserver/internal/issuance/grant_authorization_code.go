@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -81,7 +80,7 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 		return nil, err
 	}
 
-	now := time.Now().UTC()
+	now := t.currentTime()
 
 	// access_token -----------------------------------------------------------------------
 

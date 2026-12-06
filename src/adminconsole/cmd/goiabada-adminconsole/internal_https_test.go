@@ -57,6 +57,7 @@ const (
 // server must see every call arrive, and the second none, since the console refuses its
 // certificate before sending a byte of a request.
 func TestInternalBaseURL_HTTPS_ReachesATrustedAuthServerAndRefusesAnUntrustedOne(t *testing.T) {
+	t.Parallel()
 	switch runtime.GOOS {
 	case "darwin", "ios", "windows", "android", "plan9":
 		t.Skipf("SSL_CERT_FILE does not replace the system roots on %s", runtime.GOOS)

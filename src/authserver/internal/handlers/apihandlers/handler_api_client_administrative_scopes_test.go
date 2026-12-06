@@ -124,3 +124,53 @@ func TestClientAdministrativeScopesPut_AFailedWriteIsNotAudited(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
+
+// Switching a client's administrative-scopes allowance either way is reserved to authserver:manage:
+// any caller below it is refused 403 MANAGE_SCOPE_REQUIRED with an insufficient_scope challenge,
+// writes nothing, and records one administrator_change_refused entry under the target ceiling
+// (#499 decision 4).
+func TestClientAdministrativeScopesPut_EveryCallerBelowManageIsRefused(t *testing.T) {
+	callers := []struct {
+		name  string
+		scope string
+	}{
+		{name: "manage-clients", scope: "authserver:manage-clients"},
+		{name: "every granular scope", scope: "authserver:admin-read authserver:manage-users authserver:manage-clients authserver:manage-settings authserver:browser-sessions"},
+		{name: "no validated token", scope: ""},
+	}
+	for _, body := range []struct {
+		name string
+		json string
+	}{
+		{name: "switching on", json: `{"allowed":true}`},
+		{name: "switching off", json: `{"allowed":false}`},
+	} {
+		for _, caller := range callers {
+			t.Run(body.name+"/"+caller.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return(&record.Client{ID: targetClientID, ClientIdentifier: "allowance-client"}, nil).Once()
+				records := recordLoggedEvents(auditLogger)
+
+				rr := httptest.NewRecorder()
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/administrative-scopes", body.json, caller.scope)
+				HandleClientAdministrativeScopesPut(database, auditLogger).ServeHTTP(rr, r)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				database.AssertNotCalled(t, "SetClientAdministrativeScopesAllowed", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+				require.Len(t, *records, 1, "one refusal record per refused request")
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, "target", refusal.details["ceiling"])
+				assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+				assert.Equal(t, targetClientID, refusal.details["target_id"])
+				if caller.scope != "" {
+					assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+				}
+			})
+		}
+	}
+}

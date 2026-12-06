@@ -9,14 +9,15 @@ import (
 // it as an SA password: a plain draw had no digit one time in 17 (#430). Two thousand draws miss a
 // password without a digit, were the redraw gone, with probability 0.94^2000.
 func TestGeneratePassword_SixteenLettersAndDigitsOfThreeClasses(t *testing.T) {
+	const wantAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	seen := map[string]bool{}
 	for range 2000 {
 		password := generatePassword()
-		if len(password) != generatedPasswordLength {
-			t.Fatalf("generated %q, want %d characters", password, generatedPasswordLength)
+		if len(password) != 16 {
+			t.Fatalf("generated %q, want 16 characters", password)
 		}
 		for _, c := range password {
-			if !strings.ContainsRune(generatedAlphabet, c) {
+			if !strings.ContainsRune(wantAlphabet, c) {
 				t.Fatalf("generated %q, holding %q outside the alphabet", password, c)
 			}
 		}
@@ -49,12 +50,13 @@ func TestHasThreeClasses(t *testing.T) {
 }
 
 func TestGenerateSecret_LettersAndDigitsOfTheLengthAsked(t *testing.T) {
+	const wantAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	for _, length := range []int{1, 60} {
 		secret := generateSecret(length)
 		if len(secret) != length {
 			t.Errorf("generateSecret(%d) = %q", length, secret)
 		}
-		if strings.Trim(secret, generatedAlphabet) != "" {
+		if strings.Trim(secret, wantAlphabet) != "" {
 			t.Errorf("generateSecret(%d) = %q, outside the alphabet", length, secret)
 		}
 	}

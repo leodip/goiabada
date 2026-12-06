@@ -30,12 +30,21 @@ type profileValidatorDatabase interface {
 
 type ProfileValidator struct {
 	database profileValidatorDatabase
+	// now supplies the current time for the date-of-birth future check; nil defaults to time.Now (#872).
+	now func() time.Time
 }
 
 func NewProfileValidator(database profileValidatorDatabase) *ProfileValidator {
 	return &ProfileValidator{
 		database: database,
 	}
+}
+
+func (val *ProfileValidator) currentTime() time.Time {
+	if val.now != nil {
+		return val.now()
+	}
+	return time.Now()
 }
 
 type ValidateProfileInput struct {
@@ -326,7 +335,7 @@ func (val *ProfileValidator) ValidateProfile(ctx context.Context, input *Validat
 		// of UTC is somebody's today and is accepted; two days ahead is nobody's and
 		// is not. For a date of birth that costs nothing, since the check exists to
 		// catch obvious nonsense rather than to police the boundary by an hour.
-		now := time.Now().UTC()
+		now := val.currentTime().UTC()
 		todayUTC := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		latestDateThatCouldBeToday := todayUTC.AddDate(0, 0, 1)
 		if parsedTime.After(latestDateThatCouldBeToday) {

@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
 // clientIntrospectionSaveAPIClient records the request the Introspection tab's save hands the API,
@@ -151,6 +152,17 @@ func TestHandleIntrospectionPost_ASavedListAnswersSuccess(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"Success":true}`, rec.Body.String())
 	require.NotNil(t, stub.sent)
+
+	// Verify the savedSuccessfully flash was persisted in the session for the reloaded tab.
+	reloadReq := httptest.NewRequest(http.MethodGet, "/admin/clients/5/introspection", nil)
+	for _, c := range rec.Result().Cookies() {
+		reloadReq.AddCookie(c)
+	}
+	sess, err := store.Get(reloadReq, builtin.AdminConsoleSessionName)
+	require.NoError(t, err)
+	val, ok := sess.TakeFlash("/admin/clients/5/introspection", "savedSuccessfully")
+	assert.True(t, ok, "the reloaded tab reads savedSuccessfully from the session flash")
+	assert.Equal(t, "true", val)
 }
 
 // A body that is not JSON, and a route whose client id is not a number, are refused before the API
