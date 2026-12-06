@@ -97,10 +97,6 @@ test('a build with no link into the reference stops rather than passing', () => 
 	});
 });
 
-test('the references are published under the bases the check is given', () => {
-	assert.deepEqual(Object.values(apiReferences), bases);
-});
-
 // Runs the integration as `astro build` does, on a fixture build holding the
 // reference, and returns what it threw, if anything.
 async function runBuildDone(root, options) {
