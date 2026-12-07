@@ -19,7 +19,7 @@ measured what the suite's tests cost and catch against these rules.
 |---|---|---|
 | Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test; every pull request, and again under the race detector |
 | Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | A fraction of a second a test, on each of the four engines CI runs |
-| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.2 seconds a test, on each of the four engines CI runs |
+| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server, across the four engines CI runs |
 | E2e | What only a browser or the real deployment shows (below) | About 4 seconds a test, and half an hour for the suite, in placido's last gate and before a release |
 
 **When a behavior needs a test.** When an honest mistake could plausibly break it: a condition
