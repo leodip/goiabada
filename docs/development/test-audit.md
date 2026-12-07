@@ -2033,6 +2033,108 @@ PY
 - **How slices running specs on a lane went (Decision 5):** `.placido/e2e.sh --only <spec>...` gave every spec-editing slice (`1–4`, `7–9`, `11–18`) direct browser feedback on lane 2 (`~40–80 s` build + `5–134 s` narrow run), catching spec/helper mistakes and proving browser-level mutations inside each slice rather than leaving 18 slices of spec edits to meet a browser together in the last gate — and the final whole run passed `777/777` on the first try with `0` reruns. Decision 5 kept `--only` scoped to `#1057` (leaving `.placido/notes/` for ordinary issues unchanged); Leonardo can decide whether to allow `--only` for future e2e-heavy issues, weighing the `1–3 min` lane lock per narrow run against fewer last-gate fix loops.
 - **`#1047`'s overflow escaped the walk (Decision 6):** the translation walk opens the brand editor (`brandUrl(seededBrand.id, "edit")`) at `320 px` and did not detect `#1047`'s option-card overflow in seven languages because `fitsIn` (`e2e/playwright/lib/translations.ts`) inspects a fixed selector list (`button, .tab-item, th, .page-title, dialog[open], [role=alert]`) plus `document.documentElement.scrollWidth`; `#1047`'s fix widens that check alongside its CSS fix.
 
+## Before-and-after verification (#1058)
+
+### Mutations
+
+#### Cross-tier hand-written changes (15 changes)
+
+Measured at commit `7a6aba14dbdbb47b419da5fe92e49530dd6dc36e` (`7a6aba14d`) against the baseline measured at `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). All 15 hand-written one-line changes ran sequentially with `placido mutate` against the unit tiers (`--type modules --no-build`), the data tier on SQLite (`--type data --db sqlite --no-build`), and the integration tier on SQLite (`--type integration --db sqlite`) — 45 runs in total.
+
+Two target lines changed between `a5d0e1f46` and `7a6aba14d` because `#1053` wired an injected clock onto `commondb`: `M5` (`src/authserver/internal/data/commondb/user_session.go`) and `M6` (`src/authserver/internal/data/commondb/code.go`) now call `d.currentTime().UTC()` where the baseline script matched `time.Now().UTC()`. The rerun matched those lines as they read at `7a6aba14d` and applied the identical one-word change (`generation` → `generation-1` in `M5`; `true` → `false` in `M6`). The other 13 lines matched once as written.
+
+Each run checked both `placido mutate`'s own exit status (`0` killed, `1` survived, `2` usage error, `3` timeout) and the tier's `/tmp/goiabada-tests-*/*.log`: a tier is credited as `Caught` only when `placido mutate` exited `0` (`KILLED`) and the log named at least one failing test (`^--- FAIL:`) with no `[build failed]`, `[setup failed]`, or formatting-guard (`Gofmt`) failure; `Survived` is recorded only when `placido mutate` exited `1` (`SURVIVED`) with a completed log directory and zero failing tests. Across all 45 runs, zero timeouts, zero usage or harness errors, zero build or setup failures, zero formatting failures, and zero uncredited kills occurred, and no rerun was needed; `placido mutate` restored every file cleanly after each run.
+
+- **Totals (baseline `a5d0e1f46` → now `7a6aba14d`):**
+  - **Caught by at least one tier:** `15 / 15` → **`15 / 15`**
+  - **Unit (`modules`):** `14 / 15` → **`14 / 15`**
+  - **Data (`sqlite`):** `7 / 15` → **`7 / 15`**
+  - **Integration (`sqlite`):** `13 / 15` → **`13 / 15`**
+- **Breakdown by tier combination:** unchanged from baseline — 6 caught by all three tiers (`M4`, `M5`, `M6`, `M13`, `M14`, `M15`); 7 caught by unit and integration (`M1`, `M2`, `M3`, `M7`, `M8`, `M10`, `M11`); 1 caught by data only (`M9`); 1 caught by unit only (`M12`).
+
+Where more than one top-level test failed in a tier, the table names a catching test from the `7a6aba14d` run alongside the total top-level failing test count in that tier.
+
+| ID | Area | File and function | Unit (`modules`) (baseline → now) | Data (`sqlite`) (baseline → now) | Integration (`sqlite`) (baseline → now) |
+|---|---|---|---|---|---|
+| M1 | Authentication and authorization | `src/authserver/internal/protocolvalidation/token_grant_authorization_code.go` · `(*TokenValidator).validateAuthorizationCodeGrant` | Caught → Caught (`TestValidateTokenRequest_PKCE_PKCEUsed_WrongVerifier_Fails`; 8 failed) | Survived → Survived | Caught → Caught (`TestToken_AuthCode_InvalidCodeVerifier`; 4 failed) |
+| M2 | Authentication and authorization | `src/authserver/internal/permissions/permission_checker.go` · `(*Checker).FilterOutScopesWhereUserIsNotAuthorized` | Caught → Caught (`TestFilterOutScopes_KeepsAuthorizedStripsUnauthorized`; 3 failed) | Survived → Survived | Caught → Caught (`TestPermissionRevokedOnConsentScreen_TokenLosesTheScope`; 10 failed) |
+| M3 | Authentication and authorization | `src/authserver/internal/dpop/dpop.go` · `(*Checker).Check` | Caught → Caught (`TestCheck_ATHMustHashTheAccessTokenWhenOneIsPresented`; 4 failed) | Survived → Survived | Caught → Caught (`TestDPoPResources_AProofForAnotherTokenOrByAnotherKeyIsRefused`) |
+| M4 | Stored data | `src/authserver/internal/data/commondb/revoked_access_token.go` · `(*Database).IsAccessTokenRevoked` | Caught → Caught (`TestGrantStatements_SendTheirStatementOnEveryEngine`) | Caught → Caught (`TestRecordAccessTokenRevoked`; 5 failed) | Caught → Caught (`TestRevoke_AClientCredentialsTokenIsRevokedByItsJTI`; 6 failed) |
+| M5 | Stored data | `src/authserver/internal/data/commondb/user_session.go` · `(*Database).PromoteUserSessionGeneration` | Caught → Caught (`TestSessionStatements_SendTheirStatementOnEveryEngine`) | Caught → Caught (`TestPromoteUserSessionGeneration`) | Caught → Caught (`TestCredentialChange_SelfServicePreservesTheCallersSession`; 4 failed) |
+| M6 | Stored data | `src/authserver/internal/data/commondb/code.go` · `(*Database).RevokeCodesBySessionIdentifier` | Caught → Caught (`TestGrantStatements_SendTheirStatementOnEveryEngine`) | Caught → Caught (`TestRevokeCodesBySessionIdentifier`; 7 failed) | Caught → Caught (`TestToken_Refresh_ChildOfATerminatedGrantIsBornRejected`) |
+| M7 | Untrusted input | `src/authserver/internal/urlmatch/redirect_uri.go` · `IsAbsoluteRedirectURI` | Caught → Caught (`TestIsAbsoluteRedirectURI`; 14 failed) | Survived → Survived | Caught → Caught (`TestAPIClientRedirectURIsPut_DuplicateAndInvalidURLs`; 2 failed) |
+| M8 | Untrusted input | `src/authserver/internal/protocolvalidation/repeated_parameters.go` · `RepeatedParameter` | Caught → Caught (`TestRepeatedParameter`; 11 failed) | Survived → Survived | Caught → Caught (`TestToken_RepeatedParameters`; 5 failed) |
+| M9 | Untrusted input | `src/authserver/internal/data/commondb/user.go` · `escapeLikePattern` | Survived → Survived | Caught → Caught (`TestSearchUsersPaginated`) | Survived → Survived |
+| M10 | Formats other systems consume | `src/authserver/internal/issuance/claims.go` · `finishAccessToken` | Caught → Caught (`TestRFC9068_AuthorizationCodeGrant`; 14 failed) | Survived → Survived | Caught → Caught (`TestAccessTokenGrant_ConsentWithdrawnEndsItsAccessTokens`; 212 failed) |
+| M11 | Formats other systems consume | `src/authserver/internal/issuance/claims.go` · `(*TokenIssuer).calculateAtHash` | Caught → Caught (`TestCalculateAtHash`; 2 failed) | Survived → Survived | Caught → Caught (`TestImplicitFlow_AtHashValidation`) |
+| M12 | Formats other systems consume | `src/authserver/internal/handlers/handler_well_known_oidc_config.go` · `HandleWellKnownOIDCConfigGet` | Caught → Caught (`TestHandleWellKnownOIDCConfigGet`) | Survived → Survived | Survived → Survived |
+| M13 | Concurrency | `src/authserver/internal/data/commondb/code.go` · `(*Database).MarkCodeAsUsed` | Caught → Caught (`TestGrantStatements_SendTheirStatementOnEveryEngine`) | Caught → Caught (`TestRedeemBoundCode_ConcurrentRedemptionsHaveExactlyOneWinner`; 2 failed) | Caught → Caught (`TestToken_AuthCode_ConcurrentDoubleSpend_IssuesOnlyOnce`; 3 failed) |
+| M14 | Concurrency | `src/authserver/internal/data/commondb/refresh_token.go` · `(*Database).MarkRefreshTokenAsRevoked` | Caught → Caught (`TestRefreshTokenBinding_ConcurrentRotationsNeverLeaveAnUnboundTokenInABoundFamily`; 2 failed) | Caught → Caught (`TestRefreshRotation_ConcurrentRotationsKeepTheFamilysDPoPBinding`; 3 failed) | Caught → Caught (`TestDPoP_ConcurrentRefreshesOfABoundTokenLeaveNoUnboundToken`; 2 failed) |
+| M15 | Concurrency | `src/authserver/internal/data/commondb/dpop_proof.go` · `(*Database).RecordDPoPProof` | Caught → Caught (`TestTokenDPoP_OfSimultaneousRequestsWithOneProofExactlyOneSucceeds`; 6 failed) | Caught → Caught (`TestRecordDPoPProof_OfSimultaneousUsesOfOneProofExactlyOneIsRecorded`; 3 failed) | Caught → Caught (`TestDPoP_AReplayedProofIsRefused`; 4 failed) |
+
+Note on `M14` (integration): `TestDPoP_ConcurrentRefreshesOfABoundTokenLeaveNoUnboundToken` and `TestToken_Refresh_RacingATermination_LeavesNoUsableDescendant` both caught `M14` at `7a6aba14d` (`TestToken_Refresh_ConcurrentDoubleSpend_IssuesOnlyOnce` is unchanged since the baseline and did not hit its race window on SQLite in this run).
+
+- **Changes caught by fewer tiers than at the baseline (Decision 3):** **none** (`0` of 15) — `0` fewer tiers on purpose, `0` unexplained, `0` gaps. Every change keeps the exact set of catching tiers it had at `a5d0e1f46`.
+
+#### Unit mutation targets (`go-mutesting`, 18 targets)
+
+All 18 `go-mutesting` targets keep the result `#1053` measured at its end (merged in `3e0aae9c49ead2d468ad65f10aacd48c111ded8c`, `3e0aae9c4`) without re-running `go-mutesting`. Between `3e0aae9c4` and the commit measured here (`7a6aba14dbdbb47b419da5fe92e49530dd6dc36e`, `7a6aba14d`), zero files changed in any of the 18 targets' packages — neither product sources nor test files. The diff command below exits `0` with empty output (covering all 16 full-package targets plus `src/authserver/internal/handlers`, which holds both named-file targets):
+
+```bash
+git diff --stat 3e0aae9c4..7a6aba14d -- \
+  src/core/rfc3986 \
+  src/core/oauth \
+  src/core/sessionstore \
+  src/authserver/internal/urlmatch \
+  src/authserver/internal/protocolvalidation \
+  src/authserver/internal/issuance \
+  src/authserver/internal/dpop \
+  src/authserver/internal/usersession \
+  src/authserver/internal/permissions \
+  src/authserver/internal/revocation \
+  src/authserver/internal/ratelimit \
+  src/authserver/internal/accountvalidation \
+  src/authserver/internal/encryption \
+  src/authserver/internal/backchannel \
+  src/authserver/internal/handlers \
+  src/adminconsole/internal/oauthclient \
+  src/adminconsole/internal/middleware
+```
+
+Baseline (`258732e23`) beside `#1053`'s end result (`3e0aae9c4`, unchanged at `7a6aba14d`). `Caught / buildable` is `caught / (unique - did not build)`. Zero `caught → surviving` regressions occurred across all 4,528 mutants; **64** fewer mutants survive (`920 → 856`), and all 4 new mutants introduced by `#1053`'s `currentTime()` branches are caught.
+
+| Target | Mode | Unique (baseline → `#1053`) | Caught (baseline → `#1053`) | Did not build (baseline → `#1053`) | Timed out (baseline → `#1053`) | Surviving (baseline → `#1053`) | Run failed (baseline → `#1053`) | Caught / buildable (baseline → `#1053`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `core/rfc3986` | exact | 366 → 366 | 263 → 269 | 33 → 33 | 6 → 6 | 64 → 58 | 0 → 0 | 79.0% → 80.8% |
+| `core/oauth` | exact | 157 → 157 | 134 → 133* | 9 → 9 | 0 → 0 | 14 → 12 | 0 → 3* | 90.5% → 89.9%* |
+| `core/sessionstore` | exact | 315 → 315 | 200 → 210 | 26 → 26 | 0 → 0 | 89 → 79 | 0 → 0 | 69.2% → 72.7% |
+| `authserver/internal/urlmatch` | exact | 355 → 355 | 233 → 235 | 31 → 31 | 0 → 0 | 91 → 89 | 0 → 0 | 71.9% → 72.5% |
+| `authserver/internal/protocolvalidation` | exact | 490 → 490 | 382 → 382 | 59 → 59 | 0 → 0 | 49 → 49 | 0 → 0 | 88.6% → 88.6% |
+| `authserver/internal/issuance` | counts | 455 → 456 | 306 → 309 | 55 → 55 | 0 → 0 | 94 → 92 | 0 → 0 | 76.5% → 77.1% |
+| `authserver/internal/dpop` | exact | 562 → 562 | 284 → 285* | 68 → 68 | 11 → 10* | 199 → 197 | 0 → 2* | 57.5% → 57.7%* |
+| `authserver/internal/usersession` | counts | 160 → 161 | 115 → 118 | 19 → 19 | 0 → 0 | 26 → 24 | 0 → 0 | 81.6% → 83.1% |
+| `authserver/internal/permissions` | exact | 74 → 74 | 55 → 55 | 17 → 17 | 0 → 0 | 2 → 2 | 0 → 0 | 96.5% → 96.5% |
+| `authserver/internal/revocation` | exact | 306 → 306 | 198 → 201 | 35 → 35 | 0 → 0 | 73 → 70 | 0 → 0 | 73.1% → 74.2% |
+| `authserver/internal/ratelimit` | exact | 149 → 149 | 106 → 112 | 23 → 23 | 0 → 0 | 20 → 14 | 0 → 0 | 84.1% → 88.9% |
+| `authserver/internal/accountvalidation` | counts | 315 → 316 | 232 → 239 | 25 → 25 | 0 → 0 | 58 → 52 | 0 → 0 | 80.0% → 82.1% |
+| `authserver/internal/encryption` | exact | 40 → 40 | 28 → 33 | 2 → 2 | 0 → 0 | 10 → 5 | 0 → 0 | 73.7% → 86.8% |
+| `authserver/internal/backchannel` | exact | 140 → 140 | 66 → 70 | 27 → 27 | 1 → 1 | 46 → 42 | 0 → 0 | 58.4% → 61.9% |
+| `authserver/internal/handlers (token)` | exact | 125 → 125 | 103 → 107 | 11 → 11 | 0 → 0 | 11 → 7 | 0 → 0 | 90.4% → 93.9% |
+| `authserver/internal/handlers (authorize)` | exact | 59 → 59 | 47 → 49 | 5 → 5 | 0 → 0 | 7 → 5 | 0 → 0 | 87.0% → 90.7% |
+| `adminconsole/internal/oauthclient` | exact | 299 → 299 | 191 → 192 | 58 → 58 | 2 → 2 | 48 → 47 | 0 → 0 | 79.3% → 79.7% |
+| `adminconsole/internal/middleware` | counts | 157 → 158 | 100 → 108 | 36 → 36 | 2 → 2 | 19 → 12 | 0 → 0 | 82.6% → 88.5% |
+| **Total (all 18 targets)** | — | **4,524 → 4,528** | **3,043 → 3,107*** | **539 → 539** | **22 → 21*** | **920 → 856** | **0 → 5*** | **76.4% → 77.9%*** |
+
+**The five `run failed` mutants in `#1053`'s rerun (none surviving):** all five introduce unbounded-allocation infinite loops in files whose tests (`error_description_test.go` and `htu_test.go`) did not change in `#1053` or since. Under the dev container's memory ceiling, Linux OOM-killed the test process (`signal: killed`) before Go printed `fatal error: runtime: out of memory`. None survived — four were `caught` and one was `timed out` at the baseline (counting the four baseline-`caught` OOM kills gives `core/oauth` `136 / 148 (91.9%)`, `authserver/internal/dpop` `286 / 494 (57.9%)`, and an 18-target total of `3,111 / 3,989 (78.0%)`):
+
+| Target | File and line | Baseline checksum | Change | Baseline outcome | `#1053` outcome |
+|---|---|---|---|---|---|
+| `core/oauth` | `src/core/oauth/error_description.go:85` | `e06c59eceb21a42106ee58e79222930f` | `for i := 0; i < len(description); {` → `for i := 0; i <= len(description); {` | `caught` | `run failed` (OOM `signal: killed`; not surviving) |
+| `core/oauth` | `src/core/oauth/error_description.go:95` | `dc0b9e0951b5a9abf550f6edef70e26f` | `i += width` → `i = width` | `caught` | `run failed` (OOM `signal: killed`; not surviving) |
+| `core/oauth` | `src/core/oauth/error_description.go:95` | `ca8fc2c5017d4fe6e8c5ee5201af890a` | `i += width` → `_, _ = i, width` | `caught` | `run failed` (OOM `signal: killed`; not surviving) |
+| `authserver/internal/dpop` | `src/authserver/internal/dpop/htu.go:160` | `2e55a7d12bfd64908a556aadeaa4396f` | `i += 2` → `i -= 2` | `timed out` | `run failed` (OOM `signal: killed`; not surviving) |
+| `authserver/internal/dpop` | `src/authserver/internal/dpop/htu.go:160` | `bd9714348278bb319382bafe28cd3bb9` | `i += 2` → `i = 2` | `caught` | `run failed` (OOM `signal: killed`; not surviving) |
+
 ## Commands to reproduce this baseline
 
 Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); original nine-input coverage `covdata` runs ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), while the full coverage recipe emitting all four `untested-<tier>.coverprofile` inventories to reproduce the corrected table runs at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
