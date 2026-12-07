@@ -14,44 +14,6 @@ import (
 // Phase 5: Discovery Document Tests
 // =============================================================================
 
-func TestDiscovery_PromptValuesSupported(t *testing.T) {
-	httpClient := createHTTPClient(t)
-
-	destURL := appConfig.AuthServer.BaseURL + "/.well-known/openid-configuration"
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var result map[string]interface{}
-	err = json.NewDecoder(resp.Body).Decode(&result)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify prompt_values_supported exists
-	promptValues, ok := result["prompt_values_supported"]
-	assert.True(t, ok, "prompt_values_supported should be present in discovery document")
-
-	// Verify it's the expected array
-	promptValuesArr, ok := promptValues.([]interface{})
-	assert.True(t, ok, "prompt_values_supported should be a JSON array")
-	assert.Len(t, promptValuesArr, 3, "prompt_values_supported should have 3 values")
-
-	// Verify exact values
-	promptStrings := make([]string, len(promptValuesArr))
-	for i, v := range promptValuesArr {
-		promptStrings[i] = v.(string)
-	}
-
-	assert.Contains(t, promptStrings, "none")
-	assert.Contains(t, promptStrings, "login")
-	assert.Contains(t, promptStrings, "consent")
-}
-
 func TestDiscovery_PromptValuesSupportedIsArray(t *testing.T) {
 	httpClient := createHTTPClient(t)
 

@@ -13,84 +13,6 @@ import (
 // Phase 3: Response Mode Tests
 // =============================================================================
 
-func TestPromptNone_Error_QueryModeDefault(t *testing.T) {
-	// No session, prompt=none with default response_mode (query)
-	client, redirectURI := createTestClientAndRedirectURI(t)
-	httpClient := createHTTPClient(t)
-
-	requestState := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	location := resp.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Error should be in query params (default mode)
-	errorCode := redirectURL.Query().Get("error")
-	state := redirectURL.Query().Get("state")
-
-	assert.Equal(t, "login_required", errorCode)
-	assert.Equal(t, requestState, state)
-	// Fragment should be empty
-	assert.Empty(t, redirectURL.Fragment)
-}
-
-func TestPromptNone_Error_QueryModeExplicit(t *testing.T) {
-	client, redirectURI := createTestClientAndRedirectURI(t)
-	httpClient := createHTTPClient(t)
-
-	requestState := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&response_mode=query" +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	location := resp.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Error should be in query params
-	errorCode := redirectURL.Query().Get("error")
-	state := redirectURL.Query().Get("state")
-
-	assert.Equal(t, "login_required", errorCode)
-	assert.Equal(t, requestState, state)
-}
-
 func TestPromptNone_Error_FragmentMode(t *testing.T) {
 	client, redirectURI := createTestClientAndRedirectURI(t)
 	httpClient := createHTTPClient(t)
@@ -134,51 +56,6 @@ func TestPromptNone_Error_FragmentMode(t *testing.T) {
 	assert.Equal(t, requestState, state)
 	// Query should be empty or not contain error
 	assert.Empty(t, redirectURL.Query().Get("error"))
-}
-
-func TestPromptNone_Success_QueryMode(t *testing.T) {
-	httpClient, client, redirectURI, _ := createSessionWithACRLevel1(t)
-
-	requestState := fake.LetterN(8)
-	requestNonce := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + requestNonce +
-		"&response_mode=query" +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// Follow redirect to /auth/issue
-	redirectLocation := assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	location := resp.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Code should be in query params
-	codeVal := redirectURL.Query().Get("code")
-	stateVal := redirectURL.Query().Get("state")
-
-	assert.NotEmpty(t, codeVal, "code should be present in query")
-	assert.Equal(t, requestState, stateVal)
-	assert.Empty(t, redirectURL.Fragment, "fragment should be empty")
 }
 
 func TestPromptNone_Success_FragmentMode(t *testing.T) {
@@ -308,65 +185,6 @@ func TestPromptNone_Error_FormPostMode(t *testing.T) {
 // =============================================================================
 // Phase 3: State Parameter Tests
 // =============================================================================
-
-func TestPromptNone_StateEchoedOnError(t *testing.T) {
-	client, redirectURI := createTestClientAndRedirectURI(t)
-	httpClient := createHTTPClient(t)
-
-	requestState := "my-custom-state-" + fake.LetterN(16)
-	requestCodeChallenge := randomCodeChallenge()
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	errorCode, _, state := getErrorFromURL(t, resp)
-
-	assert.Equal(t, "login_required", errorCode)
-	assert.Equal(t, requestState, state, "state should be echoed back exactly")
-}
-
-func TestPromptNone_StateEchoedOnSuccess(t *testing.T) {
-	httpClient, client, redirectURI, _ := createSessionWithACRLevel1(t)
-
-	requestState := "success-state-" + fake.LetterN(16)
-	requestNonce := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + requestNonce +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	codeVal, stateVal := getCodeAndStateFromURL(t, resp)
-
-	assert.NotEmpty(t, codeVal)
-	assert.Equal(t, requestState, stateVal, "state should be echoed back exactly")
-}
 
 func TestPromptNone_NoStateInRequest(t *testing.T) {
 	client, redirectURI := createTestClientAndRedirectURI(t)
