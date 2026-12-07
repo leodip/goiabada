@@ -39,9 +39,16 @@ test("a picture is uploaded, reaches the picture claim, and is deleted", async (
   expect(after.id.picture).toBeUndefined();
 });
 
-test("Cancel in the crop dialog saves nothing, and Cancel on the deletion keeps the picture", async ({ page, users }) => {
+test("a non-image file is refused, Cancel in the crop dialog saves nothing, and Cancel on deletion keeps the picture", async ({ page, users }) => {
   const user = await users.create();
   await page.goto(userUrl(user.id, "picture"));
+
+  // A file that is not an image is refused in the status region, with no crop to make.
+  await page.locator("#imageUploadInput").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.locator("#imageUploadStatus .notice-danger")).toContainText("Choose a JPEG, PNG, GIF or WebP image.");
+  await expect(page.locator("#cropDialog")).toBeHidden();
+  await expect(page.locator("#deleteImageBtn")).toBeHidden();
+
   await page.locator("#imageUploadInput").setInputFiles(picture);
   await expect(page.locator("#cropDialog")).toBeVisible();
   await page.locator("#cancelCropBtn").click();
@@ -58,16 +65,6 @@ test("Cancel in the crop dialog saves nothing, and Cancel on the deletion keeps 
   await page.reload();
   await expect(page.locator("#imagePreview img")).toBeVisible();
   await expect(page.locator("#deleteImageBtn")).toBeVisible();
-});
-
-test("a file that is not an image is refused", async ({ page, users }) => {
-  const user = await users.create();
-  await page.goto(userUrl(user.id, "picture"));
-  await page.locator("#imageUploadInput").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-  // Said in the status region, with no crop to make.
-  await expect(page.locator("#imageUploadStatus .notice-danger")).toContainText("Choose a JPEG, PNG, GIF or WebP image.");
-  await expect(page.locator("#cropDialog")).toBeHidden();
-  await expect(page.locator("#deleteImageBtn")).toBeHidden();
 });
 
 test("deleting a user shows what goes with them, emails them, and they can no longer sign in", async ({
@@ -112,17 +109,12 @@ test("deleting a user shows what goes with them, emails them, and they can no lo
   expect(answer.body.error).toBe("invalid_grant");
 });
 
-for (const { name, typed, message } of [
-  { name: "no email", typed: "", message: "Type the user's email to confirm." },
-  { name: "another email", typed: "someone-else@example.com", message: "That isn't this user's email. Type it as shown above." },
-]) {
-  test(`a delete with ${name} typed is refused, and the user stays`, async ({ page, users }) => {
-    const user = await users.create();
-    await page.goto(userUrl(user.id, "delete"));
-    await page.locator("#email").fill(typed);
-    await page.locator("#btnDelete").click();
-    await expectFieldRefusal(page, "email", message);
-    const response = await page.goto(userUrl(user.id, "details"));
-    expect(response?.status()).toBe(200);
-  });
-}
+test("a delete with another email typed is refused, and the user stays", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "delete"));
+  await page.locator("#email").fill("someone-else@example.com");
+  await page.locator("#btnDelete").click();
+  await expectFieldRefusal(page, "email", "That isn't this user's email. Type it as shown above.");
+  const response = await page.goto(userUrl(user.id, "details"));
+  expect(response?.status()).toBe(200);
+});

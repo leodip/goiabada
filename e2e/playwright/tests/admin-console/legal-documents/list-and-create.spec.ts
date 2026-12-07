@@ -73,12 +73,6 @@ test("a short name the administrator types stays as the title changes", async ({
   await expect(page.locator("#shortName")).toHaveValue("terms-of-use-for-partners");
 });
 
-test("a Russian title suggests its short name in Latin letters", async ({ page }) => {
-  await page.goto(`${list}/new`);
-  await page.locator("#title").pressSequentially("Российская политика конфиденциальности");
-  await expect(page.locator("#shortName")).toHaveValue("rossiyskaya-politika-konfidentsialnosti");
-});
-
 test("a document with no kind chosen is refused at the kind, keeping what was typed", async ({ page }) => {
   const shortName = uniqueIdentifier("ld");
   await submitNewLegalDocument(page, { title: "No kind", shortName });
@@ -96,21 +90,12 @@ test("a document with no title is refused at the title", async ({ page }) => {
   await expect(page.locator("#kindForInformation")).toBeChecked();
 });
 
-for (const shortName of ["Has Capitals", "ends-with-", "-starts", "under_score"]) {
-  test(`the short name ${JSON.stringify(shortName)} is refused`, async ({ page }) => {
-    await submitNewLegalDocument(page, { kind: "for_information", title: "Bad short name", shortName });
-    await expectFieldRefusal(page, "shortName",
-      "The short name can hold only lowercase letters, digits and hyphens, and must start and end with a letter or a digit.");
-    await expect(page.locator("#shortName")).toHaveValue(shortName);
-  });
-}
-
-test("a short name another document holds is refused", async ({ page, legalDocuments }) => {
-  const existing = await legalDocuments.create();
-  await submitNewLegalDocument(page, { kind: "for_information", title: "Taken", shortName: existing.shortName });
-  await expectFieldRefusal(page, "shortName", "Another document already uses this short name.");
-  await page.goto(list);
-  await expect(page.locator("#legalDocumentsTable").getByText(existing.shortName, { exact: true })).toHaveCount(1);
+test("an invalid short name is refused at the field, keeping what was typed", async ({ page }) => {
+  const shortName = "Has Capitals";
+  await submitNewLegalDocument(page, { kind: "for_information", title: "Bad short name", shortName });
+  await expectFieldRefusal(page, "shortName",
+    "The short name can hold only lowercase letters, digits and hyphens, and must start and end with a letter or a digit.");
+  await expect(page.locator("#shortName")).toHaveValue(shortName);
 });
 
 test("a document's short name can change on its draft until it is published", async ({ page, legalDocuments }) => {

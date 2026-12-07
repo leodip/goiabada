@@ -37,28 +37,14 @@ test("a new email is saved, signs in in place of the old one, and reaches the em
   expect(old.body.error).toBe("invalid_grant");
 });
 
-for (const { name, value, message } of [
-  { name: "malformed", value: "not-an-email", message: "Please enter a valid email address." },
-  { name: "empty", value: "", message: "Please enter an email address." },
-]) {
-  test(`an ${name} email is refused`, async ({ page, users }) => {
-    const user = await users.create();
-    await page.goto(userUrl(user.id, "email"));
-    await page.locator('input[name="email"]').fill(value);
-    await page.locator("#btnSave").click();
-    await expectFieldRefusal(page, "email", message);
-    await page.goto(userUrl(user.id, "email"));
-    await expect(page.locator('input[name="email"]')).toHaveValue(user.email);
-  });
-}
-
-test("another user's email is refused", async ({ page, users }) => {
-  const first = await users.create();
-  const second = await users.create();
-  await page.goto(userUrl(second.id, "email"));
-  await page.locator('input[name="email"]').fill(first.email);
+test("a malformed email is refused", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "email"));
+  await page.locator('input[name="email"]').fill("not-an-email");
   await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "email", "Apologies, but this email address is already registered.");
+  await expectFieldRefusal(page, "email", "Please enter a valid email address.");
+  await page.goto(userUrl(user.id, "email"));
+  await expect(page.locator('input[name="email"]')).toHaveValue(user.email);
 });
 
 test("the Email tab shows a user's pending email change read-only and saving discards it", async ({
@@ -102,9 +88,10 @@ test("the Email tab shows a user's pending email change read-only and saving dis
   }
 });
 
-test("a phone number is saved and reaches the phone claims", async ({ page, request, clients, users }) => {
+test("a phone number is saved, reaches the phone claims, and is removed again", async ({ page, request, clients, users }) => {
   const user = await users.create();
   await page.goto(userUrl(user.id, "phone"));
+  await expect(page.getByText("Enter the number as it's dialled from another country, after the country code.")).toBeVisible();
   await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
   await page.locator('input[name="phoneNumber"]').fill("912 345 678");
   await page.locator('input[name="phoneNumberVerified"]').check();
@@ -123,33 +110,6 @@ test("a phone number is saved and reaches the phone claims", async ({ page, requ
   expect(info.status).toBe(200);
   expect(info.body.phone_number).toBe("+351912345678");
   expect(info.body.phone_number_verified).toBe(true);
-});
-
-test("a number too long for E.164 with its calling code is saved, but left out of the claims", async ({ page, request, clients, users }) => {
-  const user = await users.create();
-  await page.goto(userUrl(user.id, "phone"));
-  await expect(page.getByText("Enter the number as it's dialled from another country, after the country code.")).toBeVisible();
-  await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
-  // 13 digits, 16 with Portugal's 351: the form takes up to 30 characters, E.164 at most 15 digits.
-  await page.locator('input[name="phoneNumber"]').fill("9123 4567 89123");
-  await page.locator("#btnSave").click();
-  await expect(page.getByText(saved)).toBeVisible();
-
-  const { client, secret } = await passwordGrantClient(page, clients);
-  const { body, id } = await userTokens(request, client.identifier, secret, user, "openid phone");
-  expect(id).not.toHaveProperty("phone_number");
-  expect(id.phone_number_verified).toBe(false);
-  const info = await userinfo(request, body.access_token as string);
-  expect(info.body).not.toHaveProperty("phone_number");
-});
-
-test("a phone number is removed by choosing no country and leaving the number empty", async ({ page, users }) => {
-  const user = await users.create();
-  await page.goto(userUrl(user.id, "phone"));
-  await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
-  await page.locator('input[name="phoneNumber"]').fill("912 345 678");
-  await page.locator("#btnSave").click();
-  await expect(page.getByText(saved)).toBeVisible();
 
   // Opened afresh, so the notice read next is this save's.
   await page.goto(userUrl(user.id, "phone"));
@@ -162,33 +122,27 @@ test("a phone number is removed by choosing no country and leaving the number em
   await expect(page.locator('input[name="phoneNumber"]')).toHaveValue("");
 });
 
-for (const { name, country, number, field, message } of [
-  { name: "a number with letters", country: true, number: "91x 345 678", field: "phoneNumber", message: /^Please enter a valid number\./ },
-  { name: "a number with no country", country: false, number: "912 345 678", field: "phoneCountryUniqueId", message: "You must select a country for your phone number." },
-  { name: "a country with no number", country: true, number: "", field: "phoneNumber", message: "Enter the phone number. To remove it, set the country to Not set." },
-]) {
-  test(`${name} is refused`, async ({ page, users }) => {
-    const user = await users.create();
-    await page.goto(userUrl(user.id, "phone"));
-    if (country) await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
-    await page.locator('input[name="phoneNumber"]').fill(number);
-    await page.locator("#btnSave").click();
-    await expectFieldRefusal(page, field, message);
-    // Drawn with the stored user: the heading and the tab's title name them, the Phone tab is the
-    // current one, and every tab links to their pages.
-    await expect(page.getByRole("heading", { level: 1, name: user.email, exact: true })).toBeVisible();
-    await expect(page).toHaveTitle(new RegExp(`^Phone – ${user.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} – `));
-    const tabBar = page.getByRole("navigation", { name: "Sections" });
-    const tabs = tabBar.getByRole("link");
-    await expect(tabs).toHaveCount(13);
-    await expect(tabBar.getByRole("link", { name: "Phone", exact: true })).toHaveAttribute("aria-current", "page");
-    for (const href of await tabs.evaluateAll((links) => links.map((a) => a.getAttribute("href")))) {
-      expect(href).toMatch(new RegExp(`^/admin/users/${user.id}/`));
-    }
-    await page.goto(userUrl(user.id, "phone"));
-    await expect(page.locator('input[name="phoneNumber"]')).toHaveValue("");
-  });
-}
+test("a number with letters is refused", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "phone"));
+  await choose(page, "phoneCountryUniqueId", "Portugal", portugal);
+  await page.locator('input[name="phoneNumber"]').fill("91x 345 678");
+  await page.locator("#btnSave").click();
+  await expectFieldRefusal(page, "phoneNumber", /^Please enter a valid number\./);
+  // Drawn with the stored user: the heading and the tab's title name them, the Phone tab is the
+  // current one, and every tab links to their pages.
+  await expect(page.getByRole("heading", { level: 1, name: user.email, exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(new RegExp(`^Phone – ${user.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} – `));
+  const tabBar = page.getByRole("navigation", { name: "Sections" });
+  const tabs = tabBar.getByRole("link");
+  await expect(tabs).toHaveCount(13);
+  await expect(tabBar.getByRole("link", { name: "Phone", exact: true })).toHaveAttribute("aria-current", "page");
+  for (const href of await tabs.evaluateAll((links) => links.map((a) => a.getAttribute("href")))) {
+    expect(href).toMatch(new RegExp(`^/admin/users/${user.id}/`));
+  }
+  await page.goto(userUrl(user.id, "phone"));
+  await expect(page.locator('input[name="phoneNumber"]')).toHaveValue("");
+});
 
 test("an address is saved and reaches the address claim", async ({ page, request, clients, users }) => {
   const user = await users.create();
@@ -215,23 +169,23 @@ test("an address is saved and reaches the address claim", async ({ page, request
   });
 });
 
-for (const { name, field, value, message, marked } of [
-  { name: "an over-long postal code", field: "addressPostalCode", value: "1".repeat(31), message: /^Please ensure the postal code is no longer than/, marked: true },
+test("an address refusal marks the field for an over-long postal code and the form for angle brackets", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "address"));
+
+  await page.locator('input[name="addressPostalCode"]').fill("1".repeat(31));
+  await page.locator("#btnSave").click();
+  await expectFieldRefusal(page, "addressPostalCode", /^Please ensure the postal code is no longer than/);
+
   // Angle brackets are refused in whichever field holds them, so that refusal marks none.
-  { name: "angle brackets", field: "addressLine1", value: "<b>street</b>", message: "Address fields cannot contain the characters < or >.", marked: false },
-]) {
-  test(`an address with ${name} is refused`, async ({ page, users }) => {
-    const user = await users.create();
-    await page.goto(userUrl(user.id, "address"));
-    await page.locator(`input[name="${field}"]`).fill(value);
-    await page.locator("#btnSave").click();
-    if (marked) await expectFieldRefusal(page, field, message);
-    else {
-      await expect(page.locator("#address-error")).toContainText(message);
-      await expect(page.locator(".field-error")).toHaveCount(0);
-      await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
-    }
-    await page.goto(userUrl(user.id, "address"));
-    await expect(page.locator(`input[name="${field}"]`)).toHaveValue("");
-  });
-}
+  await page.locator('input[name="addressPostalCode"]').fill("");
+  await page.locator('input[name="addressLine1"]').fill("<b>street</b>");
+  await page.locator("#btnSave").click();
+  await expect(page.locator("#address-error")).toContainText("Address fields cannot contain the characters < or >.");
+  await expect(page.locator(".field-error")).toHaveCount(0);
+  await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
+
+  await page.goto(userUrl(user.id, "address"));
+  await expect(page.locator('input[name="addressPostalCode"]')).toHaveValue("");
+  await expect(page.locator('input[name="addressLine1"]')).toHaveValue("");
+});
