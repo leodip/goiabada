@@ -62,19 +62,11 @@ test("a permission granted to the user reaches their tokens, and is removed agai
   expect(answer.body.error).toBe("invalid_scope");
 });
 
-test("a permission already in the list is refused", async ({ page, resources, users }) => {
+test("Grant with no permission chosen or one already in the list is refused at the field", async ({ page, resources, users }) => {
   const resource = await resources.create({ permissions: ["read"] });
   const user = await users.create();
   await page.goto(userUrl(user.id, "permissions"));
-  await addPermissionRow(page, resource.identifier, "read");
-  await addPermissionRow(page, resource.identifier, "read");
-  await expectFieldError(page, "permissionsSelect", "The user already has that permission.");
-  await expect(page.locator("#permissionsSelect")).toBeFocused();
-});
 
-test("Grant with no permission chosen is refused at the field", async ({ page, users }) => {
-  const user = await users.create();
-  await page.goto(userUrl(user.id, "permissions"));
   await page.getByRole("button", { name: "Grant permission" }).click();
   await expectFieldError(page, "permissionsSelect", "Choose a permission to grant.");
   await expect(page.locator("#permissionsSelect")).toHaveAttribute(
@@ -82,6 +74,11 @@ test("Grant with no permission chosen is refused at the field", async ({ page, u
     "permissionsSelect-error permissionsSelect-description",
   );
   await expect(page.locator("#resourcesSelect")).toBeFocused();
+
+  await addPermissionRow(page, resource.identifier, "read");
+  await addPermissionRow(page, resource.identifier, "read");
+  await expectFieldError(page, "permissionsSelect", "The user already has that permission.");
+  await expect(page.locator("#permissionsSelect")).toBeFocused();
 });
 
 test("a permissions save from a page loaded before another save is refused", async ({ page, context, resources, users }) => {
@@ -130,27 +127,24 @@ test("group membership is granted and removed from the user's side", async ({ pa
   await expect(page.getByText(noGroups)).toBeVisible();
 });
 
-test("a group already in the list is refused", async ({ page, groups, users }) => {
+test("Add to group with no group chosen or one already in the list is refused at the field", async ({ page, groups, users }) => {
   const group = await groups.create();
   const user = await users.create();
   await page.goto(userUrl(user.id, "groups"));
-  for (let i = 0; i < 2; i++) {
-    await chooseGroup(page, group.identifier);
-    await page.getByRole("button", { name: "Add to group" }).click();
-  }
-  await expectFieldError(page, "groupsSelect", "The user is already in that group.");
-  await expect(page.locator("#groupsSelect")).toBeFocused();
-});
 
-test("Add to group with no group chosen is refused at the field", async ({ page, users }) => {
-  const user = await users.create();
-  await page.goto(userUrl(user.id, "groups"));
   await page.getByRole("button", { name: "Add to group" }).click();
   await expectFieldError(page, "groupsSelect", "Choose a group to add the user to.");
   await expect(page.locator("#groupsSelect")).toHaveAttribute(
     "aria-describedby",
     "groupsSelect-error groupsSelect-description",
   );
+  await expect(page.locator("#groupsSelect")).toBeFocused();
+
+  for (let i = 0; i < 2; i++) {
+    await chooseGroup(page, group.identifier);
+    await page.getByRole("button", { name: "Add to group" }).click();
+  }
+  await expectFieldError(page, "groupsSelect", "The user is already in that group.");
   await expect(page.locator("#groupsSelect")).toBeFocused();
 });
 

@@ -1,7 +1,7 @@
 import { deleteUser, detail, expectFieldRefusal, expectPasswordRules, idFromListLink, nistPasswordRules, rowWithCell, submitNewUser, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { passwordToken } from "../../../lib/oauth";
+import { errorCodeOr, passwordToken } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
 
@@ -34,43 +34,11 @@ test("a user is created, shown on their page, found by search, and can sign in",
 
     const { client, secret } = await passwordGrantClient(page, clients);
     const answer = await passwordToken(request, client.identifier, secret, email, "a-good-password", "openid");
-    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.status, errorCodeOr(answer.body, "created user token response")).toBe(200);
   } finally {
     await deleteUser(page, id);
   }
   await page.goto(`${list}?query=${local}`);
-  await expect(page.getByText("No users found.")).toBeVisible();
-});
-
-test("a user with a 92-character address, the one #632 reported, is created, found by search, and can sign in", async ({ page, request, clients }) => {
-  // Fixed rather than generated, since it is the address the issue was refused with. Longer than the
-  // 60 characters an address was once held to, under the 254 it may now be.
-  const email = "maximiliano.bartholomew.montgomery-fitzgerald-worthington@subsidiary.example-enterprises.com";
-  expect(email).toHaveLength(92);
-  // A run that failed before its cleanup leaves the user behind; a retry starts without it.
-  await page.goto(`${list}?query=${encodeURIComponent(email)}`);
-  if ((await rowWithCell(page, email).count()) > 0) await deleteUser(page, await idFromListLink(page, `${list}?query=${encodeURIComponent(email)}`, email));
-
-  await submitNewUser(page, { email, givenName: "Maximiliano", familyName: "Worthington", password: "a-good-password" });
-  await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
-  const id = Number(page.url().match(/\/admin\/users\/(\d+)\/details/)![1]);
-  try {
-    await expect(page.getByText("User created.")).toBeVisible();
-    await expect(detail(page, "Email")).toHaveText(email);
-
-    await page.goto(`${list}?query=${encodeURIComponent(email)}`);
-    await expect(rowWithCell(page, email)).toHaveCount(1);
-
-    const { client, secret } = await passwordGrantClient(page, clients);
-    const answer = await passwordToken(request, client.identifier, secret, email, "a-good-password", "openid");
-    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-  } finally {
-    await deleteUser(page, id);
-  }
-});
-
-test("a search that matches nobody says so", async ({ page }) => {
-  await page.goto(`${list}?query=nobody-matches-this-e2e-search`);
   await expect(page.getByText("No users found.")).toBeVisible();
 });
 
@@ -151,38 +119,20 @@ test("choosing to email a link hides the password field, and setting it now show
   await expect(rules).toBeVisible();
 });
 
-for (const { name, user, field, message } of [
-  { name: "no email", user: { email: "" }, field: "email", message: "The email address cannot be empty." },
-  { name: "a malformed email", user: { email: "not-an-email" }, field: "email", message: "Please enter a valid email address." },
-  { name: "an email with a leading-hyphen domain label", user: { email: "user@-example.com" }, field: "email", message: "Please enter a valid email address." },
-  { name: "a given name with digits", user: { givenName: "R2D2" }, field: "givenName", message: /^Please enter a valid given name\./ },
-  { name: "no password", user: { password: "" }, field: "password", message: "Password is required" },
-  { name: "a password under the policy's 15 characters", user: { password: "abc" }, field: "password", message: "Use at least 15 characters for the password." },
-]) {
-  test(`a user with ${name} is refused, and the form keeps what was typed`, async ({ page }) => {
-    const email = `${uniqueIdentifier("u")}@example.com`;
-    // The refused-email cases replace the generated address with their own.
-    const defaults = { email, givenName: "Grace", familyName: "Hopper", password: "a-good-password" };
-    const submitted = { ...defaults, ...user };
-    await submitNewUser(page, submitted);
-    await expect(page).toHaveURL(`${list}/new`);
-    // The message sits under the refused field, with no top notice.
-    await expectFieldRefusal(page, field, message);
-    // The refused form still states the password rule under its field.
-    await expectPasswordRules(page, "password");
-    await expect(page.locator("#email")).toHaveValue(submitted.email);
-    await expect(page.locator("#givenName")).toHaveValue(submitted.givenName);
-    await expect(page.locator("#familyName")).toHaveValue(submitted.familyName);
-    await page.goto(`${list}?query=${email.split("@")[0]}`);
-    await expect(page.getByText("No users found.")).toBeVisible();
-  });
-}
-
-test("an email already registered is refused", async ({ page, users }) => {
-  const existing = await users.create();
-  await submitNewUser(page, { email: existing.email.toUpperCase(), password: "a-good-password" });
+test("a user with a password under the policy's 15 characters is refused, and the form keeps what was typed", async ({ page }) => {
+  const email = `${uniqueIdentifier("u")}@example.com`;
+  const submitted = { email, givenName: "Grace", familyName: "Hopper", password: "abc" };
+  await submitNewUser(page, submitted);
   await expect(page).toHaveURL(`${list}/new`);
-  await expectFieldRefusal(page, "email", "This email address is already registered");
+  // The message sits under the refused field, with no top notice.
+  await expectFieldRefusal(page, "password", "Use at least 15 characters for the password.");
+  // The refused form still states the password rule under its field.
+  await expectPasswordRules(page, "password");
+  await expect(page.locator("#email")).toHaveValue(submitted.email);
+  await expect(page.locator("#givenName")).toHaveValue(submitted.givenName);
+  await expect(page.locator("#familyName")).toHaveValue(submitted.familyName);
+  await page.goto(`${list}?query=${email.split("@")[0]}`);
+  await expect(page.getByText("No users found.")).toBeVisible();
 });
 
 test("the system administrator is listed, and their page opens", async ({ page }) => {

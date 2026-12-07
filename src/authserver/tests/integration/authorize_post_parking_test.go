@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -98,11 +99,19 @@ func TestAuthorizePost_ASignedInBrowserKeepsItsSessionAndIsSingleSignedOn(t *tes
 
 // prompt=none from a signed-in browser issues a code without interaction, over POST: the silent
 // renewal an application does with a hidden form. The GET the POST is answered with carries the
-// cookie, so the session is found.
+// cookie, so the session is found, the state is echoed, and the issued code redeems at /auth/token.
 func TestAuthorizePost_PromptNoneFromASignedInBrowserIssuesSilently(t *testing.T) {
 	browser, client, redirectURI, _ := createSessionWithACRLevel1(t)
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+	client.ClientSecretEncrypted = clientSecretEncrypted
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
 
-	resp := crossSitePost(t, authorizePostForm(client, redirectURI.URI, "none"))
+	form := authorizePostForm(client, redirectURI.URI, "none")
+	form.Set("code_challenge", oauth.GeneratePKCECodeChallenge(testCodeVerifier))
+
+	resp := crossSitePost(t, form)
 	handleURL := parkedAuthorizeLocation(t, resp)
 	_ = resp.Body.Close()
 
@@ -114,8 +123,21 @@ func TestAuthorizePost_PromptNoneFromASignedInBrowserIssuesSilently(t *testing.T
 	defer func() { _ = resp.Body.Close() }()
 	redirectURL, err := url.Parse(resp.Header.Get("Location"))
 	require.NoError(t, err)
-	assert.NotEmpty(t, redirectURL.Query().Get("code"), "a code is issued")
+	code := redirectURL.Query().Get("code")
+	assert.NotEmpty(t, code, "a code is issued")
+	assert.Equal(t, form.Get("state"), redirectURL.Query().Get("state"), "state from the POST body is echoed")
 	assert.Empty(t, redirectURL.Query().Get("error"))
+
+	status, body := postFormToTokenEndpoint(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI.URI},
+		"code_verifier": {testCodeVerifier},
+	})
+	assert.Equal(t, http.StatusOK, status, "%v", body)
+	assert.NotEmpty(t, body["access_token"], "the POST-issued code redeems at /auth/token")
 }
 
 // The other half: a browser with no session, over POST with prompt=none, is answered login_required

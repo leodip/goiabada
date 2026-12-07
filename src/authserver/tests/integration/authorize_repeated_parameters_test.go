@@ -85,6 +85,22 @@ func TestAuthorize_RepeatedParameters_DeliveryParameterIsRefusedOnThePage(t *tes
 		})
 	}
 
+	for _, tc := range []struct{ name, second string }{
+		{"a second, differing response_type in the query", "token"},
+		{"a second, identical response_type in the query", "code"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query := repeatedParametersQuery(client, redirectURI)
+			query.Add("response_type", tc.second)
+
+			resp, err := createAuthenticatedHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/auth/authorize/?" + query.Encode())
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, "The response_type parameter was included more than once.", refusalPageMessage(t, resp))
+		})
+	}
+
 	// Before #228 the parse failure was ignored and the field carrying it silently dropped.
 	t.Run("a parameter that is not correctly encoded", func(t *testing.T) {
 		query := repeatedParametersQuery(client, redirectURI)
@@ -167,6 +183,7 @@ func TestAuthorize_RepeatedParameters_OtherParameterIsInvalidRequest(t *testing.
 
 		assert.Equal(t, "invalid_request", location.Query().Get("error"))
 		assert.Equal(t, "The 'scope' parameter was included more than once.", location.Query().Get("error_description"))
+		assert.Equal(t, query["state"][:1], location.Query()["state"])
 	})
 
 	// Goiabada's own parameter is refused like every other request parameter (#816 decision 3).
@@ -186,6 +203,52 @@ func TestAuthorize_RepeatedParameters_OtherParameterIsInvalidRequest(t *testing.
 
 		assert.Equal(t, "/auth/level1completed", location.Path, "the session holder's sign-in goes on: %v", location)
 	})
+}
+
+// RFC 6749 section 3.1 MUST ignore unrecognized request parameters, and erratum 5708 limits the
+// repetition prohibition to parameters the RFC defines: an unknown parameter sent once or twice
+// issues a code as normal and is never echoed in the authorization response.
+func TestAuthorize_UnknownParameterIsIgnoredAndNotEchoed(t *testing.T) {
+	browser, client, redirectURI, _ := createSessionWithACRLevel1(t)
+
+	for _, tc := range []struct {
+		name  string
+		extra []string
+	}{
+		{"sent once", []string{"bar"}},
+		{"sent twice", []string{"1", "2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query := repeatedParametersQuery(client, redirectURI)
+			for _, value := range tc.extra {
+				query.Add("foo", value)
+			}
+
+			resp, err := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize/?" + query.Encode())
+			require.NoError(t, err)
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			redirectLocation := assertRedirect(t, resp, "/auth/level1completed")
+			resp = loadPage(t, browser, redirectLocation)
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			redirectLocation = assertRedirect(t, resp, "/auth/completed")
+			resp = loadPage(t, browser, redirectLocation)
+			defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+			redirectLocation = assertRedirect(t, resp, "/auth/issue")
+			resp = loadPage(t, browser, redirectLocation)
+			defer func() { _ = resp.Body.Close() }()
+
+			require.Equal(t, http.StatusFound, resp.StatusCode)
+			location, err := url.Parse(resp.Header.Get("Location"))
+			require.NoError(t, err)
+			assert.Equal(t, redirectURI.URI, location.Scheme+"://"+location.Host+location.Path)
+			assert.NotEmpty(t, location.Query().Get("code"))
+			assert.Equal(t, query.Get("state"), location.Query().Get("state"))
+			assert.NotContains(t, location.Query(), "foo", "an unknown request parameter must not be echoed")
+		})
+	}
 }
 
 func TestToken_RepeatedParameters(t *testing.T) {
@@ -272,4 +335,26 @@ func TestToken_RepeatedParameters(t *testing.T) {
 		assert.Equal(t, http.StatusOK, status, "%v", body)
 		assert.NotEmpty(t, body["access_token"])
 	})
+
+	// RFC 6749 section 3.2 MUST ignore unrecognized parameters, and erratum 5708 limits the
+	// repetition prohibition to parameters defined by the RFC.
+	for _, tc := range []struct {
+		name  string
+		extra []string
+	}{
+		{"an unknown parameter sent once is ignored", []string{"bar"}},
+		{"an unknown parameter sent twice is ignored", []string{"1", "2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := post(t, url.Values{
+				"grant_type":    {"client_credentials"},
+				"client_id":     {client.ClientIdentifier},
+				"client_secret": {clientSecret},
+				"scope":         {resource.ResourceIdentifier + ":" + permission.PermissionIdentifier},
+				"foo":           tc.extra,
+			})
+			assert.Equal(t, http.StatusOK, status, "%v", body)
+			assert.NotEmpty(t, body["access_token"])
+		})
+	}
 }

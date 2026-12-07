@@ -1,8 +1,8 @@
 // A brand's footer links and support contact set in the brand editor (#814), then seen where they are
-// drawn: a client's sign-in page in English, in German and in each other built-in language, the error
-// page a request through the client is refused with, and the same over a background image, where the
-// footer sits on a panel. Each refusal is said at the input it is about, which takes the focus, and
-// the form keeps what was typed.
+// drawn: a client's sign-in page in English and in German, the error page a request through the client
+// is refused with, and the same over a background image, where the footer sits on a panel. A refusal
+// is said at the input it is about, which takes the focus, and the form keeps what was typed. With
+// JavaScript off, stored language labels can still be kept, edited and emptied by the form's Save.
 //
 // The brand is the test's own, given to a client of the test's own, so no other page changes, and
 // this is an ordinary parallel spec. The console's own pages, which every console page shares, are
@@ -171,153 +171,37 @@ test("each footer field set in the editor is drawn on a sign-in page in two lang
   }
 });
 
-// Each refusal of the footer, one at a time, with the input it is said at and its sentence. The links
-// are sent in the rows' order with empty rows skipped, so a link after an empty row is refused, and
-// drawn again, as Link 1.
-const refusals: {
-  name: string;
-  footer: Parameters<typeof fillBrandFooter>[1];
-  input: string;
-  says: string;
-}[] = [
-  { name: "a label with no URL", footer: { footerLinks: [{ label: "Privacy", url: "" }] }, input: "footerLinks-0-url", says: "Link 1 needs a URL." },
-  { name: "a URL with no label", footer: { footerLinks: [{ label: "", url: "https://example.com/" }] }, input: "footerLinks-0-label", says: "Link 1 needs a label." },
-  {
-    name: "an http: URL",
-    footer: { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy" }, { label: "Status", url: "http://status.example.com/" }] },
-    input: "footerLinks-1-url",
-    says: "The URL of link 2 must start with https:// and name a site, with no user name or password.",
-  },
-  {
-    name: "a URL with a user name",
-    footer: { footerLinks: [{ label: "Privacy", url: "https://example.com@other.example/" }] },
-    input: "footerLinks-0-url",
-    says: "The URL of link 1 must start with https:// and name a site, with no user name or password.",
-  },
-  {
-    name: "a label of 41 characters",
-    footer: { footerLinks: [{ label: "x".repeat(41), url: "https://example.com/" }] },
-    input: "footerLinks-0-label",
-    says: "The label of link 1 cannot exceed 40 characters.",
-  },
-  {
-    name: "a language label with angle brackets",
-    footer: {
-      footerLinks: [
-        { label: "Privacy", url: "https://example.com/privacy" },
-        { label: "Help", url: "https://example.com/help", labels: { "pt-BR": "<b>Ajuda</b>" } },
-      ],
-    },
-    input: "footerLinks-1-labels-pt-BR",
-    says: "The pt-BR label of link 2 cannot contain the characters < or >.",
-  },
-  {
-    name: "a link after an empty row",
-    footer: { footerLinks: [{ label: "", url: "" }, { label: "Help", url: "" }] },
-    input: "footerLinks-0-url",
-    says: "Link 1 needs a URL.",
-  },
-  { name: "the support address", footer: { supportEmail: "not an address" }, input: "supportEmail", says: "Enter a valid support email address." },
-  {
-    name: "the support page URL",
-    footer: { supportUrl: "http://example.com/support" },
-    input: "supportUrl",
-    says: "The support page URL must start with https:// and name a site, with no user name or password.",
-  },
-  {
-    name: "the support phone number",
-    footer: { supportPhone: "555-0123" },
-    input: "supportPhone",
-    says: "Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as +44 20 7946 0958.",
-  },
-];
-
-test("each footer refusal is said at its input, which takes the focus, and the form keeps what was typed", async ({ page }) => {
-  for (const refusal of refusals) {
-    await test.step(refusal.name, async () => {
-      const name = uniqueIdentifier("brand");
-      await page.goto(newBrandUrl);
-      await fillBrandForm(page, { name });
-      await fillBrandFooter(page, refusal.footer);
-      const typed = await readBrandFooterForm(page);
-      await page.locator("#btnCreate").click();
-
-      await expect(page).toHaveURL(newBrandUrl);
-      await expectFieldRefusal(page, refusal.input, refusal.says);
-      // Only the refused input is marked: the preview's samples draw an inert invalid field of
-      // their own, so the count is of the form's fields alone.
-      await expect(page.locator('.brand-editor > form [aria-invalid="true"]')).toHaveCount(1);
-      // What was typed is drawn again: the links in the order they were sent, empty rows last.
-      expect(await readBrandFooterForm(page)).toEqual(typed);
-
-      const languageRow = /^footerLinks-(\d)-labels-(.+)$/.exec(refusal.input);
-      if (languageRow) {
-        const rowIndex = Number(languageRow[1]);
-        const tag = languageRow[2];
-        await expect(footerLanguageRow(page, rowIndex, tag), "the refused label's row is shown").toBeVisible();
-        expect(await shownFooterLanguages(page, rowIndex), "the refused label's row is on view").toEqual([tag]);
-        expect(await availableFooterLanguages(page, rowIndex), "the refused language is absent from the picker").not.toContain(tag);
-      }
-      await page.goto(brandingUrl);
-      await expect(page.locator("#brandsTable").getByText(name, { exact: true }), "nothing was created").toHaveCount(0);
-    });
-  }
-});
-
-// A link's label in each built-in language, drawn on a page in that language, the new-tab notice in it
-// too; a language with no label of its own takes the fallback (#814 decision 4). English and German
-// are the first test's.
-const otherLanguages = [
-  { tag: "pt-BR", label: "Privacidade", notice: "(abre em uma nova aba)" },
-  { tag: "es", label: "Privacidad", notice: "(se abre en una pestaña nueva)" },
-  { tag: "fr", label: "Confidentialité", notice: "(s’ouvre dans un nouvel onglet)" },
-  { tag: "it", label: "Riservatezza", notice: "(si apre in una nuova scheda)" },
-  { tag: "id", label: "Privasi", notice: "(terbuka di tab baru)" },
-  { tag: "pl", label: "Prywatność", notice: "(otwiera się w nowej karcie)" },
-  { tag: "ru", label: "Конфиденциальность", notice: "(открывается в новой вкладке)" },
-  { tag: "ja", label: "プライバシー", notice: "（新しいタブで開きます）" },
-  { tag: "zh-Hans", label: "隐私", notice: "（在新标签页中打开）" },
-  { tag: "ko", label: "개인정보", notice: "(새 탭에서 열림)" },
-  { tag: "hi", label: "गोपनीयता", notice: "(नए टैब में खुलता है)" },
-  { tag: "ar", label: "الخصوصية", notice: "(يفتح في علامة تبويب جديدة)" },
-];
-
-test("a footer link's label in each other built-in language is drawn on a page in that language, and the fallback where it has none", async ({
-  page,
-  browser,
-  clients,
-}) => {
-  const { client } = await browserSignInClient(page, clients);
+// Each individual footer refusal rule is held in handler_api_brand_footer_test.go,
+// api_brand_footer_test.go, and handler_admin_settings_branding_footer_test.go (and a refused
+// language row in footer-languages.spec.ts); the browser checks one refusal on its input, with
+// focus, single aria-invalid, preserved typed values, and nothing created.
+test("a footer refusal is said at its input, which takes the focus, and the form keeps what was typed", async ({ page }) => {
   const name = uniqueIdentifier("brand");
   await page.goto(newBrandUrl);
-  await fillBrandForm(page, { name, appearance: "light", theme: "plum" });
+  await fillBrandForm(page, { name });
   await fillBrandFooter(page, {
     footerLinks: [
-      { label: "Privacy", url: "https://example.com/privacy", labels: Object.fromEntries(otherLanguages.map((language) => [language.tag, language.label])) },
-      { label: "Status", url: "https://status.example.com/" },
+      { label: "Privacy", url: "https://example.com/privacy" },
+      { label: "Status", url: "http://status.example.com/" },
     ],
+    supportEmail: "help@example.com",
   });
+  const typed = await readBrandFooterForm(page);
   await page.locator("#btnCreate").click();
-  await expect(page).toHaveURL(brandingUrl);
-  const id = await brandIdFromList(page, name);
-  try {
-    await setClientBrand(page, client.id, { name });
-    for (const language of otherLanguages) {
-      await test.step(language.tag, async () => {
-        const signIn = await openOwnSignIn(browser, client, { ui_locales: language.tag });
-        try {
-          await expect(signIn.page).toHaveURL(/\/auth\/pwd/);
-          await expect(signIn.page.locator("html")).toHaveAttribute("lang", language.tag);
-          const footer = await footerOf(signIn.page);
-          expect(footer.links.map((link) => link.text)).toEqual([`${language.label} ${language.notice}`, `Status ${language.notice}`]);
-        } finally {
-          await signIn.context.close();
-        }
-      });
-    }
-  } finally {
-    if ((await listBrands(page)).some((brand) => brand.id === id)) await deleteBrand(page, id);
-  }
+
+  await expect(page).toHaveURL(newBrandUrl);
+  await expectFieldRefusal(
+    page,
+    "footerLinks-1-url",
+    "The URL of link 2 must start with https:// and name a site, with no user name or password.",
+  );
+  // Only the refused input is marked: the preview's samples draw an inert invalid field of
+  // their own, so the count is of the form's fields alone.
+  await expect(page.locator('.brand-editor > form [aria-invalid="true"]')).toHaveCount(1);
+  expect(await readBrandFooterForm(page)).toEqual(typed);
+
+  await page.goto(brandingUrl);
+  await expect(page.locator("#brandsTable").getByText(name, { exact: true }), "nothing was created").toHaveCount(0);
 });
 
 // With JavaScript off, the server still draws every stored language label on view so the form's own

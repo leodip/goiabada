@@ -61,13 +61,23 @@ func assertIssLast(t *testing.T, raw string, issuer string, state string) {
 	}
 }
 
-// formPostNames reads a form_post page's hidden inputs in page order, as names and values.
-func formPostNames(t *testing.T, resp *http.Response) (names []string, values map[string]string) {
+// formPostNames reads a form_post page's hidden inputs in page order, as names and values, and
+// asserts the rendered form carries method="post", action=wantAction, and the data-auto-submit
+// hook the page's script submits by when wantAction is non-empty.
+func formPostNames(t *testing.T, resp *http.Response, wantAction string) (names []string, values map[string]string) {
 	t.Helper()
 	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	require.NoError(t, err)
+	form := doc.Find("form")
+	require.Equal(t, 1, form.Length(), "the form_post page must render exactly one form")
+	assert.Equal(t, "post", strings.ToLower(form.AttrOr("method", "")))
+	_, hasAutoSubmit := form.Attr("data-auto-submit")
+	assert.True(t, hasAutoSubmit, "the form_post form must carry data-auto-submit")
+	if wantAction != "" {
+		assert.Equal(t, wantAction, form.AttrOr("action", ""))
+	}
 	values = map[string]string{}
-	doc.Find("form input[type='hidden']").Each(func(_ int, input *goquery.Selection) {
+	form.Find("input[type='hidden']").Each(func(_ int, input *goquery.Selection) {
 		name := input.AttrOr("name", "")
 		names = append(names, name)
 		values[name] = input.AttrOr("value", "")
@@ -106,11 +116,16 @@ func TestAuthorizationResponseIss_ACodeCarriesTheDiscoveryIssuer(t *testing.T) {
 			resp = loadPage(t, httpClient, assertRedirect(t, resp, "/auth/issue"))
 			defer func() { _ = resp.Body.Close() }()
 
+			// RFC 6749 section 5.1: every response carrying an authorization code is never cached.
+			assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+			assert.Equal(t, "no-cache", resp.Header.Get("Pragma"))
+
 			switch mode {
 			case "form_post":
 				require.Equal(t, http.StatusOK, resp.StatusCode)
-				names, values := formPostNames(t, resp)
+				names, values := formPostNames(t, resp, redirectURI.URI)
 				assert.Equal(t, []string{"code", "state", "iss"}, names)
+				assert.NotEmpty(t, values["code"])
 				assert.Equal(t, state, values["state"])
 				assert.Equal(t, issuer, values["iss"])
 			case "fragment":
@@ -145,7 +160,7 @@ func TestAuthorizationResponseIss_AnErrorCarriesTheDiscoveryIssuer(t *testing.T)
 			switch mode {
 			case "form_post":
 				require.Equal(t, http.StatusOK, resp.StatusCode)
-				names, values := formPostNames(t, resp)
+				names, values := formPostNames(t, resp, redirectURI.URI)
 				assert.Equal(t, []string{"error", "error_description", "state", "iss"}, names)
 				assert.Equal(t, "login_required", values["error"])
 				assert.Equal(t, issuer, values["iss"])
@@ -182,7 +197,7 @@ func TestAuthorizationResponseIss_ImplicitTokensCarryTheDiscoveryIssuer(t *testi
 
 			if mode == "form_post" {
 				require.Equal(t, http.StatusOK, resp.StatusCode)
-				names, values := formPostNames(t, resp)
+				names, values := formPostNames(t, resp, redirectURI.URI)
 				assert.Equal(t, []string{"access_token", "token_type", "expires_in", "id_token", "scope", "state", "iss"}, names)
 				assert.Equal(t, issuer, values["iss"])
 				return

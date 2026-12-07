@@ -2,20 +2,18 @@
 // pages is Settings - Branding, in admin-console/branding/brands.system.ts.
 import { expect, test } from "../../../lib/fixtures";
 import { env } from "../../../lib/environment";
-import { clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret } from "../../../lib/admin-console";
+import { expectFieldRefusal } from "../../../lib/admin-console";
 import { openSignIn, signInThroughClient, submitPassword, testRedirectUri, type BrowserSignIn } from "../../../lib/browser-sign-in";
-import { clientCredentialsToken, userTokens } from "../../../lib/oauth";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
 import { authorizeAgain, expectSessionDeleted, sessionIds } from "../../../lib/sessions";
-import { browserSignInClient, passwordGrantClient } from "../../../lib/test-clients";
+import { browserSignInClient } from "../../../lib/test-clients";
 
 const sessionsPath = "/admin/settings/sessions";
 const tokensPath = "/admin/settings/tokens";
 
-test("session timeouts are saved, and refused when out of range or inconsistent", async ({ page }) => {
+test("session timeouts are saved, and refused when inconsistent or not whole numbers", async ({ page }) => {
   await withSettingsRestored(page, sessionsPath, async () => {
     for (const { values, field, message } of [
-      { values: { userSessionIdleTimeoutInSeconds: "0" }, field: "userSessionIdleTimeoutInSeconds", message: "The idle timeout must be greater than zero." },
       {
         values: { userSessionIdleTimeoutInSeconds: "90000", userSessionMaxLifetimeInSeconds: "86400" },
         field: "userSessionIdleTimeoutInSeconds",
@@ -59,32 +57,12 @@ test("session timeouts are saved, and refused when out of range or inconsistent"
 });
 
 // Keep users signed in after the browser closes: three radio buttons, Let each user choose as seeded,
-// and each mode saved is the one the page shows chosen afterwards.
+// and under Always the sign-in cookie outlives the browser with the idle timeout as its expiry, while
+// under Never it is a session cookie, with no box either way (#743 decisions 2 and 5).
 const keepSignedInLabels = { always: "Always", ask: "Let each user choose", never: "Never" } as const;
-
-test("keep users signed in after the browser closes is saved as Always, Let each user choose or Never", async ({ page }) => {
-  await withSettingsRestored(page, sessionsPath, async () => {
-    const modes = page.getByRole("group", { name: "Keep users signed in after the browser closes" });
-    await expect(modes.getByRole("radio")).toHaveCount(3);
-    await expect(modes.getByRole("radio", { name: keepSignedInLabels.ask, exact: true })).toBeChecked();
-
-    for (const mode of ["always", "never", "ask"] as const) {
-      await page.goto(`${env.adminUrl}${sessionsPath}`);
-      await page.getByRole("radio", { name: keepSignedInLabels[mode], exact: true }).check();
-      await saveSettings(page);
-      await expect(page.getByRole("radio", { name: keepSignedInLabels[mode], exact: true })).toBeChecked();
-      expect(await readSettingsForm(page, sessionsPath)).toMatchObject({ keepSignedIn: mode });
-    }
-  });
-});
-
-// On https the auth server's session cookie carries the __Host- prefix.
 const signInCookie = "__Host-authserver";
 
-// Under Always and Never the password page asks nothing: under Always the sign-in cookie outlives
-// the browser, with the idle timeout as its expiry, and under Never it is a session cookie, which the
-// browser drops when it closes (#743 decisions 2 and 5).
-test("under Always the sign-in cookie outlives the browser and under Never it ends with it, with no box either way", async ({
+test("keep users signed in is saved, and under Always the sign-in cookie outlives the browser while under Never it ends with it", async ({
   page,
   browser,
   clients,
@@ -95,11 +73,16 @@ test("under Always the sign-in cookie outlives the browser and under Never it en
   await withSettingsRestored(page, sessionsPath, async () => {
     const idleTimeout = Number((await readSettingsForm(page, sessionsPath)).userSessionIdleTimeoutInSeconds);
     expect(idleTimeout).toBeGreaterThan(0);
+    const modes = page.getByRole("group", { name: "Keep users signed in after the browser closes" });
+    await expect(modes.getByRole("radio")).toHaveCount(3);
+    await expect(modes.getByRole("radio", { name: keepSignedInLabels.ask, exact: true })).toBeChecked();
 
     for (const mode of ["always", "never"] as const) {
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await page.getByRole("radio", { name: keepSignedInLabels[mode], exact: true }).check();
       await saveSettings(page);
+      await expect(page.getByRole("radio", { name: keepSignedInLabels[mode], exact: true })).toBeChecked();
+      expect(await readSettingsForm(page, sessionsPath)).toMatchObject({ keepSignedIn: mode });
 
       const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
       try {
@@ -123,40 +106,6 @@ test("under Always the sign-in cookie outlives the browser and under Never it en
   });
 });
 
-test("a duration is read out in words under its field as it is typed", async ({ page }) => {
-  // Nothing is saved: the readout is the page's own.
-  await page.goto(`${env.adminUrl}${sessionsPath}`);
-  const idleTimeout = page.locator("#userSessionIdleTimeoutInSeconds");
-  const readout = page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]');
-  for (const [value, words] of [
-    ["5400", "1 hour, 30 minutes"],
-    ["90061", "1 day, 1 hour, 1 minute, 1 second"],
-    ["abc", "Enter a whole number of seconds."],
-    ["999999999", "That's too long. Enter a shorter duration."],
-  ]) {
-    await idleTimeout.fill(value);
-    await expect(readout).toHaveText(words);
-    await expect(idleTimeout).not.toHaveAttribute("aria-invalid");
-  }
-});
-
-test("a duration is read out in Portuguese on a page in Portuguese", async ({ page }) => {
-  // Nothing is saved: the readout is the page's own.
-  await page.goto(`${env.adminUrl}${sessionsPath}?ui_locales=pt-BR`);
-  await expect(page.locator("html")).toHaveAttribute("data-catalog-lang", "pt-BR");
-  const idleTimeout = page.locator("#userSessionIdleTimeoutInSeconds");
-  const readout = page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]');
-  for (const [value, words] of [
-    ["5400", "1 hora e 30 minutos"],
-    ["90061", "1 dia, 1 hora, 1 minuto e 1 segundo"],
-    ["abc", "Informe um número inteiro de segundos."],
-    ["999999999", "Tempo longo demais. Informe uma duração menor."],
-  ]) {
-    await idleTimeout.fill(value);
-    await expect(readout).toHaveText(words);
-  }
-});
-
 test("the session cap is refused out of range, and past it a sign-in ends the user's least recently used session", async ({
   page,
   browser,
@@ -166,17 +115,11 @@ test("the session cap is refused out of range, and past it a sign-in ends the us
   const user = await users.create();
   const { client } = await browserSignInClient(page, clients);
   await withSettingsRestored(page, sessionsPath, async () => {
-    for (const { value, message } of [
-      { value: "1001", message: "The maximum sessions per user must be between 0 and 1000." },
-      { value: "-1", message: "The maximum sessions per user must be between 0 and 1000." },
-      // Not a whole number: refused by the console itself, rather than sent as 0, which means no limit.
-      { value: "abc", message: "Enter the maximum sessions per user as a whole number, from 0 to 1000." },
-    ]) {
-      await page.goto(`${env.adminUrl}${sessionsPath}`);
-      await fillSettingsForm(page, { maxUserSessionsPerUser: value });
-      await page.locator("#btnSave").click();
-      await expectFieldRefusal(page, "maxUserSessionsPerUser", message);
-    }
+    await page.goto(`${env.adminUrl}${sessionsPath}`);
+    await fillSettingsForm(page, { maxUserSessionsPerUser: "1001" });
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "maxUserSessionsPerUser", "The maximum sessions per user must be between 0 and 1000.");
+
     await page.goto(`${env.adminUrl}${sessionsPath}`);
     await fillSettingsForm(page, { maxUserSessionsPerUser: "2" });
     await saveSettings(page);
@@ -204,44 +147,7 @@ test("the session cap is refused out of range, and past it a sign-in ends the us
   });
 });
 
-test("the global token expiration is the lifetime of a client that sets none", async ({ page, request, clients }) => {
-  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
-  await grantClientPermission(page, client.id, "authserver", "manage-account");
-  const secret = await readClientSecret(page, client.id);
-  await page.goto(clientUrl(client.id, "tokens"));
-  await expect(page.locator("#tokenExpirationInSeconds")).toHaveValue("0");
-
-  await withSettingsRestored(page, tokensPath, async () => {
-    await fillSettingsForm(page, { tokenExpirationInSeconds: "321" });
-    await saveSettings(page);
-    const answer = await clientCredentialsToken(request, client.identifier, secret, "authserver:manage-account");
-    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-    expect(answer.body.expires_in).toBe(321);
-  });
-});
-
-test("the global switch for OpenID Connect claims in the access token applies to clients that follow it", async ({
-  page,
-  request,
-  clients,
-  users,
-}) => {
-  const user = await users.create();
-  const { client, secret } = await passwordGrantClient(page, clients);
-  const accessTokenEmail = async () =>
-    (await userTokens(request, client.identifier, secret, user, "openid email")).access.email;
-  // Off, as seeded: the access token carries no profile or email claims.
-  expect(await accessTokenEmail()).toBeUndefined();
-
-  await withSettingsRestored(page, tokensPath, async () => {
-    await fillSettingsForm(page, { includeOpenIDConnectClaimsInAccessToken: true });
-    await saveSettings(page);
-    expect(await accessTokenEmail()).toBe(user.email);
-  });
-  expect(await accessTokenEmail()).toBeUndefined();
-});
-
-test("token durations out of range, inconsistent or not whole numbers are refused", async ({ page }) => {
+test("token settings are saved, and refused when inconsistent or not whole numbers", async ({ page }) => {
   await withSettingsRestored(page, tokensPath, async () => {
     // An unrefused duration edited to an invalid value updates its live readout without setting
     // aria-invalid (#845 D3).
@@ -252,7 +158,6 @@ test("token durations out of range, inconsistent or not whole numbers are refuse
     await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
 
     for (const { values, field, message } of [
-      { values: { tokenExpirationInSeconds: "0" }, field: "tokenExpirationInSeconds", message: "The token lifetime must be greater than zero." },
       {
         values: { refreshTokenOfflineIdleTimeoutInSeconds: "7200", refreshTokenOfflineMaxLifetimeInSeconds: "3600" },
         field: "refreshTokenOfflineIdleTimeoutInSeconds",
@@ -283,5 +188,13 @@ test("token durations out of range, inconsistent or not whole numbers are refuse
         await expect(offlineMax).not.toHaveAttribute("aria-invalid");
       }
     }
+
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    await fillSettingsForm(page, { tokenExpirationInSeconds: "321", includeOpenIDConnectClaimsInAccessToken: true });
+    await saveSettings(page);
+    expect(await readSettingsForm(page, tokensPath)).toMatchObject({
+      tokenExpirationInSeconds: "321",
+      includeOpenIDConnectClaimsInAccessToken: true,
+    });
   });
 });

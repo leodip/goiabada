@@ -1,7 +1,7 @@
-// The password page's Keep me signed in box, under the deployment's default, Let each user choose
-// (#743 decisions 2 and 4): the page shows it unticked, with its note, and the answer decides whether
-// the auth server's sign-in cookie outlives the browser. Nothing global changes: the setting is only
-// read.
+// The password page's Keep me signed in box in a real browser over HTTPS, under the deployment's
+// default, Let each user choose (#743 decisions 2 and 4): the browser resolves the checkbox's
+// accessible name and description and stores the __Host-authserver sign-in cookie with an expiry or
+// as a session cookie according to the answer. Nothing global changes: the setting is only read.
 import { expect, test } from "../../lib/fixtures";
 import { env } from "../../lib/environment";
 import { openSignIn, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
@@ -35,8 +35,8 @@ for (const tick of [true, false]) {
   }) => {
     const user = await users.create();
     const { client } = await browserSignInClient(page, clients);
-    const idleTimeout = Number((await readSettingsForm(page, sessionsPath)).userSessionIdleTimeoutInSeconds);
-    expect(idleTimeout).toBeGreaterThan(0);
+    const idleTimeout = tick ? Number((await readSettingsForm(page, sessionsPath)).userSessionIdleTimeoutInSeconds) : 0;
+    if (tick) expect(idleTimeout).toBeGreaterThan(0);
 
     const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
     try {

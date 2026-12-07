@@ -88,7 +88,8 @@ func TestToken_AuthCode_RedirectURIIsInvalid(t *testing.T) {
 }
 
 func TestToken_AuthCode_WrongClient(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
 	// Create a new client to use as the wrong client. It authenticates, so the refusal is the
 	// code's: a wrong or missing secret is answered before it (#905).
@@ -121,6 +122,57 @@ func TestToken_AuthCode_WrongClient(t *testing.T) {
 
 	assert.Equal(t, "invalid_grant", data["error"])
 	assert.Equal(t, "The client_id provided does not match the client_id from code.", data["error_description"])
+
+	// An unauthenticated redemption by the rightful confidential client (RFC 6749 section 3.2.1)
+	// is refused invalid_client and leaves the code unspent too.
+	unauthStatus, unauthBody, err := concurrentTokenPost(httpClient, destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, unauthStatus)
+	assert.Equal(t, "invalid_client", unauthBody["error"])
+
+	// Neither refused attempt spent the code: the rightful authenticated client still redeems it.
+	redeemed := postToTokenEndpoint(t, httpClient, destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	assert.NotEmpty(t, redeemed["access_token"])
+	assert.Equal(t, "Bearer", redeemed["token_type"])
+}
+
+// RFC 6749 section 4.1.2: authorization codes MUST be short lived (at most 10 minutes
+// recommended; Goiabada expires unused codes after 60 seconds). Backdating created_at by 65 seconds
+// tests the 60-second expiry boundary deterministically with no sleep.
+func TestToken_AuthCode_ExpiredCode(t *testing.T) {
+	clientSecret := fake.LetterN(32)
+	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
+
+	backdateCodeCreatedAt(t, code.ID, time.Now().UTC().Add(-65*time.Second))
+
+	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+	status, body, err := concurrentTokenPost(httpClient, destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "invalid_grant", body["error"])
+	assert.Equal(t, "Code has expired.", body["error_description"])
+	assert.NotContains(t, body, "access_token")
 }
 
 func TestToken_AuthCode_InvalidCodeVerifier(t *testing.T) {
@@ -339,6 +391,7 @@ func TestToken_AuthCode_CodeReuse_RevokesOnlyItsOwnGrant(t *testing.T) {
 	const verifierA2 = testCodeVerifier + "-client-a-second-grant"
 	rawCodeA1 := codeOnSameSessionForClient(t, httpClient, clientA, redirectA, "openid profile email", verifierA1)
 	rawCodeA2 := codeOnSameSessionForClient(t, httpClient, clientA, redirectA, "openid profile email", verifierA2)
+	assert.NotEqual(t, rawCodeA1, rawCodeA2, "authorization codes must not repeat (RFC 6749 section 10.10)")
 
 	storedCodeA1 := loadCodeFromDatabase(t, rawCodeA1)
 	storedCodeA2 := loadCodeFromDatabase(t, rawCodeA2)

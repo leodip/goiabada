@@ -428,11 +428,12 @@ func forgedToken(t *testing.T, token string) string {
 	return parts[0] + "." + parts[1] + "." + strings.Repeat("A", len(parts[2]))
 }
 
-// token_type_hint is ignored: a refresh token sent with the access-token hint, or an unknown one, is
-// revoked all the same (RFC 7009 section 2.1).
+// token_type_hint is ignored: a refresh token sent with the access-token hint, an access token sent
+// with the refresh-token hint, or either with an unknown hint is revoked all the same (RFC 7009
+// section 2.1).
 func TestRevoke_TheHintIsIgnored(t *testing.T) {
 	for _, hint := range []string{"access_token", "no_such_hint"} {
-		t.Run(hint, func(t *testing.T) {
+		t.Run("refresh_token with hint "+hint, func(t *testing.T) {
 			data, code, _, clientSecret := userTokenResponseWithScope(t, "openid", nil)
 			refreshToken := data["refresh_token"].(string)
 
@@ -442,7 +443,27 @@ func TestRevoke_TheHintIsIgnored(t *testing.T) {
 			}})
 
 			require.Equal(t, http.StatusOK, answer.status, answer.body)
+			assert.Empty(t, answer.body)
 			assertRevokedRefreshRefused(t, code.Client.ClientIdentifier, clientSecret, refreshToken)
+		})
+	}
+
+	for _, hint := range []string{"refresh_token", "no_such_hint"} {
+		t.Run("access_token with hint "+hint, func(t *testing.T) {
+			data, code, _, clientSecret := userTokenResponseWithScope(t, "openid", nil)
+			accessToken := data["access_token"].(string)
+			refreshToken := data["refresh_token"].(string)
+
+			answer := postRevoke(t, revokeRequest{form: url.Values{
+				"token": {accessToken}, "token_type_hint": {hint},
+				"client_id": {code.Client.ClientIdentifier}, "client_secret": {clientSecret},
+			}})
+
+			require.Equal(t, http.StatusOK, answer.status, answer.body)
+			assert.Empty(t, answer.body)
+			assertRevokedRefreshRefused(t, code.Client.ClientIdentifier, clientSecret, refreshToken)
+			assertUserinfoRefusesTheToken(t, accessToken)
+			revokeAs(t, code.Client.ClientIdentifier, clientSecret, refreshToken)
 		})
 	}
 }

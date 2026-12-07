@@ -71,17 +71,20 @@ func TestToken_UnparseableForm_IsInvalidRequest(t *testing.T) {
 	httpClient := createHTTPClient(t)
 
 	tests := []struct {
-		name string
-		body string
+		name        string
+		contentType string
+		body        string
+		wantDesc    string
 	}{
-		{"a broken percent-encoding", "%"},
-		{"a form over the request-body limit", "grant_type=client_credentials&client_id=a-client&pad=" + strings.Repeat("x", 64<<10)},
+		{"a broken percent-encoding", "application/x-www-form-urlencoded", "%", "The request body could not be parsed."},
+		{"a form over the request-body limit", "application/x-www-form-urlencoded", "grant_type=client_credentials&client_id=a-client&pad=" + strings.Repeat("x", 64<<10), "The request body could not be parsed."},
+		{"a JSON body under application/json", "application/json", `{"grant_type":"client_credentials","client_id":"a-client","client_secret":"a-secret"}`, "Missing required client_id parameter."},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			request, err := http.NewRequest("POST", destURL, strings.NewReader(test.body))
 			require.NoError(t, err)
-			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			request.Header.Set("Content-Type", test.contentType)
 			request.Header.Set("X-Request-Id", "caller\U0001F4A3id\"x\\y")
 
 			resp, err := httpClient.Do(request)
@@ -96,7 +99,93 @@ func TestToken_UnparseableForm_IsInvalidRequest(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			assert.Equal(t, "invalid_request", data["error"])
-			assert.Equal(t, "The request body could not be parsed.", data["error_description"])
+			assert.Equal(t, test.wantDesc, data["error_description"])
+			assert.NotContains(t, data, "access_token")
 		})
 	}
+}
+
+// RFC 6749 section 2.3.1: client_id and client_secret MUST NOT be included in the request URI;
+// the token endpoint reads them from the POST body (or Authorization header) and ignores query
+// parameters carrying them.
+func TestToken_ClientCredentialsInQueryAreIgnored(t *testing.T) {
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	resource := createResourceWithID(t, "query-cred-svc-"+fake.LetterN(8))
+	permission := createPermissionWithID(t, resource.ID, "read-"+fake.LetterN(8))
+	scope := resource.ResourceIdentifier + ":" + permission.PermissionIdentifier
+
+	client := &record.Client{
+		ClientIdentifier:         "query-cred-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	require.NoError(t, database.CreateClientPermission(context.Background(), nil, &record.ClientPermission{
+		ClientID:     client.ID,
+		PermissionID: permission.ID,
+	}))
+
+	query := url.Values{
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+	}
+	form := url.Values{
+		"grant_type": {"client_credentials"},
+		"scope":      {scope},
+	}
+	status, body, err := concurrentTokenPost(createHTTPClient(t),
+		appConfig.AuthServer.BaseURL+"/auth/token/?"+query.Encode(), form)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "invalid_request", body["error"])
+	assert.NotContains(t, body, "access_token")
+
+	// Control: the same credentials in the POST body succeed.
+	form.Set("client_id", client.ClientIdentifier)
+	form.Set("client_secret", clientSecret)
+	ok := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", form)
+	assert.NotEmpty(t, ok["access_token"])
+}
+
+// RFC 6749 section 3.2: the client MUST use the HTTP POST method when making access token
+// requests; a GET with credentials in the query is refused with 405 and issues nothing.
+func TestToken_GetMethodIsRefused(t *testing.T) {
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	resource := createResourceWithID(t, "get-token-svc-"+fake.LetterN(8))
+	permission := createPermissionWithID(t, resource.ID, "read-"+fake.LetterN(8))
+
+	client := &record.Client{
+		ClientIdentifier:         "get-token-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	require.NoError(t, database.CreateClientPermission(context.Background(), nil, &record.ClientPermission{
+		ClientID:     client.ID,
+		PermissionID: permission.ID,
+	}))
+
+	query := url.Values{
+		"grant_type":    {"client_credentials"},
+		"scope":         {resource.ResourceIdentifier + ":" + permission.PermissionIdentifier},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+	}
+	answer := requestWithoutRedirects(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/auth/token?"+query.Encode())
+
+	assert.Equal(t, http.StatusMethodNotAllowed, answer.status)
+	assert.NotContains(t, strings.Split(strings.ReplaceAll(answer.header.Get("Allow"), " ", ""), ","), http.MethodGet)
+	assert.NotContains(t, string(answer.body), "access_token")
 }

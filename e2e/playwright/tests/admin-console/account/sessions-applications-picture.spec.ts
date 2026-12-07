@@ -67,25 +67,13 @@ test("the user sees their sessions, the current one marked, and ends another", a
 
 // The dialog says ending the current session signs out at once, so the page posts the sign-out
 // rather than navigating to the console's GET /auth/logout, which would ask a second time (#411).
-test("ending the current session signs the user out at once, with no second confirmation", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/sessions");
-  const current = own.page.locator("table tbody tr").filter({ hasText: "This device" });
-  await current.getByRole("button", { name: /^End session/ }).click();
-  await confirmDialog(own.page, "It's the device you're using, so you'll be signed out.");
-
-  // Through the auth server's end-session endpoint and back to the console's home page.
-  await own.page.waitForURL((url) => url.origin === env.adminUrl && url.pathname === "/");
-  await own.page.goto(`${env.adminUrl}/account/profile`);
-  await expect(own.page.locator("#password")).toBeVisible();
-  await own.context.close();
-});
-
-test("cancelling the end of the current session leaves the user signed in", async ({ browser, users }) => {
+test("ending the current session can be cancelled, and confirming signs the user out at once with no second confirmation", async ({ browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/sessions");
   const current = own.page.locator("table tbody tr").filter({ hasText: "This device" });
   const end = current.getByRole("button", { name: /^End session/ });
+
+  // Cancel leaves the user signed in.
   await end.click();
   await cancelDialog(own.page, "you'll be signed out");
   await expect(end).toBeEnabled();
@@ -93,6 +81,14 @@ test("cancelling the end of the current session leaves the user signed in", asyn
   await own.page.reload();
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/sessions`);
   await expect(current).toHaveCount(1);
+
+  await end.click();
+  await confirmDialog(own.page, "It's the device you're using, so you'll be signed out.");
+
+  // Through the auth server's end-session endpoint and back to the console's home page.
+  await own.page.waitForURL((url) => url.origin === env.adminUrl && url.pathname === "/");
+  await own.page.goto(`${env.adminUrl}/account/profile`);
+  await expect(own.page.locator("#password")).toBeVisible();
   await own.context.close();
 });
 
@@ -169,7 +165,7 @@ test("the user sees each application connected to their account, and disconnects
   await own.context.close();
 });
 
-test("the user uploads and deletes their picture", async ({ browser, users }) => {
+test("the user cancels the crop, then uploads and deletes their picture", async ({ browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/picture");
   const image = own.page.locator("#imagePreview img");
@@ -178,6 +174,17 @@ test("the user uploads and deletes their picture", async ({ browser, users }) =>
   const crop = own.page.locator("#cropDialog");
   await expect(deleteButton).toBeHidden();
   await expect(image).toHaveCount(0);
+
+  // Cancelling the crop saves nothing.
+  await own.page.locator("#imageUploadInput").setInputFiles(picture);
+  await expect(crop).toBeVisible();
+  await crop.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(crop).toBeHidden();
+  await expect(own.page.locator("#uploadImageBtn")).toBeEnabled();
+  await expect(status).toBeEmpty();
+  await own.page.reload();
+  await expect(image).toHaveCount(0);
+  await expect(deleteButton).toBeHidden();
 
   await own.page.locator("#imageUploadInput").setInputFiles(picture);
   await expect(crop).toBeVisible();
@@ -200,22 +207,6 @@ test("the user uploads and deletes their picture", async ({ browser, users }) =>
   await expect(status).toHaveText("Picture deleted.");
   await expect(deleteButton).toBeHidden();
   await expect(image).toHaveCount(0);
-  await own.context.close();
-});
-
-test("cancelling the crop saves nothing", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/picture");
-  const crop = own.page.locator("#cropDialog");
-  await own.page.locator("#imageUploadInput").setInputFiles(picture);
-  await expect(crop).toBeVisible();
-  await crop.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(crop).toBeHidden();
-  await expect(own.page.locator("#uploadImageBtn")).toBeEnabled();
-  await expect(own.page.locator("#imageUploadStatus")).toBeEmpty();
-  await own.page.reload();
-  await expect(own.page.locator("#imagePreview img")).toHaveCount(0);
-  await expect(own.page.locator("#deleteImageBtn")).toBeHidden();
   await own.context.close();
 });
 

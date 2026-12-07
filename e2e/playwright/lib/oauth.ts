@@ -92,6 +92,12 @@ export function jwtClaims(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
 }
 
+// A safe expect() message for a token or registration answer: the OAuth error code when present,
+// otherwise a fixed description, so issued tokens and client secrets never enter Playwright reports (#1025).
+export function errorCodeOr(body: Record<string, unknown>, fallback: string): string {
+  return typeof body.error === "string" && body.error.length > 0 ? body.error : fallback;
+}
+
 // A user's tokens from the password grant, which must succeed, with both tokens decoded.
 export async function userTokens(
   request: APIRequestContext,
@@ -101,7 +107,7 @@ export async function userTokens(
   scope: string,
 ) {
   const answer = await passwordToken(request, clientId, clientSecret, user.email, user.password, scope);
-  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  expect(answer.status, errorCodeOr(answer.body, "password grant token response")).toBe(200);
   return {
     body: answer.body,
     access: jwtClaims(answer.body.access_token as string),

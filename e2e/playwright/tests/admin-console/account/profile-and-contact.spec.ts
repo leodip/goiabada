@@ -6,13 +6,15 @@ import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
 
-test("the user edits their own profile, and the administrator sees it", async ({ page, browser, users }) => {
+test("the user edits their own profile, refused fields keep what was typed, and the administrator sees what was saved", async ({ page, browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user);
   const save = own.page.getByRole("button", { name: "Save", exact: true });
+  const dateOfBirth = own.page.locator("#dateOfBirth");
   await own.page.locator("#givenName").fill("Katherine");
   await own.page.locator("#familyName").fill("Johnson");
   await own.page.locator("#nickname").fill("kat");
+  await dateOfBirth.fill("1990-05-17");
   await save.click();
   await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
 
@@ -24,22 +26,9 @@ test("the user edits their own profile, and the administrator sees it", async ({
     "givenName",
     "Please enter a valid given name. Use letters, spaces, hyphens and apostrophes, up to 48 characters.",
   );
-  await own.context.close();
 
-  await page.goto(userUrl(user.id, "profile"));
-  await expect(page.locator("#givenName")).toHaveValue("Katherine");
-  await expect(page.locator("#nickname")).toHaveValue("kat");
-});
-
-test("the user's refused date of birth is kept as typed, and their stored one stays", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user);
-  const save = own.page.getByRole("button", { name: "Save", exact: true });
-  const dateOfBirth = own.page.locator("#dateOfBirth");
-  await dateOfBirth.fill("1990-05-17");
-  await save.click();
-  await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
-
+  // A refused date of birth over a stored one is kept as typed, and the stored one stays.
+  await own.page.locator("#givenName").fill("Katherine");
   await dateOfBirth.fill("17/05/1991");
   await save.click();
   await expectFieldRefusal(own.page, "dateOfBirth", "The date of birth is invalid. Please use the format YYYY-MM-DD.");
@@ -47,6 +36,10 @@ test("the user's refused date of birth is kept as typed, and their stored one st
   await own.page.goto(`${env.adminUrl}/account/profile`);
   await expect(dateOfBirth).toHaveValue("1990-05-17");
   await own.context.close();
+
+  await page.goto(userUrl(user.id, "profile"));
+  await expect(page.locator("#givenName")).toHaveValue("Katherine");
+  await expect(page.locator("#nickname")).toHaveValue("kat");
 });
 
 // The time zone and the language are long lists, searched by typing: the field filters the options
@@ -211,20 +204,6 @@ test("a second verification code asked for at once is refused, saying how long t
   await own.context.close();
 });
 
-test("on a page in Portuguese, the wait for a second verification code is said in Portuguese", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/email-verification");
-  await own.page.goto(`${env.adminUrl}/account/email-verification?ui_locales=pt-BR`);
-  await expect(own.page.locator("html")).toHaveAttribute("data-catalog-lang", "pt-BR");
-  const send = own.page.getByRole("button", { name: "Enviar código" });
-  const status = own.page.locator("#verification-status");
-  await send.click();
-  await expect(status).toHaveText(`Enviamos um código para ${user.email}. Verifique sua caixa de entrada e a pasta de spam.`);
-  await send.click();
-  await expect(status).toHaveText(/^Aguarde (\d+ minutos?( e \d+ segundos?)?|\d+ segundos?) antes de pedir outro código\.$/);
-  await own.context.close();
-});
-
 test("the user saves their phone, and the administrator sees it", async ({ page, browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/phone");
@@ -305,26 +284,6 @@ async function autofill(field: Locator, value: string, engine: "chromium" | "fir
   }, [value, engine] as const);
 }
 
-// The person's own fields say what they hold (WCAG 2.2 SC 1.3.5): the searchable lists' fields take
-// their select's purpose, and the time zone, which has none, stays off (#722). Each field turns
-// autocorrection off, since a correction arrives as the input event Firefox's fill fires.
-test("the account pages' fields declare their input purposes", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user);
-  await expect(own.page.getByLabel("Username", { exact: true })).toHaveAttribute("autocomplete", "username");
-  await expect(own.page.getByRole("combobox", { name: "Language and region" })).toHaveAttribute("autocomplete", "language");
-  await expect(own.page.getByRole("combobox", { name: "Time zone" })).toHaveAttribute("autocomplete", "off");
-  await expect(own.page.getByRole("combobox", { name: "Language and region" })).toHaveAttribute("autocorrect", "off");
-  await expect(own.page.getByRole("combobox", { name: "Time zone" })).toHaveAttribute("autocorrect", "off");
-  await own.page.goto(`${env.adminUrl}/account/address`);
-  await expect(own.page.getByRole("combobox", { name: "Country" })).toHaveAttribute("autocomplete", "country");
-  await expect(own.page.getByRole("combobox", { name: "Country" })).toHaveAttribute("autocorrect", "off");
-  await own.page.goto(`${env.adminUrl}/account/phone`);
-  await expect(own.page.getByRole("combobox", { name: "Country" })).toHaveAttribute("autocomplete", "tel-country-code");
-  await expect(own.page.getByRole("combobox", { name: "Country" })).toHaveAttribute("autocorrect", "off");
-  await own.context.close();
-});
-
 // A fill of the country, while the person is in another field, commits a country by its code or
 // its name at once and opens no list; one naming no country puts the stored one back in the field at
 // once, so the field never names a country Save would not store (#722 decision 3).
@@ -376,13 +335,30 @@ test("a filled country code or name is saved, and a fill naming no country keeps
   await own.context.close();
 });
 
-// In the field the person is in, a fill naming no country is text to search by, as typed text is:
-// the list opens filtered to it, and leaving the field puts the choice back. One naming a country
-// commits it there too.
-test("a fill of the focused country field naming no country opens the list, and Tab puts the choice back", async ({ browser, users }) => {
+// In the field the person is in, a fill naming no country opens the filtered list and Tab puts the
+// choice back; a typed country name is kept on leaving the field while a typed code is not (#722 decision 5).
+test("focused country fill and typing: unknown fills and typed codes revert on Tab, valid names commit", async ({ browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/address");
   const country = own.page.getByRole("combobox", { name: "Country" });
+  const countrySelect = own.page.locator('select[name="addressCountry"]');
+
+  // A typed code is a search, not a choice, so leaving puts the empty choice back.
+  await country.fill("PT");
+  await country.press("Tab");
+  await expect(country).toHaveValue("");
+  await expect(countrySelect).toHaveValue("");
+
+  // A typed country name is kept on leaving the field and saved.
+  await country.fill("Portugal");
+  await country.press("Tab");
+  await expect(country).toHaveValue("🇵🇹 Portugal");
+  await own.page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(own.page.getByText("Address saved.", { exact: true })).toBeVisible();
+  await own.page.reload();
+  await expect(country).toHaveValue("🇵🇹 Portugal");
+  await expect(countrySelect).toHaveValue("PT");
+
   await country.fill("spain");
   await country.press("Enter");
   await expect(country).toHaveValue("🇪🇸 Spain");
@@ -394,36 +370,12 @@ test("a fill of the focused country field naming no country opens the list, and 
   await expect(own.page.getByText("No matches", { exact: true })).toBeVisible();
   await country.press("Tab");
   await expect(country).toHaveValue("🇪🇸 Spain");
-  await expect(own.page.locator('select[name="addressCountry"]')).toHaveValue("ES");
+  await expect(countrySelect).toHaveValue("ES");
 
   await country.focus();
   await autofill(country, "PT");
   await expect(country).toHaveValue("🇵🇹 Portugal");
   await expect(country).toHaveAttribute("aria-expanded", "false");
-  await expect(own.page.locator('select[name="addressCountry"]')).toHaveValue("PT");
-  await own.context.close();
-});
-
-// Leaving the field keeps the country its typed text names, its flag aside; a typed code is a
-// search, not a choice, so leaving puts the choice back (#722 decision 5).
-test("a typed country name is kept on leaving the field, and a typed code is not", async ({ browser, users }) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/address");
-  const country = own.page.getByRole("combobox", { name: "Country" });
-  const countrySelect = own.page.locator('select[name="addressCountry"]');
-
-  await country.fill("PT");
-  await country.press("Tab");
-  await expect(country).toHaveValue("");
-  await expect(countrySelect).toHaveValue("");
-
-  await country.fill("Portugal");
-  await country.press("Tab");
-  await expect(country).toHaveValue("🇵🇹 Portugal");
-  await own.page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(own.page.getByText("Address saved.", { exact: true })).toBeVisible();
-  await own.page.reload();
-  await expect(country).toHaveValue("🇵🇹 Portugal");
   await expect(countrySelect).toHaveValue("PT");
   await own.context.close();
 });

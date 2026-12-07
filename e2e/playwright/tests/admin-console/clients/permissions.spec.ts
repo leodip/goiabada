@@ -1,6 +1,6 @@
 import { addPermissionRow, clientUrl, expectFieldError, readClientSecret } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
-import { clientCredentialsToken, jwtClaims } from "../../../lib/oauth";
+import { clientCredentialsToken, errorCodeOr, jwtClaims } from "../../../lib/oauth";
 
 // authserver:manage-account is not one of the administrative scopes, so any client may hold it.
 const permission = "authserver:manage-account";
@@ -29,7 +29,7 @@ test("a granted permission is saved, gets a token with that scope, and once remo
   await expect(table).toContainText(permission);
 
   const granted = await clientCredentialsToken(request, client.identifier, secret, permission);
-  expect(granted.status, JSON.stringify(granted.body)).toBe(200);
+  expect(granted.status, errorCodeOr(granted.body, "granted permission token response")).toBe(200);
   expect(granted.body.token_type).toBe("Bearer");
   const claims = jwtClaims(String(granted.body.access_token));
   expect(String(claims.scope).split(" ")).toContain(permission);

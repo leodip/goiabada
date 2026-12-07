@@ -20,7 +20,7 @@ measured what the suite's tests cost and catch against these rules.
 | Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test; every pull request, and again under the race detector |
 | Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | A fraction of a second a test, on each of the four engines CI runs |
 | Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server, across the four engines CI runs |
-| E2e | What only a browser or the real deployment shows (below) | About 4 seconds a test, and half an hour for the suite, in placido's last gate and before a release |
+| E2e | What only a browser or the real deployment shows (below) | About 3 seconds of worker time a test, and about 8 minutes for the suite (about 10 minutes with the environment build), in placido's last gate and before a release |
 
 **When a behavior needs a test.** When an honest mistake could plausibly break it: a condition
 inverted in a refactor, a check dropped when its code moved, a default changed, a migration written
@@ -33,8 +33,9 @@ assertion there beats a new test.
 **A higher tier only for what the lower one cannot see:** an integration test for what a unit test
 doubles away (the wiring, the middleware), a data test for what the SQL decides, an e2e test for the
 browser and the deployment. A protocol rule checked over HTTP belongs in the integration tier, not in
-a Playwright spec that opens a browser only to create a client and sign in: the pairing on #1057
-found 92 protocol specs that repeat an integration test.
+a Playwright spec that opens a browser only to create a client and sign in: #1057 moved the
+protocol rules into the Go integration and unit tiers and kept only deployment (`tests/deployment/`)
+and browser-page (`tests/auth-pages/`) checks in Playwright.
 
 **What only e2e can show:**
 

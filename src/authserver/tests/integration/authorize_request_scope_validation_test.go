@@ -35,28 +35,39 @@ func TestAuthorize_ValidateRequest_ResponseTypeIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI
-
 	httpClient := createAuthenticatedHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&response_type="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&state=" + requestState + tc.extra
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, "invalid_request", redirectLocation.Query().Get("error"))
+			assert.Equal(t, "The response_type parameter is missing.", redirectLocation.Query().Get("error_description"))
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_request", errorCode)
-	assert.Equal(t, "The response_type parameter is missing.", errorDescription)
 }
 
 func TestAuthorize_ValidateRequest_ResponseTypeIsInvalid(t *testing.T) {
@@ -107,50 +118,65 @@ func TestAuthorize_ValidateRequest_ResponseTypeIsInvalid(t *testing.T) {
 
 func TestAuthorize_ValidateRequest_CodeChallengeMethodIsMissing(t *testing.T) {
 	pkceRequired := true
-	client := &record.Client{
-		ClientIdentifier:         "test-client-" + fake.LetterN(8),
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		PKCERequired:             &pkceRequired,
+	for _, tc := range []struct {
+		name         string
+		pkceRequired *bool
+	}{
+		{"explicitly required on client", &pkceRequired},
+		// Inheriting the seeded global setting (Settings.PKCERequired = true).
+		{"inherited from seeded global setting", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &record.Client{
+				ClientIdentifier:         "test-client-" + fake.LetterN(8),
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				PKCERequired:             tc.pkceRequired,
+			}
+
+			err := database.CreateClient(context.Background(), nil, client)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			redirectURI := &record.RedirectURI{
+				ClientID: client.ID,
+				URI:      fake.URL(),
+			}
+
+			err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&response_type=code" +
+				"&state=" + requestState
+
+			httpClient := createAuthenticatedHTTPClient(t)
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			errorCode := redirectLocation.Query().Get("error")
+			errorDescription := redirectLocation.Query().Get("error_description")
+
+			assert.Equal(t, "invalid_request", errorCode)
+			assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", errorDescription)
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-
-	err := database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      fake.URL(),
-	}
-
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI + "&response_type=code"
-
-	httpClient := createAuthenticatedHTTPClient(t)
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_request", errorCode)
-	assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", errorDescription)
 }
 
 func TestAuthorize_ValidateRequest_CodeChallengeMethodIsInvalid(t *testing.T) {
@@ -563,31 +589,42 @@ func TestAuthorize_ValidateScopes_ScopeIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + randomCodeChallenge()
-
 	httpClient := createAuthenticatedHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&scope="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&response_type=code" +
+				"&code_challenge_method=S256" +
+				"&code_challenge=" + randomCodeChallenge() +
+				"&state=" + requestState + tc.extra
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, "invalid_scope", redirectLocation.Query().Get("error"))
+			assert.Contains(t, redirectLocation.Query().Get("error_description"), "The 'scope' parameter is missing")
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_scope", errorCode)
-	assert.Contains(t, errorDescription, "The 'scope' parameter is missing")
 }
 
 // The authserver resource has no userinfo permission since #449, so an explicit request for it
@@ -681,16 +718,30 @@ func TestAuthorize_ValidateScopes_InvalidScope(t *testing.T) {
 			name:  "Invalid complex scope",
 			scope: "my_resource:my_scope:something",
 		},
+		{
+			name:  "Miscased OIDC scope",
+			scope: "OPENID",
+		},
+		{
+			name:  "Tab between scopes",
+			scope: "openid\temail",
+		},
+		{
+			name:  "Quoted scope value",
+			scope: `openid "email"`,
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
 			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
 				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
 				"&response_type=code" +
 				"&code_challenge_method=S256" +
 				"&code_challenge=" + randomCodeChallenge() +
-				"&scope=" + url.QueryEscape(tc.scope)
+				"&scope=" + url.QueryEscape(tc.scope) +
+				"&state=" + requestState
 
 			httpClient := createAuthenticatedHTTPClient(t)
 
@@ -712,8 +763,28 @@ func TestAuthorize_ValidateScopes_InvalidScope(t *testing.T) {
 
 			assert.Equal(t, "invalid_scope", errorCode)
 			assert.Contains(t, errorDescription, "Invalid scope format")
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
 		})
 	}
+
+	// RFC 6749 section 3.3: scope order does not matter, so openid need not come first.
+	t.Run("well-formed scopes with openid second are accepted", func(t *testing.T) {
+		destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+			"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+			"&response_type=code" +
+			"&code_challenge_method=S256" +
+			"&code_challenge=" + randomCodeChallenge() +
+			"&scope=" + url.QueryEscape("email openid") +
+			"&state=" + fake.LetterN(8)
+
+		resp, err := createHTTPClient(t).Get(destURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		assertRedirect(t, resp, "/auth/level1")
+	})
 }
 
 func TestAuthorize_ValidateScopes_ResourceDoesNotExist(t *testing.T) {

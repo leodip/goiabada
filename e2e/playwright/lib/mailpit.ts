@@ -15,13 +15,18 @@ export interface MailSummary {
   Subject: string;
 }
 
-// How long one read of Mailpit may take. A tunnel whose connection has died still accepts a request and
-// never answers it, so an unbounded read would take the whole wait with it. Mailpit answers through a
-// working tunnel in well under a second.
-const readTimeout = 5_000;
-// How long a wait for mail goes on reading. The auth server sends some mail after it has answered the
-// request, so a message can take a moment.
-const mailWait = 30_000;
+// How long one read of Mailpit may take by default. A tunnel whose connection has died still accepts a
+// request and never answers it, so an unbounded read would take the whole wait with it. Mailpit
+// answers through a working tunnel in well under a second.
+export const defaultReadTimeoutMs = 5_000;
+// How long a wait for mail goes on reading by default. The auth server sends some mail after it has
+// answered the request, so a message can take a moment.
+export const defaultMailWaitMs = 30_000;
+
+export interface MailpitOptions {
+  waitMs?: number;
+  readTimeoutMs?: number;
+}
 
 function mailpitUrl(): string {
   const url = process.env.E2E_MAILPIT_URL;
@@ -29,13 +34,18 @@ function mailpitUrl(): string {
   return url;
 }
 
-// One read of Mailpit's API, as JSON, given readTimeout. A read Mailpit does not answer, or answers
+// One read of Mailpit's API, as JSON, given readTimeoutMs. A read Mailpit does not answer, or answers
 // with an error, throws an error that says so.
-async function readMailpit<T>(request: APIRequestContext, path: string, params: Record<string, string> = {}): Promise<T> {
+async function readMailpit<T>(
+  request: APIRequestContext,
+  path: string,
+  params: Record<string, string> = {},
+  readTimeoutMs = defaultReadTimeoutMs,
+): Promise<T> {
   const url = mailpitUrl();
   let response;
   try {
-    response = await request.get(`${url}${path}`, { params, timeout: readTimeout });
+    response = await request.get(`${url}${path}`, { params, timeout: readTimeoutMs });
   } catch (error) {
     // Playwright's message goes on with the call log, line by line.
     const reason = (error as Error).message.split("\n")[0];
@@ -47,20 +57,24 @@ async function readMailpit<T>(request: APIRequestContext, path: string, params: 
 
 // The messages sent to an address, newest first, from one read of Mailpit, which throws when the read
 // fails. To wait for a message, use waitForMail or waitForSubject: they try a failed read again.
-export async function mailTo(request: APIRequestContext, address: string): Promise<MailSummary[]> {
-  return (await readMailpit<{ messages: MailSummary[] }>(request, "/api/v1/search", { query: `to:"${address}"` })).messages;
+export async function mailTo(
+  request: APIRequestContext,
+  address: string,
+  options?: Pick<MailpitOptions, "readTimeoutMs">,
+): Promise<MailSummary[]> {
+  return (await readMailpit<{ messages: MailSummary[] }>(request, "/api/v1/search", { query: `to:"${address}"` }, options?.readTimeoutMs)).messages;
 }
 
 // Waits for the count-th message to an address (the first by default) and returns it.
-export async function waitForMail(request: APIRequestContext, address: string, count = 1): Promise<Mail> {
+export async function waitForMail(request: APIRequestContext, address: string, count = 1, options?: MailpitOptions): Promise<Mail> {
   const wanted = count === 1 ? `mail to ${address}` : `message ${count} to ${address}`;
   // Newest first: the count-th message sent is at this index.
-  return waitFor(request, address, wanted, (messages) => (messages.length >= count ? messages[messages.length - count] : undefined));
+  return waitFor(request, address, wanted, (messages) => (messages.length >= count ? messages[messages.length - count] : undefined), options);
 }
 
 // Waits for a message to an address with this subject and returns it, the newest if there are several.
-export async function waitForSubject(request: APIRequestContext, address: string, subject: string): Promise<Mail> {
-  return waitFor(request, address, `mail "${subject}" to ${address}`, (messages) => messages.find((m) => m.Subject === subject));
+export async function waitForSubject(request: APIRequestContext, address: string, subject: string, options?: MailpitOptions): Promise<Mail> {
+  return waitFor(request, address, `mail "${subject}" to ${address}`, (messages) => messages.find((m) => m.Subject === subject), options);
 }
 
 // Reads Mailpit until pick finds the message among those sent to the address, newest first, and
@@ -74,15 +88,16 @@ async function waitFor(
   address: string,
   wanted: string,
   pick: (messages: MailSummary[]) => MailSummary | undefined,
+  { waitMs = defaultMailWaitMs, readTimeoutMs = defaultReadTimeoutMs }: MailpitOptions = {},
 ): Promise<Mail> {
-  const deadline = Date.now() + mailWait;
-  const waited = `${wanted}: not found within ${mailWait / 1000}s`;
+  const deadline = Date.now() + waitMs;
+  const waited = `${wanted}: not found within ${waitMs / 1000}s`;
   let subjects: string[] = [];
   let failure: Error | undefined;
   for (let pause = 100; Date.now() < deadline; pause = Math.min(pause * 2, 1_000)) {
     let summary: MailSummary | undefined;
     try {
-      const messages = await mailTo(request, address);
+      const messages = await mailTo(request, address, { readTimeoutMs });
       subjects = messages.map((m) => m.Subject);
       failure = undefined;
       summary = pick(messages);
@@ -92,14 +107,22 @@ async function waitFor(
     if (summary) {
       if (Date.now() >= deadline) throw new Error(`${waited}. The search that listed it answered after the wait was over`);
       try {
-        const message = await readMailpit<{ Subject: string; Text: string; HTML: string }>(request, `/api/v1/message/${summary.ID}`);
+        const message = await readMailpit<{ Subject: string; Text: string; HTML: string }>(
+          request,
+          `/api/v1/message/${summary.ID}`,
+          {},
+          readTimeoutMs,
+        );
         return { id: summary.ID, subject: message.Subject, text: message.Text, html: message.HTML };
       } catch (error) {
         failure = error as Error;
       }
     }
     const remaining = deadline - Date.now();
-    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(pause, remaining)));
+    // Less than a pause left means no next search can start before the deadline; stop here instead of
+    // sleeping into the deadline, where a timer firing 1ms early starts an extra search (#931).
+    if (remaining <= pause) break;
+    await new Promise((resolve) => setTimeout(resolve, pause));
   }
   if (failure) throw new Error(`${waited}. The last read failed: ${failure.message}`, { cause: failure });
   const held = subjects.length === 0 ? "no message" : `${subjects.length} (${subjects.map((s) => JSON.stringify(s)).join(", ")})`;

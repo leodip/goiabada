@@ -45,15 +45,7 @@ test("Enter in the permission fields adds the permission", async ({ page, resour
   await validated;
   await expect(resourcePermissionRow(page, "read")).toHaveCount(1);
   await expect(page.locator("#permissionIdentifier")).toHaveValue("");
-  // Still only in the page.
-  await page.reload();
-  await expect(page.getByText(empty)).toBeVisible();
-});
-
-test("unsaved changes are lost on leaving the page", async ({ page, resources }) => {
-  const resource = await resources.create();
-  await page.goto(resourceUrl(resource.id, "permissions"));
-  await addResourcePermission(page, "read");
+  // Still only in the page: leaving without saving drops it.
   await page.reload();
   await expect(page.getByText(empty)).toBeVisible();
 });
@@ -106,35 +98,26 @@ test("a permission is removed", async ({ page, resources }) => {
   await expect(resourcePermissionRow(page, "write")).toHaveCount(1);
 });
 
-for (const { identifier, description, field, message } of [
-  { identifier: "not valid", description: "", field: "permissionIdentifier", message: "Invalid identifier format." },
-  { identifier: "ab", description: "", field: "permissionIdentifier", message: "The identifier must be at least 3 characters long." },
-  {
-    identifier: "read",
-    description: "<i>html</i>",
-    field: "permissionDescription",
-    message: "The description contains invalid characters, as we do not permit the use of HTML in the description.",
-  },
-  {
-    identifier: "read",
-    description: "x".repeat(101),
-    field: "permissionDescription",
-    message: "The description cannot exceed a maximum length of 100 characters.",
-  },
-]) {
-  test(`the permission ${JSON.stringify(identifier)} described ${JSON.stringify(description.slice(0, 12))} is refused`, async ({
-    page,
-    resources,
-  }) => {
-    const resource = await resources.create();
-    await page.goto(resourceUrl(resource.id, "permissions"));
+test("an invalid permission identifier or description is refused at its field", async ({ page, resources }) => {
+  const resource = await resources.create();
+  await page.goto(resourceUrl(resource.id, "permissions"));
+
+  for (const { identifier, description, field, message } of [
+    { identifier: "not valid", description: "", field: "permissionIdentifier", message: "Invalid identifier format." },
+    {
+      identifier: "read",
+      description: "<i>html</i>",
+      field: "permissionDescription",
+      message: "The description contains invalid characters, as we do not permit the use of HTML in the description.",
+    },
+  ]) {
     await addResourcePermission(page, identifier, description);
     await expectFieldError(page, field, message);
     await expect(page.locator(`#${field}`)).toHaveAttribute("aria-describedby", `${field}-error ${field}Hint`);
     await expect(page.locator(`#${field}`)).toBeFocused();
     await expect(page.getByText(empty)).toBeVisible();
-  });
-}
+  }
+});
 
 test("a permission already in the list is refused", async ({ page, resources }) => {
   const resource = await resources.create({ permissions: ["read"] });

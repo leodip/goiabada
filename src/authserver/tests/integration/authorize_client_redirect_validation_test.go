@@ -2,14 +2,17 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,25 +145,264 @@ func TestAuthorize_ValidateClientAndRedirectURI_RedirectURIIsMissing(t *testing.
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&redirect_uri="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier + tc.extra
 
-	httpClient := createHTTPClient(t)
+			httpClient := createHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"))
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			errorMsg := doc.Find("p#errorMsg").Text()
+			assert.Equal(t, "The redirect_uri parameter is missing.", errorMsg)
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
+}
 
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+// TestAuthorize_ValidateClientAndRedirectURI_MissingRedirectURIWithOneRegistered checks a request
+// that omits redirect_uri against a client with exactly one registered redirect URI.
+//
+// OpenID Connect Core 1.0 section 3.1.2.1 makes redirect_uri REQUIRED when scope includes openid,
+// so refusing that request on the page is required by the specification rather than a deviation.
+// Refusing a request without the openid scope as well is Goiabada's own rule (stricter than
+// RFC 6749 section 4.1.1, which makes redirect_uri optional when a single URI is registered).
+func TestAuthorize_ValidateClientAndRedirectURI_MissingRedirectURIWithOneRegistered(t *testing.T) {
+	client := &record.Client{
+		ClientIdentifier:         "test-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      "https://app.example.com/callback",
+	}))
 
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
-	if err != nil {
-		t.Fatal(err)
+	resource := createResourceWithID(t, "res-"+fake.LetterN(8))
+	perm := createPermissionWithID(t, resource.ID, "read")
+	oauthOnlyScope := resource.ResourceIdentifier + ":" + perm.PermissionIdentifier
+
+	for _, tc := range []struct {
+		name  string
+		scope string
+	}{
+		// OpenID Connect Core 1.0 section 3.1.2.1: redirect_uri is REQUIRED.
+		{name: "OpenID Connect request requires redirect_uri", scope: "openid"},
+		// Goiabada's own rule: redirect_uri is required even without openid (RFC 6749 section 4.1.1 leaves it optional).
+		{name: "plain OAuth 2.0 request without openid scope is also refused", scope: oauthOnlyScope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&response_type=code" +
+				"&code_challenge_method=S256" +
+				"&code_challenge=" + oauth.GeneratePKCECodeChallenge(testCodeVerifier) +
+				"&scope=" + url.QueryEscape(tc.scope) +
+				"&state=" + fake.LetterN(8)
+
+			resp, err := createHTTPClient(t).Get(destURL)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"), "must not redirect when redirect_uri is omitted")
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, "The redirect_uri parameter is missing.", doc.Find("p#errorMsg").Text())
+		})
+	}
+}
+
+// TestAuthorize_ValidateClientAndRedirectURI_ExactMatchRefusesNearMisses pins RFC 9700 sections
+// 2.1 and 4.1.3 on the wire: a requested redirect URI is matched against the client's registered
+// https URI by exact string comparison, and every near miss is refused on the page with no
+// Location header (RFC 6749 section 4.1.2.1).
+func TestAuthorize_ValidateClientAndRedirectURI_ExactMatchRefusesNearMisses(t *testing.T) {
+	const registeredURI = "https://app.example.com/callback"
+	implicitAllowed := true
+	client := &record.Client{
+		ClientIdentifier:         "test-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		ImplicitGrantEnabled:     &implicitAllowed,
+		DefaultACRLevel:          record.ACRLevel1,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      registeredURI,
+	}))
+
+	authorizeURL := func(redirectURI, responseType string) string {
+		q := url.Values{
+			"client_id":     {client.ClientIdentifier},
+			"redirect_uri":  {redirectURI},
+			"response_type": {responseType},
+			"scope":         {"openid"},
+			"state":         {fake.LetterN(8)},
+		}
+		if responseType == "code" {
+			q.Set("code_challenge_method", "S256")
+			q.Set("code_challenge", oauth.GeneratePKCECodeChallenge(testCodeVerifier))
+		}
+		return appConfig.AuthServer.BaseURL + "/auth/authorize/?" + q.Encode()
 	}
 
-	errorMsg := doc.Find("p#errorMsg").Text()
-	assert.Equal(t, "The redirect_uri parameter is missing.", errorMsg)
+	t.Run("exact registered URI goes on to sign-in", func(t *testing.T) {
+		resp, err := createHTTPClient(t).Get(authorizeURL(registeredURI, "code"))
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+
+		assertRedirect(t, resp, "/auth/level1")
+	})
+
+	const notRegisteredMsg = "Invalid redirect_uri parameter. The application does not have this redirect URI registered."
+	for _, tc := range []struct {
+		name         string
+		redirectURI  string
+		responseType string
+		wantMsg      string
+	}{
+		{name: "trailing slash", redirectURI: registeredURI + "/", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "path case", redirectURI: "https://app.example.com/Callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "host case", redirectURI: "https://APP.EXAMPLE.COM/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "scheme case", redirectURI: "HTTPS://app.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "percent-encoded path", redirectURI: "https://app.example.com/c%61llback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "dot segment", redirectURI: "https://app.example.com/x/../callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "userinfo", redirectURI: "https://user@app.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "host suffix", redirectURI: "https://app.example.com.evil.example/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "extra path segment", redirectURI: registeredURI + "/x", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "extra trailing char", redirectURI: registeredURI + "x", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "added query", redirectURI: registeredURI + "?extra=1", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "explicit :443", redirectURI: "https://app.example.com:443/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "different host", redirectURI: "https://other.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "implicit flow trailing slash", redirectURI: registeredURI + "/", responseType: "token", wantMsg: notRegisteredMsg},
+		// RFC 9700 section 2.6: plain http off loopback is refused before the registered list is read.
+		{
+			name:         "plain http off loopback",
+			redirectURI:  "http://app.example.com/callback",
+			responseType: "code",
+			wantMsg:      "Invalid redirect_uri parameter. The redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := createHTTPClient(t).Get(authorizeURL(tc.redirectURI, tc.responseType))
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"), "a near miss must be refused on the page, never redirected")
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantMsg, doc.Find("p#errorMsg").Text())
+		})
+	}
+}
+
+// TestAuthorize_ValidateClientAndRedirectURI_WildcardIsNotAPattern pins RFC 9700 section 4.1:
+// wildcard characters in a registered redirect URI are never treated as a pattern. Registration
+// either refuses the URI or stores it literally; either way, any concrete URI the pattern would
+// match is refused on the page with no Location header.
+func TestAuthorize_ValidateClientAndRedirectURI_WildcardIsNotAPattern(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+	client := newRedirectURIsClient(t, "redir-wildcard-")
+	putURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/redirect-uris"
+
+	patterns := []string{
+		"https://*.example.com/callback",
+		"https://app.example.com/*",
+	}
+	for _, pattern := range patterns {
+		t.Run("register "+pattern, func(t *testing.T) {
+			before := readRedirectURIs(t, accessToken, client.ID)
+			resp := makeAPIRequest(t, "PUT", putURL, accessToken, api.UpdateClientRedirectURIsRequest{
+				RedirectURIs:         append(append([]string{}, before...), pattern),
+				ExpectedRedirectURIs: before,
+			})
+			defer func() { _ = resp.Body.Close() }()
+
+			switch resp.StatusCode {
+			case http.StatusOK:
+				var updated api.UpdateClientResponse
+				require.NoError(t, json.NewDecoder(resp.Body).Decode(&updated))
+				assert.Contains(t, readRedirectURIs(t, accessToken, client.ID), pattern,
+					"an accepted wildcard URI must be stored literally")
+			case http.StatusBadRequest:
+				assert.NotContains(t, readRedirectURIs(t, accessToken, client.ID), pattern,
+					"a refused wildcard URI must not be stored")
+			default:
+				t.Fatalf("unexpected registration status %d for %q", resp.StatusCode, pattern)
+			}
+		})
+	}
+
+	// Also seed the literal patterns directly if registration refused them, so the matcher's own
+	// refusal is always exercised on the wire.
+	stored := readRedirectURIs(t, accessToken, client.ID)
+	for _, pattern := range patterns {
+		found := false
+		for _, u := range stored {
+			if u == pattern {
+				found = true
+				break
+			}
+		}
+		if !found {
+			require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
+				ClientID: client.ID,
+				URI:      pattern,
+			}))
+		}
+	}
+
+	const notRegisteredMsg = "Invalid redirect_uri parameter. The application does not have this redirect URI registered."
+	for _, candidate := range []string{
+		"https://app.example.com/callback",
+		"https://sub.example.com/callback",
+		"https://app.example.com/other",
+	} {
+		t.Run("refuses "+candidate, func(t *testing.T) {
+			q := url.Values{
+				"client_id":             {client.ClientIdentifier},
+				"redirect_uri":          {candidate},
+				"response_type":         {"code"},
+				"code_challenge_method": {"S256"},
+				"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+				"scope":                 {"openid"},
+				"state":                 {fake.LetterN(8)},
+			}
+			resp, err := createHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/auth/authorize/?" + q.Encode())
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"), "a wildcard match must never produce a Location redirect")
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, notRegisteredMsg, doc.Find("p#errorMsg").Text())
+		})
+	}
 }
 
 func TestAuthorize_ValidateClientAndRedirectURI_ClientDoesNotHaveRedirectURI(t *testing.T) {

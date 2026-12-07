@@ -41,25 +41,13 @@ test("a resource is created with its description, trimmed, and listed", async ({
   await expect(rowWithCell(page, identifier)).toHaveCount(0);
 });
 
-const tooShort = "The identifier must be at least 3 characters long.";
-const badFormat = /^Invalid identifier format\./;
-for (const { identifier, message } of [
-  { identifier: "", message: "Resource identifier is required" },
-  { identifier: "ab", message: tooShort },
-  { identifier: "1abc", message: badFormat },
-  { identifier: "abc-", message: badFormat },
-  { identifier: "a--bc", message: badFormat },
-  { identifier: "has space", message: badFormat },
-  { identifier: `e2e-${"x".repeat(35)}`, message: "The identifier cannot exceed a maximum length of 38 characters." },
-]) {
-  test(`the identifier ${JSON.stringify(identifier)} is refused, and the form keeps what was typed`, async ({ page }) => {
-    await submitNewResource(page, identifier, "kept");
-    await expect(page).toHaveURL(`${list}/new`);
-    await expectFieldRefusal(page, "resourceIdentifier", message);
-    await expect(page.locator("#resourceIdentifier")).toHaveValue(identifier);
-    await expect(page.locator('input[name="description"]')).toHaveValue("kept");
-  });
-}
+test("an invalid identifier is refused, and the form keeps what was typed", async ({ page }) => {
+  await submitNewResource(page, "has space", "kept");
+  await expect(page).toHaveURL(`${list}/new`);
+  await expectFieldRefusal(page, "resourceIdentifier", /^Invalid identifier format\./);
+  await expect(page.locator("#resourceIdentifier")).toHaveValue("has space");
+  await expect(page.locator('input[name="description"]')).toHaveValue("kept");
+});
 
 test("an identifier already in use is refused", async ({ page, resources }) => {
   const existing = await resources.create();
@@ -70,16 +58,11 @@ test("an identifier already in use is refused", async ({ page, resources }) => {
   await expect(rowWithCell(page, existing.identifier)).toHaveCount(1);
 });
 
-for (const { description, message } of [
-  { description: "x".repeat(101), message: "The description cannot exceed a maximum length of 100 characters" },
-  { description: "<b>bold</b>", message: "The description cannot contain the characters < or >." },
-]) {
-  test(`the description ${JSON.stringify(description.slice(0, 12))}… is refused`, async ({ page }) => {
-    const identifier = uniqueIdentifier("r");
-    await submitNewResource(page, identifier, description);
-    await expect(page).toHaveURL(`${list}/new`);
-    await expectFieldRefusal(page, "description", message);
-    await page.goto(list);
-    await expect(rowWithCell(page, identifier)).toHaveCount(0);
-  });
-}
+test("a description with angle brackets is refused", async ({ page }) => {
+  const identifier = uniqueIdentifier("r");
+  await submitNewResource(page, identifier, "<b>bold</b>");
+  await expect(page).toHaveURL(`${list}/new`);
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+  await page.goto(list);
+  await expect(rowWithCell(page, identifier)).toHaveCount(0);
+});

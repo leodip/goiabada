@@ -93,8 +93,20 @@ func assertFormPostRefusalPage(t *testing.T, resp *http.Response, want string) {
 	assert.Equal(t, want, strings.TrimSpace(doc.Find("#errorMsg").Text()))
 }
 
+func postAuthorizeWithClient(t *testing.T, httpClient *http.Client, form url.Values) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, appConfig.AuthServer.BaseURL+"/auth/authorize", strings.NewReader(form.Encode()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://www.certification.openid.net")
+	resp, err := httpClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
 func TestAuthorize_FormPostToAPrivateUseSchemeIsRefusedOnThePage(t *testing.T) {
 	client := newFormPostClient(t)
+	signedInClient, _, _, _ := createSessionWithACRLevel1(t)
 
 	for _, tc := range []struct {
 		name         string
@@ -109,25 +121,35 @@ func TestAuthorize_FormPostToAPrivateUseSchemeIsRefusedOnThePage(t *testing.T) {
 		{name: "token", responseType: "token", redirectURI: formPostCustomSchemeURI, want: formPostUnreachableImplicit},
 		{name: "id_token token", responseType: "id_token token", redirectURI: formPostRFC8252URI, want: formPostUnreachableImplicit},
 	} {
-		t.Run("GET "+tc.name, func(t *testing.T) {
-			params := formPostAuthorizeParams(client, tc.responseType, "form_post", tc.redirectURI, tc.prompt)
-			resp := loadPage(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/authorize?"+params.Encode())
-			defer func() { _ = resp.Body.Close() }()
+		for _, session := range []struct {
+			label  string
+			client func(*testing.T) *http.Client
+		}{
+			{label: "signed out", client: createHTTPClient},
+			{label: "signed in", client: func(*testing.T) *http.Client { return signedInClient }},
+		} {
+			t.Run("GET "+tc.name+" ("+session.label+")", func(t *testing.T) {
+				params := formPostAuthorizeParams(client, tc.responseType, "form_post", tc.redirectURI, tc.prompt)
+				resp := loadPage(t, session.client(t), appConfig.AuthServer.BaseURL+"/auth/authorize?"+params.Encode())
+				defer func() { _ = resp.Body.Close() }()
 
-			assertFormPostRefusalPage(t, resp, tc.want)
-		})
+				assertFormPostRefusalPage(t, resp, tc.want)
+			})
 
-		t.Run("POST "+tc.name, func(t *testing.T) {
-			resp := crossSitePost(t, formPostAuthorizeParams(client, tc.responseType, "form_post", tc.redirectURI, tc.prompt))
-			defer func() { _ = resp.Body.Close() }()
+			t.Run("POST "+tc.name+" ("+session.label+")", func(t *testing.T) {
+				params := formPostAuthorizeParams(client, tc.responseType, "form_post", tc.redirectURI, tc.prompt)
+				resp := postAuthorizeWithClient(t, session.client(t), params)
+				defer func() { _ = resp.Body.Close() }()
 
-			assertFormPostRefusalPage(t, resp, tc.want)
-		})
+				assertFormPostRefusalPage(t, resp, tc.want)
+			})
+		}
 	}
 }
 
 // The controls: form_post to an https redirect URI, and the query to a private-use one, begin the
-// ceremony as before, at the login page.
+// ceremony as before, at the login page; for a signed-in browser, query mode delivers the code and
+// state all the way to the custom-scheme redirect URI.
 func TestAuthorize_FormPostToHTTPSAndQueryToAPrivateUseSchemeBeginTheCeremony(t *testing.T) {
 	client := newFormPostClient(t)
 
@@ -148,4 +170,24 @@ func TestAuthorize_FormPostToHTTPSAndQueryToAPrivateUseSchemeBeginTheCeremony(t 
 			assertRedirect(t, resp, "/auth/level1")
 		})
 	}
+
+	t.Run("signed-in query delivers code to myapp://", func(t *testing.T) {
+		signedInClient, _, _, _ := createSessionWithACRLevel1(t)
+		params := formPostAuthorizeParams(client, "code", "query", formPostCustomSchemeURI, "none")
+
+		resp := loadPage(t, signedInClient, appConfig.AuthServer.BaseURL+"/auth/authorize?"+params.Encode())
+		issueLoc := assertRedirect(t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, signedInClient, issueLoc)
+		defer func() { _ = resp.Body.Close() }()
+
+		require.Equal(t, http.StatusFound, resp.StatusCode)
+		location, err := url.Parse(resp.Header.Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "myapp", location.Scheme)
+		assert.Equal(t, "callback", location.Host)
+		assert.NotEmpty(t, location.Query().Get("code"))
+		assert.Equal(t, params.Get("state"), location.Query().Get("state"))
+	})
 }

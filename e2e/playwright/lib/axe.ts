@@ -8,6 +8,11 @@ import { expectPreviewDrawn } from "./brands";
 import { expect, test } from "./fixtures";
 
 const wcagTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+// The only two WCAG 2.2 A/AA axe rules that read colors (cat.color). Both applications' dark blocks
+// in ui.css set only color-scheme, color variables, two shadows, and the select chevron SVG at the
+// same size, and no template uses dark:, so light runs all 70 WCAG 2.2 A/AA rules and dark runs
+// these two.
+const darkColorRules = ["color-contrast", "link-in-text-block"];
 
 // A page in one state: reach brings the page there and waits for what shows it is there; leave, when
 // given, closes what the state opened, such as a dialog, before the next state.
@@ -30,12 +35,19 @@ export async function axeViolations(page: Page, state: string): Promise<string[]
   const where = `${address.origin}${address.pathname}${address.search}`;
   expect.soft(await page.locator("html").getAttribute("data-theme"), `${state}: the default brand is automatic`).toBeNull();
   const found: string[] = [];
+  let injected = await page.evaluate(() => typeof (window as { axe?: unknown }).axe === "object");
   for (const colorScheme of ["light", "dark"] as const) {
     // Reduced motion, so no transition is caught half way between the schemes' colours.
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     // Legacy mode runs axe in the page itself rather than gathering its results in a blank page of
-    // its own, which no page here needs, having no frames.
-    const { violations } = await new AxeBuilder({ page }).withTags(wcagTags).setLegacyMode(true).analyze();
+    // its own, which no page here needs, having no frames. Reuse window.axe once injected into the
+    // document instead of re-evaluating the bundle on every analyze() call, and keep only violation
+    // details (every selected rule still runs; only passing/inapplicable node summaries are skipped).
+    const builder = new AxeBuilder({ page, ...(injected ? { axeSource: "void 0;" } : {}) })
+      .options({ resultTypes: ["violations"] })
+      .setLegacyMode(true);
+    const { violations } = await (colorScheme === "light" ? builder.withTags(wcagTags) : builder.withRules(darkColorRules)).analyze();
+    injected = true;
     for (const violation of violations) {
       for (const node of violation.nodes) {
         const target = node.target.map((part) => (Array.isArray(part) ? part.join(" >>> ") : part)).join(" ");

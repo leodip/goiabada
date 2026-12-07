@@ -414,6 +414,12 @@ func TestToken_ClientCred_SpecificScope(t *testing.T) {
 	// Ensure the other scope is not present in the returned scope
 	unrequestedScope := fmt.Sprintf("%s:%s", resourceBIdentifier, permissionBIdentifier)
 	assert.NotContains(t, scope, unrequestedScope, "Returned scope should not contain the unrequested scope")
+
+	// RFC 9700 section 2.3: the JWT claims themselves carry only the requested scope and name as
+	// audience only the resource in that scope, never the other resource the client also holds.
+	claims := decodeJWTPayload(t, data["access_token"].(string))
+	assert.Equal(t, requestedScope, claims["scope"])
+	assert.Equal(t, resourceAIdentifier, claims["aud"])
 }
 
 // TestToken_ClientCred_AuthServerScopeNotReachableByCollision is the escalation case
@@ -568,6 +574,36 @@ func TestToken_ClientCred_ScopeSeparators(t *testing.T) {
 		assert.NotContains(t, refused, "access_token")
 	})
 
+	// RFC 6749 section 3.3: scope values are case-sensitive across every database engine's
+	// collation, and Appendix A.4 excludes '"' and '\'.
+	for _, tc := range []struct {
+		name  string
+		scope string
+	}{
+		{name: "upper-cased resource scope is refused", scope: strings.ToUpper(readScope)},
+		{name: "upper-cased permission is refused", scope: resourceIdentifier + ":" + strings.ToUpper(readPermission.PermissionIdentifier)},
+		{name: "double quote in scope is refused", scope: readScope + ` "` + writeScope + `"`},
+		{name: "backslash in scope is refused", scope: readScope + ` ` + writeScope + `\`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused := request(tc.scope)
+
+			assert.Equal(t, "invalid_scope", refused["error"], "%v", refused)
+			assert.NotContains(t, refused, "access_token")
+		})
+	}
+
+	// RFC 6749 section 3.3: scope order does not matter.
+	t.Run("reversed scope order grants the same set", func(t *testing.T) {
+		reversed := request(writeScope + " " + readScope)
+
+		assert.Nil(t, reversed["error"], "the request should succeed: %v", reversed)
+		reversedScope, ok := reversed["scope"].(string)
+		require.True(t, ok, "scope should be a string")
+		assert.ElementsMatch(t, []string{readScope, writeScope}, strings.Split(reversedScope, " "))
+		assert.NotEmpty(t, reversed["access_token"])
+	})
+
 	// The control: one space between the same two scopes.
 	data := request(readScope + " " + writeScope)
 
@@ -699,4 +735,84 @@ func TestToken_ClientCred_TokenLifetime(t *testing.T) {
 			assert.InDelta(t, float64(tt.expectedLifetime), exp-iat, 0, "exp - iat should be the token's lifetime")
 		})
 	}
+}
+
+// Security rule (RFC 6749 sections 2.3 and 4.4.2): a client authenticated via HTTP Basic MUST NOT
+// receive a token for another client named in the request body's client_id parameter, nor obtain
+// permissions held only by that other client.
+func TestToken_ClientCred_BasicAuthWithAnotherClientIDInBody(t *testing.T) {
+	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+
+	sharedRes := createResourceWithID(t, "impersonate-shared-"+fake.LetterN(8))
+	sharedPerm := createPermissionWithID(t, sharedRes.ID, "read")
+	sharedScope := sharedRes.ResourceIdentifier + ":" + sharedPerm.PermissionIdentifier
+
+	onlyBRes := createResourceWithID(t, "impersonate-only-b-"+fake.LetterN(8))
+	onlyBPerm := createPermissionWithID(t, onlyBRes.ID, "admin")
+	onlyBScope := onlyBRes.ResourceIdentifier + ":" + onlyBPerm.PermissionIdentifier
+
+	makeClient := func(prefix string, perms ...int64) (*record.Client, string) {
+		secret := fake.Password(32)
+		enc, err := dataCipher.Encrypt(secret)
+		require.NoError(t, err)
+		c := &record.Client{
+			ClientIdentifier:         prefix + "-" + fake.LetterN(8),
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+			IsPublic:                 false,
+			ClientSecretEncrypted:    enc,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, c))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, c.ID) })
+		for _, permID := range perms {
+			require.NoError(t, database.CreateClientPermission(context.Background(), nil, &record.ClientPermission{
+				ClientID:     c.ID,
+				PermissionID: permID,
+			}))
+		}
+		return c, secret
+	}
+
+	clientA, secretA := makeClient("client-a", sharedPerm.ID)
+	clientB, secretB := makeClient("client-b", sharedPerm.ID, onlyBPerm.ID)
+
+	t.Run("shared scope issues a token for the Basic-authenticated client, never the body client", func(t *testing.T) {
+		data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), destURL, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {sharedScope},
+			"client_id":  {clientB.ClientIdentifier},
+		}, clientA.ClientIdentifier, secretA)
+
+		accessToken, ok := data["access_token"].(string)
+		require.True(t, ok, "expected access_token: %v", data)
+		claims := decodeJWTPayload(t, accessToken)
+		assert.Equal(t, clientA.ClientIdentifier, claims["sub"])
+		assert.Equal(t, clientA.ClientIdentifier, claims["client_id"])
+		assert.NotEqual(t, clientB.ClientIdentifier, claims["sub"])
+		assert.NotEqual(t, clientB.ClientIdentifier, claims["client_id"])
+	})
+
+	t.Run("body client's exclusive permission is refused to the Basic-authenticated client", func(t *testing.T) {
+		refusal := postTokenRequest(t, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {onlyBScope},
+			"client_id":  {clientB.ClientIdentifier},
+		}, true, clientA.ClientIdentifier, secretA)
+
+		assert.Equal(t, http.StatusBadRequest, refusal.status)
+		assert.Equal(t, "invalid_scope", refusal.body["error"])
+		assert.NotContains(t, refusal.body, "access_token")
+	})
+
+	t.Run("control: client B authenticated as itself obtains its own permission", func(t *testing.T) {
+		data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), destURL, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {onlyBScope},
+		}, clientB.ClientIdentifier, secretB)
+
+		accessToken, ok := data["access_token"].(string)
+		require.True(t, ok, "expected access_token: %v", data)
+		assert.Equal(t, clientB.ClientIdentifier, decodeJWTPayload(t, accessToken)["sub"])
+	})
 }

@@ -1,15 +1,14 @@
 // A brand's custom palette set in the brand editor's Colors section (#815 decisions 7 and 8): a basic
 // and an advanced palette saved, then seen on the sign-in page of a client given the brand, under a
-// device asking for light and for dark; each value that is not a color marked at its field and the
-// save refused there, the field focused and keeping what was typed; and a column the appearance hides,
+// device asking for light and for dark; a value that is not a color marked at its field and the save
+// refused there, the field focused and keeping what was typed; and a column the appearance hides,
 // shown again while it holds a value that is not a color. A failing palette saved on an existing
 // brand lists its failing pairs on the page the save returns to, which the saved notice links to, and
-// one created is marked on the brand list it lands on (decision 9). While the colors are edited, the
-// list is the console's live check of them, and changes as a color is typed; Advanced then holds the
-// colors a basic palette works out, and keeps all 23 rows drawn when the check answers only after it
-// is picked; and when the check cannot be reached, the list says the colors could not be checked
-// (decision 6). A save refused for another field lists the pairs the save then answers, after an edit
-// the check could not reach too.
+// is marked on the brand list (decision 9). While the colors are edited, the list is the console's
+// live check of them, and changes as a color is typed; Advanced then holds the colors a basic palette
+// works out, and keeps all 23 rows drawn when the check answers only after it is picked; and when the
+// check cannot be reached, the list says the colors could not be checked (decision 6). A save refused
+// for another field after an unchecked edit lists the pairs the save then answers.
 //
 // The brands are the test's own, given to clients of the test's own, so no other page changes, and
 // this is an ordinary parallel spec. The console drawn in a custom palette is brands.system.ts's.
@@ -125,48 +124,42 @@ test("an advanced palette copied from a built-in theme and changed draws a clien
   }
 });
 
-// Each value that is not # and six hexadecimal digits: three digits, a name, no #, and eight digits,
-// in Basic and in Advanced, in each column.
-for (const refusal of [
-  { mode: "basic", column: "light", token: "canvas", value: "#abc" },
-  { mode: "basic", column: "dark", token: "brand", value: "navy" },
-  { mode: "advanced", column: "light", token: "on-danger", value: "123456" },
-  { mode: "advanced", column: "dark", token: "note-soft", value: "#12345678" },
-] as const) {
-  test(`a ${refusal.mode} palette's ${refusal.column} ${refusal.token} of ${refusal.value} is marked at its field, and the save refused there`, async ({ page }) => {
-    await page.goto(newBrandUrl);
-    await fillBrandForm(page, { name: uniqueIdentifier("brand"), appearance: "auto" });
-    await page.locator("#theme-custom").check();
-    await page.locator(`#paletteMode-${refusal.mode}`).check();
-    const field = paletteField(page, refusal.column, refusal.token);
-    await field.fill(refusal.value);
+// One invalid color value proves live marking, server refusal with focus, handover to the live
+// check on edit, and clearing + color-well sync on a valid color; every color-shape rule is held
+// by core/palette, api_brand_palette_test.go, and brand_palette_script_test.go.
+test("a basic palette's light canvas of #abc is marked at its field, and the save refused there", async ({ page }) => {
+  await page.goto(newBrandUrl);
+  await fillBrandForm(page, { name: uniqueIdentifier("brand"), appearance: "auto" });
+  await page.locator("#theme-custom").check();
+  await page.locator("#paletteMode-basic").check();
+  const field = paletteField(page, "light", "canvas");
+  await field.fill("#abc");
 
-    // Marked as it is typed, before any save.
-    const message = page.locator(`#palette-${refusal.column}-${refusal.token}-error`);
-    await expect(field).toHaveAttribute("aria-invalid", "true");
-    await expect(message).toHaveText(notAColor);
+  // Marked as it is typed, before any save.
+  const message = page.locator("#palette-light-canvas-error");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(message).toHaveText(notAColor);
 
-    // The save is refused at the field, which takes the focus, keeps what was typed, and shows the
-    // server's sentence alone until the person edits it (#845 decision 6).
-    const fieldId = `palette-${refusal.column}-${refusal.token}`;
-    await page.locator("#btnCreate").click();
-    await expect(page).toHaveURL(newBrandUrl);
-    await expectFieldRefusal(page, fieldId, new RegExp(`${refusal.column} ${refusal.token} color must be # and six hexadecimal digits`));
-    await page.waitForLoadState();
-    await expect(field).toHaveValue(refusal.value);
-    await expect(field).toHaveAttribute("aria-describedby", `${fieldId}-error`);
+  // The save is refused at the field, which takes the focus, keeps what was typed, and shows the
+  // server's sentence alone until the person edits it (#845 decision 6).
+  const fieldId = "palette-light-canvas";
+  await page.locator("#btnCreate").click();
+  await expect(page).toHaveURL(newBrandUrl);
+  await expectFieldRefusal(page, fieldId, /light canvas color must be # and six hexadecimal digits/);
+  await page.waitForLoadState();
+  await expect(field).toHaveValue("#abc");
+  await expect(field).toHaveAttribute("aria-describedby", `${fieldId}-error`);
 
-    // Editing to another non-color hands over to the live check's sentence; a color clears it.
-    await field.fill("#12");
-    await expect(field).toHaveAttribute("aria-invalid", "true");
-    await expect(message).toHaveText(notAColor);
+  // Editing to another non-color hands over to the live check's sentence; a color clears it.
+  await field.fill("#12");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(message).toHaveText(notAColor);
 
-    await field.fill("#2456C4");
-    await expect(field).not.toHaveAttribute("aria-invalid", "true");
-    await expect(message).toBeHidden();
-    await expect(page.locator(`#palette-${refusal.column}-${refusal.token}-well`)).toHaveValue("#2456c4");
-  });
-}
+  await field.fill("#2456C4");
+  await expect(field).not.toHaveAttribute("aria-invalid", "true");
+  await expect(message).toBeHidden();
+  await expect(page.locator("#palette-light-canvas-well")).toHaveValue("#2456c4");
+});
 
 test("a column the appearance hides comes back while it holds a value that is not a color", async ({ page }) => {
   await page.goto(newBrandUrl);
@@ -257,20 +250,6 @@ test("a failing palette saved on an existing brand lists its failing pairs after
   });
 });
 
-test("a brand created with a failing palette lands on the brand list, marked there, and its editor lists the pairs", async ({ page }) => {
-  await withCustomBrand(page, "light", failingBasicPalette, async (brand) => {
-    // withCustomBrand creates the brand and lands on the list, as any creation does, with no notice.
-    await expect(page).toHaveURL(brandingUrl);
-    await expect(page.locator(".notice-positive")).toHaveCount(0);
-    await expect(brandWarningsMarker(page, brand.name)).toHaveText(manyPairsMarker);
-    await expect(brandRow(page, brand.name).locator(".tag-note"), "it is not the default").toHaveCount(0);
-
-    await page.goto(brandUrl(brand.id, "edit"));
-    await expect(paletteWarningsCount(page)).toHaveText(manyPairsBelow);
-    await expect(paletteWarningItems(page).nth(0)).toHaveText(textOnBackground);
-  });
-});
-
 // The probe's "mid-gray brand color" palette (#815), with its six failing pairs and its worked-out
 // colors as the probe's JavaScript computed them, before any Go existed: a mid-gray brand color fails
 // as text on the page's light backgrounds, and white text fails on it.
@@ -338,24 +317,6 @@ test("Advanced picked before the colors are checked keeps all 23 rows drawn once
 
   await expect(paletteWarningsCount(page)).toHaveText("Every pair meets its minimum.");
   await expect(page.locator("[data-palette-row]:visible")).toHaveCount(23);
-});
-
-test("a save refused for its name lists the failing pairs of the colors the form keeps", async ({ page }) => {
-  await withCustomBrand(page, "light", { mode: "basic", light: midGray, dark: warmBasicPalette.dark }, async (brand) => {
-    await page.goto(brandUrl(brand.id, "edit"));
-    await expect(paletteWarningItems(page)).toHaveText(midGrayPairs);
-
-    await page.locator("#name").fill("");
-    await page.locator("#btnSave").click();
-    await expectFieldRefusal(page, "name", "Name is required.");
-    await expect(paletteWarnings(page)).toBeVisible();
-    await expect(paletteWarningsCount(page)).toHaveText(
-      "6 pairs are below their minimum. Text and boundaries drawn in them do not meet WCAG 2.2 level AA contrast.",
-    );
-    await expect(paletteWarningItems(page)).toHaveText(midGrayPairs);
-    // The four colors unchanged, the colors worked out from them again are the ones stored.
-    for (const [token, value] of Object.entries(midGrayWorkedOut)) await expect(paletteField(page, "light", token), token).toHaveValue(value);
-  });
 });
 
 test("a basic form refused after an edit the check could not reach lists the pairs its save then answers", async ({ page }) => {

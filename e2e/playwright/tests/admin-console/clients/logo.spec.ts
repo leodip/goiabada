@@ -53,29 +53,26 @@ test("a logo is uploaded, shown, and deleted, and a cancelled crop or delete cha
   await expect(page.locator("#deleteImageBtn")).toBeHidden();
 });
 
-for (const { kind, file, message } of [
-  {
-    kind: "a file of a type that is no image",
-    file: { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") },
-    message: "Choose a JPEG, PNG, GIF or WebP image.",
-  },
-  {
-    kind: "a file named as an image that does not decode as one",
-    file: { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") },
-    message: "That file couldn't be read as an image. Choose another one.",
-  },
-  {
-    kind: "a file larger than 3 MB",
-    file: { name: "large.png", mimeType: "image/png", buffer: Buffer.alloc(3 * 1024 * 1024 + 1) },
-    message: "This file is larger than 3 MB. Choose a smaller one.",
-  },
-]) {
-  test(`${kind} is refused, and no crop opens`, async ({ page, clients }) => {
-    const client = await clients.create();
-    await page.goto(clientUrl(client.id, "logo"));
+test("a non-image, an unreadable image, or a file over 3 MB is refused, and no crop opens", async ({ page, clients }) => {
+  const client = await clients.create();
+  await page.goto(clientUrl(client.id, "logo"));
+  for (const { file, message } of [
+    {
+      file: { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") },
+      message: "Choose a JPEG, PNG, GIF or WebP image.",
+    },
+    {
+      file: { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") },
+      message: "That file couldn't be read as an image. Choose another one.",
+    },
+    {
+      file: { name: "large.png", mimeType: "image/png", buffer: Buffer.alloc(3 * 1024 * 1024 + 1) },
+      message: "This file is larger than 3 MB. Choose a smaller one.",
+    },
+  ]) {
     await page.locator("#imageUploadInput").setInputFiles(file);
     await expect(page.locator("#imageUploadStatus")).toContainText(message);
     await expect(page.locator("#cropDialog")).toBeHidden();
     await expect(page.locator("#deleteImageBtn")).toBeHidden();
-  });
-}
+  }
+});

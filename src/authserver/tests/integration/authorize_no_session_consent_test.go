@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,11 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsFullyGranted(t *testing.T) {
@@ -152,15 +156,19 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsFu
 
 func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsPartiallyGranted(t *testing.T) {
 	started := time.Now().UTC()
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
 	client := &record.Client{
 		ClientIdentifier:         "test-client-" + fake.LetterN(8),
 		Enabled:                  true,
 		AuthorizationCodeEnabled: true,
 		ConsentRequired:          true,
 		DefaultACRLevel:          record.ACRLevel1,
+		ClientSecretEncrypted:    clientSecretEncrypted,
 	}
 
-	err := database.CreateClient(context.Background(), nil, client)
+	err = database.CreateClient(context.Background(), nil, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +190,8 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsPa
 		Subject:      fake.UUID(),
 		Enabled:      true,
 		Email:        fake.Email(),
+		GivenName:    "Ada",
+		FamilyName:   "Lovelace",
 		PasswordHash: passwordHashed,
 	}
 
@@ -199,7 +209,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsPa
 	assignPermissionToUser(t, user.ID, permission1.ID)
 	assignPermissionToUser(t, user.ID, permission2.ID)
 
-	requestCodeChallenge := randomCodeChallenge()
+	requestCodeChallenge := oauth.GeneratePKCECodeChallenge(testCodeVerifier)
 	requestState := fake.LetterN(8)
 	requestNonce := fake.LetterN(8)
 	requestScope := "openid profile email " + resource1.ResourceIdentifier + ":" + permission1.PermissionIdentifier + " " +
@@ -284,6 +294,27 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsPa
 	assert.Equal(t, client.ID, consent.ClientID)
 	assertStampedSince(t, consent.GrantedAt.Time, started)
 	assert.Equal(t, expectedScope, consent.Scope)
+
+	// RFC 6749 section 3.3: when the resource owner grants less than requested, the token response
+	// names the granted scope, and the ID token carries claims only for the granted scopes (email
+	// ticked, profile unticked).
+	status, tokenBody := postFormToTokenEndpoint(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {codeVal},
+		"redirect_uri":  {redirectURI.URI},
+		"code_verifier": {testCodeVerifier},
+	})
+	require.Equal(t, http.StatusOK, status, "%v", tokenBody)
+	assert.Equal(t, expectedScope, tokenBody["scope"])
+
+	idToken, ok := tokenBody["id_token"].(string)
+	require.True(t, ok)
+	idClaims := decodeJWTPayload(t, idToken)
+	assert.Equal(t, user.Email, idClaims["email"], "ticked email scope is present in the ID token")
+	assert.NotContains(t, idClaims, "given_name", "unticked profile scope is left out of the ID token")
+	assert.NotContains(t, idClaims, "family_name", "unticked profile scope is left out of the ID token")
 }
 
 func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPDisabled_ConsentIsRequired_ConsentIsFullyGranted(t *testing.T) {
@@ -970,7 +1001,35 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsCa
 	resp = loadPage(t, httpClient, consentURL)
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
-	resp = postConsent(t, httpClient, consentURL, resp, []int{}) // Cancel consent
+	// RFC 6749 section 10.2 SHOULD: the consent screen names the client and describes each scope
+	// in plain words. Re-buffer the body so postConsent can still read ceremonyId out of it.
+	consentHTML, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	resp.Body = io.NopCloser(bytes.NewReader(consentHTML))
+	consentDoc, err := goquery.NewDocumentFromReader(bytes.NewReader(consentHTML))
+	require.NoError(t, err)
+	assert.Equal(t, client.ClientIdentifier, strings.TrimSpace(consentDoc.Find(".auth-client-name").Text()))
+	assert.Contains(t, consentDoc.Text(), "Identify you by an ID unique to your account")
+	assert.Contains(t, consentDoc.Text(), "Your email address, and whether it's verified")
+
+	// Clicking "Don't allow" in a browser submits btnCancel alongside the default-checked boxes,
+	// so the refusal must come from the cancel action rather than from an empty selection.
+	cancelForm := url.Values{
+		"ceremonyId": {getCeremonyIDFromPage(t, resp)},
+		"consent0":   {"on"},
+		"consent1":   {"on"},
+		"consent2":   {"on"},
+		"consent3":   {"on"},
+		"consent4":   {"on"},
+		"btnCancel":  {"cancel"},
+	}
+	cancelReq, err := http.NewRequest(http.MethodPost, consentURL, strings.NewReader(cancelForm.Encode()))
+	require.NoError(t, err)
+	cancelReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	cancelReq.Header.Set("Referer", consentURL)
+	cancelReq.Header.Set("Origin", appConfig.AuthServer.BaseURL)
+	resp, err = httpClient.Do(cancelReq)
+	require.NoError(t, err)
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
@@ -984,6 +1043,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsCa
 
 	assert.Equal(t, "access_denied", errorCode)
 	assert.Equal(t, "The user did not provide consent", errorDescription)
+	assert.Equal(t, requestState, redirectLocationURL.Query().Get("state"))
 
 	// The refusal ended the ceremony, so the auth context is gone from the browser and the replay
 	// has nothing to resume: it lands on the account profile rather than rendering the consent
@@ -997,6 +1057,100 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsCa
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
 	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", resp.Header.Get("Location"),
 		"replaying the refused ceremony must not reach the auth context again")
+}
+
+// Submitting the consent form with Allow (btnSubmit=submit) and every scope checkbox unticked is
+// answered access_denied with the client's state, and clears the ceremony, just as Don't allow is.
+func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_AllowWithNothingTicked(t *testing.T) {
+	client := &record.Client{
+		ClientIdentifier:         "test-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		ConsentRequired:          true,
+		DefaultACRLevel:          record.ACRLevel1,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+
+	redirectURI := &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      fake.URL(),
+	}
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
+
+	password := fake.Password(8)
+	user := &record.User{
+		Subject:      fake.UUID(),
+		Enabled:      true,
+		Email:        fake.Email(),
+		PasswordHash: hashTestPassword(t, password),
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+
+	requestState := fake.LetterN(8)
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + randomCodeChallenge() +
+		"&scope=" + url.QueryEscape("openid email") +
+		"&state=" + requestState
+
+	httpClient := createHTTPClient(t)
+
+	resp, err := httpClient.Get(destURL)
+	require.NoError(t, err)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	consentURL := assertRedirect(t, resp, "/auth/consent")
+	resp = loadPage(t, httpClient, consentURL)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	formData := url.Values{
+		"ceremonyId": {getCeremonyIDFromPage(t, resp)},
+		"btnSubmit":  {"submit"},
+	}
+	req, err := http.NewRequest(http.MethodPost, consentURL, strings.NewReader(formData.Encode()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Referer", consentURL)
+	req.Header.Set("Origin", appConfig.AuthServer.BaseURL)
+
+	resp, err = httpClient.Do(req)
+	require.NoError(t, err)
+	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
+
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	location, err := url.Parse(resp.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, redirectURI.URI, location.Scheme+"://"+location.Host+location.Path)
+	assert.Equal(t, "access_denied", location.Query().Get("error"))
+	assert.Equal(t, "The user did not provide consent", location.Query().Get("error_description"))
+	assert.Equal(t, requestState, location.Query().Get("state"))
+
+	// Replaying the cleared ceremony lands on the account page rather than the consent screen.
+	replay := loadPage(t, httpClient, consentURL)
+	defer func(body io.ReadCloser) { _ = body.Close() }(replay.Body)
+	assert.Equal(t, http.StatusFound, replay.StatusCode)
+	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", replay.Header.Get("Location"))
 }
 
 // Eleven scopes is the smallest count at which the old substring match over-granted: the

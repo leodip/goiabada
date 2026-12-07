@@ -10,10 +10,7 @@ import { fillSettingsForm, readSettingsForm, saveSettings } from "../../../lib/s
 
 const turnstile = "/admin/settings/turnstile";
 const siteKey = "1x00000000000000000000AA";
-const otherSiteKey = "2x00000000000000000000AB";
 const secretKey = "1x0000000000000000000000000000000AA";
-// A secret key Cloudflare's siteverify answers invalid-input-secret to.
-const unknownSecretKey = "0x0000000000000000000000000000000AA";
 
 // The question asked before the challenge is turned on names the way back from it.
 const turnOnQuestion = /recover --disable-turnstile/;
@@ -81,7 +78,14 @@ test("the page sits beside Email, and the secret key is write-only: saved, kept 
   await expect(page.locator("#turnstileSiteKey")).toHaveValue(siteKey);
   await expect(page.locator("#turnstileEnabled")).not.toBeChecked();
 
-  // Turning the challenge on asks first, and the empty box keeps the saved secret key.
+  // Turning the challenge on asks first: Cancel keeps it off, and confirming keeps the saved secret key.
+  const beforeOn = await readSettingsForm(page, turnstile);
+  await page.locator("#turnstileEnabled").check();
+  await page.locator("#btnSave").click();
+  await cancelDialog(page, turnOnQuestion);
+  expect(await readSettingsForm(page, turnstile)).toEqual(beforeOn);
+  await expect(page.locator("#turnstileEnabled")).not.toBeChecked();
+
   await page.locator("#turnstileEnabled").check();
   await save(page, { asks: true });
   await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
@@ -112,74 +116,16 @@ test("the page sits beside Email, and the secret key is write-only: saved, kept 
   await expect(page.locator("#turnstileSiteKey")).toHaveValue(siteKey);
 });
 
-test("Cancel on turning the challenge on keeps it off", async ({ page }) => {
-  await fillSettingsForm(page, { turnstileSiteKey: siteKey, turnstileSecretKey: secretKey });
-  await save(page);
-  const before = await readSettingsForm(page, turnstile);
-
-  await page.locator("#turnstileEnabled").check();
-  await page.locator("#btnSave").click();
-  await cancelDialog(page, turnOnQuestion);
-
-  expect(await readSettingsForm(page, turnstile)).toEqual(before);
-  await expect(page.locator("#turnstileEnabled")).not.toBeChecked();
-});
-
-test("the auth server's refusals are shown at their fields, and nothing refused is saved", async ({ page }) => {
+test("a refusal from the auth server is shown at its field, keeps the typed secret key, and saves nothing", async ({ page }) => {
   // Turned on without a site key: the typed secret key comes back in its box.
   await fillSettingsForm(page, { turnstileEnabled: true, turnstileSecretKey: secretKey });
   await save(page, { asks: true });
   await expectFieldRefusal(page, "turnstileSiteKey", "Enter the site key to turn the Turnstile challenge on.");
   await expect(page.locator("#turnstileSecretKey")).toHaveValue(secretKey);
 
-  // Turned on without a secret key.
-  await page.goto(`${env.adminUrl}${turnstile}`);
-  await fillSettingsForm(page, { turnstileEnabled: true, turnstileSiteKey: siteKey });
-  await save(page, { asks: true });
-  await expectFieldRefusal(page, "turnstileSecretKey", "Enter the secret key to turn the Turnstile challenge on.");
-
-  // A site key longer than its column.
-  await page.goto(`${env.adminUrl}${turnstile}`);
-  await fillSettingsForm(page, { turnstileSiteKey: "x".repeat(129) });
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "turnstileSiteKey", "The site key can't be longer than 128 characters.");
-
-  // A secret key Cloudflare doesn't know, checked with it on save: the typed key comes back in its box.
-  await page.goto(`${env.adminUrl}${turnstile}`);
-  await fillSettingsForm(page, { turnstileSiteKey: siteKey, turnstileSecretKey: unknownSecretKey });
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(
-    page,
-    "turnstileSecretKey",
-    "Cloudflare doesn't accept the secret key. Copy it again from the widget in the Cloudflare dashboard.",
-  );
-  await expect(page.locator("#turnstileSecretKey")).toHaveValue(unknownSecretKey);
-
   // Nothing refused was saved.
   await page.goto(`${env.adminUrl}${turnstile}`);
   await expect(page.locator("#turnstileEnabled")).not.toBeChecked();
   await expect(page.locator("#turnstileSiteKey")).toHaveValue("");
   await expect(secretKeyTag(page)).toHaveText("Not set");
-
-  // With both keys saved and the challenge on, the site key is not changed without its secret key,
-  // and the secret key is not removed.
-  await fillSettingsForm(page, { turnstileEnabled: true, turnstileSiteKey: siteKey, turnstileSecretKey: secretKey });
-  await save(page, { asks: true });
-  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
-  await fillSettingsForm(page, { turnstileSiteKey: otherSiteKey });
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "turnstileSecretKey", "The site key has changed: enter the secret key again, or remove it.");
-  await expect(page.locator("#turnstileSiteKey")).toHaveValue(otherSiteKey);
-
-  await page.goto(`${env.adminUrl}${turnstile}`);
-  await fillSettingsForm(page, { clearTurnstileSecretKey: true });
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "clearTurnstileSecretKey", "The secret key can't be removed while the Turnstile challenge is on.");
-  await expect(page.locator("#clearTurnstileSecretKey")).toBeChecked();
-  await expect(page.locator("#turnstileSecretKey")).toBeDisabled();
-
-  await page.goto(`${env.adminUrl}${turnstile}`);
-  await expect(page.locator("#turnstileEnabled")).toBeChecked();
-  await expect(page.locator("#turnstileSiteKey")).toHaveValue(siteKey);
-  await expect(secretKeyTag(page)).toHaveText("Saved");
 });

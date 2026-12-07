@@ -67,12 +67,17 @@ func TestAuthorize_ResponseTypeSpellingsAreRefused(t *testing.T) {
 		"two types joined by a no-break space": "code token",
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := answeredAtOnce(t, authorizeRequest(client, redirectURI, map[string]string{"response_type": responseType}))
+			requestState := fake.LetterN(8)
+			resp := answeredAtOnce(t, authorizeRequest(client, redirectURI, map[string]string{
+				"response_type": responseType,
+				"state":         requestState,
+			}))
 
-			errorCode, description, _ := getErrorFromURL(t, resp)
+			errorCode, description, state := getErrorFromURL(t, resp)
 
 			assert.Equal(t, "unsupported_response_type", errorCode)
 			assert.Equal(t, "The authorization server does not support this response_type. Supported values: code, token, id_token, id_token token.", description)
+			assert.Equal(t, requestState, state)
 		})
 	}
 

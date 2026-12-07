@@ -1185,22 +1185,54 @@ func TestLogout_Hintless_AbsentAndEmptyStateAreDifferentRedirects(t *testing.T) 
 // It also renders the one extra sentence the signed-out page carries in this case, which the unit
 // tier cannot see because it mocks the template away.
 func TestLogout_Hintless_UnregisteredTargetIsDeclinedButTheLogoutHappens(t *testing.T) {
-	grant := createOfflineGrant(t)
+	otherClient := &record.Client{
+		ClientIdentifier:         "logout-other-" + fake.LetterN(8),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, otherClient))
+	otherSignOutURI := "https://other.example.com/signed-out-" + fake.LetterN(6)
+	require.NoError(t, database.CreatePostLogoutRedirectURI(context.Background(), nil, &record.PostLogoutRedirectURI{
+		ClientID: otherClient.ID,
+		URI:      otherSignOutURI,
+	}))
 
-	resp := logoutThroughConsentPage(t, grant.httpClient, url.Values{
-		"post_logout_redirect_uri": {"https://example.com/not-registered"},
-		"client_id":                {grant.client.ClientIdentifier},
-		"state":                    {fake.LetterN(8)},
-	})
-	defer func() { _ = resp.Body.Close() }()
+	for _, tc := range []struct {
+		name   string
+		target func(grant *offlineGrant) string
+	}{
+		{
+			name:   "unregistered URI",
+			target: func(*offlineGrant) string { return "https://example.com/not-registered" },
+		},
+		{
+			name:   "another client's sign-out redirect URI",
+			target: func(*offlineGrant) string { return otherSignOutURI },
+		},
+		{
+			name:   "the client's own authorization redirect URI",
+			target: func(grant *offlineGrant) string { return grant.redirectURI },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := createOfflineGrant(t)
 
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Empty(t, resp.Header.Get("Location"), "a target that fails validation must never be redirected to")
-	assertSignedOutPage(t, resp, signedOutEnglish, true)
+			resp := logoutThroughConsentPage(t, grant.httpClient, url.Values{
+				"post_logout_redirect_uri": {tc.target(grant)},
+				"client_id":                {grant.client.ClientIdentifier},
+				"state":                    {fake.LetterN(8)},
+			})
+			defer func() { _ = resp.Body.Close() }()
 
-	gone, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
-	require.NoError(t, err)
-	assert.Nil(t, gone, "the teardown reads nothing the redirect resolution produced")
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"), "a target that fails validation must never be redirected to")
+			assertSignedOutPage(t, resp, signedOutEnglish, true)
+
+			gone, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
+			require.NoError(t, err)
+			assert.Nil(t, gone, "the teardown reads nothing the redirect resolution produced")
+		})
+	}
 }
 
 // TestLogout_Hintless_UILocalesSurvivesTheConsentForm pins decision 17. The global locale middleware
@@ -1894,6 +1926,22 @@ func TestLogout_ConfirmedHint_ReturnsOnlyToASignOutRedirectURI(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Empty(t, resp.Header.Get("Location"), "a redirect URI is no longer a sign-out target")
+		assertSignedOutPage(t, resp, signedOutEnglish, true)
+
+		gone, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)
+		require.NoError(t, err)
+		assert.Nil(t, gone, "the refused target costs the redirect, never the sign-out")
+	})
+
+	t.Run("an unregistered URI beside the ID token is refused", func(t *testing.T) {
+		grant := createOfflineGrant(t)
+		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+
+		resp := logout(t, grant, idToken, "https://evil.example/landing")
+		defer func() { _ = resp.Body.Close() }()
+
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Empty(t, resp.Header.Get("Location"), "an unregistered URI must never be redirected to")
 		assertSignedOutPage(t, resp, signedOutEnglish, true)
 
 		gone, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, grant.sessionIdentifier)

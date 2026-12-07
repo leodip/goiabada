@@ -1,5 +1,6 @@
 // Add sign-in to a web app, and Protect an API, through the test app's confidential web app: what the
-// guides tell a developer to build, working against the real auth server.
+// guides tell a developer to build, working against the real auth server. The first journey runs in
+// Chromium, Firefox and WebKit (playwright.config.ts, #1057 decision 1); the rest carry @chromium-only.
 import { grantUserPermission } from "../../lib/admin-console";
 import { submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
@@ -59,7 +60,10 @@ test("a user signs in to the web app, which reads their claims, calls /userinfo 
   await context.close();
 });
 
-test("without the API's permission the user still signs in, but the token isn't for the API and the API refuses it", async ({ browser, users }) => {
+test(
+  "without the API's permission the user still signs in, but the token isn't for the API and the API refuses it",
+  { tag: "@chromium-only" },
+  async ({ browser, users }) => {
   const user = await users.create();
   const { context, page: app } = await userBrowser(browser);
 
@@ -75,7 +79,10 @@ test("without the API's permission the user still signs in, but the token isn't 
   await context.close();
 });
 
-test("the web app refreshes its tokens, and each refresh hands back a new refresh token", async ({ browser, users }) => {
+test(
+  "the web app refreshes its tokens, and each refresh hands back a new refresh token",
+  { tag: "@chromium-only" },
+  async ({ browser, users }) => {
   const user = await users.create();
   const { context, page: app } = await userBrowser(browser);
   await signInToWebApp(app, testapp.web, user);

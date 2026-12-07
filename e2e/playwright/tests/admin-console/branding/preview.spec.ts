@@ -27,6 +27,8 @@
 // A browser restores the form after Back without firing a change, each engine in its own way, so this
 // file runs in Chromium, Firefox and WebKit (playwright.config.ts, #811 decision 5): the sample, and on
 // a custom brand the list of failing pairs (#815 decisions 8 and 9), follow the form as it was restored.
+// The 56 per-language Custom and full-footer fits carry @chromium-only (#1057 decision 1); the four
+// all-language fits and every other test here stay in all three engines.
 import type { Page } from "@playwright/test";
 import { expectFieldRefusal } from "../../../lib/admin-console";
 import {
@@ -690,6 +692,20 @@ const fullFooter: BrandFooter = {
   supportUrl: "https://help.example.com",
   supportPhone: "+1 (555) 010-0199",
 };
+// Only the page's own language label is needed in each per-language footer fit: the sample shows
+// only that language, so filling all 14 on-demand rows per link repeated 39 unused language adds in
+// every test.
+function fullFooterFor(locale: string): BrandFooter {
+  return {
+    ...fullFooter,
+    footerLinks: fullFooter.footerLinks!.map((link) => ({
+      url: link.url,
+      label: link.label,
+      labels: { [locale]: link.labels![locale] },
+    })),
+  };
+}
+
 const desktops = [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
 
 async function expectWholePreviewOnScreen(page: Page, viewport: { width: number; height: number }, locale: string) {
@@ -701,27 +717,31 @@ async function expectWholePreviewOnScreen(page: Page, viewport: { width: number;
   await expectPreviewDrawn(page);
   await expect(preview.locator(".brand-preview-switch")).toBeVisible();
   await expect(preview.locator(".brand-preview-views")).toBeVisible();
-  // The Messages view is no taller than the sign-in view it replaces (#815 decision 10).
-  const sampleHeight = async (view: PreviewView) => {
-    await switchPreviewViewTo(page, view);
-    await expect(previewView(page, "light", view)).toBeVisible();
-    return (await previewSample(page, "light").boundingBox())!.height;
+  const checkScrolls = async (view: PreviewView) => {
+    for (const scroll of ["scrolled", "at the end"] as const) {
+      await page.evaluate((toEnd) => window.scrollTo(0, toEnd ? document.documentElement.scrollHeight : 400), scroll === "at the end");
+      const where = `${locale}, ${view}, ${scroll}`;
+      const header = await page.locator(".app-header").boundingBox();
+      const form = await page.locator(".brand-editor > form").boundingBox();
+      const box = await preview.boundingBox();
+      if (!header || !form || !box) throw new Error(`the header, the form or the preview is not drawn (${where})`);
+      expectAfter(box, form, dir, `the preview beside the form (${where})`);
+      expect(box.y, `the preview's top beneath the header (${where})`).toBeGreaterThanOrEqual(header.y + header.height);
+      expect(box.y + box.height, `the preview's bottom on screen (${where})`).toBeLessThanOrEqual(viewport.height);
+    }
   };
-  const signinHeight = await sampleHeight("signin");
-  expect(await sampleHeight("messages"), `the Messages view no taller than the sign-in view (${locale})`).toBeLessThanOrEqual(signinHeight);
-  for (const [scroll, view] of [["scrolled", "messages"], ["at the end", "messages"], ["scrolled", "signin"], ["at the end", "signin"]] as const) {
-    await switchPreviewViewTo(page, view);
-    await expect(previewView(page, "light", view)).toBeVisible();
-    await page.evaluate((toEnd) => window.scrollTo(0, toEnd ? document.documentElement.scrollHeight : 400), scroll === "at the end");
-    const where = `${locale}, ${view}, ${scroll}`;
-    const header = await page.locator(".app-header").boundingBox();
-    const form = await page.locator(".brand-editor > form").boundingBox();
-    const box = await preview.boundingBox();
-    if (!header || !form || !box) throw new Error(`the header, the form or the preview is not drawn (${where})`);
-    expectAfter(box, form, dir, `the preview beside the form (${where})`);
-    expect(box.y, `the preview's top beneath the header (${where})`).toBeGreaterThanOrEqual(header.y + header.height);
-    expect(box.y + box.height, `the preview's bottom on screen (${where})`).toBeLessThanOrEqual(viewport.height);
-  }
+  // The preview starts on Sign-in; check its height and both scroll positions, then switch once to
+  // Messages (no taller than Sign-in, #815 decision 10) and check both scroll positions, then return
+  // to Sign-in so a multi-mode caller (Basic/Advanced) starts from the same view.
+  await expect(previewView(page, "light", "signin")).toBeVisible();
+  const signinHeight = (await previewSample(page, "light").boundingBox())!.height;
+  await checkScrolls("signin");
+  await switchPreviewViewTo(page, "messages");
+  await expect(previewView(page, "light", "messages")).toBeVisible();
+  const messagesHeight = (await previewSample(page, "light").boundingBox())!.height;
+  expect(messagesHeight, `the Messages view no taller than the sign-in view (${locale})`).toBeLessThanOrEqual(signinHeight);
+  await checkScrolls("messages");
+  await switchPreviewViewTo(page, "signin");
 }
 
 for (const viewport of desktops) {
@@ -734,36 +754,47 @@ for (const viewport of desktops) {
     }
   });
 
-  // The Colors section makes the form far longer, the preview staying beside it (#815).
+  // The Colors section makes the form far longer, the preview staying beside it (#815). Run in
+  // Chromium only (#1057 decision 1); every engine still checks all 14 languages in the two
+  // "in every language" fits above and below.
   for (const locale of locales) {
-    test(`at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in ${locale}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
-      await page.locator("#theme-custom").check();
-      for (const mode of ["basic", "advanced"] as const) {
-        await page.locator(`#paletteMode-${mode}`).check();
-        await expect(page.locator("#brand-palette")).toBeVisible();
-        await expectWholePreviewOnScreen(page, viewport, `${locale}`);
-      }
-    });
+    test(
+      `at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in ${locale}`,
+      { tag: "@chromium-only" },
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await page.locator("#theme-custom").check();
+        for (const mode of ["basic", "advanced"] as const) {
+          await page.locator(`#paletteMode-${mode}`).check();
+          await expect(page.locator("#brand-palette")).toBeVisible();
+          await expectWholePreviewOnScreen(page, viewport, `${locale}`);
+        }
+      },
+    );
   }
 
   // A footer of three links, each with a label in every built-in language, and the whole contact
   // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
-  // fall off the screen.
+  // fall off the screen. Run in Chromium only (#1057 decision 1); every engine still checks all 14
+  // languages in the two "in every language" fits above and below.
   for (const locale of locales) {
-    test(`at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in ${locale}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
-      await fillBrandFooter(page, fullFooter);
-      await expect
-        .poll(async () => (await sampleFooter(previewSample(page, "light"))).links, `the sample's links (${locale})`)
-        .toEqual(fullFooter.footerLinks!.map((link) => link.labels![locale]));
-      expect((await sampleFooter(previewSample(page, "light"))).contact, `the sample's contact (${locale})`).toHaveLength(4);
-      await expectWholePreviewOnScreen(page, viewport, locale);
-    });
+    test(
+      `at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in ${locale}`,
+      { tag: "@chromium-only" },
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await fillBrandFooter(page, fullFooterFor(locale));
+        await expect
+          .poll(async () => (await sampleFooter(previewSample(page, "light"))).links, `the sample's links (${locale})`)
+          .toEqual(fullFooter.footerLinks!.map((link) => link.labels![locale]));
+        expect((await sampleFooter(previewSample(page, "light"))).contact, `the sample's contact (${locale})`).toHaveLength(4);
+        await expectWholePreviewOnScreen(page, viewport, locale);
+      },
+    );
   }
 
   test(`at ${viewport.width}×${viewport.height} the whole preview of a brand with a logo, a background and an uploaded font stays on screen beside the form, in every language`, async ({ page }) => {

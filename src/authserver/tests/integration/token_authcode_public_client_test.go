@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -108,4 +110,44 @@ func TestToken_AuthCode_ChallengelessCode_SurvivesTurningPKCEOnForAConfidentialC
 
 	require.Nil(t, data["error"], "unexpected refusal: %v", data["error_description"])
 	assert.NotEmpty(t, data["access_token"])
+}
+
+// TestToken_AuthCode_ChallengelessCode_VerifierProvidedIsRefused pins RFC 9700 sections 2.1.1
+// and 4.8.2 (MUST mitigate PKCE downgrade attacks): when an authorization code was issued with no
+// code_challenge, a token request that presents a code_verifier MUST be refused and issue no token.
+func TestToken_AuthCode_ChallengelessCode_VerifierProvidedIsRefused(t *testing.T) {
+	clientSecret := fake.LetterN(32)
+	code, destURL := challengelessCode(t, clientSecret)
+
+	resp, err := createHTTPClient(t).PostForm(destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	var data map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&data))
+	assert.Equal(t, "invalid_request", data["error"])
+	assert.Equal(t, "The code_verifier parameter was provided, but PKCE was not used during authorization.", data["error_description"])
+	assert.Nil(t, data["access_token"], "no access token may be issued on a PKCE downgrade refusal")
+	assert.Nil(t, data["id_token"], "no ID token may be issued on a PKCE downgrade refusal")
+
+	// Control: the refused attempt did not spend the code, and the same confidential client
+	// without PKCE still redeems it when no code_verifier is sent.
+	redeemed := postToTokenEndpoint(t, createHTTPClient(t), destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+	})
+	require.Nil(t, redeemed["error"], "unexpected refusal: %v", redeemed["error_description"])
+	assert.NotEmpty(t, redeemed["access_token"])
 }

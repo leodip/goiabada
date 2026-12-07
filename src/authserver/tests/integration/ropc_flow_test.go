@@ -2,13 +2,16 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -636,4 +639,77 @@ func TestROPC_RefreshToken_StopsWhenROPCDisabled(t *testing.T) {
 			assert.Nil(t, stopped["access_token"], "nothing may be minted: %v", stopped)
 		})
 	}
+}
+
+// RFC 6749 Appendix B: application/x-www-form-urlencoded values are decoded as UTF-8 with '+' as
+// space. A non-ASCII password with spaces verifies decoding across the HTTP wire at /auth/token.
+func TestROPC_UTF8AndPlusFormEncodedPassword(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
+
+	password := "Pässwörd £€ " + fake.LetterN(8)
+	clientSecret := fake.Password(32)
+	client := createROPCClient(t, clientSecret, false)
+	user := createROPCUser(t, password)
+
+	formData := url.Values{
+		"grant_type": {"password"},
+		"username":   {user.Email},
+		"password":   {password},
+		"scope":      {"openid"},
+	}
+	require.Contains(t, formData.Encode(), "P%C3%A4ssw%C3%B6rd+%C2%A3%E2%82%AC+")
+
+	data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/",
+		formData, client.ClientIdentifier, clientSecret)
+	assert.NotEmpty(t, data["access_token"])
+	assert.Equal(t, "Bearer", data["token_type"])
+}
+
+// RFC 9700 section 2.4: a client created with the defaults through the Admin API under the seeded
+// global settings may not use the resource owner password credentials grant.
+func TestROPC_DefaultClientAndSeededSettingsRefusePasswordGrant(t *testing.T) {
+	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	require.False(t, settings.ResourceOwnerPasswordCredentialsEnabled,
+		"seeded global settings must leave the password grant disabled")
+
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	ident := "default-ropc-" + strings.ToLower(fake.LetterN(8))
+	createResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+"/api/v1/admin/clients",
+		adminToken, api.CreateClientRequest{
+			ClientIdentifier:         ident,
+			AuthorizationCodeEnabled: true,
+		})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+
+	var created struct {
+		Client struct {
+			ID int64 `json:"id"`
+		} `json:"client"`
+	}
+	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&created))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, created.Client.ID) })
+
+	secretResp, secretBody, _ := readClientSecret(t, adminToken, created.Client.ID)
+	defer func() { _ = secretResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, secretResp.StatusCode)
+	clientSecret, ok := secretBody["clientSecret"].(string)
+	require.True(t, ok)
+
+	password := fake.Password(12)
+	user := createROPCUser(t, password)
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+
+	refusal := postTokenRequest(t, url.Values{
+		"grant_type": {"password"},
+		"username":   {user.Email},
+		"password":   {password},
+		"scope":      {"openid"},
+	}, true, ident, clientSecret)
+	assert.Equal(t, http.StatusBadRequest, refusal.status)
+	assert.Equal(t, "unauthorized_client", refusal.body["error"])
+	assert.Nil(t, refusal.body["access_token"])
 }

@@ -169,6 +169,59 @@ func TestToken_Refresh_Replay_ContainsFamily(t *testing.T) {
 	assertRefusedAsInvalidGrant(t, status, body, "the contained successor")
 }
 
+// RFC 9700 section 4.14.2 MUST: a public client's refresh token rotates on every use, and
+// replaying the retired token revokes the replacement that superseded it, with client_id alone
+// and no client_secret.
+func TestToken_Refresh_Replay_PublicClientRotatesAndContainsFamily(t *testing.T) {
+	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email",
+		authCodeOptions{isPublic: true})
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.Client.ID) })
+	require.True(t, code.Client.IsPublic)
+
+	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+	exchanged := postToTokenEndpoint(t, httpClient, destURL, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"code":          {code.Code},
+		"redirect_uri":  {code.RedirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	rt1, ok := exchanged["refresh_token"].(string)
+	require.True(t, ok, "public client code exchange must return a refresh token: %v", exchanged)
+
+	rotated := postToTokenEndpoint(t, httpClient, destURL, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"refresh_token": {rt1},
+	})
+	rt2, ok := rotated["refresh_token"].(string)
+	require.True(t, ok, "public client refresh must rotate and return a replacement: %v", rotated)
+	require.NotEqual(t, rt1, rt2)
+	require.False(t, refreshTokenRowByJTI(t, rt2).Revoked, "the successor must start out live")
+
+	// Replay the retired token as the public client (client_id only).
+	status, body, err := concurrentTokenPost(httpClient, destURL, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"refresh_token": {rt1},
+	})
+	require.NoError(t, err)
+	assertRefusedAsInvalidGrant(t, status, body, "a public client's replayed refresh token")
+	assert.Equal(t, "This refresh token has been revoked.", body["error_description"])
+
+	assert.True(t, refreshTokenRowByJTI(t, rt2).Revoked,
+		"replaying the retired public-client token must revoke its replacement")
+
+	status, body, err = concurrentTokenPost(httpClient, destURL, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {code.Client.ClientIdentifier},
+		"refresh_token": {rt2},
+	})
+	require.NoError(t, err)
+	assertRefusedAsInvalidGrant(t, status, body, "the contained public-client successor")
+	assert.Equal(t, "This refresh token has been revoked.", body["error_description"])
+}
+
 // TestToken_Refresh_Replay_DoesNotContainOtherFamilies pins decision 3: containment is
 // scoped to the rotation family, NOT to the browser session.
 //

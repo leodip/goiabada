@@ -328,3 +328,79 @@ func TestBearerToken_NonIDTokenAsIDTokenHintIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// RFC 9700 sections 2.3 and 4.10.2: the auth server's own endpoints refuse a real at+jwt access
+// token whose aud names only another resource (both single-string aud and array aud without
+// authserver). Refusal must be 401 invalid_token / INVALID_TOKEN (equal to an unparseable token),
+// isolating the audience check so a 403 insufficient_scope refusal cannot pass it.
+func TestBearerToken_AccessTokenForAnotherResourceIsRefusedByAudience(t *testing.T) {
+	resourceA := createTestResource(t, "other-aud-a-"+strings.ToLower(fake.LetterN(8)), "Other resource A")
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceA.ID) })
+	permA := createTestPermission(t, resourceA.ID, "read", "Read A")
+
+	resourceB := createTestResource(t, "other-aud-b-"+strings.ToLower(fake.LetterN(8)), "Other resource B")
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceB.ID) })
+	permB := createTestPermission(t, resourceB.ID, "read", "Read B")
+
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+	client := &record.Client{
+		ClientIdentifier:         "other-aud-client-" + strings.ToLower(fake.LetterN(8)),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	require.NoError(t, database.CreateClientPermission(context.Background(), nil,
+		&record.ClientPermission{ClientID: client.ID, PermissionID: permA.ID}))
+	require.NoError(t, database.CreateClientPermission(context.Background(), nil,
+		&record.ClientPermission{ClientID: client.ID, PermissionID: permB.ID}))
+
+	mintClientToken := func(scope string) string {
+		data := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"client_credentials"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"scope":         {scope},
+		})
+		token, ok := data["access_token"].(string)
+		require.True(t, ok, "client credentials token must be issued: %v", data)
+		require.Equal(t, "at+jwt", decodeJWTHeader(t, token)["typ"])
+		require.Equal(t, "Bearer", decodeJWTPayload(t, token)["typ"])
+		return token
+	}
+
+	singleAudToken := mintClientToken(resourceA.ResourceIdentifier + ":read")
+	require.Equal(t, resourceA.ResourceIdentifier, decodeJWTPayload(t, singleAudToken)["aud"])
+
+	arrayAudToken := mintClientToken(resourceA.ResourceIdentifier + ":read " + resourceB.ResourceIdentifier + ":read")
+	arrayAud, ok := decodeJWTPayload(t, arrayAudToken)["aud"].([]interface{})
+	require.True(t, ok, "two-resource token must have an aud array")
+	require.ElementsMatch(t, []interface{}{resourceA.ResourceIdentifier, resourceB.ResourceIdentifier}, arrayAud)
+
+	routes := append(bearerKindRoutes(),
+		bearerRoute{name: "admin GET /api/v1/admin/clients", method: http.MethodGet, path: "/api/v1/admin/clients"},
+		bearerRoute{name: "account GET /api/v1/account/profile", method: http.MethodGet, path: "/api/v1/account/profile"},
+	)
+
+	for _, route := range routes {
+		unparseable := sendBearer(t, route, "not-a-jwt")
+		require.Equal(t, http.StatusUnauthorized, unparseable.status, "%s baseline", route.name)
+
+		for _, tc := range []struct {
+			name  string
+			token string
+		}{
+			{name: "single other-resource aud", token: singleAudToken},
+			{name: "array aud without authserver", token: arrayAudToken},
+		} {
+			t.Run(route.name+", "+tc.name, func(t *testing.T) {
+				got := sendBearer(t, route, tc.token)
+				assert.Equal(t, unparseable, got,
+					"must be refused at the audience check (401 invalid_token), never at a scope check (403)")
+			})
+		}
+	}
+}

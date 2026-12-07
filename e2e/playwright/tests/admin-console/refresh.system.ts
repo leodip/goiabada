@@ -7,13 +7,13 @@
 // session included, so a page that saves the session after it, for a "saved" message, does not put
 // the rotated-away refresh token back.
 //
-// With the global token lifetime at 20 seconds a token set is due in its last 10, so each round waits
+// With the global token lifetime at 12 seconds a token set is due in its last 6, so each round waits
 // into the refresh window of the set the round before stored, then fires the two tabs' requests at
-// once: every one of them finds the token due, and they overlap on purpose. A freshly rotated set is
-// never due, so the requests that waited carry the one answer rather than rotating it again. Whether
-// they meet inside one refresh is not up to a browser, so a few rounds; the unit tier holds the
-// orderings themselves (middleware_jwt_refresh_serialization_test.go). Runs alone, since it changes
-// the lifetime every client without one of its own uses, and puts it back.
+// once: every one of them finds the token due, and they overlap on purpose. Four real-clock waits
+// across three overlapping rounds and one final reload (some 26 seconds) are the cost of exercising
+// real refresh-token rotation across two tabs of a running deployment; the unit tier holds the
+// deterministic orderings themselves (middleware_jwt_refresh_serialization_test.go). Runs alone,
+// since it changes the lifetime every client without one of its own uses, and puts it back.
 import type { Page } from "@playwright/test";
 import { groupUrl, saveAndExpectSaved, signInAsAdmin } from "../../lib/admin-console";
 import { env } from "../../lib/environment";
@@ -22,7 +22,7 @@ import { auditRows } from "../../lib/sessions";
 import { fillSettingsForm, saveSettings, withSettingsRestored } from "../../lib/settings";
 
 const tokens = "/admin/settings/tokens";
-const lifetimeSeconds = 20;
+const lifetimeSeconds = 12;
 const replays = `${env.adminUrl}/admin/settings/audit-log-viewer?auditEvent=refresh_token_replay_detected`;
 
 // The text of the newest refresh_token_replay_detected row, or null when there is none: its token
@@ -55,7 +55,7 @@ test("two tabs of one console session refreshing at once both stay signed in", a
     await fillSettingsForm(page, { tokenExpirationInSeconds: String(lifetimeSeconds) });
     await saveSettings(page);
 
-    // Signed in after the change, so the session's tokens last 20 seconds; a browser of its own, so its
+    // Signed in after the change, so the session's tokens last 12 seconds; a browser of its own, so its
     // refreshes are this test's alone.
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     try {

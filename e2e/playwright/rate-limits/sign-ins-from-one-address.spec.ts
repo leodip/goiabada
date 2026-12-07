@@ -6,7 +6,7 @@
 // under: their successes and their failures.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
 import { openSignIn, submitPassword, testRedirectUri } from "../lib/browser-sign-in";
-import { passwordToken } from "../lib/oauth";
+import { errorCodeOr, passwordToken } from "../lib/oauth";
 import { expect, test, type TestUser } from "../lib/rate-limits";
 import { browserSignInClient, passwordGrantClient } from "../lib/test-clients";
 
@@ -66,7 +66,7 @@ async function grantOutcome(
   const answer = await passwordToken(request, client.identifier, client.secret, user.email, user.password, "openid");
   if (answer.status === 429) return "too many attempts";
   if (answer.status === 200) return "signed in";
-  expect(answer.body.error, JSON.stringify(answer.body)).toBe("invalid_grant");
+  expect(answer.body.error, errorCodeOr(answer.body, "password grant refusal error")).toBe("invalid_grant");
   return "wrong password";
 }
 

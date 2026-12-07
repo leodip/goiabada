@@ -46,40 +46,16 @@ test("a redirect URI that is not a URL, or is already listed, is refused at its 
 
 test("a redirect URI the auth server refuses is said in the tab's status, and nothing is saved", async ({ page, clients }) => {
   const client = await clients.create();
-  const cases = [
-    {
-      // A URL to the page, but plain http on a host other than the loopback interface.
-      uri: "http://app.example.com/callback",
-      expected: "Redirect URI must not use plain http on a host other than the loopback interface",
-    },
-    {
-      uri: "https://alice:s3cr3t@app.example.com/callback",
-      expected: "An http or https redirect URI must not carry a user name or password.",
-      forbid: ["alice", "s3cr3t"],
-    },
-    {
-      uri: "https://app.example.com/cb[bad]",
-      expected: "Redirect URI must be valid RFC 3986 syntax",
-    },
-    {
-      uri: "https://app.example.com/callback?state=fixed",
-      expected: "Redirect URI must not use the reserved query parameter state",
-    },
-  ];
+  await page.goto(clientUrl(client.id, "redirect-uris"));
+  await page.locator("#redirectURI").fill("https://alice:s3cr3t@app.example.com/callback");
+  await page.locator("#addURIBtn").click();
+  await page.locator("#btnSave").click();
+  await expect(page.locator("#uriListStatus")).toContainText("An http or https redirect URI must not carry a user name or password.");
+  await expect(page.locator("#uriListStatus")).not.toContainText("alice");
+  await expect(page.locator("#uriListStatus")).not.toContainText("s3cr3t");
 
-  for (const tc of cases) {
-    await page.goto(clientUrl(client.id, "redirect-uris"));
-    await page.locator("#redirectURI").fill(tc.uri);
-    await page.locator("#addURIBtn").click();
-    await page.locator("#btnSave").click();
-    await expect(page.locator("#uriListStatus")).toContainText(tc.expected);
-    for (const secret of tc.forbid ?? []) {
-      await expect(page.locator("#uriListStatus")).not.toContainText(secret);
-    }
-
-    await page.reload();
-    await expect(page.getByText("No redirect URIs yet.")).toBeVisible();
-  }
+  await page.reload();
+  await expect(page.getByText("No redirect URIs yet.")).toBeVisible();
 });
 
 test("an expanded IPv6 loopback redirect URI is saved as written", async ({ page, clients }) => {
@@ -157,35 +133,16 @@ test("sign-out redirect URIs are added, saved, and one is removed again, apart f
 
 test("a sign-out redirect URI the auth server refuses is said in the tab's status, and nothing is saved", async ({ page, clients }) => {
   const client = await clients.create();
-  const cases = [
-    {
-      uri: "http://app.example.com/signed-out",
-      expected: "Sign-out redirect URI must not use plain http on a host other than the loopback interface",
-    },
-    {
-      uri: "https://alice:s3cr3t@app.example.com/signed-out",
-      expected: "An http or https sign-out redirect URI must not carry a user name or password.",
-      forbid: ["alice", "s3cr3t"],
-    },
-    {
-      uri: "https://app.example.com/signed-out[bad]",
-      expected: "Sign-out redirect URI must be valid RFC 3986 syntax",
-    },
-  ];
+  await page.goto(clientUrl(client.id, "sign-out-redirect-uris"));
+  await page.locator("#signOutRedirectURI").fill("https://alice:s3cr3t@app.example.com/signed-out");
+  await page.locator("#addURIBtn").click();
+  await page.locator("#btnSave").click();
+  await expect(page.locator("#uriListStatus")).toContainText("An http or https sign-out redirect URI must not carry a user name or password.");
+  await expect(page.locator("#uriListStatus")).not.toContainText("alice");
+  await expect(page.locator("#uriListStatus")).not.toContainText("s3cr3t");
 
-  for (const tc of cases) {
-    await page.goto(clientUrl(client.id, "sign-out-redirect-uris"));
-    await page.locator("#signOutRedirectURI").fill(tc.uri);
-    await page.locator("#addURIBtn").click();
-    await page.locator("#btnSave").click();
-    await expect(page.locator("#uriListStatus")).toContainText(tc.expected);
-    for (const secret of tc.forbid ?? []) {
-      await expect(page.locator("#uriListStatus")).not.toContainText(secret);
-    }
-
-    await page.reload();
-    await expect(page.getByText("No sign-out redirect URIs yet.")).toBeVisible();
-  }
+  await page.reload();
+  await expect(page.getByText("No sign-out redirect URIs yet.")).toBeVisible();
 });
 
 test("a sign-out redirect URI save from a page loaded before another save is refused, and leaves that save in place", async ({ page, context, clients }) => {

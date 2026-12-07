@@ -1,11 +1,14 @@
 # End-to-end environment
 
-A real Goiabada deployment on the maintainer's VPS, built from a release tag, for browser tests.
+A real Goiabada deployment — in a local Docker [lane](#lanes), where placido's last gate
+(`.placido/e2e.sh`) builds from the checkout and runs the browser suite, or on the maintainer's VPS,
+built from a release tag or `--source` — for browser tests.
 It builds the environment, deploys the test app beside it, checks that both are reachable, and runs
 two Playwright suites against them:
 
-- **e2e** (`playwright/tests/`, `e2e/test.sh`): the product works. Every page, flow and protocol rule,
-  eight tests at a time, with the auth server's rate limiter off.
+- **e2e** (`playwright/tests/`, `e2e/test.sh`): the product works in a browser and behind nginx —
+  the admin console, the test app, accessibility, Turnstile, and the deployment's TLS and proxy
+  behavior — eight tests at a time, with the auth server's rate limiter off.
 - **rate-limits** (`playwright/rate-limits/`, `e2e/test-rate-limits.sh`): the rate limiter works. The
   limits the auth server counts by a client's address, one test at a time, with the limiter on.
 
@@ -31,10 +34,11 @@ and the README on your own machine, with Docker alone (see [Screenshots](#screen
 
 ## Contribute tests
 
-The suites run against the maintainer's VPS and require SSH access to it. External contributors
-do not have that access, so you cannot run these suites against the project's environment.
-The public test URLs alone are insufficient: the runner also controls the rate limiter and opens
-an SSH tunnel to Mailpit.
+Placido's last gate runs the browser suite on a local Docker [lane](#lanes) on the maintainer's
+machine (`.placido/e2e.sh`), and the maintainer also runs both suites against the VPS (which
+requires SSH access). External contributors do not have access to those environments, so you cannot
+run these suites against the project's environment. The public test URLs alone are insufficient: the
+runner also controls the rate limiter and opens an SSH tunnel to Mailpit.
 
 New and improved e2e tests are welcome. Follow the [browser test conventions](#browser-tests) below,
 and check the TypeScript locally first, from `e2e/playwright/`:
@@ -45,10 +49,10 @@ npm run typecheck
 ```
 
 CI checks the suites' types on pull requests targeting `main`, pushes to `main` and release checks. In your pull
-request, say that the browser suites were not run because they require the maintainer's VPS; a
-maintainer can run them. The Go unit, data and integration tiers described in the
+request, say that the browser suites were not run because they require the maintainer's local Docker
+lane or VPS; a maintainer can run them. The Go unit, data and integration tiers described in the
 [contributing guide](../site/src/content/docs/about/contributing.mdx#run-the-tests) run in the
-dev container and do not require this VPS.
+dev container and do not require either environment.
 
 ## Run it
 
@@ -118,12 +122,18 @@ password or a code do it on throwaway accounts of their own. `test.sh` switches 
 it runs, in case a run of the rate-limits suite was killed before switching it back.
 
 The rate-limits suite tests what the limiter counts by an address: 120 requests a minute to the
-authorization endpoint, 120 `POST /auth/logout` requests a minute at the logout endpoint, and 30 wrong passwords and 120 password checks a minute at the sign-in form and
+authorization endpoint, 120 `POST /auth/logout` requests a minute at the logout endpoint, 30 wrong
+passwords a minute at the sign-in form and the password grant, and 120 password grants a minute at
 the password grant. `test-rate-limits.sh` switches the limiter on for the run, and off again when the
 run ends, pass or fail. Before each test, `lib/rate-limits.ts` restarts the auth server
-(`rate-limiter.sh reset`). The limiter keeps the counts of an address in memory, so every test starts
-with whole budgets: what another test or an earlier run spent weighs on none of them, and no test waits
-for a window to pass. Run it before a release.
+(`rate-limiter.sh reset`). The limiter keeps its IP-only budgets in memory, so every test starts
+with whole IP budgets: what another test or an earlier run spent weighs on none of them,
+and no test waits for an earlier test's window to pass (the authorization and logout tests still
+wait for their own 60-second window to slide open after refusal). On a lane, run it against a
+prepared lane with `e2e/test-rate-limits.sh`, or in one step from a worktree with
+`.placido/e2e.sh --rate-limits`, which builds the environment on a free lane, runs the suite
+(about 2.7 minutes), and confirms `rate-limiter.sh off` afterward. Run it before a release; it stays
+out of every run's default gate.
 
 ### Safe mode
 
@@ -150,30 +160,40 @@ scripts, focus and layout, the admin console as a person uses it, the test app s
 client, and nginx, TLS and the proxy. A rule the server enforces over HTTP, such as a protocol
 refusal or a form's validation, belongs in the Go integration tier; a spec walks the journey once,
 not each rule ([Choosing a tier](../docs/development/testing.md#choosing-a-tier)). Each test costs
-about four seconds of a run that takes half an hour, so a new spec earns its place. The protocol
-folders below predate this rule, and #1057 brings them in line.
+about three seconds of worker time in a suite that takes about eight minutes (about ten minutes with
+the environment build), so a new spec earns its place.
 
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
 `admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `users/`, `legal-documents/`,
 `account/`, `settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single
 sign-on across its two sites, signing out, being told when a session ends, the authorization parameters, and the auth server's own
-pages), OAuth 2.0 and its security practice section by section (`rfc6749/`, `rfc9700/`), DPoP through the
-real proxy (`rfc9449/`, proofs signed by `lib/dpop.ts` with Node's built-in crypto), the protocol
-itself where no page reaches it (`oauth/`), the Turnstile challenge on the auth server's forms with
+pages), the real deployment behind nginx and TLS (`deployment/`: HTTP-to-HTTPS redirects, TLS 1.2/1.3
+vs 1.0/1.1, HSTS on HTTPS CORS preflights, forwarded-address headers, Basic authentication and
+`no-store` headers crossing nginx, and DPoP proofs naming the public URL rather than an internal
+address, with proofs signed by `lib/dpop.ts` using Node's built-in crypto), the auth server's pages
+in a browser (`auth-pages/`: framing and subresource checks across sign-in and error pages, the
+`form_post` page without JavaScript, the `Keep me signed in` checkbox's accessible name and
+`__Host-` sign-in cookie in the browser's jar, and the admin console returning a user only to its
+own pages after sign-in), the Turnstile challenge on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
-`tests/admin-console/branding/preview.spec.ts`, `tests/admin-console/branding/font-and-logo.spec.ts`,
-`tests/admin-console/branding/footer-languages.spec.ts` and `tests/admin-console/early-submit.spec.ts`
-run in Firefox and WebKit too, as the `firefox` and `webkit` projects, since how a browser scrolls a
-focused field into view, where focus lands after showing or hiding a control, how it restores a form
-after Back, how it parses scripts and fires submit events before deferred scripts run, how it reads
-a font and picks a picture's source, and how it lays a page out right to left, is its engine's own
-code. They run eight at a time against an
-environment that stays up between runs, so every test keeps to these rules, which is what lets the
-suite run again and again without a reset:
+`tests/admin-console/branding/preview.spec.ts` (except its 56 per-language Custom and full-footer fits,
+tagged `@chromium-only`, while every engine still checks all 14 languages in the four all-language fits),
+`tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
+`tests/admin-console/early-submit.spec.ts`, and the password sign-in journey in
+`tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
+WebKit too, as the `firefox` and `webkit` projects (52 tests each). How a browser scrolls a focused
+field into view, where focus lands after showing or hiding a control, how it restores a form after
+Back, how it parses scripts and fires submit events before deferred scripts run, how it reads a font
+and picks a picture's source, how it lays a page out right to left, and how a user signs in to a
+client app with a password, is its engine's own code. `playwright.config.ts` lists `firefox` and
+`webkit` before `chromium`, on one worker each, so both start at once beside six Chromium workers
+(and Chromium takes all eight slots once they finish) rather than waiting behind Chromium. They run
+eight at a time against an environment that stays up between runs, so every test keeps to these
+rules, which is what lets the suite run again and again without a reset:
 
 - **It creates what it needs under a unique name** (`e2e-<kind>-<random>`, `lib/unique.ts`) through a
   fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `legalDocuments`
@@ -191,8 +211,8 @@ suite run again and again without a reset:
   setup step restores the seeded settings before a run if one failed to. It cannot do so for the
   Turnstile challenge, which would refuse its sign-in, or for a removed admin console callback
   address, so `test.sh` and `test-rate-limits.sh` run the auth server's `recover --disable-turnstile`
-  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the VPS
-  first.
+  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the target
+  host first.
 - **It never depends on what another test did**, or on counts or order.
 - **Users other than the administrator sign in through the browser** where the subject needs it
   (`lib/console-user.ts`, `lib/browser-sign-in.ts`), always from an empty browser state: inside a test,
@@ -201,10 +221,13 @@ suite run again and again without a reset:
   Every browser context is a device of its own through its own cookies, so no sign-in ends another
   worker's session. A run signs the administrator in about sixteen times, and the rate-limits suite
   once, under the seeded cap of 20 sessions per user, and the sessions the cap ends are the least
-  recently used, those earlier runs left. The Firefox and WebKit projects add a worker each, since
-  each runs its specs on one worker (`playwright.config.ts`). A test that signs the administrator
-  in again for a browser of its own, as the safe mode tests do (`signInAsAdminInSafeMode`), signs out
-  before it ends (`signOutOfConsole`), so it adds no session to that count.
+  recently used, those earlier runs left. The Firefox and WebKit projects stay on one worker each
+  (`playwright.config.ts`), starting beside six Chromium workers: a worker slot Firefox or WebKit
+  frees goes to Chromium, which would have used all eight slots anyway, so starting them first does
+  not grow the administrator sign-in count and the seeded cap of 20 sessions stays as it is. A test
+  that signs the administrator in again for a browser of its own, as the safe mode tests do
+  (`signInAsAdminInSafeMode`), signs out before it ends (`signOutOfConsole`), so it adds no session
+  to that count.
 - **It imports `test` from `lib/fixtures.ts`**, whose watcher fails a test in which a page of the auth
   server or the admin console reported a Content-Security-Policy violation, such as an inline script
   or an `eval` the servers' `script-src 'self'` refused, or an inline style or another site's image
@@ -241,8 +264,8 @@ isolated values, is the Go tests'.
 
 - The Arabic row of the translations table (`lib/translations.ts`) gives its direction, `rtl`, and
   the walk (`lib/translations-walk.ts`, run by `tests/accessibility/translations.spec.ts` and
-  `translations.system.ts`) holds every page it visits, at 320 pixels in the light and the dark
-  scheme, to that direction and to its fit check, `fitsIn`, which skips what lies wholly beyond the
+  `translations.system.ts`) holds every page it visits, at 320 pixels in the light scheme,
+  to that direction and to its fit check, `fitsIn`, which skips what lies wholly beyond the
   edge a line starts from, where the console's closed drawer waits, on either side. An email's
   opening tag carries the row's `lang` and `dir`. A sentence holding a value the page isolates, as
   the verification wait holds its duration, is written in the row with the isolate characters where
@@ -327,7 +350,10 @@ It is shared with other services, so the scripts touch only what is theirs: the 
 
 A lane is the same environment on your own computer: a container that stands in for the VPS
 (`lane/Dockerfile`), with a Docker engine, nginx and an SSH server of its own, which the scripts above
-reach over SSH as they reach the VPS. Its names end in `.goiabada.test`, which no public DNS holds,
+reach over SSH as they reach the VPS. Placido's last gate (`.placido/e2e.sh`) takes a free lane among
+lanes 2 to 4 (holding a lock until the gate ends), builds from the worktree's `src/`, and runs the
+browser suite there in about ten minutes; lane 1 is reserved for interactive QA, and the VPS is the
+maintainer's own environment. Its names end in `.goiabada.test`, which no public DNS holds,
 and its certificate comes from a certificate authority made on your computer that may sign names under
 `goiabada.test` and nothing else. Every container the lane runs, and every port they publish, stays
 inside it, so lanes never meet each other, the VPS, or a placido run's stack.

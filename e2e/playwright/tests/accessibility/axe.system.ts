@@ -20,7 +20,6 @@ import {
   defaultBrand,
   deleteBrand,
   fillBrandFooter,
-  newBrandUrl,
   saveBrand,
   setBrandKit,
   uploadBrandAsset,
@@ -117,13 +116,6 @@ test("the settings pages saved, refused, and asking first", async ({ page }) => 
             await save();
           }),
         ),
-        withBrandPreview(
-          page,
-          refused(page, "branding, a new brand's name refused", "name", async () => {
-            await page.goto(newBrandUrl);
-            await page.locator("#btnCreate").click();
-          }),
-        ),
         // Drawn again with a theme the auth server does not know, previewed in the first listed one.
         withBrandPreview(
           page,
@@ -193,7 +185,7 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
 
       // A logo short and wide, as the logo's rules allow, in the name's place: each link to home is
       // still a target of at least 24 by 24 pixels, the phone's header link and the desktop's sidebar
-      // link, and the pages pass.
+      // link (the page's hideAppName header was already scanned above).
       const wide = await uploadBrandAsset(request, token, "logo", solidPng(512, 10, [30, 60, 160]));
       await setBrandKit(request, token, brand.id, { logo: wide, hideAppName: true });
       await saveBrand(page, brand.id, {});
@@ -211,9 +203,6 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
           expect(box!.width, `${link}'s width at ${width}px`).toBeGreaterThanOrEqual(24);
           expect(box!.height, `${link}'s height at ${width}px`).toBeGreaterThanOrEqual(24);
         }
-        await checkStates(page, [
-          withLogo("an Account page's header with a short, wide logo in the name's place", `${env.adminUrl}/account/profile`, page.locator("a.sidebar-brand img")),
-        ]);
       } finally {
         if (viewport) await page.setViewportSize(viewport);
       }

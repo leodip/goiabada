@@ -44,7 +44,11 @@ async function expectSignInRefused(browser: Browser, user: ConsoleUser) {
   await context.close();
 }
 
-test("the page says what is deleted and what isn't, and Cancel deletes nothing", async ({ browser, users }) => {
+test("a deletion with the password checks Cancel and a wrong password first, then lands on /account/deleted, mails the user and ends the account", async ({
+  browser,
+  request,
+  users,
+}) => {
   const user = await users.create({ emailVerified: true });
   const own = await signInToConsole(browser, user, "/account/delete");
   const page = own.page;
@@ -57,50 +61,27 @@ test("the page says what is deleted and what isn't, and Cancel deletes nothing",
   // Without two-factor authentication the page asks for the password alone.
   await expect(page.locator('input[name="otp"]')).toHaveCount(0);
 
+  // Cancel deletes nothing.
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.getByRole("button", { name: "Delete my account" }).click();
   await cancelDialog(page, "Delete your account?");
   await expect(page).toHaveURL(`${env.adminUrl}/account/delete`);
-  await own.context.close();
 
-  // Still there: the user signs in again.
-  const again = await signInToConsole(browser, user);
-  await expect(again.page).toHaveURL(`${env.adminUrl}/account/profile`);
-  await again.context.close();
-});
+  // A wrong password is refused on the form, with nothing deleted.
+  await page.getByLabel("Password", { exact: true }).fill("not-the-password");
+  await deleteMyAccount(page);
+  await expect(page).toHaveURL(`${env.adminUrl}/account/delete`);
+  await expectFieldRefusal(page, "password", "That password isn't right. Try again.");
+  await expect(page.locator("#password")).toHaveValue("");
 
-test("a wrong password is refused on the form, with nothing deleted", async ({ browser, users }) => {
-  const user = await users.create({ emailVerified: true });
-  const own = await signInToConsole(browser, user, "/account/delete");
-
-  await own.page.getByLabel("Password", { exact: true }).fill("not-the-password");
-  await deleteMyAccount(own.page);
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/delete`);
-  await expectFieldRefusal(own.page, "password", "That password isn't right. Try again.");
-  await expect(own.page.locator("#password")).toHaveValue("");
-  await own.context.close();
-
-  const again = await signInToConsole(browser, user);
-  await expect(again.page).toHaveURL(`${env.adminUrl}/account/profile`);
-  await again.context.close();
-});
-
-test("a deletion with the password lands on /account/deleted, mails the user and ends the account", async ({
-  browser,
-  request,
-  users,
-}) => {
-  const user = await users.create({ emailVerified: true });
-  const own = await signInToConsole(browser, user, "/account/delete");
-
-  await own.page.getByLabel("Password", { exact: true }).fill(user.password);
-  await deleteMyAccount(own.page);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await deleteMyAccount(page);
   user.markDeleted();
-  await expectDeleted(own.page);
+  await expectDeleted(page);
 
   // The console's session is gone: an account page sends the browser to sign in.
-  await own.page.goto(`${env.adminUrl}/account/profile`);
-  await expect(own.page).toHaveURL(new RegExp(`^${env.authUrl}/auth/`));
+  await page.goto(`${env.adminUrl}/account/profile`);
+  await expect(page).toHaveURL(new RegExp(`^${env.authUrl}/auth/`));
   await own.context.close();
 
   await expectDeletionNotice(request, user.email);
@@ -108,12 +89,17 @@ test("a deletion with the password lands on /account/deleted, mails the user and
 });
 
 test("with two-factor authentication on, a deletion with the authentication code", async ({ browser, request, users }) => {
-  // Three codes from three steps: the enrolment's, the sign-in's and the deletion's.
-  test.setTimeout(150_000);
   const user = await users.create({ emailVerified: true });
-  const { secret } = await turnOnTwoFactor(browser, user);
-  const own = await signInToConsole(browser, { ...user, otpSecret: secret }, "/account/delete");
+  // Stay in the session that enrolled two-factor authentication so only two codes are needed
+  // (enrolment on the previous step, deletion on the current one) instead of a third step's wait.
+  const own = await signInToConsole(browser, user, "/account/otp");
+  const secret = (await own.page.locator("#otp-secret").innerText()).trim();
+  await own.page.locator("#password").fill(user.password);
+  await own.page.locator("#otp").fill(await freshTotp(secret));
+  await own.page.getByRole("button", { name: "Turn on two-factor authentication" }).click();
+  await expect(own.page.getByText("Two-factor authentication is on.")).toBeVisible();
 
+  await own.page.goto(`${env.adminUrl}/account/delete`);
   await own.page.getByLabel("Password", { exact: true }).fill(user.password);
   await own.page.getByLabel("Authentication code").fill(await freshTotp(secret));
   await deleteMyAccount(own.page);

@@ -9,7 +9,7 @@ import { confirmDialog, grantClientPermission, readClientSecret } from "./admin-
 import { env } from "./environment";
 import { solidPng } from "./images";
 import type { TestClient } from "./fixtures";
-import { clientCredentialsToken } from "./oauth";
+import { clientCredentialsToken, errorCodeOr } from "./oauth";
 import { uniqueIdentifier } from "./unique";
 
 export const brandingPath = "/admin/settings/branding";
@@ -440,7 +440,7 @@ async function brandApiToken(
   const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
   await grantClientPermission(page, caller.id, "authserver", permission);
   const token = await clientCredentialsToken(request, caller.identifier, await readClientSecret(page, caller.id), `authserver:${permission}`);
-  expect(token.status, JSON.stringify(token.body)).toBe(200);
+  expect(token.status, errorCodeOr(token.body, "brand API token response")).toBe(200);
   return String(token.body.access_token);
 }
 
@@ -617,37 +617,6 @@ export const uploadSays = {
 // A PNG made on the spot, as a file picked in the editor.
 export function pngFile(name: string, width: number, height: number, rgb: [number, number, number]): PickedFile {
   return { name, mimeType: "image/png", buffer: solidPng(width, height, rgb) };
-}
-
-// A still WebP made on the spot, as a file picked in the editor: its RIFF header and a VP8X chunk
-// naming width by height pixels and no animation, as far as the auth server reads to tell its type
-// and size (RFC 9649 section 2.7).
-export function webpFile(name: string, width: number, height: number): PickedFile {
-  const vp8x = Buffer.alloc(18);
-  vp8x.write("VP8X", 0, "ascii");
-  vp8x.writeUInt32LE(10, 4);
-  vp8x.writeUIntLE(width - 1, 12, 3);
-  vp8x.writeUIntLE(height - 1, 15, 3);
-  const riffSize = Buffer.alloc(4);
-  riffSize.writeUInt32LE(4 + vp8x.length);
-  return {
-    name,
-    mimeType: "image/webp",
-    buffer: Buffer.concat([Buffer.from("RIFF", "ascii"), riffSize, Buffer.from("WEBP", "ascii"), vp8x]),
-  };
-}
-
-// An animated WebP made on the spot: webpFile's header with the VP8X animation flag set (bit 1), then
-// an ANIM chunk, as an animated WebP carries (RFC 9649 sections 2.7 and 2.7.1.1).
-export function animatedWebpFile(name: string, width: number, height: number): PickedFile {
-  const still = webpFile(name, width, height).buffer;
-  const vp8xFlags = 20;
-  const animated = Buffer.from(still);
-  animated[vp8xFlags] |= 0x02;
-  const anim = Buffer.concat([Buffer.from("ANIM", "ascii"), Buffer.from([6, 0, 0, 0]), Buffer.alloc(6)]);
-  const riffSize = Buffer.alloc(4);
-  riffSize.writeUInt32LE(animated.length - 8 + anim.length);
-  return { name, mimeType: "image/webp", buffer: Buffer.concat([animated.subarray(0, 4), riffSize, animated.subarray(8), anim]) };
 }
 
 // A file the auth server takes as a WOFF2 font, which it tells by the signature its first four bytes

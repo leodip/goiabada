@@ -114,6 +114,9 @@ func TestDCR_ConfidentialClient_Success(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	assert.Equal(t, "no-cache", resp.Header.Get("Pragma"))
 
 	var response oidc.DynamicClientRegistrationResponse
 	err := json.NewDecoder(resp.Body).Decode(&response)
@@ -862,4 +865,61 @@ func TestDCR_ARefusedSignOutRedirectURICreatesNothing(t *testing.T) {
 	assert.Contains(t, errorResp.ErrorDescription, "https://dcr-sign-out.example.com/signed-out")
 
 	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
+}
+
+// A registration cannot choose its own client_id (RFC 9700 sections 2.6 and 4.15.1 SHOULD NOT):
+// allowing a client to pick an identifier shaped like a user's subject would let a client
+// credentials token carry that subject and impersonate a resource owner. The server ignores any
+// client_id member in the request and assigns its own.
+func TestDCR_RegistrationCannotChooseClientID(t *testing.T) {
+	enableDCR(t)
+
+	testCases := []struct {
+		name string
+		body func(chosen string) string
+	}{
+		{
+			name: "confidential authorization_code",
+			body: func(chosen string) string {
+				return fmt.Sprintf(`{"client_id":%q,"client_name":"Chosen ID confidential","redirect_uris":["https://app.example.com/callback"],"token_endpoint_auth_method":"client_secret_basic"}`, chosen)
+			},
+		},
+		{
+			name: "public authorization_code",
+			body: func(chosen string) string {
+				return fmt.Sprintf(`{"client_id":%q,"client_name":"Chosen ID public","redirect_uris":["http://127.0.0.1:8765/callback"],"token_endpoint_auth_method":"none"}`, chosen)
+			},
+		},
+		{
+			name: "confidential client_credentials",
+			body: func(chosen string) string {
+				return fmt.Sprintf(`{"client_id":%q,"client_name":"Chosen ID client_credentials","grant_types":["client_credentials"],"token_endpoint_auth_method":"client_secret_basic"}`, chosen)
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Shaped like a user's subject, which is what would make a chosen client_id dangerous.
+			chosen := fake.UUID()
+
+			status, members := postDCRBody(t, tc.body(chosen))
+			require.Equal(t, http.StatusCreated, status, "%v", members)
+
+			var assigned string
+			require.NoError(t, json.Unmarshal(members["client_id"], &assigned))
+			require.NotEmpty(t, assigned)
+			assert.NotEqual(t, chosen, assigned, "the server must assign client_id rather than honoring the caller's choice")
+			assert.NotContains(t, assigned, chosen, "the caller's chosen client_id must not influence the assigned identifier")
+
+			client, err := database.GetClientByClientIdentifier(context.Background(), nil, assigned)
+			require.NoError(t, err)
+			require.NotNil(t, client)
+			t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+			byChosen, err := database.GetClientByClientIdentifier(context.Background(), nil, chosen)
+			require.NoError(t, err)
+			assert.Nil(t, byChosen, "no client may be stored under the caller's chosen client_id")
+		})
+	}
 }

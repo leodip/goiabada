@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -202,6 +203,128 @@ func TestToken_Refresh_TokenExpired(t *testing.T) {
 	assertRefusedAsInvalidGrant(t, status, respData, "an expired refresh token")
 	assert.Equal(t, "The refresh token is invalid because it has expired.", respData["error_description"])
 	assertNoParserText(t, refreshToken, respData)
+}
+
+// RFC 9700 section 4.14.2 SHOULD: an offline refresh token's exp follows the client's idle timeout,
+// refreshing an earlier still-valid token restarts the idle window from now without extending the
+// absolute max lifetime, and exp never exceeds the absolute max lifetime. No sleep is used:
+// earlier tokens are signed with the server's key and stored as rows, matching how
+// TestToken_Refresh_TokenExpired builds a token (which guards refusal of an expired one).
+func TestToken_Refresh_OfflineIdleTimeoutRestartsAndStaysWithinMaxLifetime(t *testing.T) {
+	grant := createOfflineGrant(t)
+	t.Cleanup(func() {
+		_ = database.DeleteClient(context.Background(), nil, grant.client.ID)
+		_ = database.DeleteUser(context.Background(), nil, grant.user.ID)
+	})
+
+	// createOfflineGrant sets client idle timeout = 3600s and max lifetime = 86400s (distinct from
+	// the seeded global defaults 2592000s / 31536000s).
+	const (
+		idleSeconds = int64(3600)
+		maxSeconds  = int64(86400)
+	)
+	require.Equal(t, int(idleSeconds), grant.client.RefreshTokenOfflineIdleTimeoutInSeconds)
+	require.Equal(t, int(maxSeconds), grant.client.RefreshTokenOfflineMaxLifetimeInSeconds)
+
+	// Initial issuance sets exp to iat + idleSeconds and offline_access_max_lifetime to iat + maxSeconds.
+	initialClaims := decodeJWTPayload(t, grant.refreshToken)
+	require.Equal(t, "Offline", initialClaims["typ"])
+	initialIat := int64(initialClaims["iat"].(float64))
+	initialExpiry := int64(initialClaims["exp"].(float64))
+	initialMaxLifetime := int64(initialClaims["offline_access_max_lifetime"].(float64))
+	assert.Equal(t, initialIat+idleSeconds, initialExpiry, "initial offline refresh token exp must follow the client's idle timeout")
+	assert.Equal(t, initialIat+maxSeconds, initialMaxLifetime, "initial offline refresh token max lifetime must follow the client's max lifetime")
+
+	origRow := refreshTokenRowByJTI(t, grant.refreshToken)
+	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+
+	seedOfflineRefreshToken := func(t *testing.T, issuedAt, expiresAt, maxLifetime time.Time) string {
+		t.Helper()
+		jti := fake.UUID()
+		row := &record.RefreshToken{
+			CodeID:               origRow.CodeID,
+			RefreshTokenJTI:      jti,
+			FirstRefreshTokenJTI: jti,
+			RefreshTokenType:     "Offline",
+			Scope:                origRow.Scope,
+			IssuedAt:             sql.NullTime{Time: issuedAt, Valid: true},
+			ExpiresAt:            sql.NullTime{Time: expiresAt, Valid: true},
+			MaxLifetime:          sql.NullTime{Time: maxLifetime, Valid: true},
+			Revoked:              false,
+			AuthStateGeneration:  origRow.AuthStateGeneration,
+		}
+		require.NoError(t, database.CreateRefreshToken(context.Background(), nil, row))
+
+		claims := jwt.MapClaims{
+			"iss":                         settings.Issuer,
+			"iat":                         issuedAt.Unix(),
+			"nbf":                         issuedAt.Unix(),
+			"jti":                         jti,
+			"aud":                         settings.Issuer,
+			"sub":                         grant.user.Subject,
+			"typ":                         "Offline",
+			"scope":                       origRow.Scope,
+			"exp":                         expiresAt.Unix(),
+			"offline_access_max_lifetime": maxLifetime.Unix(),
+		}
+		return resignWithCurrentKey(t, claims, "")
+	}
+
+	t.Run("refreshing an earlier still-valid token restarts the idle window from now", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Second)
+		earlierIssuedAt := now.Add(-1800 * time.Second)
+		earlierExp := now.Add(1800 * time.Second) // 1800s earlier than a fresh now+3600s idle window
+		maxLifetime := earlierIssuedAt.Add(time.Duration(maxSeconds) * time.Second)
+
+		earlierToken := seedOfflineRefreshToken(t, earlierIssuedAt, earlierExp, maxLifetime)
+
+		beforeRefresh := time.Now().UTC().Unix()
+		refreshed := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"refresh_token"},
+			"client_id":     {grant.client.ClientIdentifier},
+			"client_secret": {grant.clientSecret},
+			"refresh_token": {earlierToken},
+		})
+		afterRefresh := time.Now().UTC().Unix()
+
+		replacement, ok := refreshed["refresh_token"].(string)
+		require.True(t, ok, "refreshing an earlier valid offline token must issue a replacement: %v", refreshed)
+		claims := decodeJWTPayload(t, replacement)
+		gotExpiry := int64(claims["exp"].(float64))
+		gotMaxLifetime := int64(claims["offline_access_max_lifetime"].(float64))
+
+		assert.Greater(t, gotExpiry, earlierExp.Unix()+1700, "idle window must restart from now rather than keeping the earlier deadline")
+		assert.GreaterOrEqual(t, gotExpiry, beforeRefresh+idleSeconds)
+		assert.LessOrEqual(t, gotExpiry, afterRefresh+idleSeconds)
+		assert.Equal(t, maxLifetime.Unix(), gotMaxLifetime, "absolute max lifetime must be carried from the original grant")
+		assert.LessOrEqual(t, gotExpiry, gotMaxLifetime, "replacement exp must not exceed absolute max lifetime")
+	})
+
+	t.Run("idle window is clamped at the absolute max lifetime", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Second)
+		earlierIssuedAt := now.Add(-time.Duration(maxSeconds-600) * time.Second)
+		earlierExp := now.Add(300 * time.Second)
+		nearMaxLifetime := now.Add(600 * time.Second) // shorter than idleSeconds (3600s)
+
+		earlierToken := seedOfflineRefreshToken(t, earlierIssuedAt, earlierExp, nearMaxLifetime)
+
+		refreshed := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"refresh_token"},
+			"client_id":     {grant.client.ClientIdentifier},
+			"client_secret": {grant.clientSecret},
+			"refresh_token": {earlierToken},
+		})
+
+		replacement, ok := refreshed["refresh_token"].(string)
+		require.True(t, ok, "refresh must succeed before max lifetime: %v", refreshed)
+		claims := decodeJWTPayload(t, replacement)
+		gotExpiry := int64(claims["exp"].(float64))
+		gotMaxLifetime := int64(claims["offline_access_max_lifetime"].(float64))
+
+		assert.Equal(t, nearMaxLifetime.Unix(), gotMaxLifetime)
+		assert.Equal(t, nearMaxLifetime.Unix(), gotExpiry, "replacement exp must be clamped to the absolute max lifetime")
+	})
 }
 
 func TestToken_Refresh_WrongClient(t *testing.T) {

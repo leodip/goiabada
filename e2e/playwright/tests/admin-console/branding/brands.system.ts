@@ -1,20 +1,13 @@
-// Settings - Branding: brands created, edited and deleted, each refusal on the field it is about, the
-// default marked and not deletable, and another brand made the default, which draws the console and
-// the sign-in pages in its theme and appearance at once. The admin console's own client given a brand
-// (#812) draws the console and its sign-in in it, while another client's sign-in keeps the default,
-// and the Branding list counts the clients each brand draws; given a brand in a custom palette (#815),
-// it draws its admin pages, its Account pages and its sign-in in the palette's colors; given a brand
-// with custom CSS (#816), it draws the CSS on its Account pages and never on its admin pages. Runs
-// alone, since the default brand and the console's own client's brand are what every page is drawn
-// in, and puts back what it found. The console's own client given a brand with a background image and
-// custom CSS draws both on each of the console's card pages, home, sign-out, the page refusing a user
-// who is no administrator, not found and the page saying an account is deleted, whose notice is drawn
-// in the brand too, and the background on no Account page; making a brand the
-// default leaves an audit event naming both brands; and the default brand renamed is named so
-// wherever the console offers it.
+// Settings - Branding (global/default and console-client tests): the default brand marked and not
+// deletable, another brand made the default (drawing the console and sign-in pages at once and
+// leaving an audit event), the default brand renamed, and the admin console's own client given a
+// brand (#812), a custom palette (#815), or a background image with custom CSS (#816) drawn on
+// Account and console card pages (and never custom CSS on admin pages, nor a background on Account
+// pages), with the account-deleted email in the brand. Runs alone and puts back what it found;
+// per-brand create/edit/delete lifecycle lives in editor.spec.ts.
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "../../../lib/fixtures";
-import { clientBrandChoice, clientIdFromList, confirmDialog, expectFieldRefusal, expectGroupRefusal, setClientBrand } from "../../../lib/admin-console";
+import { clientBrandChoice, clientIdFromList, confirmDialog, setClientBrand } from "../../../lib/admin-console";
 import {
   brandClientCounts,
   brandUrl,
@@ -26,7 +19,6 @@ import {
   expectDrawnInPalette,
   expectDrawnInPlumDark,
   expectDrawnInSeededDefault,
-  fillBrandForm,
   kitFiles,
   listBrands,
   mailLook,
@@ -34,10 +26,7 @@ import {
   pageBackgrounds as backgrounds,
   pageBrandStylesheets,
   plumCanvas,
-  readBrand,
   saveBrand,
-  saveCustomCss,
-  submitNewBrand,
   uploadInEditor,
   warmBasicPalette,
   withBrand,
@@ -86,70 +75,6 @@ async function expectSignInDrawnInPlum(browser: Browser, appearance: Appearance)
     await context.close();
   }
 }
-
-test("a brand is created, edited and deleted, and each refusal is shown on its field", async ({ page }) => {
-  const name = uniqueIdentifier("brand");
-  let id: number | undefined;
-  try {
-    // Refused on the new form, each at its field, the form keeping what was sent.
-    for (const { typed, message } of [
-      { typed: "", message: "Name is required." },
-      { typed: "x".repeat(61), message: "The name cannot exceed a maximum length of 60 characters." },
-      { typed: "<b>Brand</b>", message: "The name cannot contain the characters < or >." },
-    ]) {
-      await submitNewBrand(page, { name: typed, appearance: "dark", theme: "plum" });
-      await expectFieldRefusal(page, "name", message);
-      await expect(page.locator("#appearance-dark")).toBeChecked();
-      await expect(page.locator("#theme-plum")).toBeChecked();
-    }
-
-    id = await createBrand(page, { name, appearance: "dark", theme: "plum" });
-    const row = page.locator("#brandsTable tbody tr", { has: page.getByRole("link", { name, exact: true }) });
-    await expect(row).toContainText("Dark");
-    await expect(row).toContainText("Plum");
-    await expect(row.locator(".tag")).toHaveCount(0);
-
-    // Another brand's name is refused, on create and on rename.
-    const seeded = await defaultBrand(page);
-    await submitNewBrand(page, { name, appearance: "auto", theme: "blueberry" });
-    await expectFieldRefusal(page, "name", "Another brand already uses this name.");
-    await page.goto(brandUrl(id, "edit"));
-    await fillBrandForm(page, { name: seeded.name });
-    await page.locator("#btnSave").click();
-    await expectFieldRefusal(page, "name", "Another brand already uses this name.");
-
-    // An appearance or a theme the auth server does not know, as a page older than its list could
-    // send, is refused at its choice, the first card focused.
-    for (const { group, message } of [
-      { group: "appearance", message: "Choose automatic, light or dark." },
-      { group: "theme", message: "Choose one of the built-in themes." },
-    ]) {
-      await page.goto(brandUrl(id, "edit"));
-      await page.locator(`input[name="${group}"]:checked`).evaluate((radio) => ((radio as HTMLInputElement).value = "sepia"));
-      await page.locator("#btnSave").click();
-      const first = group === "appearance" ? "appearance-auto" : "theme-blueberry";
-      await expectGroupRefusal(page, `${group}-error`, first, message);
-    }
-    expect(await readBrand(page, id), "nothing refused was stored").toEqual({ name, appearance: "dark", theme: "plum" });
-
-    // Edited: the three fields saved, and the page drawn again with them.
-    await saveBrand(page, id, { name: `${name}-2`, appearance: "light", theme: "avocado" });
-    expect(await readBrand(page, id)).toEqual({ name: `${name}-2`, appearance: "light", theme: "avocado" });
-
-    // Deleted by typing its name; anything else is refused at the field. No client uses it, and the
-    // page says so.
-    await page.goto(brandUrl(id, "delete"));
-    await expect(page.locator(".page-lead")).toHaveText("The brand will be deleted. No client uses it, so no page will change.");
-    await page.locator("#name").fill(name);
-    await page.locator("#btnDelete").click();
-    await expectFieldRefusal(page, "name", "That isn't this brand's name. Type it as shown above.");
-    await deleteBrand(page, id);
-    id = undefined;
-    expect((await listBrands(page)).map((brand) => brand.name)).not.toContain(`${name}-2`);
-  } finally {
-    if (id !== undefined) await deleteBrand(page, id);
-  }
-});
 
 test("the default brand is marked, and is not deletable", async ({ page }) => {
   const brands = await listBrands(page);
@@ -211,31 +136,6 @@ test("another brand made the default draws the console and the sign-in pages in 
   } finally {
     if (id !== undefined) await deleteBrand(page, id);
   }
-});
-
-test("the list says how the brands are used, and the default brand's page says what it draws", async ({ page }) => {
-  await page.goto(brandingUrl);
-  await expect(page.locator(".page-lead")).toHaveText(
-    "A client's pages are drawn in the brand chosen on its Settings tab, or in the default brand when none is chosen. This admin console is drawn in the brand of its own client.",
-  );
-  await expect(page.locator("#brandsTable thead th").nth(3)).toHaveText("Clients");
-
-  const seeded = await defaultBrand(page);
-  await page.goto(brandUrl(seeded.id, "edit"));
-  await expect(page.locator(".page-lead")).toContainText(
-    "This is the default brand. The pages of every client with no brand of its own are drawn in it, and so are pages that belong to no client.",
-  );
-  // Make default's question on another brand says what will change.
-  await withBrand(page, { appearance: "light", theme: "avocado" }, async (brand) => {
-    await page.goto(brandUrl(brand.id, "edit"));
-    await page.locator("#btnMakeDefault").click();
-    const dialog = page.locator("dialog[open]");
-    await expect(dialog).toContainText(
-      "The pages of every client with no brand of its own, and pages that belong to no client, will be drawn in this brand at once.",
-    );
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect((await defaultBrand(page)).id).toBe(seeded.id);
-  });
 });
 
 test("the admin console's own client given a brand draws the console and its sign-in in it, another client's sign-in keeps the default, and it is put back", async ({
@@ -330,41 +230,6 @@ test("the admin console's own client given a brand in a custom palette draws the
   });
 });
 
-// The console's own client given a brand whose custom CSS underlines every page title (#816): an
-// Account page, which links the brand's full stylesheet, draws the rule, and an admin page, which links
-// its colors-only one, never does. A test client's brand reaches no console page, so this needs the
-// console's own client, and runs alone.
-test("the admin console's own client given a brand with custom CSS draws it on an Account page and not on an admin page, and it is put back", async ({
-  page,
-}) => {
-  const consoleClient = await clientIdFromList(page, "admin-console-client");
-  const seeded = await defaultBrand(page);
-  const titleDecoration = () => page.locator(".page-title").first().evaluate((title) => getComputedStyle(title).textDecorationLine);
-
-  await withBrand(page, { appearance: "light", theme: "plum" }, async (brand) => {
-    await saveCustomCss(page, brand.id, ".page-title {\n  text-decoration: underline wavy rgb(18, 52, 86);\n}\n");
-    try {
-      await setClientBrand(page, consoleClient, brand);
-
-      await page.goto(`${env.adminUrl}/account/profile`);
-      await expect(page.locator("body")).toHaveAttribute("data-page", "account-profile");
-      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
-      expect(await titleDecoration(), "an Account page draws the custom CSS").toBe("underline");
-
-      await page.goto(brandingUrl);
-      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "colors" }]);
-      expect(await titleDecoration(), "an admin page never draws it").toBe("none");
-    } finally {
-      await setClientBrand(page, consoleClient, "default");
-    }
-
-    // Put back: the console is drawn in the default again, its Account pages without the CSS.
-    await page.goto(`${env.adminUrl}/account/profile`);
-    await expectDrawnInSeededDefault(page, seeded.id);
-    expect(await titleDecoration()).toBe("none");
-  });
-});
-
 // The console's card pages, which link the brand's full stylesheet, as the console's own client's
 // brand draws them: the page's name, the background behind the card, and the outline the brand's
 // custom CSS draws on the card.
@@ -376,24 +241,43 @@ async function consoleCardLook(page: Page) {
   }));
 }
 
-test("the admin console's own client given a brand with a background and custom CSS draws both on each of the console's card pages, and no background on its Account pages", async ({
+// The console's own client given a brand with a background image and custom CSS (#816): Account
+// pages draw the CSS (full stylesheet) and no background, admin pages draw neither (colors-only
+// stylesheet), and each console card page draws both, with the account-deleted email in the brand.
+test("the admin console's own client given a brand with a background and custom CSS draws custom CSS on Account and card pages, not admin pages, and puts it back", async ({
   page,
   browser,
   request,
   users,
 }) => {
   const consoleClient = await clientIdFromList(page, "admin-console-client");
+  const seeded = await defaultBrand(page);
   const user = await users.create({ emailVerified: true });
   const outlined = "rgb(18, 52, 86)";
+  const titleDecoration = () => page.locator(".page-title").first().evaluate((title) => getComputedStyle(title).textDecorationLine);
 
   await withBrand(page, { appearance: "light", theme: "plum" }, async (brand) => {
     await page.goto(brandUrl(brand.id, "edit"));
     const background = await uploadInEditor(page, "background", kitFiles.background);
-    await customCssField(page).fill(`.auth-card {\n  outline: 5px solid ${outlined};\n}\n`);
+    await customCssField(page).fill(
+      `.page-title {\n  text-decoration: underline wavy ${outlined};\n}\n.auth-card {\n  outline: 5px solid ${outlined};\n}\n`,
+    );
     await page.locator("#btnSave").click();
     await expect(page.getByText("Brand saved.", { exact: true })).toBeVisible();
     try {
       await setClientBrand(page, consoleClient, brand);
+
+      // Account page links the full stylesheet and draws the custom CSS; admin page links the
+      // colors-only one and never draws it.
+      await page.goto(`${env.adminUrl}/account/profile`);
+      await expect(page.locator("body")).toHaveAttribute("data-page", "account-profile");
+      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
+      expect(await titleDecoration(), "an Account page draws the custom CSS").toBe("underline");
+
+      await page.goto(brandingUrl);
+      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "colors" }]);
+      expect(await titleDecoration(), "an admin page never draws it").toBe("none");
+
       const want = (dataPage: string) => ({ dataPage, background: `url("${background}")`, outline: outlined });
 
       // A user who is no administrator, signed in to the console in a browser of their own.
@@ -434,6 +318,11 @@ test("the admin console's own client given a brand with a background and custom 
     } finally {
       await setClientBrand(page, consoleClient, "default");
     }
+
+    // Put back: the console is drawn in the default again, its Account pages without the CSS.
+    await page.goto(`${env.adminUrl}/account/profile`);
+    await expectDrawnInSeededDefault(page, seeded.id);
+    expect(await titleDecoration()).toBe("none");
   });
 });
 

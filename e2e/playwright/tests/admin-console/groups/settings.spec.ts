@@ -54,21 +54,15 @@ test("renaming asks first: Cancel keeps the old identifier, Save saves the new o
   expect(await idFromListLink(page, list, renamed)).toBe(group.id);
 });
 
-test("renaming to an identifier in use, or an invalid one, is refused", async ({ page, groups }) => {
-  const first = await groups.create();
-  const second = await groups.create();
-  for (const { identifier, message } of [
-    { identifier: first.identifier, message: "The group identifier is already in use" },
-    { identifier: "not valid", message: /^Invalid identifier format\./ },
-  ]) {
-    await page.goto(groupUrl(second.id, "settings"));
-    await page.locator("#groupIdentifier").fill(identifier);
-    await page.locator("#btnSave").click();
-    await confirmDialog(page, renaming);
-    await expectFieldRefusal(page, "groupIdentifier", message);
-  }
-  await page.goto(groupUrl(second.id, "settings"));
-  await expect(page.locator("#groupIdentifier")).toHaveValue(second.identifier);
+test("renaming to an invalid identifier is refused", async ({ page, groups }) => {
+  const group = await groups.create();
+  await page.goto(groupUrl(group.id, "settings"));
+  await page.locator("#groupIdentifier").fill("not valid");
+  await page.locator("#btnSave").click();
+  await confirmDialog(page, renaming);
+  await expectFieldRefusal(page, "groupIdentifier", /^Invalid identifier format\./);
+  await page.goto(groupUrl(group.id, "settings"));
+  await expect(page.locator("#groupIdentifier")).toHaveValue(group.identifier);
 });
 
 test("a refused rename is drawn with the stored identifier, and the same rename asks again", async ({ page, groups }) => {

@@ -87,26 +87,6 @@ export async function signInThroughClient(
   return { context, code, codeVerifier };
 }
 
-// Sends a browser to the authorization endpoint with exactly these parameters (redirect_uri is the
-// tests' own), signs the user in if the auth server asks, and returns the address the browser lands
-// on back at the redirect URI: query or fragment, code or error.
-export async function authorizeAndLand(
-  browser: Browser,
-  params: Record<string, string>,
-  user: { email: string; password: string },
-): Promise<URL> {
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const page = await context.newPage();
-  try {
-    await page.goto(`${env.authUrl}/auth/authorize?${new URLSearchParams({ redirect_uri: testRedirectUri, ...params })}`);
-    if (new URL(page.url()).pathname === "/auth/pwd") await submitPassword(page, user.email, user.password);
-    await page.waitForURL((url) => url.href.startsWith(testRedirectUri));
-    return new URL(page.url());
-  } finally {
-    await context.close();
-  }
-}
-
 // The parameters of a redirect back to the client, from the query or, for the implicit flow, the
 // fragment.
 export function redirectParams(url: URL): URLSearchParams {

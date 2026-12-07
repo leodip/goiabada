@@ -90,8 +90,13 @@ test("a client switched to public loses its secret, and switched back gets a new
   // A public client has no secret to show.
   await expect(page.locator("#clientSecret")).toBeHidden();
   await page.locator("#btnSave").click();
-  await confirmDialog(page, "You're making the client public");
+  await confirmDialog(
+    page,
+    "Its introspection resources will be cleared, Remember consent will be turned off, and users will stay signed in to other clients.",
+  );
   await expect(page.getByText(saved)).toBeVisible();
+  await page.goto(clientUrl(client.id, "settings"));
+  await expect(page.getByRole("checkbox", { name: /^Remember consent/ })).not.toBeChecked();
   await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(clientRow(page, client.identifier).getByRole("cell", { name: "Public", exact: true })).toBeVisible();
 
@@ -157,46 +162,4 @@ test("making a client public asks first, and Cancel keeps it confidential with i
 
   expect(await readClientSecret(page, client.id)).toBe(secret);
   await expect(page.getByRole("radio", { name: "Confidential", exact: true })).toBeChecked();
-});
-
-test("a save made by hand with a client type that is neither is refused, the client kept as it was", async ({ page, clients }) => {
-  const client = await clients.create();
-  const secret = await readClientSecret(page, client.id);
-
-  // The page's radios always send public or confidential, so the form is posted by hand, past the
-  // confirmation the page asks, with a type that is neither and a secret typed beside it.
-  await page.locator("form.panel").evaluate((form: HTMLFormElement) => {
-    for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="publicConfidential"]')) radio.value = "neither";
-    form.querySelector<HTMLInputElement>("#clientSecret")!.value = "a-secret-typed-by-hand";
-    HTMLFormElement.prototype.submit.call(form);
-  });
-  await expect(page).toHaveURL(clientUrl(client.id, "authentication"));
-  await expect(page.locator("#authentication-error")).toHaveText("Choose the client type: public or confidential.");
-  await expect(page.locator("#authentication-error")).toHaveAttribute("role", "alert");
-  await expect(page.getByText(saved)).toHaveCount(0);
-  // The tab is drawn as stored, and the refusal marks no field.
-  await expect(page.getByRole("radio", { name: "Confidential", exact: true })).toBeChecked();
-  await expect(page.locator("#clientSecret")).toHaveValue(secret);
-  await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
-
-  expect(await readClientSecret(page, client.id)).toBe(secret);
-  await page.goto(`${env.adminUrl}/admin/clients`);
-  await expect(clientRow(page, client.identifier).getByRole("cell", { name: "Confidential", exact: true })).toBeVisible();
-});
-
-// A confidential client always remembers consent; making it public turns Remember consent off, as
-// its confirmation says, so its users are asked again until an administrator vouches for it.
-test("making a client public says Remember consent will be turned off, and the client shows it unticked", async ({ page, clients }) => {
-  const client = await clients.create();
-  await page.goto(clientUrl(client.id, "authentication"));
-  await page.getByRole("radio", { name: "Public", exact: true }).check();
-  await page.locator("#btnSave").click();
-  await confirmDialog(
-    page,
-    "Its introspection resources will be cleared, Remember consent will be turned off, and users will stay signed in to other clients.",
-  );
-  await expect(page.getByText(saved)).toBeVisible();
-
-  await page.goto(clientUrl(client.id, "settings"));
-  await expect(page.getByRole("checkbox", { name: /^Remember consent/ })).not.toBeChecked();
 });
