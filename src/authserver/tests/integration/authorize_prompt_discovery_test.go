@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -112,5 +113,36 @@ func TestDiscovery_ImplementedCapabilities(t *testing.T) {
 		if assert.NotNil(t, supported, "%s must be a boolean, not null", key) {
 			assert.False(t, *supported, key)
 		}
+	}
+
+	// RFC 9700 section 2.6: every advertised endpoint lives on the auth server and answers at its
+	// published URL (never 404 or 5xx), and jwks_uri serves the active signing key set.
+	httpClient := createHTTPClient(t)
+	for _, field := range []string{
+		"authorization_endpoint",
+		"token_endpoint",
+		"userinfo_endpoint",
+		"jwks_uri",
+		"end_session_endpoint",
+		"revocation_endpoint",
+		"introspection_endpoint",
+	} {
+		var endpoint string
+		fieldAs(field, &endpoint)
+		require.True(t, strings.HasPrefix(endpoint, appConfig.AuthServer.BaseURL+"/"),
+			"%s=%q must sit under %q", field, endpoint, appConfig.AuthServer.BaseURL)
+		resp, err := httpClient.Get(endpoint)
+		require.NoError(t, err, field)
+		assert.NotEqual(t, http.StatusNotFound, resp.StatusCode, "%s (%s) answered 404", field, endpoint)
+		assert.Less(t, resp.StatusCode, http.StatusInternalServerError, "%s (%s) answered %d", field, endpoint, resp.StatusCode)
+		if field == "jwks_uri" {
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			var jwks struct {
+				Keys []json.RawMessage `json:"keys"`
+			}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&jwks))
+			assert.NotEmpty(t, jwks.Keys, "jwks_uri must publish at least one signing key")
+		}
+		_ = resp.Body.Close()
 	}
 }

@@ -118,50 +118,65 @@ func TestAuthorize_ValidateRequest_ResponseTypeIsInvalid(t *testing.T) {
 
 func TestAuthorize_ValidateRequest_CodeChallengeMethodIsMissing(t *testing.T) {
 	pkceRequired := true
-	client := &record.Client{
-		ClientIdentifier:         "test-client-" + fake.LetterN(8),
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		PKCERequired:             &pkceRequired,
+	for _, tc := range []struct {
+		name         string
+		pkceRequired *bool
+	}{
+		{"explicitly required on client", &pkceRequired},
+		// Inheriting the seeded global setting (Settings.PKCERequired = true).
+		{"inherited from seeded global setting", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &record.Client{
+				ClientIdentifier:         "test-client-" + fake.LetterN(8),
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				PKCERequired:             tc.pkceRequired,
+			}
+
+			err := database.CreateClient(context.Background(), nil, client)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			redirectURI := &record.RedirectURI{
+				ClientID: client.ID,
+				URI:      fake.URL(),
+			}
+
+			err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&response_type=code" +
+				"&state=" + requestState
+
+			httpClient := createAuthenticatedHTTPClient(t)
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			errorCode := redirectLocation.Query().Get("error")
+			errorDescription := redirectLocation.Query().Get("error_description")
+
+			assert.Equal(t, "invalid_request", errorCode)
+			assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", errorDescription)
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-
-	err := database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      fake.URL(),
-	}
-
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI + "&response_type=code"
-
-	httpClient := createAuthenticatedHTTPClient(t)
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_request", errorCode)
-	assert.Equal(t, "PKCE is required. Ensure code_challenge_method is set to 'S256'.", errorDescription)
 }
 
 func TestAuthorize_ValidateRequest_CodeChallengeMethodIsInvalid(t *testing.T) {

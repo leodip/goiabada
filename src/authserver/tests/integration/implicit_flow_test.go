@@ -253,6 +253,11 @@ func TestImplicitFlow_IDTokenResponseType(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(payload), requestNonce, "id_token should contain the nonce")
 	assert.Contains(t, string(payload), user.Subject, "id_token should contain user subject")
+
+	// RFC 9700 section 4.4.2.1: an ID token from the authorization endpoint names the discovery issuer.
+	idTokenClaims := decodeJWTPayload(t, idToken)
+	assert.Equal(t, discoveryIssuer(t), idTokenClaims["iss"], "id_token issuer must match discovery")
+	assert.Equal(t, client.ClientIdentifier, idTokenClaims["aud"], "id_token audience should be client identifier")
 }
 
 // TestImplicitFlow_IDTokenTokenResponseType tests implicit flow with response_type=id_token token
@@ -688,7 +693,8 @@ func TestImplicitFlow_AudienceInTokens(t *testing.T) {
 	require.NoError(t, err)
 	idTokenClaims := idToken.Claims.(jwt.MapClaims)
 
-	// ID token audience should be the client identifier
+	// ID token audience and issuer (RFC 9700 section 4.4.2.1)
 	idTokenAud := idTokenClaims["aud"].(string)
 	assert.Equal(t, client.ClientIdentifier, idTokenAud, "id_token audience should be client identifier")
+	assert.Equal(t, discoveryIssuer(t), idTokenClaims["iss"], "id_token issuer must match discovery")
 }

@@ -2,14 +2,17 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -282,6 +285,13 @@ func TestAuthorize_ValidateClientAndRedirectURI_ExactMatchRefusesNearMisses(t *t
 		{name: "trailing slash", redirectURI: registeredURI + "/", responseType: "code", wantMsg: notRegisteredMsg},
 		{name: "path case", redirectURI: "https://app.example.com/Callback", responseType: "code", wantMsg: notRegisteredMsg},
 		{name: "host case", redirectURI: "https://APP.EXAMPLE.COM/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "scheme case", redirectURI: "HTTPS://app.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "percent-encoded path", redirectURI: "https://app.example.com/c%61llback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "dot segment", redirectURI: "https://app.example.com/x/../callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "userinfo", redirectURI: "https://user@app.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "host suffix", redirectURI: "https://app.example.com.evil.example/callback", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "extra path segment", redirectURI: registeredURI + "/x", responseType: "code", wantMsg: notRegisteredMsg},
+		{name: "extra trailing char", redirectURI: registeredURI + "x", responseType: "code", wantMsg: notRegisteredMsg},
 		{name: "added query", redirectURI: registeredURI + "?extra=1", responseType: "code", wantMsg: notRegisteredMsg},
 		{name: "explicit :443", redirectURI: "https://app.example.com:443/callback", responseType: "code", wantMsg: notRegisteredMsg},
 		{name: "different host", redirectURI: "https://other.example.com/callback", responseType: "code", wantMsg: notRegisteredMsg},
@@ -305,6 +315,92 @@ func TestAuthorize_ValidateClientAndRedirectURI_ExactMatchRefusesNearMisses(t *t
 			doc, err := goquery.NewDocumentFromReader(resp.Body)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantMsg, doc.Find("p#errorMsg").Text())
+		})
+	}
+}
+
+// TestAuthorize_ValidateClientAndRedirectURI_WildcardIsNotAPattern pins RFC 9700 section 4.1:
+// wildcard characters in a registered redirect URI are never treated as a pattern. Registration
+// either refuses the URI or stores it literally; either way, any concrete URI the pattern would
+// match is refused on the page with no Location header.
+func TestAuthorize_ValidateClientAndRedirectURI_WildcardIsNotAPattern(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+	client := newRedirectURIsClient(t, "redir-wildcard-")
+	putURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/redirect-uris"
+
+	patterns := []string{
+		"https://*.example.com/callback",
+		"https://app.example.com/*",
+	}
+	for _, pattern := range patterns {
+		t.Run("register "+pattern, func(t *testing.T) {
+			before := readRedirectURIs(t, accessToken, client.ID)
+			resp := makeAPIRequest(t, "PUT", putURL, accessToken, api.UpdateClientRedirectURIsRequest{
+				RedirectURIs:         append(append([]string{}, before...), pattern),
+				ExpectedRedirectURIs: before,
+			})
+			defer func() { _ = resp.Body.Close() }()
+
+			switch resp.StatusCode {
+			case http.StatusOK:
+				var updated api.UpdateClientResponse
+				require.NoError(t, json.NewDecoder(resp.Body).Decode(&updated))
+				assert.Contains(t, readRedirectURIs(t, accessToken, client.ID), pattern,
+					"an accepted wildcard URI must be stored literally")
+			case http.StatusBadRequest:
+				assert.NotContains(t, readRedirectURIs(t, accessToken, client.ID), pattern,
+					"a refused wildcard URI must not be stored")
+			default:
+				t.Fatalf("unexpected registration status %d for %q", resp.StatusCode, pattern)
+			}
+		})
+	}
+
+	// Also seed the literal patterns directly if registration refused them, so the matcher's own
+	// refusal is always exercised on the wire.
+	stored := readRedirectURIs(t, accessToken, client.ID)
+	for _, pattern := range patterns {
+		found := false
+		for _, u := range stored {
+			if u == pattern {
+				found = true
+				break
+			}
+		}
+		if !found {
+			require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
+				ClientID: client.ID,
+				URI:      pattern,
+			}))
+		}
+	}
+
+	const notRegisteredMsg = "Invalid redirect_uri parameter. The application does not have this redirect URI registered."
+	for _, candidate := range []string{
+		"https://app.example.com/callback",
+		"https://sub.example.com/callback",
+		"https://app.example.com/other",
+	} {
+		t.Run("refuses "+candidate, func(t *testing.T) {
+			q := url.Values{
+				"client_id":             {client.ClientIdentifier},
+				"redirect_uri":          {candidate},
+				"response_type":         {"code"},
+				"code_challenge_method": {"S256"},
+				"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+				"scope":                 {"openid"},
+				"state":                 {fake.LetterN(8)},
+			}
+			resp, err := createHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/auth/authorize/?" + q.Encode())
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"), "a wildcard match must never produce a Location redirect")
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, notRegisteredMsg, doc.Find("p#errorMsg").Text())
 		})
 	}
 }
