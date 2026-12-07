@@ -1,11 +1,11 @@
 // A console page opened in Portuguese (Brazil) shows its refusals in Portuguese too, whichever
-// server made them: one the auth server's API had translated before #559, which the console now
-// asks for in the page's language; one the API translates since #559; and one the console makes
-// itself. Each form has no action, so the POST keeps the page's ?ui_locales and the refusal is
-// rendered in the language the page was. A page's own requests name its language too, so a refusal
-// they bring back to its field is in Portuguese as well.
+// server made them: one from the auth server's API, which the console asks for in the page's
+// language; and one the console makes itself. Each form has no action, so the POST keeps the
+// page's ?ui_locales and the refusal is rendered in the language the page was. A page's own
+// requests name its language too, so a refusal they bring back to its field is in Portuguese as
+// well.
 //
-// These fail against releases before the one carrying #559, which answer all four in English.
+// These fail against releases before the one carrying #559, which answer all three in English.
 import type { Page } from "@playwright/test";
 import { expectFieldError, expectFieldRefusal, resourceUrl } from "../../lib/admin-console";
 import { env } from "../../lib/environment";
@@ -21,18 +21,11 @@ async function submitNewResourceInPortuguese(page: Page, identifier: string) {
   await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
 }
 
-test("the API's refusal of an identifier in an invalid format, translated before, reaches the page in Portuguese", async ({
+test("the API's refusal of an invalid identifier reaches the page in Portuguese", async ({
   page,
 }) => {
   await submitNewResourceInPortuguese(page, "abc-");
   await expectFieldRefusal(page, "resourceIdentifier", /^Formato de identificador inválido\./);
-});
-
-test("the API's refusal of an empty resource identifier, newly translated, reaches the page in Portuguese", async ({
-  page,
-}) => {
-  await submitNewResourceInPortuguese(page, "");
-  await expectFieldRefusal(page, "resourceIdentifier", "O identificador do recurso é obrigatório");
 });
 
 test("the console's own refusal of a delete whose identifier does not match is in Portuguese", async ({

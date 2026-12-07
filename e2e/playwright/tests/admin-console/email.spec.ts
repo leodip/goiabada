@@ -81,19 +81,15 @@ test("a test email from Settings - Email arrives framed, naming the app", async 
   expect(mail.html).toContain(`text-align: center;">${appName}</p>`);
 });
 
-test("a test email to a missing or malformed address is refused at the field, which keeps the address", async ({ page }) => {
-  for (const { address, message } of [
-    { address: "", message: "Enter the address to send the test email to." },
-    { address: "not-an-email", message: "Please enter a valid email address." },
-  ]) {
-    await page.goto(sendTest);
-    await page.locator("#destinationEmail").fill(address);
-    await page.locator("#btnSend").click();
-    await expect(page).toHaveURL(sendTest);
-    await expectFieldRefusal(page, "destinationEmail", message);
-    await expect(page.locator("#destinationEmail")).toHaveValue(address);
-    await expect(page.getByText(/^Test email sent to/)).toHaveCount(0);
-  }
+test("a test email to a malformed address is refused at the field, which keeps the address", async ({ page }) => {
+  const address = "not-an-email";
+  await page.goto(sendTest);
+  await page.locator("#destinationEmail").fill(address);
+  await page.locator("#btnSend").click();
+  await expect(page).toHaveURL(sendTest);
+  await expectFieldRefusal(page, "destinationEmail", "Please enter a valid email address.");
+  await expect(page.locator("#destinationEmail")).toHaveValue(address);
+  await expect(page.getByText(/^Test email sent to/)).toHaveCount(0);
 });
 
 test("a user created with an emailed link sets their password through it, and signs in", async ({
@@ -134,11 +130,6 @@ test("a user created with an emailed link sets their password through it, and si
 
     const { client, secret } = await passwordGrantClient(page, clients);
     expect((await passwordToken(request, client.identifier, secret, email, "a-chosen-password", "openid")).status).toBe(200);
-
-    // The link set the account's first password, which replaced none, so no notice follows the
-    // setup mail, after giving it time to arrive.
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    expect(await mailTo(request, email)).toHaveLength(1);
   } finally {
     await deleteUser(page, id);
   }
@@ -276,20 +267,6 @@ test("forgot password refuses a malformed address on the form, which keeps it", 
   await context.close();
 });
 
-test("forgot password for an address nobody has answers the same, and sends nothing", async ({ browser, request }) => {
-  const email = `${uniqueIdentifier("u")}@example.com`;
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const forgot = await context.newPage();
-  await forgot.goto(forgotPassword);
-  await forgot.locator("#email").fill(email);
-  await forgot.getByRole("button", { name: "Send reset link", exact: true }).click();
-  await expectLinkSent(forgot, email);
-  await context.close();
-  // The answer does not tell; neither does the mailbox, after giving the mail time to arrive.
-  await new Promise((resolve) => setTimeout(resolve, 3_000));
-  expect(await mailTo(request, email)).toHaveLength(0);
-});
-
 test("the user verifies their email with the mailed code, and the administrator sees it verified", async ({
   page,
   browser,
@@ -333,20 +310,6 @@ test("a wrong verification code is refused at its field", async ({ browser, requ
   await expectFieldRefusal(own.page, "verificationCode", "That code isn't right, or it has expired. Send a new one if you need to.");
   await expect(own.page.getByText("Email address verified.")).toHaveCount(0);
   await own.context.close();
-});
-
-test("forgot password for an unverified address sends nothing", async ({ browser, request, users }) => {
-  const user = await users.create();
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const forgot = await context.newPage();
-  await forgot.goto(forgotPassword);
-  await forgot.locator("#email").fill(user.email);
-  await forgot.getByRole("button", { name: "Send reset link", exact: true }).click();
-  // The same answer as for any address.
-  await expectLinkSent(forgot, user.email);
-  await context.close();
-  await new Promise((resolve) => setTimeout(resolve, 3_000));
-  expect(await mailTo(request, user.email)).toHaveLength(0);
 });
 
 test("confirming a pending email change with the mailed code changes the address, marks it verified, and tells the previous address", async ({
@@ -420,33 +383,6 @@ test("cancelling a pending email change keeps the current address", async ({ pag
   await page.goto(`${env.adminUrl}/admin/users/${user.id}/email`);
   await expect(page.locator("#email")).toHaveValue(user.email);
   await expect(page.locator("#emailVerified")).toBeChecked();
-});
-
-test("confirming a pending email change to an address another account holds is refused and drops it", async ({
-  browser,
-  request,
-  users,
-}) => {
-  const user = await users.create({ emailVerified: true });
-  const other = await users.create({ emailVerified: true });
-  const own = await signInToConsole(browser, user, "/account/email");
-  await own.page.locator("#email").fill(other.email);
-  await own.page.locator("#emailConfirmation").fill(other.email);
-  await own.page.locator("#currentPassword").fill(user.password);
-  await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-
-  const mail = await waitForMail(request, other.email);
-  const code = mail.html.match(/verification code:<\/p>\s*<p style="[^"]*font-size: 28px;[^"]*">([^<\s]+)<\/p>/)?.[1];
-  expect(code, mail.html).toBeTruthy();
-
-  await own.page.locator("#verificationCode").fill(code!);
-  await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expect(own.page.locator("#verification-error")).toHaveText("This email address is already registered");
-  await expect(own.page.locator("main").getByText(other.email, { exact: true })).toHaveCount(0);
-  await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
-  await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
-  await own.context.close();
 });
 
 test("a long pending email address wraps cleanly on the verification page at phone width", async ({

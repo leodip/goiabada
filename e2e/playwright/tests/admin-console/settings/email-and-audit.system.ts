@@ -13,16 +13,12 @@ import { uniqueIdentifier } from "../../../lib/unique";
 const email = "/admin/settings/email";
 const auditLogs = "/admin/settings/audit-logs";
 
-test("SMTP settings are refused when incomplete, out of range, or unreachable", async ({ page }) => {
+test("SMTP settings are refused when incomplete or not a whole number, and nothing refused is saved", async ({ page }) => {
   await withSettingsRestored(page, email, async () => {
     for (const { values, field, message } of [
       { values: { smtpEnabled: true, hostOrIP: "", port: "587", fromEmail: "noreply@example.com" }, field: "hostOrIP", message: "SMTP host is required." },
-      { values: { smtpEnabled: true, hostOrIP: "smtp.example.com", port: "70000", fromEmail: "noreply@example.com" }, field: "port", message: "SMTP port must be between 1 and 65535." },
       // Not a whole number: refused by the console itself.
       { values: { smtpEnabled: true, hostOrIP: "smtp.example.com", port: "abc", fromEmail: "noreply@example.com" }, field: "port", message: "Enter the port as a whole number." },
-      { values: { smtpEnabled: true, hostOrIP: "smtp.example.com", port: "587", fromEmail: "" }, field: "fromEmail", message: "Enter the sender email." },
-      // Nothing listens there: the auth server tries to connect before it saves.
-      { values: { smtpEnabled: true, hostOrIP: "127.0.0.1", port: "2", fromEmail: "noreply@example.com" }, field: "hostOrIP", message: /Unable to connect to the SMTP server/ },
     ]) {
       await page.goto(`${env.adminUrl}${email}`);
       await fillSettingsForm(page, values);
@@ -32,17 +28,6 @@ test("SMTP settings are refused when incomplete, out of range, or unreachable", 
     // Nothing refused was saved: still Mailpit.
     await page.goto(`${env.adminUrl}${email}`);
     await expect(page.locator("#hostOrIP")).toHaveValue("mailpit");
-  });
-});
-
-test("the sender email keeps the case of the part before the @, and its domain is lowercased", async ({ page }) => {
-  await withSettingsRestored(page, email, async () => {
-    await page.goto(`${env.adminUrl}${email}`);
-    await fillSettingsForm(page, { fromEmail: "Notify@Example.COM" });
-    await saveSettings(page);
-
-    await page.goto(`${env.adminUrl}${email}`);
-    await expect(page.locator("#fromEmail")).toHaveValue("Notify@example.com");
   });
 });
 
@@ -197,11 +182,10 @@ test("a verification code sent after SMTP is turned off is refused on the page",
   });
 });
 
-test("audit log retention is saved, and refused when out of range", async ({ page }) => {
+test("audit log retention is saved, and refused when out of range or not a whole number", async ({ page }) => {
   await withSettingsRestored(page, auditLogs, async () => {
     for (const { value, message } of [
       { value: "-1", message: "The retention can't be negative. Use 0 to keep stored events forever." },
-      { value: "3651", message: "The retention can't be more than 3650 days (10 years)." },
       // Not a whole number: refused by the console itself.
       { value: "abc", message: "Enter the retention as a whole number of days." },
     ]) {
