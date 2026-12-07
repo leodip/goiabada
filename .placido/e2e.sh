@@ -165,15 +165,22 @@ rerun_failed_tests() { # first_status
 }
 
 # Lists the Playwright projects matched by a --only selection in config order, one per line.
+# Writes the JSON report to a private file so any caller PLAYWRIGHT_JSON_OUTPUT_* setting
+# cannot redirect discovery away from the parser, and fails if Playwright or the parser fails.
 selected_projects() {
   local -a list_args=()
-  local skip_next=0 after_dd=0 arg
+  local skip_next=0 keep_next=0 after_dd=0 arg list_json list_err rc=0
   for arg in "$@"; do
+    if ((after_dd)); then
+      list_args+=("$arg")
+      continue
+    fi
     if ((skip_next)); then
       skip_next=0
       continue
     fi
-    if ((after_dd)); then
+    if ((keep_next)); then
+      keep_next=0
       list_args+=("$arg")
       continue
     fi
@@ -181,11 +188,20 @@ selected_projects() {
       --) after_dd=1; list_args+=("$arg") ;;
       --reporter | --add-reporter) skip_next=1 ;;
       --reporter=* | --add-reporter=*) ;;
+      -c | --config | -g | --grep | -G | --grep-invert | -j | --workers | --browser | --global-timeout | --last-failed-file | --max-failures | --output | --repeat-each | --retries | --run-agents | --shard | --test-list | --test-list-invert | --timeout | --trace | --tsconfig | --ui-host | --ui-port | --update-source-method)
+        keep_next=1
+        list_args+=("$arg")
+        ;;
       *) list_args+=("$arg") ;;
     esac
   done
+  list_json="$(mktemp)" || return 1
+  list_err="$(mktemp)" || { rm -f "$list_json"; return 1; }
   (
     cd "$suite" &&
+      PLAYWRIGHT_JSON_OUTPUT_FILE="$list_json" \
+      PLAYWRIGHT_JSON_OUTPUT_DIR="" \
+      PLAYWRIGHT_JSON_OUTPUT_NAME="" \
       E2E_ENVIRONMENT=process \
       E2E_TAG=list \
       E2E_AUTH_URL=https://auth.example \
@@ -194,10 +210,18 @@ selected_projects() {
       E2E_WEBTEST2_URL=https://web2.example \
       E2E_ADMIN_EMAIL=admin@example.com \
       E2E_ADMIN_PASSWORD=unused \
-      npx playwright test --list --reporter=json --no-deps "${list_args[@]}" 2>/dev/null
-  ) | python3 -c '
+      npx playwright test --list --reporter=json --no-deps "${list_args[@]}" >/dev/null 2>"$list_err"
+  )
+  rc=$?
+  if ((rc != 0)); then
+    cat "$list_err" >&2
+    rm -f "$list_json" "$list_err"
+    return "$rc"
+  fi
+  python3 -c '
 import json, sys
-data = json.load(sys.stdin)
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
 order = [p["name"] for p in data.get("config", {}).get("projects", [])]
 matched = set()
 def walk(suite):
@@ -213,7 +237,13 @@ for s in data.get("suites", []):
 for name in order:
     if name in matched:
         print(name)
-'
+' "$list_json"
+  rc=$?
+  if ((rc != 0)) && [[ -s "$list_err" ]]; then
+    cat "$list_err" >&2
+  fi
+  rm -f "$list_json" "$list_err"
+  return "$rc"
 }
 
 # Runs a --only selection after the setup sweep. Passing --no-deps to a mixed selection clears
@@ -221,38 +251,55 @@ for name in order:
 # tests, so mixed selections finish their ordinary projects before starting system tests.
 run_only_selection() {
   local -a ordinary_flags=() args_no_project=()
-  local has_system=0 project projects_out
-  if projects_out="$(selected_projects "$@")"; then
-    while IFS= read -r project; do
-      [[ -z "$project" ]] && continue
-      if [[ "$project" == system ]]; then
-        has_system=1
-      elif [[ "$project" != setup ]]; then
-        ordinary_flags+=(--project="$project")
-      fi
-    done <<< "$projects_out"
-  fi
+  local has_system=0 project projects_out rc
+  projects_out="$(selected_projects "$@")" || {
+    rc=$?
+    echo "Could not list the selected tests; none ran." >&2
+    return "$rc"
+  }
+  while IFS= read -r project; do
+    [[ -z "$project" ]] && continue
+    if [[ "$project" == system ]]; then
+      has_system=1
+    elif [[ "$project" != setup ]]; then
+      ordinary_flags+=(--project="$project")
+    fi
+  done <<< "$projects_out"
 
   if ((${#ordinary_flags[@]} > 0 && has_system)); then
-    local skip_next=0 after_dd=0 arg
+    # Playwright's --project <project-name...> option is variadic: it consumes every subsequent
+    # non-option argument until the next option or --. Strip every value belonging to --project
+    # while preserving all other options and positional file filters.
+    local skip_project_values=0 keep_next=0 after_dd=0 arg
     for arg in "$@"; do
-      if ((skip_next)); then
-        skip_next=0
-        continue
-      fi
       if ((after_dd)); then
         args_no_project+=("$arg")
         continue
       fi
+      if ((keep_next)); then
+        keep_next=0
+        args_no_project+=("$arg")
+        continue
+      fi
+      if ((skip_project_values)); then
+        if [[ "$arg" != -* ]]; then
+          continue
+        fi
+        skip_project_values=0
+      fi
       case "$arg" in
         --) after_dd=1; args_no_project+=("$arg") ;;
-        --project) skip_next=1 ;;
+        --project) skip_project_values=1 ;;
         --project=*) ;;
+        -c | --config | -g | --grep | -G | --grep-invert | -j | --workers | --add-reporter | --browser | --global-timeout | --last-failed-file | --max-failures | --output | --repeat-each | --reporter | --retries | --run-agents | --shard | --test-list | --test-list-invert | --timeout | --trace | --tsconfig | --ui-host | --ui-port | --update-source-method)
+          keep_next=1
+          args_no_project+=("$arg")
+          ;;
         *) args_no_project+=("$arg") ;;
       esac
     done
     "$worktree/e2e/test.sh" --no-deps "${ordinary_flags[@]}" "${args_no_project[@]}" || {
-      local rc=$?
+      rc=$?
       echo "Selected ordinary tests failed; the selected system tests did not run." >&2
       return "$rc"
     }
