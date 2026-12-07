@@ -106,6 +106,10 @@ func TestAuthorizationResponseIss_ACodeCarriesTheDiscoveryIssuer(t *testing.T) {
 			resp = loadPage(t, httpClient, assertRedirect(t, resp, "/auth/issue"))
 			defer func() { _ = resp.Body.Close() }()
 
+			// RFC 6749 section 5.1: every response carrying an authorization code is never cached.
+			assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+			assert.Equal(t, "no-cache", resp.Header.Get("Pragma"))
+
 			switch mode {
 			case "form_post":
 				require.Equal(t, http.StatusOK, resp.StatusCode)

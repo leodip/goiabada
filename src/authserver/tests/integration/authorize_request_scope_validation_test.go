@@ -703,16 +703,30 @@ func TestAuthorize_ValidateScopes_InvalidScope(t *testing.T) {
 			name:  "Invalid complex scope",
 			scope: "my_resource:my_scope:something",
 		},
+		{
+			name:  "Miscased OIDC scope",
+			scope: "OPENID",
+		},
+		{
+			name:  "Tab between scopes",
+			scope: "openid\temail",
+		},
+		{
+			name:  "Quoted scope value",
+			scope: `openid "email"`,
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
 			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
 				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
 				"&response_type=code" +
 				"&code_challenge_method=S256" +
 				"&code_challenge=" + randomCodeChallenge() +
-				"&scope=" + url.QueryEscape(tc.scope)
+				"&scope=" + url.QueryEscape(tc.scope) +
+				"&state=" + requestState
 
 			httpClient := createAuthenticatedHTTPClient(t)
 
@@ -734,8 +748,28 @@ func TestAuthorize_ValidateScopes_InvalidScope(t *testing.T) {
 
 			assert.Equal(t, "invalid_scope", errorCode)
 			assert.Contains(t, errorDescription, "Invalid scope format")
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
 		})
 	}
+
+	// RFC 6749 section 3.3: scope order does not matter, so openid need not come first.
+	t.Run("well-formed scopes with openid second are accepted", func(t *testing.T) {
+		destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+			"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+			"&response_type=code" +
+			"&code_challenge_method=S256" +
+			"&code_challenge=" + randomCodeChallenge() +
+			"&scope=" + url.QueryEscape("email openid") +
+			"&state=" + fake.LetterN(8)
+
+		resp, err := createHTTPClient(t).Get(destURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		assertRedirect(t, resp, "/auth/level1")
+	})
 }
 
 func TestAuthorize_ValidateScopes_ResourceDoesNotExist(t *testing.T) {

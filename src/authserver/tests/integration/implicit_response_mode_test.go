@@ -152,6 +152,9 @@ func TestImplicitFlow_ResponseModeFragment_IsDeliveredInTheFragment(t *testing.T
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusFound, resp.StatusCode)
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"),
+		"RFC 6749 section 5.1: a redirect carrying an access token must not be cached")
+	assert.Equal(t, "no-cache", resp.Header.Get("Pragma"))
 	assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI+"#"),
 		"the tokens are in the fragment")
 	tokens := getTokensFromFragment(t, resp)

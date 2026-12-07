@@ -568,6 +568,36 @@ func TestToken_ClientCred_ScopeSeparators(t *testing.T) {
 		assert.NotContains(t, refused, "access_token")
 	})
 
+	// RFC 6749 section 3.3: scope values are case-sensitive across every database engine's
+	// collation, and Appendix A.4 excludes '"' and '\'.
+	for _, tc := range []struct {
+		name  string
+		scope string
+	}{
+		{name: "upper-cased resource scope is refused", scope: strings.ToUpper(readScope)},
+		{name: "upper-cased permission is refused", scope: resourceIdentifier + ":" + strings.ToUpper(readPermission.PermissionIdentifier)},
+		{name: "double quote in scope is refused", scope: readScope + ` "` + writeScope + `"`},
+		{name: "backslash in scope is refused", scope: readScope + ` ` + writeScope + `\`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused := request(tc.scope)
+
+			assert.Equal(t, "invalid_scope", refused["error"], "%v", refused)
+			assert.NotContains(t, refused, "access_token")
+		})
+	}
+
+	// RFC 6749 section 3.3: scope order does not matter.
+	t.Run("reversed scope order grants the same set", func(t *testing.T) {
+		reversed := request(writeScope + " " + readScope)
+
+		assert.Nil(t, reversed["error"], "the request should succeed: %v", reversed)
+		reversedScope, ok := reversed["scope"].(string)
+		require.True(t, ok, "scope should be a string")
+		assert.ElementsMatch(t, []string{readScope, writeScope}, strings.Split(reversedScope, " "))
+		assert.NotEmpty(t, reversed["access_token"])
+	})
+
 	// The control: one space between the same two scopes.
 	data := request(readScope + " " + writeScope)
 
