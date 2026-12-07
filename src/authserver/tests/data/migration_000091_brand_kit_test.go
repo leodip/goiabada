@@ -105,27 +105,27 @@ func TestMigration000091_BrandKit(t *testing.T) {
 		}
 	}
 
-	// 4.
+	// 5.
 	logo := createTestBrandAsset(t, h.DB, record.BrandAssetKindLogo)
 	night := predating[1].id
 	for _, column := range brandKitSlots000091 {
 		_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = %d WHERE id = %d", column, logo.ID, night))
-		require.NoErrorf(t, err, "4. a slot %s naming a stored asset on %s", column, dbType())
+		require.NoErrorf(t, err, "5. a slot %s naming a stored asset on %s", column, dbType())
 		_, err = h.SQL.Exec(fmt.Sprintf("DELETE FROM brand_assets WHERE id = %d", logo.ID))
-		require.Errorf(t, err, "4. the foreign key on %s refuses deleting the asset it names on %s", column, dbType())
+		require.Errorf(t, err, "5. the foreign key on %s refuses deleting the asset it names on %s", column, dbType())
 		_, err = h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = NULL WHERE id = %d", column, night))
 		require.NoError(t, err)
 
 		_, err = h.SQL.Exec(fmt.Sprintf("UPDATE brands SET %s = %d WHERE id = %d", column, logo.ID+1_000, night))
-		require.Errorf(t, err, "4. the foreign key on %s refuses a slot naming no asset on %s", column, dbType())
+		require.Errorf(t, err, "5. the foreign key on %s refuses a slot naming no asset on %s", column, dbType())
 	}
 
-	// 5. Roll back 000091 -> 000090 before walking to head, with a slot filled so the down drops a
+	// 6. Roll back 000091 -> 000090 before walking to head, with a slot filled so the down drops a
 	// populated FK column and keeps every brand.
 	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET logo_asset_id = %d WHERE id = %d", logo.ID, night))
 	require.NoError(t, err)
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "roll back 000091 on %s", dbType())
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "5. the down keeps every brand on %s", dbType())
+	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "6. the down keeps every brand on %s", dbType())
 
 	// Walk to head once: re-applies 000091 and lets the ORM read every brand's defaults.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
