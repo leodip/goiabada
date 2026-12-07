@@ -19,7 +19,7 @@ measured what the suite's tests cost and catch against these rules.
 |---|---|---|
 | Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test; every pull request, and again under the race detector |
 | Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | A fraction of a second a test, on each of the four engines CI runs |
-| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.2 seconds a test, on each of the four engines CI runs |
+| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server, across the four engines CI runs |
 | E2e | What only a browser or the real deployment shows (below) | About 4 seconds a test, and half an hour for the suite, in placido's last gate and before a release |
 
 **When a behavior needs a test.** When an honest mistake could plausibly break it: a condition
@@ -162,10 +162,44 @@ before its first change; each registers a `t.Cleanup` that writes the whole row 
 run with the row at its start and fails the tier naming each changed field, so a test that forgets
 fails the run instead of the tests after it (#433).
 
+**Test users' password hashes in the integration tier**: an integration test that writes a fixture
+user directly into the database hashes their password through `hashTestPassword(t, password)` in
+`tests/integration/fixture_helpers_test.go` (bcrypt at `bcrypt.MinCost`, cost 4), rather than
+calling the server's `passwordhash.Hash`. The auth server reads the cost from the stored hash and
+verifies a cost-4 hash with the same code as a production hash, while bcrypt at cost 10 took about
+two thirds of a typical integration test's time (hashing the fixture and comparing it on sign-in).
+No server code changes: every hash the server itself writes (registration, password reset, password
+change, an administrator setting a password) and its dummy-hash comparison stay at full cost (10).
+A `forbidigo` rule in `.golangci.yml` forbids `passwordhash.Hash` inside
+`src/authserver/tests/integration/` (leave a `//nolint:forbidigo` comment saying why only when the
+server's own hash function is the subject of the test) (#1056).
+
+**Integration tests that wait**: while **Fast by design** above holds as the general rule, an
+integration test that asserts nothing arrived (such as the two-second back-channel logout quiet
+period), waits out a real server timer (the ~15-second back-channel retry or 10-second listener
+header timeout), or pauses to cross a whole Unix second for `auth_time` keeps its full wait and
+runs beside the other waiting tests through `waitInParallel(t)` in
+`tests/integration/parallel_db_gate_test.go` (which calls `t.Parallel()` and coordinates the
+harness's SQLite two-process WAL gate and SQL Server non-RCSI round-trip gate). Non-waiting
+integration tests stay serial. A parallel waiting test must own its own user, client, session, and
+receiving app; make no write to the shared settings row (including through a helper — rely on the
+seeded `AuditLogsInDatabaseEnabled: true` via read-only `requireDatabaseAuditLogsEnabled(t)` after
+`waitInParallel(t)`, and use per-client flow overrides rather than toggling global settings); count
+no list other tests add to (scoping audit queries to its own `requestID` or `userID`); and add
+nothing to a server-wide counter that another parallel test reads (metrics tests asserting counter
+growth run serially). When several waiting tests need the same non-seeded setting, group them as
+`waitInParallel(t)` subtests of one serial parent that sets the field once through `changeSettings`
+and restores it in the parent's cleanup after its subtests finish (as
+`TestBackchannelLogout_ASignInOverTheCap` does); Go finishes each serial parent before running the
+next test, so it never overlaps the top-level parallel group. A lone waiting test needing a
+non-seeded setting stays serial with a comment saying why it waits and why it cannot join the
+group (#1056).
+
 **Tests that something did not happen or stayed as it was**: an assertion of absence (no audit
 entry, no consent, no successor token) first requires that the read succeeded, through a helper that
 fails the test otherwise (`requireAuditLogs` for the audit log list), and that what records the
-thing is on (`requireDatabaseAuditLogs`). A test that a refusal leaves a record untouched seeds a
+thing is on (`requireDatabaseAuditLogs`, or read-only `requireDatabaseAuditLogsEnabled` in a
+parallel test). A test that a refusal leaves a record untouched seeds a
 record the request would not write (another scope, an earlier `GrantedAt`) and compares it before
 and after. A test of data an older release left, such as a code, token or consent the current code
 no longer writes, builds that data before the request under test, and does not rewrite rows after a
@@ -232,7 +266,8 @@ three `Unit / race` jobs do the same beside the plain unit jobs, one job per tie
 stop queueing behind the auth server leg (#691). A race build running under `go test` also hashes
 passwords, and compares refusals against its dummy hash, at bcrypt's minimum cost, so bcrypt does not
 dominate the tier. Production builds, every other tier and a race binary run outside `go test` keep
-the default cost for both; `passwordhash`'s `TestCostOutsideGoTest` runs a probe binary outside the
+the default cost in `passwordhash` for both (integration test fixtures hash their own users
+separately through `hashTestPassword`); `passwordhash`'s `TestCostOutsideGoTest` runs a probe binary outside the
 test harness, in the test's own build, to hold that. The detector needs cgo, so the dev
 container ships gcc and pins `CGO_ENABLED=0` for everything except the race runs, each of which sets
 it to 1 for itself. Code whose correctness is a locking argument (`authserver/internal/ratelimit`,

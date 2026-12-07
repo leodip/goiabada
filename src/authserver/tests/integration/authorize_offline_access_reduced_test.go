@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
@@ -45,8 +44,7 @@ func TestAuthorize_PermissionsNarrowedToOfflineAccessAlone_ReturnsAccessDenied(t
 	client, redirectURI := createTestClientAndRedirectURI(t)
 
 	password := fake.Password(10)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,

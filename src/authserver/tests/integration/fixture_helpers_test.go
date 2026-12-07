@@ -14,13 +14,13 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func loadCodeFromDatabase(t *testing.T, codeVal string) *record.Code {
@@ -126,10 +126,7 @@ func createSessionWithACRLevel1(t *testing.T) (*http.Client, *record.Client, *re
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -236,10 +233,7 @@ func createSessionWithACRLevel2Optional(t *testing.T) (*http.Client, *record.Cli
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -350,10 +344,7 @@ func createSessionWithACRLevel2Mandatory(t *testing.T) (*http.Client, *record.Cl
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -451,6 +442,20 @@ func createSessionWithACRLevel2Mandatory(t *testing.T) (*http.Client, *record.Cl
 	return httpClient, client, redirectURI, user
 }
 
+// hashTestPassword hashes a fixture user's password with bcrypt at bcrypt.MinCost
+// (cost 4). The server reads the cost from the stored hash and verifies it with the
+// same code as a production hash, saving the cost-10 work that otherwise dominates
+// integration tests. Every hash the server itself writes (registration, password
+// reset, password change, an administrator setting a password) stays at full cost.
+// Integration tests use this helper rather than passwordhash.Hash for any user they
+// write into the database; .golangci.yml's forbidigo rule enforces it in this package.
+func hashTestPassword(t *testing.T, password string) string {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	require.NoError(t, err)
+	return string(hash)
+}
+
 // encryptOTPSecretForTest encrypts a TOTP secret with the server's AES key, so a
 // test can persist a user whose OTP secret is stored the way production stores
 // it (issue #82: encrypted at rest). Set the result on user.OTPSecretEncrypted,
@@ -534,10 +539,7 @@ func createAuthCode(t *testing.T, clientSecret string, scope string, opts ...aut
 	user := opt.user
 	if user == nil {
 		password = fake.Password(8)
-		passwordHashed, createErr := passwordhash.Hash(password)
-		if createErr != nil {
-			t.Fatal(createErr)
-		}
+		passwordHashed := hashTestPassword(t, password)
 
 		user = &record.User{
 			Subject:      fake.UUID(),
@@ -546,7 +548,7 @@ func createAuthCode(t *testing.T, clientSecret string, scope string, opts ...aut
 			PasswordHash: passwordHashed,
 		}
 
-		createErr = database.CreateUser(context.Background(), nil, user)
+		createErr := database.CreateUser(context.Background(), nil, user)
 		if createErr != nil {
 			t.Fatal(createErr)
 		}
@@ -664,10 +666,7 @@ func createAuthCodeEnsuringUserScope(t *testing.T, clientSecret string, scope st
 
 	// Create a user and pre-grant all custom resource scopes requested
 	password := fake.Password(10)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: passwordHashed}
 	err = database.CreateUser(context.Background(), nil, user)

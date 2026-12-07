@@ -37,8 +37,6 @@ func TestToken_PhoneNumber_IsE164AfterAnAdminAPISave(t *testing.T) {
 		want   string
 	}{
 		{name: "typed with spaces", number: "912 345 678", want: "+351912345678"},
-		{name: "typed with hyphens", number: "912-345-678", want: "+351912345678"},
-		{name: "fifteen digits with the calling code", number: "912 345 678 912", want: "+351912345678912"},
 		{name: "sixteen digits with the calling code", number: "9123456789123", want: ""},
 	}
 

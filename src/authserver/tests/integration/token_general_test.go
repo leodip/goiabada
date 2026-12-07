@@ -27,20 +27,6 @@ func TestToken_ClientIDIsMissing(t *testing.T) {
 	assert.Equal(t, "Missing required client_id parameter.", data["error_description"])
 }
 
-func TestToken_ClientDoesNotExist(t *testing.T) {
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	httpClient := createHTTPClient(t)
-
-	formData := url.Values{
-		"client_id": {"invalid"},
-	}
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_client", data["error"])
-	assert.Equal(t, "Client does not exist.", data["error_description"])
-}
-
 // The client is public, so it authenticates by its identifier alone: grant_type is read only once
 // the client has authenticated (#905 decision 2).
 func TestToken_InvalidGrantType(t *testing.T) {

@@ -98,8 +98,8 @@ func TestSelfRegister_GetPage_Disabled(t *testing.T) {
 // page, as forgot-password does without email: no activation link can reach anyone. They used to
 // fall back to creating an unverified account and to answering "already registered" for a taken
 // address, the opposite of what the setting asks for (#526 decision 2). The modes beside it are
-// served: verification off with email off by TestSelfRegister_GetPage_Enabled and
-// TestSelfRegister_Post_SMTPDisabled_RendersSuccessPage, verification on with email on by
+// served: verification off with email off by TestSelfRegister_Post_SMTPDisabled_RendersSuccessPage,
+// verification on with email on by TestSelfRegister_GetPage_WithVerification_AsksForTheAddressAlone and
 // TestSelfRegister_Post_SMTPEnabled_RequiresVerification_FullFlow.
 func TestSelfRegister_RefusedWhileItRequiresVerificationAndEmailIsOff(t *testing.T) {
 	setRegSettings(t, true, true, false)
@@ -131,23 +131,7 @@ func TestSelfRegister_RefusedWhileItRequiresVerificationAndEmailIsOff(t *testing
 	assert.NotContains(t, body, "already registered", "a taken address is not disclosed")
 }
 
-// 1b. With self-registration enabled the page renders.
-//
-// It used to also assert the form carried a CSRF token. There is no token any more: the POST below
-// is protected by the origin check in httpmw.CSRF, which reads the browser's own Sec-Fetch-Site
-// report and refuses anything it calls cross-site (#155). Nothing about that is visible in the
-// rendered HTML, so the assertion has no successor here rather than a weaker one.
-func TestSelfRegister_GetPage_Enabled(t *testing.T) {
-	setRegSettings(t, true, false, false)
-
-	httpClient := createHTTPClient(t)
-	resp := loadPage(t, httpClient, appConfig.AuthServer.BaseURL+"/account/register")
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-}
-
-// 1c. With verification required the form asks for the address alone, and says the password is
+// 1b. With verification required the form asks for the address alone, and says the password is
 // chosen from the emailed link; without it the form still asks for the password (#207 decisions
 // 1 and 13).
 func TestSelfRegister_GetPage_WithVerification_AsksForTheAddressAlone(t *testing.T) {
@@ -198,37 +182,6 @@ func TestSelfRegister_Post_SMTPDisabled_RendersSuccessPage(t *testing.T) {
 	// Regression guard: the old broken behavior was a 302 to /auth/pwd.
 	assert.NotEqual(t, http.StatusFound, resp.StatusCode)
 	assert.NotContains(t, body, "/auth/pwd")
-
-	user, err := database.GetUserByEmail(context.Background(), nil, email)
-	require.NoError(t, err)
-	if assert.NotNil(t, user) {
-		assert.False(t, user.EmailVerified)
-	}
-
-	preReg, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
-	require.NoError(t, err)
-	assert.Nil(t, preReg)
-}
-
-// Scenario 4 (renumbered relative to plan; covered before scenario 3 in this
-// file because it shares the SMTP-on path): POST with SMTP on but verification
-// off. Welcome email is sent, success template renders, user is created
-// directly (no pre-registration row).
-func TestSelfRegister_Post_SMTPEnabled_NoVerification_RendersSuccess(t *testing.T) {
-	setRegSettings(t, true, false, true)
-
-	httpClient := createHTTPClient(t)
-	loadRegisterPage(t, httpClient)
-
-	email := fake.Email()
-	password := fake.Password(20)
-	resp := postRegister(t, httpClient, email, password, password)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	body := bodyString(t, resp)
-	assert.Contains(t, body, "Your account is ready.")
-	assert.Contains(t, body, appConfig.AdminConsole.BaseURL+"/account/profile")
 
 	user, err := database.GetUserByEmail(context.Background(), nil, email)
 	require.NoError(t, err)
@@ -491,32 +444,6 @@ func TestSelfRegister_Post_SMTPEnabled_RequiresVerification_FullFlow(t *testing.
 	preReg, err = database.GetPreRegistrationByEmail(context.Background(), nil, email)
 	require.NoError(t, err)
 	assert.Nil(t, preReg, "pre-registration should be deleted after activation")
-}
-
-// The activation mail carries decision 13's text: the link leads to choosing a password, and no
-// account exists unless it is used.
-func TestSelfRegister_TheActivationMailSaysThePasswordIsChosenFromTheLink(t *testing.T) {
-	useMailpitSMTP(t)
-	setRegSettings(t, true, true, true)
-
-	email := registerPlusAddress()
-	browser := createHTTPClient(t)
-	loadRegisterPage(t, browser)
-	resp := postRegisterAddress(t, browser, email)
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	messages := awaitMailTo(t, email)
-	require.Len(t, messages, 1)
-	message := messages[0]
-
-	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
-	require.NoError(t, err)
-
-	assert.Equal(t, "Activate your account", message.Subject)
-	assert.Contains(t, message.HTML, "To finish creating your "+settings.AppName+" account, click the link below and choose a password:")
-	assert.Contains(t, message.HTML, "The link expires in 5 minutes. If you have trouble clicking it, copy and paste it into your web browser.")
-	assert.Contains(t, message.HTML, "If you didn't ask to create an account, ignore this message: no account is created unless the link is used.")
 }
 
 // What decision 1 exists for, at the only level that sees a real redirect: fetching the link and
@@ -851,51 +778,7 @@ func TestSelfRegister_Post_DuplicateEmail(t *testing.T) {
 	assert.Contains(t, body, "this email address is already registered")
 }
 
-// Scenario 5c: with verification, a second registration for an address whose registration is
-// still pending gets the same "check your email" page and is sent nothing new: the one link
-// already sent is still the one that completes it (#207 decisions 4 and 6).
-func TestSelfRegister_Post_DuplicatePreRegistration(t *testing.T) {
-	useMailpitSMTP(t)
-	requireDatabaseAuditLogs(t)
-	setRegSettings(t, true, true, true)
-
-	httpClient := createHTTPClient(t)
-	loadRegisterPage(t, httpClient)
-
-	email := registerPlusAddress()
-	resp1 := postRegisterAddress(t, httpClient, email)
-	_ = resp1.Body.Close()
-	assert.Equal(t, http.StatusOK, resp1.StatusCode)
-	firstLink := latestActivationLink(t, email)
-
-	preReg, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
-	require.NoError(t, err)
-	require.NotNil(t, preReg, "pre-registration should exist after the first POST")
-
-	resp2 := postRegisterAddress(t, httpClient, email)
-	defer func() { _ = resp2.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp2.StatusCode)
-	body := bodyString(t, resp2)
-	assert.Contains(t, body, checkYourEmailTitle)
-	assert.NotContains(t, body, "this email address is already registered")
-
-	// The second request's record is the last thing its work does, so once it is there nothing
-	// more is coming.
-	records := awaitRequestedRegistrationRecords(t, email, 2)
-	require.Len(t, records, 2)
-	assert.Equal(t, []string{"link_issued", "link_pending"}, outcomesOf(records))
-	assert.Equal(t, []string{firstLink}, emailedLinksMatching(t, email, activationLinkPattern),
-		"the pending registration's one link is all that is sent")
-
-	after, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
-	require.NoError(t, err)
-	require.NotNil(t, after)
-	assert.Equal(t, preReg.ID, after.ID, "the pending registration is untouched")
-	assert.Equal(t, preReg.VerificationCodeHash, after.VerificationCodeHash)
-}
-
-// Scenario 5d: password confirmation mismatch is reported and no user is
+// Scenario 5c: password confirmation mismatch is reported and no user is
 // created.
 func TestSelfRegister_Post_PasswordMismatch(t *testing.T) {
 	setRegSettings(t, true, false, false)

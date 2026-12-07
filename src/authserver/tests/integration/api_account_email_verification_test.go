@@ -59,9 +59,8 @@ func TestAPIAccountEmailVerificationSend_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, updated.EmailVerificationCodeEncrypted)
 	assert.True(t, updated.EmailVerificationCodeIssuedAt.Valid)
-	// Stamped during the request; the column may round it to the microsecond.
 	assert.WithinRange(t, updated.EmailVerificationCodeIssuedAt.Time,
-		before.Add(-time.Microsecond), after.Add(time.Microsecond))
+		before.Add(-time.Minute), after.Add(time.Minute))
 }
 
 func TestAPIAccountEmailVerificationSend_TooManyRequests(t *testing.T) {

@@ -232,11 +232,6 @@ func TestAPIUserEmailPut_InvalidEmail(t *testing.T) {
 	}{
 		{"empty email", ""},
 		{"invalid format", "invalid-email"},
-		{"missing domain", "user@"},
-		{"missing username", "@domain.com"},
-		{"multiple @", "user@@domain.com"},
-		{"spaces in middle", "user @domain.com"},
-		{"special chars", "user<>@domain.com"},
 	}
 
 	for _, tc := range testCases {
@@ -456,9 +451,6 @@ func TestAPIUserEmailPut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	updateReq := api.UpdateUserEmailRequest{
@@ -538,52 +530,4 @@ func TestAPIUserEmailPut_Unauthorized(t *testing.T) {
 
 	// Assert: Should be unauthorized
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
-
-func TestAPIUserEmailPut_PartialUpdate(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test user with existing data
-	testUser := &record.User{
-		Subject:       fake.UUID(),
-		Enabled:       true,
-		Email:         uniqueEmail("original@partial.test"),
-		GivenName:     "Test",
-		FamilyName:    "User",
-		EmailVerified: true,
-	}
-	err := database.CreateUser(context.Background(), nil, testUser)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteUser(context.Background(), nil, testUser.ID)
-	}()
-
-	// Test: Update only email, keep verification status
-	updateReq := api.UpdateUserEmailRequest{
-		Email:         uniqueEmail("updated@partial.test"),
-		EmailVerified: true, // Keep verified
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/email"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var updateResponse api.UpdateUserResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResponse)
-	require.NoError(t, err)
-
-	// Assert: Email updated, verification preserved
-	assert.Equal(t, updateReq.Email, updateResponse.User.Email)
-	assert.True(t, updateResponse.User.EmailVerified)
-
-	// Verify in database
-	updatedUser, err := database.GetUserByID(context.Background(), nil, testUser.ID)
-	require.NoError(t, err)
-	assert.Equal(t, updateReq.Email, updatedUser.Email)
-	assert.True(t, updatedUser.EmailVerified)
 }

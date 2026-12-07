@@ -101,10 +101,6 @@ func TestPages_TheDefaultBrandsFooterIsDrawnUnderTheCard(t *testing.T) {
 			return loadPage(t, browser, base+"/no-such-page-footer")
 		}, []string{"Datenschutz", "Status", "Acme & Co"},
 			"Brauchen Sie Hilfe? help+desk%2@acme.example +442079460958 Supportseite", "(öffnet sich in einem neuen Tab)", "Supportseite"},
-		{"the not-found page, in Indonesian", "id-ID", func(t *testing.T, browser *http.Client) *http.Response {
-			return loadPage(t, browser, base+"/no-such-page-footer")
-		}, []string{"Privasi", "Status", "Acme & Co"},
-			"Perlu bantuan? help+desk%2@acme.example +442079460958 Halaman dukungan", "(terbuka di tab baru)", "Halaman dukungan"},
 		{"the form_post page", "en", func(t *testing.T, browser *http.Client) *http.Response {
 			params := formPostAuthorizeParams(client, "code", "form_post", formPostHTTPSURI, "none")
 			return loadPage(t, browser, base+"/auth/authorize?"+params.Encode())

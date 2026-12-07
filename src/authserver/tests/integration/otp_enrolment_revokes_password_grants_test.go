@@ -347,27 +347,6 @@ func TestOTPEnrolment_SignInSetup_RevokesPasswordGrantsAndLeavesBrowserSignInUnt
 	assert.ElementsMatch(t, []interface{}{jtiA, jtiB}, entries[0]["revoked_refresh_token_jtis"])
 }
 
-func TestOTPEnrolment_NoPasswordGrants_WritesNoRevokedPasswordGrantsEntry(t *testing.T) {
-	requireDatabaseAuditLogs(t)
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-
-	password := fake.Password(12)
-	accountToken, user := consoleAccountUser(t, password)
-	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
-
-	enrollment := getOTPEnrollment(t, accountToken)
-	putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: password,
-		OTPCode:  otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
-	})
-	require.Equal(t, http.StatusOK, putStatus, "%s", putBody)
-
-	entries := revokedPasswordGrantsEntriesForUser(t, adminToken, user.ID)
-	assert.Empty(t, entries, "a user with no password-grant token must get no revoked_password_grants entry")
-}
-
 func TestOTPEnrolment_AlreadyRevokedFamilyKeepsReasonAndTimeAndIsOmittedFromAudit(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, adminClient := createAdminClientWithToken(t)

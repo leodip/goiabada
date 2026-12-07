@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 )
@@ -54,10 +53,7 @@ func TestAuthCompleted_DisabledUserRefusal_CannotBeReplayed(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -167,10 +163,7 @@ func TestAuthCompleted_NoAuthorizedScopesRefusal_CannotBeReplayed(t *testing.T) 
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

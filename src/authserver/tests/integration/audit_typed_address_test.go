@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,8 +112,7 @@ func TestAuthFailedPwd_TheTypedAddressIsStoredOnlyAsItsDigest(t *testing.T) {
 	})
 
 	t.Run("a wrong password for an account that exists", func(t *testing.T) {
-		passwordHashed, err := passwordhash.Hash(fake.Password(12))
-		require.NoError(t, err)
+		passwordHashed := hashTestPassword(t, fake.Password(12))
 		user := &record.User{
 			Subject:      fake.UUID(),
 			Enabled:      true,

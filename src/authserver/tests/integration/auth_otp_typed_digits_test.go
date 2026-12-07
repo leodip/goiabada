@@ -87,32 +87,29 @@ func TestAuthOTP_AWrongFullWidthCodeCountsAsAFailedAttempt(t *testing.T) {
 	assert.Zero(t, stored.LastOTPStep, "and claims no step")
 }
 
-func TestRecoveryCode_AFullWidthCodeSignsIn(t *testing.T) {
-	client, redirectURI := createPublicClientAt(t, record.ACRLevel2Mandatory)
-	_, _, user, password, _ := createLevel2MandatoryUser(t, true)
-	codes := giveRecoveryCodes(t, user.ID)
-
-	httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password,
-		strings.ToUpper(inFullWidth(codes[2])))
-	idClaims, _ := finishSignIn(t, httpClient, resp)
-
-	assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"])
-	assert.Equal(t, 9, unusedRecoveryCodesForTest(t, user.ID), "the code is spent")
-}
-
 // A code typed wholly in full-width mode has full-width hyphens between its groups, and one whose
-// hyphens are typed in kana mode has the long-vowel mark: each is taken out as the hyphen is, and the
-// code signs in. A wrong letter between full-width hyphens is still refused.
+// hyphens are typed in kana mode has the long-vowel mark: each is taken out as the hyphen is, and
+// full-width digits and Latin letters (in either case) sign in. A wrong letter between full-width
+// hyphens is still refused.
 func TestRecoveryCode_ACodeWithJapaneseHyphensSignsIn(t *testing.T) {
 	client, redirectURI := createPublicClientAt(t, record.ACRLevel2Mandatory)
 	_, _, user, password, _ := createLevel2MandatoryUser(t, true)
 	codes := giveRecoveryCodes(t, user.ID)
 
-	for i, hyphen := range []string{"－", "ー"} {
-		httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password,
-			strings.ReplaceAll(inFullWidth(codes[i]), "-", hyphen))
+	for i, tc := range []struct {
+		hyphen string
+		upper  bool
+	}{
+		{"－", false},
+		{"ー", true},
+	} {
+		typed := strings.ReplaceAll(inFullWidth(codes[i]), "-", tc.hyphen)
+		if tc.upper {
+			typed = strings.ToUpper(typed)
+		}
+		httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password, typed)
 		idClaims, _ := finishSignIn(t, httpClient, resp)
-		assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"], "%q", hyphen)
+		assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"], "%q", tc.hyphen)
 	}
 
 	wrong := []rune(codes[2])

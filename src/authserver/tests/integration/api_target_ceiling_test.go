@@ -542,6 +542,9 @@ func assertRefusedByTheTargetCeiling(t *testing.T, resp *http.Response, requestI
 	assert.NotContains(t, row, "permission_ids")
 }
 
+// Takes >1 s on SQL Server (~1.5 s; ~0.18 s on SQLite) because its 42 subtests exercise all 21
+// guarded user-write routes against direct and group-inherited administrative targets with live
+// HTTP requests and audit-log checks (#1056).
 func TestTargetCeiling_AGranularTokenCannotWriteToAnAdministratorUser(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	manageToken, _ := createAdminClientWithToken(t)
@@ -593,6 +596,9 @@ func TestTargetCeiling_AGranularTokenCannotWriteToAnAdministrativeGroup(t *testi
 	}
 }
 
+// Takes >1 s on SQL Server (~1.3 s; ~0.13 s on SQLite) because its 26 subtests exercise all 21
+// user-write and 5 group-write routes against fresh ordinary targets with live HTTP writes and
+// audit-log checks (#1056).
 func TestTargetCeiling_AGranularTokenStillWritesToOrdinaryUsersAndGroups(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	manageToken, _ := createAdminClientWithToken(t)

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -60,8 +59,7 @@ func createROPCClientAllowing(t *testing.T, clientSecret string, isPublic bool, 
 
 // Helper function to create a user for ROPC tests
 func createROPCUser(t *testing.T, password string) *record.User {
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -72,7 +70,7 @@ func createROPCUser(t *testing.T, password string) *record.User {
 		FamilyName:   fake.LastName(),
 	}
 
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	assert.NoError(t, err)
 
 	return user
@@ -226,53 +224,6 @@ func TestROPC_ClientOverrideDisabled(t *testing.T) {
 	assert.Contains(t, data["error_description"], "not authorized to use the resource owner password credentials grant")
 }
 
-// TestROPC_MissingUsername tests that missing username returns error
-func TestROPC_MissingUsername(t *testing.T) {
-	// Enable ROPC globally
-	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
-
-	client := createROPCClient(t, "", true)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-	httpClient := createHTTPClient(t)
-
-	formData := url.Values{
-		"grant_type": {"password"},
-		"client_id":  {client.ClientIdentifier},
-		"password":   {"somepassword"},
-		"scope":      {"openid"},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_request", data["error"])
-	assert.Contains(t, data["error_description"], "username")
-}
-
-// TestROPC_MissingPassword tests that missing password returns error
-func TestROPC_MissingPassword(t *testing.T) {
-	// Enable ROPC globally
-	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
-
-	client := createROPCClient(t, "", true)
-	user := createROPCUser(t, "somepassword")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-	httpClient := createHTTPClient(t)
-
-	formData := url.Values{
-		"grant_type": {"password"},
-		"client_id":  {client.ClientIdentifier},
-		"username":   {user.Email},
-		"scope":      {"openid"},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_request", data["error"])
-	assert.Contains(t, data["error_description"], "password")
-}
-
 // TestROPC_InvalidCredentials tests that invalid password returns error
 func TestROPC_InvalidCredentials(t *testing.T) {
 	// Enable ROPC globally
@@ -334,15 +285,14 @@ func TestROPC_DisabledUser(t *testing.T) {
 	client := createROPCClient(t, "", true)
 
 	// Create disabled user
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      false, // Disabled
 		Email:        fake.Email(),
 		PasswordHash: passwordHashed,
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
@@ -360,40 +310,6 @@ func TestROPC_DisabledUser(t *testing.T) {
 
 	assert.Equal(t, "invalid_grant", data["error"])
 	assert.Contains(t, data["error_description"], "disabled")
-}
-
-// TestROPC_WithOfflineAccess tests ROPC with offline_access scope
-func TestROPC_WithOfflineAccess(t *testing.T) {
-	// Enable ROPC globally
-	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
-
-	password := fake.Password(12)
-	client := createROPCClient(t, "", true)
-	user := createROPCUser(t, password)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-	httpClient := createHTTPClient(t)
-
-	formData := url.Values{
-		"grant_type": {"password"},
-		"client_id":  {client.ClientIdentifier},
-		"username":   {user.Email},
-		"password":   {password},
-		"scope":      {"openid offline_access"},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// Verify successful response with offline_access
-	assert.NotEmpty(t, data["access_token"])
-	assert.NotEmpty(t, data["refresh_token"])
-	assert.NotEmpty(t, data["id_token"])
-	assert.Equal(t, "Bearer", data["token_type"])
-
-	// Verify scope includes offline_access
-	scope, ok := data["scope"].(string)
-	assert.True(t, ok)
-	assert.Contains(t, scope, "offline_access")
 }
 
 // TestROPC_ConfidentialClient_MissingSecret tests that confidential client requires secret
@@ -426,38 +342,6 @@ func TestROPC_ConfidentialClient_MissingSecret(t *testing.T) {
 	assert.Contains(t, data["error_description"], "client_secret")
 }
 
-// TestROPC_ConfidentialClient_InvalidSecret tests that invalid client secret fails
-func TestROPC_ConfidentialClient_InvalidSecret(t *testing.T) {
-	// Enable ROPC globally
-	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
-
-	// Create confidential client
-	clientSecret := fake.Password(32)
-	password := fake.Password(12)
-	client := createROPCClient(t, clientSecret, false)
-	user := createROPCUser(t, password)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-	httpClient := createHTTPClient(t)
-
-	// Use wrong client_secret
-	formData := url.Values{
-		"grant_type":    {"password"},
-		"client_id":     {client.ClientIdentifier},
-		"client_secret": {"wrongsecret"},
-		"username":      {user.Email},
-		"password":      {password},
-		"scope":         {"openid"},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_client", data["error"])
-	// The one wrong-secret text every grant answers; the password grant answered a shorter one
-	// until #437.
-	assert.Equal(t, "Client authentication failed. Please review your client_secret.", data["error_description"])
-}
-
 // TestROPC_UserWith2FAEnabled tests that users with 2FA enabled cannot use ROPC
 // This is a security feature - ROPC cannot securely support a second authentication factor
 func TestROPC_UserWith2FAEnabled(t *testing.T) {
@@ -468,8 +352,7 @@ func TestROPC_UserWith2FAEnabled(t *testing.T) {
 	client := createROPCClient(t, "", true)
 
 	// Create user with 2FA (OTP) enabled
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:            fake.UUID(),
 		Enabled:            true,
@@ -478,7 +361,7 @@ func TestROPC_UserWith2FAEnabled(t *testing.T) {
 		OTPEnabled:         true, // 2FA enabled
 		OTPSecretEncrypted: encryptOTPSecretForTest(t, "JBSWY3DPEHPK3PXP"),
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"

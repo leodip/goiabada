@@ -13,7 +13,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
@@ -215,8 +214,7 @@ func TestAPIAccountConsentDelete_RevokesTheClientsRefreshTokens(t *testing.T) {
 	// The fixture signs the same user in to two more clients through the password form, so the
 	// user needs a password the test knows. A narrow write of the hash, which revokes nothing.
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	require.NoError(t, database.SetUserPasswordHash(context.Background(), nil, u.ID, passwordHashed))
 	f := newConsentWithdrawalFixture(t, u, password)
 
@@ -244,8 +242,7 @@ func TestAPIAccountConsentDelete_RefusesACodeIssuedBeforeTheWithdrawal(t *testin
 	accessToken, u := getUserAccessTokenWithAccountScope(t)
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	require.NoError(t, database.SetUserPasswordHash(context.Background(), nil, u.ID, passwordHashed))
 
 	withdrawnSecret, otherSecret := fake.LetterN(32), fake.LetterN(32)

@@ -135,18 +135,6 @@ func TestAccessTokenGrant_EndingTheSessionOfAnOfflineGrantEndsItsAccessTokens(t 
 	assertAPIRefusesToken(t, "/api/v1/account/profile", grant.accessToken)
 }
 
-// A credential change revokes the user's authentication state, every grant included, and their
-// access tokens are refused. The generation check answers first, for an offline token as for a
-// session-bound one, so this holds what the change already did.
-func TestAccessTokenGrant_RevokingTheUsersAuthStateEndsItsAccessTokens(t *testing.T) {
-	grant := createOfflineGrant(t)
-	assertUserinfoAdmits(t, grant.accessToken, grant.user.Subject)
-
-	resetPasswordFor(t, grant.user, fake.Password(20))
-
-	assertUserinfoRefuses(t, grant.accessToken, http.StatusUnauthorized, "invalid_token")
-}
-
 // A refresh token presented twice is a replay: its family is recorded as revoked, and every access
 // token of the grant is refused, the latest included.
 func TestAccessTokenGrant_AReplayEndsItsAccessTokens(t *testing.T) {

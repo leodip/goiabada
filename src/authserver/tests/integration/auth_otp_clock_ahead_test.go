@@ -81,6 +81,8 @@ func clockAheadRefusalsFor(t *testing.T, adminToken string, userID int64) int {
 	return count
 }
 
+// Can exceed 1 s when a run crosses the last two seconds of a 30-second TOTP step, which
+// otptest.NextStepCode waits out so the step cannot turn before the server checks the code (#1056).
 func TestAuthOTP_ANextStepCodeAtSignInIsRefusedAsAWrongCode(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
@@ -109,6 +111,8 @@ func TestAuthOTP_ANextStepCodeAtSignInIsRefusedAsAWrongCode(t *testing.T) {
 	_ = limited.Body.Close()
 }
 
+// Can exceed 1 s when a run crosses the last two seconds of a 30-second TOTP step, which
+// otptest.NextStepCode waits out so the step cannot turn before the server checks the code (#1056).
 func TestAuthOTP_ANextStepCodeOnTheSetupFormIsRefusedAsAClockRunningAhead(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)

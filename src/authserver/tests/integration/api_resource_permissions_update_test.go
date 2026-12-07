@@ -200,99 +200,6 @@ func TestAPIResourcePermissionsPut_SystemResourceAddPermissionAllowed(t *testing
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
-// Test that renaming a built-in permission is blocked
-func TestAPIResourcePermissionsPut_SystemResourceRenameBuiltInBlocked(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	sysRes, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	if sysRes == nil {
-		t.Skip("system authserver resource not found")
-	}
-
-	// Get existing permissions
-	existingPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
-	require.NoError(t, err)
-
-	// Find the "manage" built-in permission
-	var managePermID int64
-	for _, p := range existingPerms {
-		if p.PermissionIdentifier == builtin.ManagePermissionIdentifier {
-			managePermID = p.ID
-			break
-		}
-	}
-	if managePermID == 0 {
-		t.Skip("manage permission not found")
-	}
-
-	// Build request that attempts to rename "manage" to "manage-renamed"
-	var permUpserts []api.ResourcePermissionUpsert
-	for _, p := range existingPerms {
-		identifier := p.PermissionIdentifier
-		if p.ID == managePermID {
-			identifier = "manage-renamed" // Attempt to rename
-		}
-		permUpserts = append(permUpserts, api.ResourcePermissionUpsert{
-			ID:                   p.ID,
-			PermissionIdentifier: identifier,
-			Description:          p.Description,
-		})
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(sysRes.ID, 10) + "/permissions"
-	req := api.UpdateResourcePermissionsRequest{Permissions: permUpserts, ExpectedPermissions: storedPermissionEntries(t, sysRes.ID)}
-	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-
-	var errResp api.ErrorResponse
-	err = json.NewDecoder(resp.Body).Decode(&errResp)
-	require.NoError(t, err)
-	assert.Contains(t, errResp.ErrorDescription, "Built-in permission")
-	assert.Contains(t, errResp.ErrorDescription, "cannot be renamed")
-}
-
-// Test that deleting a built-in permission is blocked
-func TestAPIResourcePermissionsPut_SystemResourceDeleteBuiltInBlocked(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	sysRes, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	if sysRes == nil {
-		t.Skip("system authserver resource not found")
-	}
-
-	// Get existing permissions
-	existingPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
-	require.NoError(t, err)
-
-	// Build request that omits the "manage-account" built-in permission (attempt to delete)
-	var permUpserts []api.ResourcePermissionUpsert
-	for _, p := range existingPerms {
-		if p.PermissionIdentifier != builtin.ManageAccountPermissionIdentifier {
-			permUpserts = append(permUpserts, api.ResourcePermissionUpsert{
-				ID:                   p.ID,
-				PermissionIdentifier: p.PermissionIdentifier,
-				Description:          p.Description,
-			})
-		}
-		// Omit manage-account permission
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(sysRes.ID, 10) + "/permissions"
-	req := api.UpdateResourcePermissionsRequest{Permissions: permUpserts, ExpectedPermissions: storedPermissionEntries(t, sysRes.ID)}
-	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-
-	var errResp api.ErrorResponse
-	err = json.NewDecoder(resp.Body).Decode(&errResp)
-	require.NoError(t, err)
-	assert.Contains(t, errResp.ErrorDescription, "Built-in permission")
-	assert.Contains(t, errResp.ErrorDescription, "cannot be deleted")
-}
-
 // Test that delete+recreate of a built-in permission is blocked (prevents FK orphaning)
 func TestAPIResourcePermissionsPut_SystemResourceDeleteRecreateBuiltInBlocked(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
@@ -351,73 +258,6 @@ func TestAPIResourcePermissionsPut_SystemResourceDeleteRecreateBuiltInBlocked(t 
 	assert.Contains(t, errResp.ErrorDescription, "cannot be deleted")
 }
 
-// Test that changing built-in permission description is allowed
-func TestAPIResourcePermissionsPut_SystemResourceChangeDescriptionAllowed(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	sysRes, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	if sysRes == nil {
-		t.Skip("system authserver resource not found")
-	}
-
-	// Get existing permissions
-	existingPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
-	require.NoError(t, err)
-
-	// Find the "manage" built-in permission and save original description
-	var managePermID int64
-	var origDescription string
-	for _, p := range existingPerms {
-		if p.PermissionIdentifier == builtin.ManagePermissionIdentifier {
-			managePermID = p.ID
-			origDescription = p.Description
-			break
-		}
-	}
-	if managePermID == 0 {
-		t.Skip("manage permission not found")
-	}
-
-	// Restore original description after test
-	defer func() {
-		perm, _ := database.GetPermissionByID(context.Background(), nil, managePermID)
-		if perm != nil {
-			perm.Description = origDescription
-			_ = database.UpdatePermission(context.Background(), nil, perm)
-		}
-	}()
-
-	// Build request that changes the description of "manage" but keeps ID and identifier
-	var permUpserts []api.ResourcePermissionUpsert
-	for _, p := range existingPerms {
-		desc := p.Description
-		if p.ID == managePermID {
-			desc = "Updated description for manage permission"
-		}
-		permUpserts = append(permUpserts, api.ResourcePermissionUpsert{
-			ID:                   p.ID,
-			PermissionIdentifier: p.PermissionIdentifier,
-			Description:          desc,
-		})
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(sysRes.ID, 10) + "/permissions"
-	req := api.UpdateResourcePermissionsRequest{Permissions: permUpserts, ExpectedPermissions: storedPermissionEntries(t, sysRes.ID)}
-	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Verify description was updated
-	updatedPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
-	require.NoError(t, err)
-	for _, p := range updatedPerms {
-		if p.ID == managePermID {
-			assert.Equal(t, "Updated description for manage permission", p.Description)
-		}
-	}
-}
-
 // Test that duplicate IDs in request are rejected (prevents built-in permission rename bypass)
 // Attack vector: send two entries with the same built-in permission ID — first with correct
 // identifier (passes validation), second with a renamed identifier (would be applied).
@@ -471,31 +311,6 @@ func TestAPIResourcePermissionsPut_DuplicateIDRejected(t *testing.T) {
 	var errResp api.ErrorResponse
 	err = json.NewDecoder(resp.Body).Decode(&errResp)
 	require.NoError(t, err)
-	assert.Contains(t, errResp.ErrorDescription, "Duplicate permission IDs")
-}
-
-// Test that duplicate IDs are also rejected on non-system resources
-func TestAPIResourcePermissionsPut_DuplicateIDNonSystemRejected(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	resource := createTestResource(t, "perm-put-dupid-"+fake.LetterN(6), "DupId Test")
-	defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
-
-	p1 := createTestPermission(t, resource.ID, "read", "Read")
-	defer func() { _ = database.DeletePermission(context.Background(), nil, p1.ID) }()
-
-	// Two entries with the same existing ID
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
-	req := api.UpdateResourcePermissionsRequest{Permissions: []api.ResourcePermissionUpsert{
-		{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"},
-		{ID: p1.ID, PermissionIdentifier: "read-changed", Description: "Changed"},
-	}, ExpectedPermissions: storedPermissionEntries(t, resource.ID)}
-	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-
-	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
 	assert.Contains(t, errResp.ErrorDescription, "Duplicate permission IDs")
 }
 

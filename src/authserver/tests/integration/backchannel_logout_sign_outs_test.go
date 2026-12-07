@@ -34,6 +34,7 @@ func tellFixtureClient(t *testing.T, f *deviceFixture) *logoutReceiver {
 // with a token naming the user and the session. Another app on the same session keeps its part and
 // is told nothing (#784 decision 2).
 func TestBackchannelLogout_AHintedSignOutTellsOnlyTheAppThatSignedOut(t *testing.T) {
+	waitInParallel(t)
 	f := newDeviceFixture(t)
 	signedOut := tellFixtureClient(t, f)
 	browser := newDeviceBrowser(t)
@@ -62,6 +63,7 @@ func TestBackchannelLogout_AHintedSignOutTellsOnlyTheAppThatSignedOut(t *testing
 // A hinted sign-out by the last app on the session ends the session too, and that app is the only
 // one told.
 func TestBackchannelLogout_AHintedSignOutByTheLastAppTellsIt(t *testing.T) {
+	waitInParallel(t)
 	f := newDeviceFixture(t)
 	rc := tellFixtureClient(t, f)
 	browser := newDeviceBrowser(t)
@@ -111,8 +113,11 @@ func TestBackchannelLogout_AHintlessSignOutTellsEveryAppOnTheSession(t *testing.
 // A sign-out with no id_token_hint of a session already past its idle timeout or maximum lifetime
 // still removes it, and tells nobody (#784 decision 1).
 func TestBackchannelLogout_AHintlessSignOutOfAnExpiredSessionTellsNobody(t *testing.T) {
+	holdOffCleanupSweep(t)
+	waitInParallel(t)
 	for _, dead := range deadSessionCases(t) {
 		t.Run(dead.name, func(t *testing.T) {
+			waitInParallel(t)
 			f := newDeviceFixture(t)
 			rc := tellFixtureClient(t, f)
 			browser := newDeviceBrowser(t)
@@ -137,6 +142,7 @@ func TestBackchannelLogout_AHintlessSignOutOfAnExpiredSessionTellsNobody(t *test
 // A browser signing in again on the same device ends the user's earlier session there, which is
 // still valid, and its app is told that session ended (#784 decision 1, same_device).
 func TestBackchannelLogout_ASignInOnTheSameDeviceTellsTheEarlierSessionsApps(t *testing.T) {
+	waitInParallel(t)
 	f := newDeviceFixture(t)
 	rc := tellFixtureClient(t, f)
 	before := newDeviceBrowser(t)
@@ -161,50 +167,59 @@ func TestBackchannelLogout_ASignInOnTheSameDeviceTellsTheEarlierSessionsApps(t *
 	assert.Len(t, rc.received(), 1, "the new session's app is told nothing about the new session")
 }
 
-// A sign-in over the per-user cap ends the least recently used session, still valid, and its app is
-// told (#784 decision 1, session_cap).
-func TestBackchannelLogout_ASignInOverTheCapTellsTheEndedSessionsApps(t *testing.T) {
-	f := newDeviceFixture(t)
-	withSessionCap(t, 2)
-	rc := tellFixtureClient(t, f)
-
-	f.signIn(t, newDeviceBrowser(t))
-	first := f.storedSessions(t)
-	require.Len(t, first, 1)
-	f.signIn(t, newDeviceBrowser(t))
-	f.signIn(t, newDeviceBrowser(t))
-
-	posts := rc.waitFor(t, 1, 10*time.Second)
-	require.Len(t, posts, 1)
-	assertLogoutToken(t, posts[0], f.client.ClientIdentifier, f.user.Subject, first[0].SessionIdentifier)
-	time.Sleep(quietPeriod)
-	assert.Len(t, rc.received(), 1)
-}
-
-// A sign-in over the cap that ends an expired session tells nobody (#784 decision 1).
-func TestBackchannelLogout_ASignInOverTheCapEndingAnExpiredSessionTellsNobody(t *testing.T) {
-	f := newDeviceFixture(t)
+// A sign-in over the per-user cap ends the least recently used session (#784 decision 1,
+// session_cap): one serial parent lowers MaxUserSessionsPerUser to 2 once and restores it after
+// its parallel subtests finish.
+func TestBackchannelLogout_ASignInOverTheCap(t *testing.T) {
 	settings := withSessionCap(t, 2)
-	rc := tellFixtureClient(t, f)
+	holdOffCleanupSweep(t)
 
-	f.signIn(t, newDeviceBrowser(t))
-	f.signIn(t, newDeviceBrowser(t))
-	sessions := f.storedSessions(t)
-	require.Len(t, sessions, 2)
-	expired := sessions[0]
-	expired.Started = time.Now().UTC().Add(-time.Duration(settings.UserSessionMaxLifetimeInSeconds+3600) * time.Second)
-	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &expired))
+	// A sign-in over the per-user cap ends the least recently used session, still valid, and its
+	// app is told (#784 decision 1, session_cap).
+	t.Run("tells_the_ended_sessions_apps", func(t *testing.T) {
+		waitInParallel(t)
+		f := newDeviceFixture(t)
+		rc := tellFixtureClient(t, f)
 
-	f.signIn(t, newDeviceBrowser(t))
+		f.signIn(t, newDeviceBrowser(t))
+		first := f.storedSessions(t)
+		require.Len(t, first, 1)
+		f.signIn(t, newDeviceBrowser(t))
+		f.signIn(t, newDeviceBrowser(t))
 
-	assert.NotContains(t, storedSessionIDs(f.storedSessions(t)), expired.ID, "the expired session is the one ended")
-	time.Sleep(quietPeriod)
-	assert.Empty(t, rc.received())
+		posts := rc.waitFor(t, 1, 10*time.Second)
+		require.Len(t, posts, 1)
+		assertLogoutToken(t, posts[0], f.client.ClientIdentifier, f.user.Subject, first[0].SessionIdentifier)
+		time.Sleep(quietPeriod)
+		assert.Len(t, rc.received(), 1)
+	})
+
+	// A sign-in over the cap that ends an expired session tells nobody (#784 decision 1).
+	t.Run("ending_an_expired_session_tells_nobody", func(t *testing.T) {
+		waitInParallel(t)
+		f := newDeviceFixture(t)
+		rc := tellFixtureClient(t, f)
+
+		f.signIn(t, newDeviceBrowser(t))
+		f.signIn(t, newDeviceBrowser(t))
+		sessions := f.storedSessions(t)
+		require.Len(t, sessions, 2)
+		expired := sessions[0]
+		expired.Started = time.Now().UTC().Add(-time.Duration(settings.UserSessionMaxLifetimeInSeconds+3600) * time.Second)
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, &expired))
+
+		f.signIn(t, newDeviceBrowser(t))
+
+		assert.NotContains(t, storedSessionIDs(f.storedSessions(t)), expired.ID, "the expired session is the one ended")
+		time.Sleep(quietPeriod)
+		assert.Empty(t, rc.received())
+	})
 }
 
 // An authorization code redeemed twice revokes only its own grant, leaves the session in place, and
 // sends no back-channel logout token (#949 decision 1).
 func TestBackchannelLogout_AReusedCodeTellsNobody(t *testing.T) {
+	waitInParallel(t)
 	f := newDeviceFixture(t)
 	rc := tellFixtureClient(t, f)
 	browser := newDeviceBrowser(t)

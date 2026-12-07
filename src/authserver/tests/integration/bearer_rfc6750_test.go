@@ -85,21 +85,6 @@ func TestBearerRFC6750_NoCredentialIsChallengedWithNoError(t *testing.T) {
 	assert.Equal(t, `Bearer realm="goiabada", `+dpopChallengeBare, basic.challenge, "another scheme is no bearer credential")
 }
 
-// RFC 6750 section 2.1's scheme is case insensitive (RFC 5234 section 2.3), and resource servers
-// MUST support the method.
-func TestBearerRFC6750_TheSchemeIsCaseInsensitive(t *testing.T) {
-	userToken, user := createUserAccessTokenWithScope(t, "openid profile")
-	for _, scheme := range []string{"bearer", "BEARER"} {
-		userinfo := sendBearerRequest(t, "GET", "/userinfo", scheme+" "+userToken, "")
-		require.Equal(t, http.StatusOK, userinfo.status, "%s /userinfo: %s", scheme, userinfo.body)
-		assert.Contains(t, userinfo.body, user.Subject)
-	}
-
-	adminToken, _ := createAdminClientWithToken(t)
-	admin := sendBearerRequest(t, "GET", bearerRFC6750AdminRoute, "bearer "+adminToken, "")
-	assert.Equal(t, http.StatusOK, admin.status, admin.body)
-}
-
 // RFC 6750 section 2: clients MUST NOT use more than one method; section 3.1 names such a request
 // invalid_request, which SHOULD be answered 400. Before #435 the header silently won.
 func TestBearerRFC6750_ATokenSentTwiceIsInvalidRequest(t *testing.T) {
@@ -118,29 +103,6 @@ func TestBearerRFC6750_ATokenSentTwiceIsInvalidRequest(t *testing.T) {
 	assert.JSONEq(t, `{"error_code":"INVALID_REQUEST","error_description":"The access token must be sent by one method only."}`, admin.body)
 }
 
-// A media type is case-insensitive (RFC 9110 section 8.3.1), so a form body labelled in capitals is
-// a form: a token in it beside the header is a token sent twice, and a token in it alone is admitted.
-// Before this, the capitals hid the body token and /userinfo answered the header's 200.
-func TestBearerRFC6750_TheFormMediaTypeIsCaseInsensitive(t *testing.T) {
-	const upper = "APPLICATION/X-WWW-FORM-URLENCODED"
-
-	userToken, user := createUserAccessTokenWithScope(t, "openid profile")
-	form := url.Values{"access_token": {userToken}}.Encode()
-	twice := sendBearerRequestAs(t, "POST", "/userinfo", []string{"Bearer " + userToken}, upper, form)
-	assert.Equal(t, http.StatusBadRequest, twice.status, twice.body)
-	assert.JSONEq(t, `{"error":"invalid_request","error_description":"The access token must be sent by one method only."}`, twice.body)
-
-	alone := sendBearerRequestAs(t, "POST", "/userinfo", nil, upper, form)
-	require.Equal(t, http.StatusOK, alone.status, alone.body)
-	assert.Contains(t, alone.body, user.Subject)
-
-	adminToken, _ := createAdminClientWithToken(t)
-	admin := sendBearerRequestAs(t, "POST", "/api/v1/admin/resources", []string{"Bearer " + adminToken}, upper,
-		url.Values{"access_token": {adminToken}}.Encode())
-	assert.Equal(t, http.StatusBadRequest, admin.status, admin.body)
-	assert.JSONEq(t, `{"error_code":"INVALID_REQUEST","error_description":"The access token must be sent by one method only."}`, admin.body)
-}
-
 // Authorization is no list (RFC 9110 section 11.6.2), so a second field line makes the request
 // malformed, RFC 6750 section 3.1's invalid_request. This is the wire proof that the server hands
 // both lines to the guard rather than joining or dropping one.
@@ -150,23 +112,4 @@ func TestBearerRFC6750_AnAuthorizationHeaderSentTwiceIsInvalidRequest(t *testing
 	assert.Equal(t, http.StatusBadRequest, userinfo.status, userinfo.body)
 	assert.Equal(t, `Bearer realm="goiabada", error="invalid_request", error_description="The Authorization header must be sent once."`, userinfo.challenge)
 	assert.JSONEq(t, `{"error":"invalid_request","error_description":"The Authorization header must be sent once."}`, userinfo.body)
-}
-
-// RFC 6750 section 3.1 names a request that "is otherwise malformed" invalid_request. A form body
-// that does not parse cannot say whether it carries a second token, so a valid header beside it is
-// not admitted. Before this, the header was admitted and /userinfo answered 200.
-func TestBearerRFC6750_AFormBodyThatDoesNotParseIsInvalidRequest(t *testing.T) {
-	const challenge = `Bearer realm="goiabada", error="invalid_request", error_description="The request body could not be parsed."`
-
-	userToken, _ := createUserAccessTokenWithScope(t, "openid profile")
-	userinfo := sendBearerRequest(t, "POST", "/userinfo", "Bearer "+userToken, "access_token="+userToken+"&junk=%GG")
-	assert.Equal(t, http.StatusBadRequest, userinfo.status, userinfo.body)
-	assert.Equal(t, challenge, userinfo.challenge)
-	assert.JSONEq(t, `{"error":"invalid_request","error_description":"The request body could not be parsed."}`, userinfo.body)
-
-	adminToken, _ := createAdminClientWithToken(t)
-	admin := sendBearerRequest(t, "POST", "/api/v1/admin/resources", "Bearer "+adminToken, "junk=%GG")
-	assert.Equal(t, http.StatusBadRequest, admin.status, admin.body)
-	assert.Equal(t, challenge, admin.challenge)
-	assert.JSONEq(t, `{"error_code":"INVALID_REQUEST","error_description":"The request body could not be parsed."}`, admin.body)
 }

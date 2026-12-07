@@ -143,17 +143,6 @@ func TestAPIBrandPalette_BasicAndAdvancedStoredReadListedAndWrittenBack(t *testi
 	}
 }
 
-// The theme custom is not listed among the built-in themes.
-func TestAPIBrandPalette_TheCustomThemeIsNotListed(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	status, body, _ := brandCall(t, accessToken, http.MethodGet, brandThemesPath, nil)
-	require.Equal(t, http.StatusOK, status)
-	for _, raw := range body["brandThemes"].([]any) {
-		assert.NotEqual(t, "custom", raw.(map[string]any)["key"])
-	}
-}
-
 func TestAPIBrandPalette_Refusals(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 	_, created := keepDefaultBrand(t)

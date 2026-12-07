@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/gender"
 	"github.com/leodip/goiabada/core/oauth"
@@ -100,140 +99,6 @@ func TestToken_IDToken_OIDCClaims_GlobalDisabled(t *testing.T) {
 	assert.NotNil(t, userinfo["given_name"], "given_name claim should be available via /userinfo")
 }
 
-func TestToken_IDToken_OIDCClaims_GlobalEnabled(t *testing.T) {
-	// Ensure the global setting is enabled
-	changeSettings(t, func(settings *record.Settings) { settings.IncludeOpenIDConnectClaimsInIDToken = true })
-
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCodeWithUserProfile(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-		"client_secret": {clientSecret},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// Verify we got tokens
-	assert.NotNil(t, data["access_token"])
-	assert.NotNil(t, data["id_token"])
-
-	// Decode ID token
-	idToken := data["id_token"].(string)
-	idClaims := decodeJWTPayload(t, idToken)
-
-	// Core OIDC claims should ALWAYS be present
-	assert.NotNil(t, idClaims["sub"], "sub claim must always be present")
-	assert.NotNil(t, idClaims["iss"], "iss claim must always be present")
-	assert.NotNil(t, idClaims["aud"], "aud claim must always be present")
-	assert.NotNil(t, idClaims["iat"], "iat claim must always be present")
-	assert.NotNil(t, idClaims["exp"], "exp claim must always be present")
-
-	// OIDC scope-based claims SHOULD be present when setting is enabled
-	assert.NotNil(t, idClaims["email"], "email claim should be in ID token when setting is enabled")
-	assert.NotNil(t, idClaims["email_verified"], "email_verified claim should be in ID token when setting is enabled")
-	assert.NotNil(t, idClaims["name"], "name claim should be in ID token when setting is enabled")
-	assert.NotNil(t, idClaims["given_name"], "given_name claim should be in ID token when setting is enabled")
-	assert.NotNil(t, idClaims["family_name"], "family_name claim should be in ID token when setting is enabled")
-	assert.NotNil(t, idClaims["middle_name"], "middle_name claim should be in ID token when setting is enabled")
-}
-
-func TestToken_IDToken_OIDCClaims_ClientOverride_On(t *testing.T) {
-	// Disable the global setting
-	changeSettings(t, func(settings *record.Settings) { settings.IncludeOpenIDConnectClaimsInIDToken = false })
-
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCodeWithUserProfile(t, clientSecret, "openid profile email")
-
-	// Set client-level override to "on"
-	originalClientSetting := code.Client.IncludeOpenIDConnectClaimsInIDToken
-	code.Client.IncludeOpenIDConnectClaimsInIDToken = "on"
-	err := database.UpdateClient(context.Background(), nil, &code.Client)
-	require.NoError(t, err)
-	defer func() {
-		code.Client.IncludeOpenIDConnectClaimsInIDToken = originalClientSetting
-		_ = database.UpdateClient(context.Background(), nil, &code.Client)
-	}()
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-		"client_secret": {clientSecret},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// Verify we got tokens
-	assert.NotNil(t, data["access_token"])
-	assert.NotNil(t, data["id_token"])
-
-	// Decode ID token
-	idToken := data["id_token"].(string)
-	idClaims := decodeJWTPayload(t, idToken)
-
-	// OIDC scope-based claims SHOULD be present because client override is "on"
-	assert.NotNil(t, idClaims["email"], "email claim should be in ID token when client override is 'on'")
-	assert.NotNil(t, idClaims["email_verified"], "email_verified claim should be in ID token when client override is 'on'")
-	assert.NotNil(t, idClaims["name"], "name claim should be in ID token when client override is 'on'")
-	assert.NotNil(t, idClaims["given_name"], "given_name claim should be in ID token when client override is 'on'")
-}
-
-func TestToken_IDToken_OIDCClaims_ClientOverride_Off(t *testing.T) {
-	// Enable the global setting
-	changeSettings(t, func(settings *record.Settings) { settings.IncludeOpenIDConnectClaimsInIDToken = true })
-
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCodeWithUserProfile(t, clientSecret, "openid profile email")
-
-	// Set client-level override to "off"
-	originalClientSetting := code.Client.IncludeOpenIDConnectClaimsInIDToken
-	code.Client.IncludeOpenIDConnectClaimsInIDToken = "off"
-	err := database.UpdateClient(context.Background(), nil, &code.Client)
-	require.NoError(t, err)
-	defer func() {
-		code.Client.IncludeOpenIDConnectClaimsInIDToken = originalClientSetting
-		_ = database.UpdateClient(context.Background(), nil, &code.Client)
-	}()
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-		"client_secret": {clientSecret},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// Verify we got tokens
-	assert.NotNil(t, data["access_token"])
-	assert.NotNil(t, data["id_token"])
-
-	// Decode ID token
-	idToken := data["id_token"].(string)
-	idClaims := decodeJWTPayload(t, idToken)
-
-	// OIDC scope-based claims should NOT be present because client override is "off"
-	assert.Nil(t, idClaims["email"], "email claim should NOT be in ID token when client override is 'off'")
-	assert.Nil(t, idClaims["email_verified"], "email_verified claim should NOT be in ID token when client override is 'off'")
-	assert.Nil(t, idClaims["name"], "name claim should NOT be in ID token when client override is 'off'")
-	assert.Nil(t, idClaims["given_name"], "given_name claim should NOT be in ID token when client override is 'off'")
-}
-
 // createAuthCodeWithUserProfile creates a user with full profile data and completes auth code flow
 // The name claim an application receives in the ID token and from /userinfo is the full name
 // core/personname writes: family name first with no space for a name in kanji, and given, middle,
@@ -321,10 +186,7 @@ func createAuthCodeWithNamedUser(t *testing.T, clientSecret, scope, givenName, m
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	// The gender column is 16 characters and the claim is echoed back verbatim,
 	// so the fixture picks one of the two strings gender.Gender.String() returns

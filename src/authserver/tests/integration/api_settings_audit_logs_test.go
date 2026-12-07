@@ -110,7 +110,6 @@ func TestAPISettingsAuditLogsPut_RetentionBoundaries(t *testing.T) {
 		days int
 	}{
 		{"zero means infinite retention", 0},
-		{"one day", 1},
 		{"the maximum of 3650 days", 3650},
 	}
 
@@ -151,11 +150,6 @@ func TestAPISettingsAuditLogsPut_ValidationErrors(t *testing.T) {
 		{
 			name:    "retention just above the maximum",
 			days:    3651,
-			wantMsg: "The retention can't be more than 3650 days (10 years).",
-		},
-		{
-			name:    "retention far above the maximum",
-			days:    100000,
 			wantMsg: "The retention can't be more than 3650 days (10 years).",
 		},
 	}

@@ -11,7 +11,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
@@ -153,9 +152,6 @@ func TestAPIUserConsentsGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -258,8 +254,7 @@ func TestAPIUserConsentDelete_RevokesTheClientsRefreshTokens(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,
@@ -307,8 +302,6 @@ func TestAPIUserConsentDelete_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -366,93 +359,6 @@ func TestAPIUserConsentDelete_Unauthorized(t *testing.T) {
 	stillExists, err := database.GetUserConsentByID(context.Background(), nil, consent.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, stillExists)
-}
-
-func TestAPIUserConsentDelete_WithClientDetails(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test user
-	testUser := &record.User{
-		Subject:       fake.UUID(),
-		Enabled:       true,
-		Email:         uniqueEmail("testuser@consent-client-details.test"),
-		GivenName:     "Test",
-		FamilyName:    "User",
-		EmailVerified: true,
-	}
-	err := database.CreateUser(context.Background(), nil, testUser)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteUser(context.Background(), nil, testUser.ID)
-	}()
-
-	// Setup: Create test client with specific details
-	client := &record.Client{
-		ClientIdentifier:         "detailed-test-client",
-		ClientSecretEncrypted:    []byte("encrypted-secret"),
-		Description:              "Detailed Test Client for Consent Deletion",
-		Enabled:                  true,
-		ConsentRequired:          true,
-		IsPublic:                 false,
-		AuthorizationCodeEnabled: true,
-		TokenExpirationInSeconds: 3600,
-	}
-	err = database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteClient(context.Background(), nil, client.ID)
-	}()
-
-	// Setup: Create test consent with specific scope
-	consent := &record.UserConsent{
-		ClientID:  client.ID,
-		UserID:    testUser.ID,
-		Scope:     "openid profile email address phone",
-		GrantedAt: sql.NullTime{Time: time.Now().UTC().Add(-24 * time.Hour), Valid: true}, // Granted 24 hours ago
-	}
-	err = database.CreateUserConsent(context.Background(), nil, consent)
-	require.NoError(t, err)
-
-	// First verify the consent exists and has client details when retrieved
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/consents"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	var getResponse api.GetUserConsentsResponse
-	err = json.NewDecoder(resp.Body).Decode(&getResponse)
-	require.NoError(t, err)
-
-	assert.Len(t, getResponse.Consents, 1)
-	retrievedConsent := getResponse.Consents[0]
-	assert.Equal(t, consent.ID, retrievedConsent.ID)
-	assert.Equal(t, client.ClientIdentifier, retrievedConsent.ClientIdentifier)
-	assert.Equal(t, client.Description, retrievedConsent.ClientDescription)
-	assert.Equal(t, "openid profile email address phone", retrievedConsent.Scope)
-
-	// Now test deleting the consent
-	deleteURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/user-consents/" + strconv.FormatInt(consent.ID, 10)
-	deleteResp := makeAPIRequest(t, "DELETE", deleteURL, accessToken, nil)
-	defer func() { _ = deleteResp.Body.Close() }()
-
-	// Assert: Delete should succeed
-	assert.Equal(t, http.StatusOK, deleteResp.StatusCode)
-
-	// Verify consent is actually deleted
-	deletedConsent, err := database.GetUserConsentByID(context.Background(), nil, consent.ID)
-	require.NoError(t, err)
-	assert.Nil(t, deletedConsent)
-
-	// Verify user no longer has any consents
-	finalResp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = finalResp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, finalResp.StatusCode)
-	var finalResponse api.GetUserConsentsResponse
-	err = json.NewDecoder(finalResp.Body).Decode(&finalResponse)
-	require.NoError(t, err)
-	assert.Empty(t, finalResponse.Consents)
 }
 
 // Helper function to create a test client

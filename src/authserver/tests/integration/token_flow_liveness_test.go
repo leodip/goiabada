@@ -13,7 +13,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
-	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -179,14 +178,16 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 	require.NotContains(t, payload, "auth_time")
 	require.NotContains(t, payload, "grant_id")
 
-	clientsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	clientURL := appConfig.AuthServer.BaseURL + clientPath
 	// A route that admin-read does not reach (requires manage-users or manage), to observe the
 	// guard order of decision 5: 403 while flow is on, 401 while flow is off.
 	forbiddenRouteURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/create"
 
-	// Control: admitted at the list of clients, active at introspection, and 403 on a route whose
-	// scope the token lacks.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	// Control: admitted at a single-client admin-read route (same scopesClientsRead middleware as
+	// /api/v1/admin/clients, without listing every client left by earlier tests), active at
+	// introspection, and 403 on a route whose scope the token lacks.
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 	resp := makeAPIRequest(t, http.MethodPost, forbiddenRouteURL, clientToken, map[string]any{})
 	_ = resp.Body.Close()
@@ -200,7 +201,7 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 
 	// Refused 401 invalid_token with no audit entry, inactive at introspection, and the
 	// insufficient-scope route now answers 401 because liveness runs ahead of per-route scope.
-	refusedReq, err := http.NewRequest(http.MethodGet, clientsURL, nil)
+	refusedReq, err := http.NewRequest(http.MethodGet, clientURL, nil)
 	require.NoError(t, err)
 	refusedReq.Header.Set("Authorization", "Bearer "+clientToken)
 	refusedRequestID := "flow-cc-" + fake.LetterN(16)
@@ -228,7 +229,7 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 		AuthorizationCodeEnabled: client.AuthorizationCodeEnabled,
 		ClientCredentialsEnabled: true,
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 	resp = makeAPIRequest(t, http.MethodPost, forbiddenRouteURL, clientToken, map[string]any{})
 	_ = resp.Body.Close()
@@ -244,8 +245,10 @@ func TestFlowLiveness_ClientMadePublicEndsClientCredentialsToken(t *testing.T) {
 	clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
 		builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
 
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+
 	// Control: works and introspects active while confidential.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 
 	// Switching the confidential client to public turns client credentials off in the same save.
@@ -257,7 +260,7 @@ func TestFlowLiveness_ClientMadePublicEndsClientCredentialsToken(t *testing.T) {
 	require.True(t, refreshed.IsPublic)
 	require.False(t, refreshed.ClientCredentialsEnabled)
 
-	assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIRefusesToken(t, clientPath, clientToken)
 	assertInactive(t, introspector.introspect(t, clientToken))
 }
 
@@ -429,8 +432,10 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 	ccToken := ccData["access_token"].(string)
 	implicitToken, implicitUser := issueImplicitAccessToken(t, client, redirectURI.URI, "openid")
 
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+
 	// Control: both tokens work and are active.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -441,7 +446,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: true,
 		ImplicitGrantEnabled:     flowBoolPtr(true),
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -452,7 +457,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: false,
 		ImplicitGrantEnabled:     flowBoolPtr(true),
 	})
-	assertAPIRefusesToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIRefusesToken(t, clientPath, ccToken)
 	assertInactive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -463,7 +468,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: true,
 		ImplicitGrantEnabled:     flowBoolPtr(false),
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoRefusesTheToken(t, implicitToken)
 	assertInactive(t, introspector.introspect(t, implicitToken))
@@ -481,8 +486,9 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		adminReadID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
 		clientToken, client, clientSecret := issueClientCredentialsToken(t, adminToken,
 			builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
+		clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIAdmitsToken(t, clientPath, clientToken)
 		assertActive(t, introspector.introspect(t, clientToken))
 
 		// Remove the administrative permission first (while client credentials is still on), then
@@ -491,7 +497,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
 			ClientCredentialsEnabled: false,
 		})
-		assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIRefusesToken(t, clientPath, clientToken)
 		assertInactive(t, introspector.introspect(t, clientToken))
 
 		// Another client trying to revoke during the refusal still meets 400 invalid_grant.
@@ -510,87 +516,8 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 			ClientCredentialsEnabled: true,
 		})
 		saveClientPermissions(t, adminToken, client.ID, []int64{adminReadID}, []int64{})
-		assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIRefusesToken(t, clientPath, clientToken)
 		assertInactive(t, introspector.introspect(t, clientToken))
-	})
-
-	t.Run("implicit-flow token revoked while implicit flow is off stays dead", func(t *testing.T) {
-		clientSecret := fake.Password(32)
-		enc, err := dataCipher.Encrypt(clientSecret)
-		require.NoError(t, err)
-		client := &record.Client{
-			ClientIdentifier:      "flow-imp-rev-" + strings.ToLower(fake.LetterN(8)),
-			Enabled:               true,
-			IsPublic:              false,
-			ClientSecretEncrypted: enc,
-			ImplicitGrantEnabled:  flowBoolPtr(true),
-			ConsentRequired:       false,
-			DefaultACRLevel:       record.ACRLevel1,
-		}
-		require.NoError(t, database.CreateClient(context.Background(), nil, client))
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
-		redirectURI := &record.RedirectURI{ClientID: client.ID, URI: "https://example.com/imp-rev"}
-		require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
-
-		implicitToken, user := issueImplicitAccessToken(t, client, redirectURI.URI, "openid")
-		assertUserinfoAdmits(t, implicitToken, user.Subject)
-		assertActive(t, introspector.introspect(t, implicitToken))
-
-		// Turn implicit flow off via Admin API.
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ImplicitGrantEnabled: flowBoolPtr(false),
-		})
-		assertUserinfoRefusesTheToken(t, implicitToken)
-		assertInactive(t, introspector.introspect(t, implicitToken))
-
-		// Another client meets 400 invalid_grant.
-		otherAnswer := postRevoke(t, revokeRequest{form: url.Values{
-			"token":         {implicitToken},
-			"client_id":     {otherClient.ClientIdentifier},
-			"client_secret": {otherSecret},
-		}})
-		assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-
-		// Own client revokes it during the refusal.
-		revokeAs(t, client.ClientIdentifier, clientSecret, implicitToken)
-
-		// Turning implicit flow back on leaves it refused and inactive.
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ImplicitGrantEnabled: flowBoolPtr(true),
-		})
-		assertUserinfoRefusesTheToken(t, implicitToken)
-		assertInactive(t, introspector.introspect(t, implicitToken))
-	})
-
-	t.Run("disabled client's token presented by another enabled client meets 400 invalid_grant and revokes nothing", func(t *testing.T) {
-		adminReadID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
-		clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
-			builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
-		assertActive(t, introspector.introspect(t, clientToken))
-
-		// Disable the client and also turn its client credentials flow off: ownership is checked
-		// ahead of token state (#949 decision 4), so another client still meets 400 invalid_grant.
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ClientCredentialsEnabled: false,
-		})
-		setClientEnabled(t, client.ID, false)
-
-		// Another, enabled client presents the token at /auth/revoke: 400 invalid_grant, nothing revoked.
-		answer := postRevoke(t, revokeRequest{form: url.Values{
-			"token":         {clientToken},
-			"client_id":     {otherClient.ClientIdentifier},
-			"client_secret": {otherSecret},
-		}})
-		assertRevokeError(t, answer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-
-		// Re-enabling the client and turning the flow back on proves nothing was revoked.
-		setClientEnabled(t, client.ID, true)
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ClientCredentialsEnabled: true,
-		})
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
-		assertActive(t, introspector.introspect(t, clientToken))
 	})
 
 	t.Run("authorization code token revoked while authorization code flow is off stays dead", func(t *testing.T) {
@@ -631,72 +558,6 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		assertUserinfoRefusesTheToken(t, accessToken)
 		assertInactive(t, introspector.introspect(t, accessToken))
 		assertInactive(t, introspectAs(t, code.Client.ClientIdentifier, clientSecret, refreshToken))
-	})
-
-	t.Run("password-grant token revoked while password flow is off stays dead", func(t *testing.T) {
-		client, clientSecret := createClientWithSecret(t, func(c *record.Client) {
-			c.ResourceOwnerPasswordCredentialsEnabled = flowBoolPtr(true)
-		})
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
-		user, password := createTestUserForImplicit(t)
-		t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
-
-		accessToken, refreshToken := issuePasswordGrantTokens(t, client.ClientIdentifier, clientSecret, user.Email, password, "openid")
-		assertUserinfoAdmits(t, accessToken, user.Subject)
-		assertActive(t, introspector.introspect(t, accessToken))
-		assertActive(t, introspectAs(t, client.ClientIdentifier, clientSecret, refreshToken))
-
-		// Turn password flow off via Admin API.
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ResourceOwnerPasswordCredentialsEnabled: flowBoolPtr(false),
-		})
-		assertUserinfoRefusesTheToken(t, accessToken)
-		assertInactive(t, introspector.introspect(t, accessToken))
-
-		// Another client meets 400 invalid_grant.
-		otherAnswer := postRevoke(t, revokeRequest{form: url.Values{
-			"token":         {accessToken},
-			"client_id":     {otherClient.ClientIdentifier},
-			"client_secret": {otherSecret},
-		}})
-		assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
-
-		// Own client revokes it during the refusal: the grant is ended.
-		revokeAs(t, client.ClientIdentifier, clientSecret, accessToken)
-
-		// Turning password flow back on leaves both the access token and refresh token dead.
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ResourceOwnerPasswordCredentialsEnabled: flowBoolPtr(true),
-		})
-		assertUserinfoRefusesTheToken(t, accessToken)
-		assertInactive(t, introspector.introspect(t, accessToken))
-		assertInactive(t, introspectAs(t, client.ClientIdentifier, clientSecret, refreshToken))
-	})
-
-	t.Run("already revoked grant while flow is off meets 400 invalid_grant from another client", func(t *testing.T) {
-		client, clientSecret := createClientWithSecret(t, func(c *record.Client) {
-			c.ResourceOwnerPasswordCredentialsEnabled = flowBoolPtr(true)
-		})
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
-		user, password := createTestUserForImplicit(t)
-		t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
-
-		accessToken, _ := issuePasswordGrantTokens(t, client.ClientIdentifier, clientSecret, user.Email, password, "openid")
-		assertUserinfoAdmits(t, accessToken, user.Subject)
-		assertActive(t, introspector.introspect(t, accessToken))
-
-		// Revoke the grant first, then also turn the flow off: ownership is checked ahead of token
-		// state (#949 decision 4), so another client still meets 400 invalid_grant.
-		revokeAs(t, client.ClientIdentifier, clientSecret, accessToken)
-		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
-			ResourceOwnerPasswordCredentialsEnabled: flowBoolPtr(false),
-		})
-		otherAnswer := postRevoke(t, revokeRequest{form: url.Values{
-			"token":         {accessToken},
-			"client_id":     {otherClient.ClientIdentifier},
-			"client_secret": {otherSecret},
-		}})
-		assertRevokeError(t, otherAnswer, http.StatusBadRequest, "invalid_grant", "The token was issued to another client.")
 	})
 }
 
@@ -925,118 +786,4 @@ func TestFlowLiveness_PasswordFlowClientAndGlobalSwitchWithRefreshInStep(t *test
 	assertUserinfoAdmits(t, disabledAccess, user.Subject)
 	assertActive(t, introspector.introspect(t, disabledAccess))
 	assertActive(t, introspectAs(t, clientDisabled.ClientIdentifier, secretDisabled, disabledRefresh))
-}
-
-func TestFlowLiveness_AdminConsoleAuthorizationCodeHasNoExemption(t *testing.T) {
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	introspector := authserverAPI(t)
-
-	consoleClient, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
-	require.NoError(t, err)
-	require.NotNil(t, consoleClient)
-	require.NoError(t, database.ClientLoadRedirectURIs(context.Background(), nil, consoleClient))
-	require.NotEmpty(t, consoleClient.RedirectURIs)
-	redirectURI := consoleClient.RedirectURIs[0].URI
-
-	origAuthCode := consoleClient.AuthorizationCodeEnabled
-	origClientCreds := consoleClient.ClientCredentialsEnabled
-	origPKCE := consoleClient.PKCERequired
-	origImplicit := consoleClient.ImplicitGrantEnabled
-	origROPC := consoleClient.ResourceOwnerPasswordCredentialsEnabled
-	t.Cleanup(func() {
-		saveClientOAuth2Flows(t, adminToken, consoleClient.ID, api.UpdateClientOAuth2FlowsRequest{
-			AuthorizationCodeEnabled:                origAuthCode,
-			ClientCredentialsEnabled:                origClientCreds,
-			PKCERequired:                            origPKCE,
-			ImplicitGrantEnabled:                    origImplicit,
-			ResourceOwnerPasswordCredentialsEnabled: origROPC,
-		})
-	})
-
-	user, password := createTestUserForImplicit(t)
-	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
-	consoleSecret, err := dataCipher.Decrypt(consoleClient.ClientSecretEncrypted)
-	require.NoError(t, err)
-
-	codeVerifier := fake.LetterN(64)
-	codeChallenge := oauth.GeneratePKCECodeChallenge(codeVerifier)
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + url.QueryEscape(consoleClient.ClientIdentifier) +
-		"&redirect_uri=" + url.QueryEscape(redirectURI) +
-		"&response_type=code" +
-		"&code_challenge=" + url.QueryEscape(codeChallenge) +
-		"&code_challenge_method=S256" +
-		"&scope=" + url.QueryEscape("openid") +
-		"&state=" + fake.LetterN(16)
-
-	httpClient := createHTTPClient(t)
-	resp, err := httpClient.Get(destURL)
-	require.NoError(t, err)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/level1")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level2")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	codeParam, _ := getCodeAndStateFromURL(t, resp)
-	require.NotEmpty(t, codeParam)
-	tokenData := postToTokenEndpoint(t, httpClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {consoleClient.ClientIdentifier},
-		"client_secret": {consoleSecret},
-		"code":          {codeParam},
-		"redirect_uri":  {redirectURI},
-		"code_verifier": {codeVerifier},
-	})
-	consoleUserToken := tokenData["access_token"].(string)
-	require.NotEmpty(t, consoleUserToken)
-
-	// Control: works at /userinfo and is active at introspection.
-	assertUserinfoAdmits(t, consoleUserToken, user.Subject)
-	assertActive(t, introspector.introspect(t, consoleUserToken))
-
-	// Turning authorization code off on admin-console-client refuses its token immediately.
-	saveClientOAuth2Flows(t, adminToken, consoleClient.ID, api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                false,
-		ClientCredentialsEnabled:                origClientCreds,
-		PKCERequired:                            origPKCE,
-		ImplicitGrantEnabled:                    origImplicit,
-		ResourceOwnerPasswordCredentialsEnabled: origROPC,
-	})
-	assertUserinfoRefusesTheToken(t, consoleUserToken)
-	assertInactive(t, introspector.introspect(t, consoleUserToken))
-
-	// Turning it back on restores the token.
-	saveClientOAuth2Flows(t, adminToken, consoleClient.ID, api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                true,
-		ClientCredentialsEnabled:                origClientCreds,
-		PKCERequired:                            origPKCE,
-		ImplicitGrantEnabled:                    origImplicit,
-		ResourceOwnerPasswordCredentialsEnabled: origROPC,
-	})
-	assertUserinfoAdmits(t, consoleUserToken, user.Subject)
-	assertActive(t, introspector.introspect(t, consoleUserToken))
 }

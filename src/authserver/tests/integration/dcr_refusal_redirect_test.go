@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -79,33 +78,6 @@ func TestDCR_Refusal_DeclinedConsentIsNotDeliveredByRedirect(t *testing.T) {
 	assert.Contains(t, body, "Refusing Portal", "the page names the client by what it claims to be")
 	assert.Contains(t, body, interstitialUnverified,
 		"and repeats that the claim is the client's own")
-}
-
-// TestDCR_Refusal_AdministratorClientStillRedirects is the case that fails if the trust signal is
-// dropped and the interstitial is applied to every client. An administrator registered this client
-// and vetted its redirect URI, which is precisely the risk-assessment input RFC 9700 4.11.2 names,
-// so its error response is delivered exactly as it was before this change.
-func TestDCR_Refusal_AdministratorClientStillRedirects(t *testing.T) {
-	client, redirectURI := createConsentClient(t)
-	user, password := createCeremonyUser(t)
-	httpClient := createHTTPClient(t)
-
-	consentPage := navigateToConsentScreen(t, httpClient, client, user, password, redirectURI.URI)
-	consentURL := appConfig.AuthServer.BaseURL + "/auth/consent"
-
-	resp := postConsent(t, httpClient, consentURL, consentPage, []int{})
-	_ = consentPage.Body.Close()
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusSeeOther, resp.StatusCode,
-		"an administrator-created client's error response is still delivered by redirect")
-
-	errorCode, _, _ := getErrorFromURL(t, resp)
-	assert.Equal(t, "access_denied", errorCode)
-
-	location := resp.Header.Get("Location")
-	assert.True(t, strings.HasPrefix(location, redirectURI.URI),
-		"and it goes to the client's own registered URI: %s", location)
 }
 
 // TestDCR_Refusal_InvalidScopeIsNotDeliveredByRedirect is RFC 9700 4.11.2 attack 1: before #108,

@@ -12,7 +12,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -92,8 +91,7 @@ func brandSignInClient(t *testing.T, acrLevel record.ACRLevel) (*record.Client, 
 func brandSignInUser(t *testing.T, otpSecret string) (*record.User, string) {
 	t.Helper()
 	password := fake.Password(10)
-	hashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hashed := hashTestPassword(t, password)
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: hashed}
 	if otpSecret != "" {
 		user.OTPSecretEncrypted = encryptOTPSecretForTest(t, otpSecret)

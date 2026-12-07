@@ -40,6 +40,9 @@ func TestAPISettingsGeneralGet_Success(t *testing.T) {
 	assert.Equal(t, settings.SelfRegistrationEnabled, body.SelfRegistrationEnabled)
 	assert.Equal(t, settings.SelfRegistrationRequiresEmailVerification, body.SelfRegistrationRequiresEmailVerification)
 	assert.Equal(t, settings.PasswordPolicy.String(), body.PasswordPolicy)
+	assert.Equal(t, settings.PKCERequired, body.PKCERequired)
+	assert.Equal(t, settings.ImplicitFlowEnabled, body.ImplicitFlowEnabled)
+	assert.Equal(t, settings.ResourceOwnerPasswordCredentialsEnabled, body.ResourceOwnerPasswordCredentialsEnabled)
 }
 
 // PUT /api/v1/admin/settings/general - success cases
@@ -151,24 +154,12 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 	_ = json.NewDecoder(resp1.Body).Decode(&err1)
 	assert.Equal(t, "App name is too long. The maximum length is 30 characters.", err1.ErrorDescription)
 
-	// The issuer is an RFC 3986 and Go-parseable https URL with no query, fragment or user info, or
-	// the base URL (#576 decision 3, #713 decisions 3 and 13): a URL with no host, a plain name, an
-	// identifier with a space, an http URL other than the base URL, a query, fragment or user info,
-	// and non-URI values are each refused with the sentence stating the rule.
+	// Representative wire checks for the issuer rule (#576 decision 3, #713 decisions 3 and 13);
+	// the full table of refused shapes is held by TestHandleSettingsGeneralPut_TheIssuerRule.
 	const issuerRule = "Invalid issuer. Enter an https URL with no query, fragment or user info, or the auth server's base URL."
 	for _, issuer := range []string{
-		"http://",
-		"https://",
-		"goiabada",
-		"invalid issuer",
 		"http://auth.example.org",
 		"https://example.org?tenant=a",
-		"https://example.org#frag",
-		"https://user@example.org",
-		"https://issuer.example/[x]",
-		"https://auth.example.com/café",
-		"https://%61uth.example",
-		"https://[v1.x]",
 	} {
 		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsGeneralRequest{
 			AppName:                "App",
@@ -339,28 +330,6 @@ func TestAPISettingsGeneralPut_ImplicitFlowEnabled(t *testing.T) {
 	assert.False(t, updatedSettings2.ImplicitFlowEnabled, "ImplicitFlowEnabled should be false in DB")
 }
 
-func TestAPISettingsGeneralGet_IncludesImplicitFlowEnabled(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Get current settings
-	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
-	require.NoError(t, err)
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	var body api.SettingsGeneralResponse
-	err = json.NewDecoder(resp.Body).Decode(&body)
-	require.NoError(t, err)
-
-	// Verify ImplicitFlowEnabled matches database value
-	assert.Equal(t, settings.ImplicitFlowEnabled, body.ImplicitFlowEnabled, "ImplicitFlowEnabled should match DB value")
-	// Verify PKCERequired is also included
-	assert.Equal(t, settings.PKCERequired, body.PKCERequired, "PKCERequired should match DB value")
-}
-
 // Test ROPC enabled setting
 func TestAPISettingsGeneralPut_ResourceOwnerPasswordCredentialsEnabled(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
@@ -408,26 +377,6 @@ func TestAPISettingsGeneralPut_ResourceOwnerPasswordCredentialsEnabled(t *testin
 	updatedSettings2, err := database.GetSettingsByID(context.Background(), nil, 1)
 	require.NoError(t, err)
 	assert.False(t, updatedSettings2.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should be false in DB")
-}
-
-func TestAPISettingsGeneralGet_IncludesROPCEnabled(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Get current settings
-	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
-	require.NoError(t, err)
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	var body api.SettingsGeneralResponse
-	err = json.NewDecoder(resp.Body).Decode(&body)
-	require.NoError(t, err)
-
-	// Verify ResourceOwnerPasswordCredentialsEnabled matches database value
-	assert.Equal(t, settings.ResourceOwnerPasswordCredentialsEnabled, body.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should match DB value")
 }
 
 func TestAPISettingsGeneral_UnauthorizedAndScope(t *testing.T) {

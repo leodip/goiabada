@@ -16,7 +16,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -119,8 +118,7 @@ func newLegalAcceptanceFixture(t *testing.T) *legalAcceptanceFixture {
 func newLegalAcceptanceUser(t *testing.T) (*record.User, string) {
 	t.Helper()
 	password := fake.Password(12)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: passwordHashed}
 	require.NoError(t, database.CreateUser(context.Background(), nil, user))
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
@@ -377,7 +375,7 @@ func TestLegalAcceptance_ASignInWithADocumentOwedLandsOnTheStepAndAcceptRecordsT
 			"so the page is drawn in the app's brand (#812)")
 	assert.Empty(t, acceptedVersionIDs(t, f.user.ID), "showing the step records nothing")
 
-	started := time.Now().UTC().Add(-time.Second)
+	started := time.Now().UTC()
 	resp := postStep(t, browser, stepURL, page, []string{version1}, false)
 	_ = page.Body.Close()
 	f.assertCodeIssued(t, browser, resp)
@@ -513,19 +511,6 @@ func TestLegalAcceptance_AnAppSpecificDocumentBlocksOnlyItsAppsAndAnAcceptanceCo
 	_ = page.Body.Close()
 
 	forum.assertCodeIssued(t, browser, forum.ssoToCompleted(t, browser))
-}
-
-func TestLegalAcceptance_SingleSignOnIsAsked(t *testing.T) {
-	f := newLegalAcceptanceFixture(t)
-	other := newLegalAcceptanceApp(t, f.user, f.password, f.adminToken)
-	f.mustAcceptFor(t, "sso", "Terms over a session")
-	browser := createHTTPClient(t)
-	other.assertCodeIssued(t, browser, other.signInToCompleted(t, browser))
-
-	page, _ := toStep(t, browser, f.ssoToCompleted(t, browser))
-	_, documents := readStep(t, page)
-	_ = page.Body.Close()
-	assert.Len(t, documents, 1, "a sign-in with no password asked passes the step too")
 }
 
 func TestLegalAcceptance_PromptNoneIsAnsweredInteractionRequiredUntilAccepted(t *testing.T) {

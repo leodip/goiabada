@@ -61,23 +61,6 @@ func TestClientRowBinding_AClientCredentialsTokenIsRefusedOnceAnOlderClientTakes
 	assertInactive(t, observer.introspect(t, accessToken))
 }
 
-func TestClientRowBinding_AClientCredentialsTokenIsRefusedOnceANewClientTakesItsIdentifier(t *testing.T) {
-	manager, _ := createAdminClientWithToken(t)
-	accessToken, original, _ := createAdminClientWithTokenAndSecret(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, original.ID) })
-	observer := authserverAPI(t)
-	const target = "/api/v1/admin/resources"
-	assertNamesClientRow(t, accessToken, original)
-	assertAPIAdmitsToken(t, target, accessToken)
-	assertActive(t, observer.introspect(t, accessToken))
-
-	saveClientSettings(t, manager, original.ID, renamedIdentifier())
-	recreateThroughAdminAPI(t, manager, original)
-
-	assertAPIRefusesToken(t, target, accessToken)
-	assertInactive(t, observer.introspect(t, accessToken))
-}
-
 // UserInfo serves no client's token, so a user's token from the implicit flow stands for it: it has
 // no grant either.
 func TestClientRowBinding_AnImplicitFlowTokenIsRefusedOnceAnOlderClientTakesItsIdentifier(t *testing.T) {

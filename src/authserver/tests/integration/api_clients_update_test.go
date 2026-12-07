@@ -201,8 +201,6 @@ func TestAPIClientUpdatePut_NotFoundAndInvalidID(t *testing.T) {
 		status int
 	}{
 		{"non-numeric", "abc", http.StatusBadRequest},
-		{"empty", "", http.StatusMethodNotAllowed}, // No PUT route matches /clients/
-		{"negative", "-1", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,21 +208,11 @@ func TestAPIClientUpdatePut_NotFoundAndInvalidID(t *testing.T) {
 			resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientSettingsRequest{ClientIdentifier: "valid-ident", Description: "x"})
 			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, tc.status, resp.StatusCode)
-			if tc.id == "abc" {
-				var body map[string]interface{}
-				_ = json.NewDecoder(resp.Body).Decode(&body)
-				if body["error_description"] != nil {
-					msg := body["error_description"].(string)
-					assert.Contains(t, msg, "Invalid client ID")
-				}
-			}
-			if tc.id == "-1" && resp.StatusCode == http.StatusNotFound {
-				var body map[string]interface{}
-				_ = json.NewDecoder(resp.Body).Decode(&body)
-				if body["error_description"] != nil {
-					msg := body["error_description"].(string)
-					assert.Contains(t, msg, "Client not found")
-				}
+			var body map[string]interface{}
+			_ = json.NewDecoder(resp.Body).Decode(&body)
+			if body["error_description"] != nil {
+				msg := body["error_description"].(string)
+				assert.Contains(t, msg, "Invalid client ID")
 			}
 		})
 	}

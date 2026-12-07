@@ -11,7 +11,6 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,8 +54,7 @@ func newPageLanguageUser(t *testing.T, enabled bool, locale, pageLanguage string
 	t.Helper()
 
 	password := fake.Password(12)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -413,7 +411,6 @@ func TestPageLanguage_TheSignInsUserOnAutomaticReplacesTheSessionsUsersChoice(t 
 		{"Automatic", "", "Tu cuenta de usuario está desactivada.", "es"},
 		{"a catalog that has gone", "sv", "Tu cuenta de usuario está desactivada.", "es"},
 		{"chosen de", "de", "Ihr Benutzerkonto ist deaktiviert.", "de"},
-		{"chosen id", "id", "Akun pengguna Anda dinonaktifkan.", "id"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

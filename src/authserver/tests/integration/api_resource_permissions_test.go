@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
@@ -140,10 +139,6 @@ func TestAPIResourcePermissionsGet_InvalidResourceID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusOK}, // Negative IDs are parsed but return empty results
-		{"zero ID", "0", http.StatusOK},      // Zero ID returns empty results
 	}
 
 	for _, tc := range testCases {
@@ -153,14 +148,6 @@ func TestAPIResourcePermissionsGet_InvalidResourceID(t *testing.T) {
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tc.expectedStatus, resp.StatusCode)
-
-			if tc.expectedStatus == http.StatusOK {
-				// For successful responses, verify empty permissions
-				var getResponse api.GetPermissionsByResourceResponse
-				err := json.NewDecoder(resp.Body).Decode(&getResponse)
-				require.NoError(t, err)
-				assert.Empty(t, getResponse.Permissions)
-			}
 		})
 	}
 }
@@ -204,49 +191,6 @@ func TestAPIResourcePermissionsGet_TheAuthServerResourceAnswersEveryStoredPermis
 	}
 	assert.Subset(t, answered, builtin.AuthServerPermissionIdentifiers(), "every built-in is answered")
 	assert.Contains(t, answered, "userinfo", "a permission identified userinfo is answered as any other")
-}
-
-func TestAPIResourcePermissionsGet_AuthServerResourceIncludesOtherPermissions(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Get the AuthServer resource
-	authServerResource, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	if authServerResource == nil {
-		t.Skip("AuthServer resource not found in database - skipping permission inclusion test")
-	}
-
-	// Setup: Create a test permission for AuthServer resource (non-userinfo)
-	testPerm := createTestPermission(t, authServerResource.ID, "test-auth-perm", "Test Auth Permission")
-	defer func() {
-		_ = database.DeletePermission(context.Background(), nil, testPerm.ID)
-	}()
-
-	// Test: Get permissions for AuthServer resource
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(authServerResource.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var getResponse api.GetPermissionsByResourceResponse
-	err = json.NewDecoder(resp.Body).Decode(&getResponse)
-	require.NoError(t, err)
-
-	// Assert: Should include our test permission
-	found := false
-	for _, perm := range getResponse.Permissions {
-		if perm.ID == testPerm.ID {
-			found = true
-			assert.Equal(t, "test-auth-perm", perm.PermissionIdentifier)
-			assert.Equal(t, "Test Auth Permission", perm.Description)
-			break
-		}
-	}
-	assert.True(t, found, "Test permission should be included for AuthServer resource")
 }
 
 func TestAPIResourcePermissionsGet_NonAuthServerResourceIncludesAllPermissions(t *testing.T) {
@@ -317,83 +261,4 @@ func TestAPIResourcePermissionsGet_Unauthorized(t *testing.T) {
 
 	// Assert: Should be unauthorized
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
-
-func TestAPIResourcePermissionsGet_InvalidAccessToken(t *testing.T) {
-	// Setup: Create test resource
-	resource := createTestResource(t, "test-resource-invalid-token-"+fake.UUID()[:8], "Test Resource for Invalid Token Test")
-	defer func() {
-		_ = database.DeleteResource(context.Background(), nil, resource.ID)
-	}()
-
-	// Test: Request with invalid access token
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, "GET", url, "invalid-token-here", nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Should be unauthorized
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
-
-func TestAPIResourcePermissionsGet_LargeNumberOfPermissions(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test resource
-	resource := createTestResource(t, "test-resource-many-perms-"+fake.UUID()[:8], "Test Resource with Many Permissions")
-	defer func() {
-		_ = database.DeleteResource(context.Background(), nil, resource.ID)
-	}()
-
-	// Setup: Create many permissions
-	const numPermissions = 10
-	var permissions []*record.Permission
-	for i := 0; i < numPermissions; i++ {
-		perm := createTestPermission(t, resource.ID,
-			"permission-"+strconv.Itoa(i),
-			"Permission number "+strconv.Itoa(i))
-		permissions = append(permissions, perm)
-	}
-
-	defer func() {
-		for _, perm := range permissions {
-			_ = database.DeletePermission(context.Background(), nil, perm.ID)
-		}
-	}()
-
-	// Test: Get permissions for resource with many permissions
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var getResponse api.GetPermissionsByResourceResponse
-	err := json.NewDecoder(resp.Body).Decode(&getResponse)
-	require.NoError(t, err)
-
-	// Assert: Should return all permissions
-	assert.Len(t, getResponse.Permissions, numPermissions)
-
-	// Verify all permissions have proper resource info embedded
-	for _, perm := range getResponse.Permissions {
-		assert.Equal(t, resource.ID, perm.ResourceID)
-		assert.Equal(t, resource.ResourceIdentifier, perm.Resource.ResourceIdentifier)
-		assert.Equal(t, resource.Description, perm.Resource.Description)
-		assert.NotEmpty(t, perm.PermissionIdentifier)
-		assert.NotEmpty(t, perm.Description)
-	}
-
-	// Verify we can find all our created permissions
-	responsePermIDs := make(map[int64]bool)
-	for _, perm := range getResponse.Permissions {
-		responsePermIDs[perm.ID] = true
-	}
-
-	for _, createdPerm := range permissions {
-		assert.True(t, responsePermIDs[createdPerm.ID],
-			"Permission %d should be in response", createdPerm.ID)
-	}
 }

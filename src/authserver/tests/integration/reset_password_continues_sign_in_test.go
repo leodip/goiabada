@@ -173,8 +173,7 @@ func TestResetPasswordContinuesSignIn_AnAccountWithTwoFactorGoesOnToItsCode(t *t
 	// Level 2 optional: the app asks for the second factor of an account that has one.
 	f.client.DefaultACRLevel = record.ACRLevel2Optional
 	require.NoError(t, database.UpdateClient(context.Background(), nil, f.client))
-	hashed, err := passwordhash.Hash(fake.Password(20))
-	require.NoError(t, err)
+	hashed := hashTestPassword(t, fake.Password(20))
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: plusAddress(), EmailVerified: true,
 		PasswordHash: hashed, OTPEnabled: true}
 	user.OTPSecretEncrypted = encryptOTPSecretForTest(t, newOTPSecretForTest(t, user.Email))

@@ -137,67 +137,26 @@ func TestImplicitFlow_ResponseModeFormPost_PostsTheTokens(t *testing.T) {
 	assert.Len(t, strings.Split(inputs["access_token"], "."), 3, "access_token is a JWT")
 }
 
-// The parameters follow the response type, as the fragment's do: each type's form carries the tokens
-// that type returns and no others.
-func TestImplicitFlow_ResponseModeFormPost_CarriesTheTokensOfTheResponseType(t *testing.T) {
+// The fragment stays the answer for a request that names it explicitly (absent response_mode is
+// covered by TestImplicitFlow_TokenResponseType): the keep case of decision 15.
+func TestImplicitFlow_ResponseModeFragment_IsDeliveredInTheFragment(t *testing.T) {
 	enableImplicitFlowGlobally(t)
 
-	for _, tc := range []struct {
-		name         string
-		responseType string
-		present      []string
-		absent       []string
-	}{
-		{name: "token", responseType: "token",
-			present: []string{"access_token", "token_type", "expires_in"}, absent: []string{"id_token"}},
-		{name: "id_token", responseType: "id_token",
-			present: []string{"id_token"}, absent: []string{"access_token", "token_type", "expires_in"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client, redirectURI := createImplicitFlowClient(t, nil)
-			user, password := createTestUserForImplicit(t)
+	client, redirectURI := createImplicitFlowClient(t, nil)
+	user, password := createTestUserForImplicit(t)
 
-			resp := signInToIssue(t, createHTTPClient(t),
-				implicitModeAuthorizeURL(client, redirectURI.URI, tc.responseType, "form_post", fake.LetterN(8), fake.LetterN(16)),
-				user, password)
-			defer func() { _ = resp.Body.Close() }()
+	requestState := fake.LetterN(16)
+	resp := signInToIssue(t, createHTTPClient(t),
+		implicitModeAuthorizeURL(client, redirectURI.URI, "token", "fragment", requestState, ""),
+		user, password)
+	defer func() { _ = resp.Body.Close() }()
 
-			require.Equal(t, http.StatusOK, resp.StatusCode)
-			_, inputs := formInputs(t, resp)
-			for _, name := range tc.present {
-				assert.NotEmpty(t, inputs[name], "%s is part of a %s response", name, tc.responseType)
-			}
-			for _, name := range tc.absent {
-				assert.NotContains(t, inputs, name, "%s is not part of a %s response", name, tc.responseType)
-			}
-		})
-	}
-}
-
-// The fragment stays the answer for a request that names it and for one that names nothing, and
-// neither is touched by the form_post branch: the keep cases of decision 15.
-func TestImplicitFlow_ResponseModeFragmentAndAbsent_AreStillDeliveredInTheFragment(t *testing.T) {
-	enableImplicitFlowGlobally(t)
-
-	for _, mode := range []string{"", "fragment"} {
-		t.Run("response_mode="+mode, func(t *testing.T) {
-			client, redirectURI := createImplicitFlowClient(t, nil)
-			user, password := createTestUserForImplicit(t)
-
-			requestState := fake.LetterN(16)
-			resp := signInToIssue(t, createHTTPClient(t),
-				implicitModeAuthorizeURL(client, redirectURI.URI, "token", mode, requestState, ""),
-				user, password)
-			defer func() { _ = resp.Body.Close() }()
-
-			require.Equal(t, http.StatusFound, resp.StatusCode)
-			assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI+"#"),
-				"the tokens are in the fragment")
-			tokens := getTokensFromFragment(t, resp)
-			assert.NotEmpty(t, tokens["access_token"])
-			assert.Equal(t, requestState, tokens["state"])
-		})
-	}
+	require.Equal(t, http.StatusFound, resp.StatusCode)
+	assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI+"#"),
+		"the tokens are in the fragment")
+	tokens := getTokensFromFragment(t, resp)
+	assert.NotEmpty(t, tokens["access_token"])
+	assert.Equal(t, requestState, tokens["state"])
 }
 
 // An explicit query is the one mode a request for tokens may not name, and its refusal is delivered

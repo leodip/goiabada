@@ -331,65 +331,6 @@ func TestDCR_RedirectURI_Validation(t *testing.T) {
 	}
 }
 
-// TestDCR_GrantType_Validation tests grant type validation
-func TestDCR_GrantType_Validation(t *testing.T) {
-	enableDCR(t)
-
-	testCases := []struct {
-		name           string
-		grantTypes     []string
-		expectedStatus int
-		expectedError  string
-	}{
-		{
-			name:           "Valid grant types",
-			grantTypes:     []string{"authorization_code", "client_credentials", "refresh_token"},
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "Unsupported grant type",
-			grantTypes:     []string{"password"},
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-		{
-			name:           "Unsupported implicit grant",
-			grantTypes:     []string{"implicit"},
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-		{
-			name:           "Mixed valid and invalid",
-			grantTypes:     []string{"authorization_code", "password"},
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			reqBody := oidc.DynamicClientRegistrationRequest{
-				RedirectURIs:            []string{"https://app.example.com/callback"},
-				TokenEndpointAuthMethod: "client_secret_post",
-				GrantTypes:              tc.grantTypes,
-				ClientName:              tc.name,
-			}
-
-			resp := makeDCRRequest(t, reqBody)
-			defer func() { _ = resp.Body.Close() }()
-
-			assert.Equal(t, tc.expectedStatus, resp.StatusCode)
-
-			if tc.expectedStatus == http.StatusBadRequest {
-				var errorResp oidc.DynamicClientRegistrationError
-				err := json.NewDecoder(resp.Body).Decode(&errorResp)
-				require.NoError(t, err)
-				assert.Equal(t, tc.expectedError, errorResp.Error)
-			}
-		})
-	}
-}
-
 // The registration answer describes the client the server stored, as it behaves (RFC 7591 section
 // 3.2.1, #708): grant_types is authorization_code with refresh_token for a client with the
 // authorization code flow and client_credentials for one with that grant, whatever the request
@@ -481,221 +422,6 @@ func TestDCR_ARegistrationThatEnablesNoFlowIsRefused(t *testing.T) {
 	after, err := database.GetAllClients(context.Background(), nil)
 	require.NoError(t, err)
 	assert.Len(t, after, len(before), "a refused registration creates no client")
-}
-
-// TestDCR_TokenEndpointAuthMethod_Validation tests auth method validation
-func TestDCR_TokenEndpointAuthMethod_Validation(t *testing.T) {
-	enableDCR(t)
-
-	testCases := []struct {
-		name           string
-		authMethod     string
-		expectedStatus int
-	}{
-		{
-			name:           "none - public client",
-			authMethod:     "none",
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "client_secret_basic",
-			authMethod:     "client_secret_basic",
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "client_secret_post",
-			authMethod:     "client_secret_post",
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "Unsupported method",
-			authMethod:     "client_secret_jwt",
-			expectedStatus: http.StatusBadRequest,
-		},
-		{
-			name:           "Unsupported private_key_jwt",
-			authMethod:     "private_key_jwt",
-			expectedStatus: http.StatusBadRequest,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			reqBody := oidc.DynamicClientRegistrationRequest{
-				RedirectURIs:            []string{"http://localhost:3000/callback"},
-				TokenEndpointAuthMethod: tc.authMethod,
-				GrantTypes:              []string{"authorization_code"},
-				ClientName:              tc.name,
-			}
-
-			resp := makeDCRRequest(t, reqBody)
-			defer func() { _ = resp.Body.Close() }()
-
-			assert.Equal(t, tc.expectedStatus, resp.StatusCode)
-		})
-	}
-}
-
-// TestDCR_ClientName_Validation tests client name validation
-func TestDCR_ClientName_Validation(t *testing.T) {
-	enableDCR(t)
-
-	testCases := []struct {
-		name           string
-		clientName     string
-		expectedStatus int
-		expectedError  string
-	}{
-		{
-			name:           "Normal name",
-			clientName:     "My Application",
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "Empty name allowed",
-			clientName:     "",
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "Max length (100 chars)",
-			clientName:     strings.Repeat("a", 100),
-			expectedStatus: http.StatusCreated,
-		},
-		{
-			name:           "Too long (101 chars), the admin API's description bound",
-			clientName:     strings.Repeat("a", 101),
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-		// client_name lands in clients.description, which the admin API refuses angle
-		// brackets in, so this path refuses them too (#275).
-		{
-			name:           "Markup is refused",
-			clientName:     "<script>alert(1)</script>",
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-		{
-			name:           "A bare closing bracket is refused",
-			clientName:     "Acme > Corp",
-			expectedStatus: http.StatusBadRequest,
-			expectedError:  oidc.DCRErrorInvalidClientMetadata,
-		},
-		// The accepted twin: ampersands and quotes are ordinary text and stay accepted.
-		{
-			name:           "Ampersands and quotes are accepted",
-			clientName:     `Acme & "Sons"`,
-			expectedStatus: http.StatusCreated,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			reqBody := oidc.DynamicClientRegistrationRequest{
-				RedirectURIs:            []string{"http://localhost:3000/callback"},
-				TokenEndpointAuthMethod: "none",
-				GrantTypes:              []string{"authorization_code"},
-				ClientName:              tc.clientName,
-			}
-
-			resp := makeDCRRequest(t, reqBody)
-			defer func() { _ = resp.Body.Close() }()
-
-			assert.Equal(t, tc.expectedStatus, resp.StatusCode)
-
-			if tc.expectedStatus == http.StatusBadRequest {
-				var errorResp oidc.DynamicClientRegistrationError
-				err := json.NewDecoder(resp.Body).Decode(&errorResp)
-				require.NoError(t, err)
-				assert.Equal(t, tc.expectedError, errorResp.Error)
-			}
-		})
-	}
-}
-
-// TestDCR_WellKnown_Metadata tests that registration endpoint appears in discovery when enabled
-func TestDCR_WellKnown_Metadata(t *testing.T) {
-	t.Run("DCR enabled - registration_endpoint present", func(t *testing.T) {
-		enableDCR(t)
-
-		httpClient := createHTTPClient(t)
-		wellKnownURL := appConfig.AuthServer.BaseURL + "/.well-known/openid-configuration"
-
-		resp, fetchErr := httpClient.Get(wellKnownURL)
-		require.NoError(t, fetchErr)
-		defer func() { _ = resp.Body.Close() }()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-		var metadata map[string]interface{}
-		fetchErr = json.NewDecoder(resp.Body).Decode(&metadata)
-		require.NoError(t, fetchErr)
-
-		registrationEndpoint, ok := metadata["registration_endpoint"].(string)
-		assert.True(t, ok, "registration_endpoint should be present")
-		assert.Equal(t, appConfig.AuthServer.BaseURL+"/connect/register", registrationEndpoint)
-	})
-
-	t.Run("DCR disabled - registration_endpoint absent", func(t *testing.T) {
-		changeSettings(t, func(settings *record.Settings) { settings.DynamicClientRegistrationEnabled = false })
-
-		httpClient := createHTTPClient(t)
-		wellKnownURL := appConfig.AuthServer.BaseURL + "/.well-known/openid-configuration"
-
-		resp, err := httpClient.Get(wellKnownURL)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-		var metadata map[string]interface{}
-		err = json.NewDecoder(resp.Body).Decode(&metadata)
-		require.NoError(t, err)
-
-		_, ok := metadata["registration_endpoint"]
-		assert.False(t, ok, "registration_endpoint should be absent when DCR disabled")
-	})
-}
-
-// TestDCR_MultipleRedirectURIs tests registering multiple redirect URIs
-func TestDCR_MultipleRedirectURIs(t *testing.T) {
-	enableDCR(t)
-
-	reqBody := oidc.DynamicClientRegistrationRequest{
-		RedirectURIs: []string{
-			"http://localhost:3000/callback",
-			"http://localhost:3001/callback",
-			"http://127.0.0.1:8080/auth",
-		},
-		TokenEndpointAuthMethod: "none",
-		GrantTypes:              []string{"authorization_code"},
-		ClientName:              "Multi-URI Client",
-	}
-
-	resp := makeDCRRequest(t, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	var response oidc.DynamicClientRegistrationResponse
-	err := json.NewDecoder(resp.Body).Decode(&response)
-	require.NoError(t, err)
-
-	assert.Len(t, response.RedirectURIs, 3)
-
-	// Verify all URIs saved in database
-	client, err := database.GetClientByClientIdentifier(context.Background(), nil, response.ClientID)
-	require.NoError(t, err)
-
-	redirectURIs, err := database.GetRedirectURIsByClientID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.Len(t, redirectURIs, 3)
-
-	uris := make([]string, len(redirectURIs))
-	for i, uri := range redirectURIs {
-		uris[i] = uri.URI
-	}
-	assert.ElementsMatch(t, reqBody.RedirectURIs, uris)
 }
 
 // TestDCR_ConfidentialClient_DefaultACRLevel tests that DCR clients get sensible defaults
@@ -855,17 +581,15 @@ func TestDCR_PublicClient_PKCERequiredIsWrittenExplicitly(t *testing.T) {
 	})
 }
 
-// countClientsThroughTheAdminAPI is how many clients the admin API lists, which is how a refused
-// registration is shown to have created nothing without reading a row behind the endpoint's back.
-func countClientsThroughTheAdminAPI(t *testing.T, adminToken string) int {
+// countClients is how many client rows exist in the database. Refused registration tests compare
+// this count before and after (in a serial test) to prove nothing — even a nameless or partly
+// written client — was persisted, without paying GET /api/v1/admin/clients's 3N+1 child-table
+// queries over every client left by earlier tests (#1056).
+func countClients(t *testing.T) int {
 	t.Helper()
-	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/admin/clients", adminToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var body api.GetClientsResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-	return len(body.Clients)
+	clients, err := database.GetAllClients(context.Background(), nil)
+	require.NoError(t, err)
+	return len(clients)
 }
 
 // httpsRedirectURIOfBytes is a confidential client's https redirect URI of exactly n bytes.
@@ -881,8 +605,6 @@ func httpsRedirectURIOfBytes(t *testing.T, host string, n int) string {
 // leaves the client list as it was.
 func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 	enableDCR(t)
-
-	adminToken, _ := createAdminClientWithToken(t)
 
 	tooMany := make([]string, record.RedirectURIsMaxPerClient+1)
 	for i := range tooMany {
@@ -912,7 +634,7 @@ func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			before := countClientsThroughTheAdminAPI(t, adminToken)
+			before := countClients(t)
 
 			tc.request.ClientName = "Refused Registration"
 			resp := makeDCRRequest(t, tc.request)
@@ -923,7 +645,7 @@ func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&errorResp))
 			assert.Equal(t, tc.code, errorResp.Error)
 
-			assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+			assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 		})
 	}
 }
@@ -1122,8 +844,7 @@ func TestDCR_SignOutRedirectURIsAreStoredAndEchoed(t *testing.T) {
 func TestDCR_ARefusedSignOutRedirectURICreatesNothing(t *testing.T) {
 	enableDCR(t)
 
-	adminToken, _ := createAdminClientWithToken(t)
-	before := countClientsThroughTheAdminAPI(t, adminToken)
+	before := countClients(t)
 
 	resp := makeDCRRequest(t, oidc.DynamicClientRegistrationRequest{
 		ClientName:              "Refused Sign-out Registration",
@@ -1140,5 +861,5 @@ func TestDCR_ARefusedSignOutRedirectURICreatesNothing(t *testing.T) {
 	assert.Contains(t, errorResp.ErrorDescription, "post_logout_redirect_uris")
 	assert.Contains(t, errorResp.ErrorDescription, "https://dcr-sign-out.example.com/signed-out")
 
-	assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 }

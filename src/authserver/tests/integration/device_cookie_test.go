@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -100,11 +99,15 @@ type deviceFixture struct {
 	adminToken   string
 }
 
-func newDeviceFixture(t *testing.T) *deviceFixture {
+func newDeviceFixtureWithAdmin(t *testing.T, withAdmin bool) *deviceFixture {
 	t.Helper()
-	requireDatabaseAuditLogs(t)
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	var adminToken string
+	if withAdmin {
+		requireDatabaseAuditLogsEnabled(t)
+		var adminClient *record.Client
+		adminToken, adminClient = createAdminClientWithToken(t)
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+	}
 
 	clientSecret := fake.LetterN(32)
 	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
@@ -123,8 +126,7 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
 
 	password := fake.Password(10)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,
@@ -136,6 +138,11 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 
 	return &deviceFixture{client: client, clientSecret: clientSecret, redirectURI: redirectURI, user: user,
 		password: password, adminToken: adminToken}
+}
+
+func newDeviceFixture(t *testing.T) *deviceFixture {
+	t.Helper()
+	return newDeviceFixtureWithAdmin(t, true)
 }
 
 func (f *deviceFixture) authorizeURL() string {
@@ -352,8 +359,10 @@ func TestDeviceCookie_ABrowserThatLostItsSessionCookieReplacesItsOwnSession(t *t
 // Set-Cookie on their answers would reach its jar.
 func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 	endings := []struct {
-		name string
-		end  func(t *testing.T, f *deviceFixture, browser *deviceBrowser, session record.UserSession, tokens map[string]interface{})
+		name       string
+		needsAdmin bool
+		needsToken bool
+		end        func(t *testing.T, f *deviceFixture, browser *deviceBrowser, session record.UserSession, tokens map[string]interface{})
 	}{
 		{
 			name: "signing out with no id_token_hint",
@@ -364,7 +373,8 @@ func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 			},
 		},
 		{
-			name: "signing out with a confirmed id_token_hint",
+			name:       "signing out with a confirmed id_token_hint",
+			needsToken: true,
 			end: func(t *testing.T, _ *deviceFixture, browser *deviceBrowser, _ record.UserSession, tokens map[string]interface{}) {
 				idToken, ok := tokens["id_token"].(string)
 				require.True(t, ok, "the sign-in yields an id token: %v", tokens)
@@ -374,7 +384,8 @@ func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 			},
 		},
 		{
-			name: "the user ending it through the account API",
+			name:       "the user ending it through the account API",
+			needsToken: true,
 			end: func(t *testing.T, _ *deviceFixture, browser *deviceBrowser, session record.UserSession, tokens map[string]interface{}) {
 				accessToken, ok := tokens["access_token"].(string)
 				require.True(t, ok, "the sign-in yields an access token: %v", tokens)
@@ -383,7 +394,8 @@ func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 			},
 		},
 		{
-			name: "an administrator ending it through the admin API",
+			name:       "an administrator ending it through the admin API",
+			needsAdmin: true,
 			end: func(t *testing.T, f *deviceFixture, browser *deviceBrowser, session record.UserSession, _ map[string]interface{}) {
 				deleteThroughBrowser(t, browser, appConfig.AuthServer.BaseURL+"/api/v1/admin/user-sessions/"+
 					strconv.FormatInt(session.ID, 10), f.adminToken)
@@ -393,9 +405,14 @@ func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 
 	for _, ending := range endings {
 		t.Run(ending.name, func(t *testing.T) {
-			f := newDeviceFixture(t)
+			f := newDeviceFixtureWithAdmin(t, ending.needsAdmin)
 			browser := newDeviceBrowser(t)
-			tokens := f.signInForTokens(t, browser)
+			var tokens map[string]interface{}
+			if ending.needsToken {
+				tokens = f.signInForTokens(t, browser)
+			} else {
+				f.signIn(t, browser)
+			}
 			device := theDeviceCookieSet(t, browser).cookie.Value
 			sessions := f.storedSessions(t)
 			require.Len(t, sessions, 1)

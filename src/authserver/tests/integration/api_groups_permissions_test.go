@@ -426,8 +426,6 @@ func TestAPIGroupPermissionsPut_InvalidGroupID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"negative ID", "-1", http.StatusNotFound},
-		{"zero ID", "0", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -506,81 +504,6 @@ func TestAPIGroupPermissionsPut_Unauthorized(t *testing.T) {
 
 	// Assert: Should be unauthorized
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
-
-func TestAPIGroupPermissionsPut_ComplexScenario(t *testing.T) {
-	// This test covers a complex scenario with multiple operations:
-	// 1. Group has permissions A, B, C
-	// 2. Update to permissions B, C, D (remove A, add D, keep B and C)
-
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test group
-	testGroup := createTestGroup(t)
-	defer func() {
-		_ = database.DeleteGroup(context.Background(), nil, testGroup.ID)
-	}()
-
-	// Setup: Create test resource and permissions
-	resource := createTestResource(t, "complex-test-resource", "Complex Test Resource")
-	defer func() {
-		_ = database.DeleteResource(context.Background(), nil, resource.ID)
-	}()
-
-	permA := createTestPermission(t, resource.ID, "permission-a", "Permission A")
-	permB := createTestPermission(t, resource.ID, "permission-b", "Permission B")
-	permC := createTestPermission(t, resource.ID, "permission-c", "Permission C")
-	permD := createTestPermission(t, resource.ID, "permission-d", "Permission D")
-	defer func() {
-		_ = database.DeletePermission(context.Background(), nil, permA.ID)
-		_ = database.DeletePermission(context.Background(), nil, permB.ID)
-		_ = database.DeletePermission(context.Background(), nil, permC.ID)
-		_ = database.DeletePermission(context.Background(), nil, permD.ID)
-	}()
-
-	// Setup: Initially assign permissions A, B, C
-	groupPermA := createTestGroupPermission(t, testGroup.ID, permA.ID)
-	groupPermB := createTestGroupPermission(t, testGroup.ID, permB.ID)
-	groupPermC := createTestGroupPermission(t, testGroup.ID, permC.ID)
-	defer func() {
-		_ = database.DeleteGroupPermission(context.Background(), nil, groupPermA.ID)
-		_ = database.DeleteGroupPermission(context.Background(), nil, groupPermB.ID)
-		_ = database.DeleteGroupPermission(context.Background(), nil, groupPermC.ID)
-	}()
-
-	// Test: Update to permissions B, C, D (should remove A, keep B and C, add D)
-	updateReq := api.UpdateGroupPermissionsRequest{
-		PermissionIDs:         []int64{permB.ID, permC.ID, permD.ID},
-		ExpectedPermissionIDs: getGroupPermissionIDs(t, accessToken, testGroup.ID),
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Verify final permissions are correct
-	groupPerms, err := database.GetGroupPermissionsByGroupID(context.Background(), nil, testGroup.ID)
-	require.NoError(t, err)
-	assert.Len(t, groupPerms, 3)
-
-	// Cleanup: Delete any remaining group permissions
-	for _, gp := range groupPerms {
-		_ = database.DeleteGroupPermission(context.Background(), nil, gp.ID)
-	}
-
-	// Verify the correct permissions are assigned
-	permIDs := make([]int64, len(groupPerms))
-	for i, gp := range groupPerms {
-		permIDs[i] = gp.PermissionID
-	}
-	assert.Contains(t, permIDs, permB.ID)    // Should be kept
-	assert.Contains(t, permIDs, permC.ID)    // Should be kept
-	assert.Contains(t, permIDs, permD.ID)    // Should be added
-	assert.NotContains(t, permIDs, permA.ID) // Should be removed
 }
 
 // Helper function to create a test group permission

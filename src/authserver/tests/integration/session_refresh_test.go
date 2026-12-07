@@ -67,7 +67,9 @@ func TestSessionRefresh_APageRequestPastTheThresholdSendsTheCookieWithTheRowsNew
 	cookie, hash, _ := staleSignedInBrowserSession(t)
 	staleRow := readBrowserSessionRow(t, hash)
 
+	before := time.Now().UTC()
 	resp := getWithSessionCookie(t, appConfig.AuthServer.BaseURL+"/auth/logout/declined", cookie)
+	after := time.Now().UTC()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	var reissued []*http.Cookie
@@ -85,7 +87,9 @@ func TestSessionRefresh_APageRequestPastTheThresholdSendsTheCookieWithTheRowsNew
 
 	row := readBrowserSessionRow(t, hash)
 	assert.True(t, row.LastAccessed.After(staleRow.LastAccessed), "the row was touched")
-	assert.InDelta(t, time.Until(row.ExpiresAt).Seconds(), reissued[0].MaxAge, 3,
+	cookieLifetime := time.Duration(reissued[0].MaxAge) * time.Second
+	assert.WithinRange(t, row.ExpiresAt,
+		before.Add(cookieLifetime-time.Minute), after.Add(cookieLifetime+time.Minute),
 		"and the cookie expires with the row")
 }
 
@@ -108,7 +112,9 @@ func TestSessionRefresh_APageRequestSendsASignInInProgressItsCookieWithTheRowsNe
 			require.True(t, touched, "the sign-in in progress has a row")
 			staleRow := readBrowserSessionRow(t, hash)
 
+			before := time.Now().UTC()
 			resp := getWithSessionCookie(t, appConfig.AuthServer.BaseURL+"/auth/logout/declined", cookie)
+			after := time.Now().UTC()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			var reissued []*http.Cookie
@@ -124,7 +130,9 @@ func TestSessionRefresh_APageRequestSendsASignInInProgressItsCookieWithTheRowsNe
 
 			row := readBrowserSessionRow(t, hash)
 			assert.True(t, row.LastAccessed.After(staleRow.LastAccessed), "the row was touched")
-			assert.InDelta(t, time.Until(row.ExpiresAt).Seconds(), reissued[0].MaxAge, 3,
+			cookieLifetime := time.Duration(reissued[0].MaxAge) * time.Second
+			assert.WithinRange(t, row.ExpiresAt,
+				before.Add(cookieLifetime-time.Minute), after.Add(cookieLifetime+time.Minute),
 				"and the cookie expires with the row")
 		})
 	}

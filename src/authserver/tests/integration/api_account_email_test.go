@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/testutil/mailpit"
 	"github.com/leodip/goiabada/core/api"
@@ -32,8 +31,7 @@ const accountEmailPassword = "Corr3ct!Pass"
 // stored is written back.
 func givePassword(t *testing.T, user *record.User, password string) {
 	t.Helper()
-	hash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, password)
 	require.NoError(t, database.SetUserPasswordHash(context.Background(), nil, user.ID, hash))
 }
 

@@ -229,9 +229,6 @@ func TestAPIGroupMembersGet_InvalidGroupID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {

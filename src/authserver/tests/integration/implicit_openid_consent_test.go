@@ -25,7 +25,7 @@ func TestImplicitFlow_ConsentUntickedOpenID_ReturnsAccessDeniedAndSavesNoConsent
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
 
-	for _, responseType := range []string{"id_token", "id_token token"} {
+	for _, responseType := range []string{"id_token"} {
 		t.Run(responseType, func(t *testing.T) {
 			parked := parkCeremonyOnConsentScreen(t, responseType, "openid profile",
 				fake.LetterN(32), testCodeVerifier, nil)

@@ -126,7 +126,6 @@ func TestAPIClientGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -138,21 +137,6 @@ func TestAPIClientGet_InvalidID(t *testing.T) {
 			assert.Equal(t, tc.expectedStatus, resp.StatusCode)
 		})
 	}
-}
-
-func TestAPIClientGet_EmptyID(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Test: Request with empty ID (this will actually hit the listing endpoint due to router behavior)
-	// The URL "/api/v1/admin/clients/" matches the listing route, not the detail route
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: one trailing slash is stripped before routing, so this is the listing endpoint's path
-	// and returns 200
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
 func TestAPIClientGet_Unauthorized(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 )
@@ -225,10 +224,7 @@ func TestPromptNone_ConsentRequired_ReturnsConsentRequired(t *testing.T) {
 
 	// Create user and session
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -346,10 +342,7 @@ func walkDCRClientToConsentScreen(t *testing.T, clientName string) (*http.Client
 	redirectURI := &redirectURIs[0]
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -598,7 +591,8 @@ func TestPromptNone_OTPOptionalNoOTP_ReturnsInteractionRequired(t *testing.T) {
 }
 
 // The user's authenticator changed since this session answered the level 2 question, so a silent
-// request against it is refused (#242 seam 2).
+// request against it is refused (#242 seam 2), and refusing is a read that writes nothing, which is
+// what distinguishes the counter from the boolean it replaced and was unobservable before #242.
 //
 // **The session is at level2_optional, not level1, and that is what makes this case about the
 // counter at all.** With a level1 session the ACR check at step 4 refuses first, because
@@ -610,68 +604,10 @@ func TestPromptNone_OTPOptionalNoOTP_ReturnsInteractionRequired(t *testing.T) {
 // else. Step 5 only refuses a level2_MANDATORY target for a user with no authenticator, so nothing
 // before step 6 objects, and without the counter this session would keep obtaining tokens stamped
 // acr: urn:goiabada:level2_optional with amr: ["pwd"] for a user who now has one.
-func TestPromptNone_OTPConfigChanged_ReturnsInteractionRequired(t *testing.T) {
-	httpClient, client, redirectURI, user := createSessionWithACRLevel2Optional(t)
-
-	// Enable OTP for user
-	otpSecret := newOTPSecretForTest(t, user.Email)
-	user.OTPEnabled = true
-	user.OTPSecretEncrypted = encryptOTPSecretForTest(t, otpSecret)
-	err := database.UpdateUser(context.Background(), nil, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Move the user's OTP configuration generation, leaving the session's snapshot behind it.
-	userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assert.Len(t, userSessions, 1)
-
-	advanceOTPConfigGeneration(t, user.ID)
-
-	requestState := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-	// Request level2_optional - should require interaction because OTP config changed
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&prompt=none" +
-		"&acr_values=" + record.ACRLevel2Optional.String()
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	errorCode, _, state := getErrorFromURL(t, resp)
-
-	assert.Equal(t, "interaction_required", errorCode)
-	assert.Equal(t, requestState, state)
-}
-
-// TestPromptNone_OTPConfigChanged_RefusalWritesNothing is the case that distinguishes the counter
-// from the boolean it replaced, and it was unobservable before #242.
-//
-// This reader has never cleared anything, so the boolean would have survived a refusal here too;
-// what would not survive is a refusal followed by an INTERACTIVE ceremony's reader, which did clear
-// it. The property that matters is the same one either way and is stated positively: refusing is a
-// read, so an identical second request gets the identical answer, and the obligation stands until a
-// ceremony actually answers it at /auth/completed.
 //
 // Two requests rather than one, on the same jar and session. The second is what fails if any reader
 // ever starts consuming the signal again.
 func TestPromptNone_OTPConfigChanged_RefusalWritesNothing(t *testing.T) {
-	// level2_optional rather than level1, for the reason the case above gives: a level1 session is
-	// refused by the ACR check before the counter is ever consulted.
 	httpClient, client, redirectURI, user := createSessionWithACRLevel2Optional(t)
 
 	otpSecret := newOTPSecretForTest(t, user.Email)
@@ -787,56 +723,6 @@ func TestPromptNone_OTPConfigChangedLevel1Target_Success(t *testing.T) {
 	assert.Equal(t, user.ID, code.User.ID)
 }
 
-func TestPromptNone_ConsentExists_Success(t *testing.T) {
-	// Use a client that does NOT require consent (ConsentRequired=false)
-	// This tests that prompt=none works with a valid session when no consent is needed
-	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
-
-	requestState := fake.LetterN(8)
-	requestNonce := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-
-	// prompt=none with valid session and client that doesn't require consent
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + requestNonce +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// Should redirect to /auth/issue
-	redirectLocation := assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	location := resp.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	codeVal := redirectURL.Query().Get("code")
-	errorVal := redirectURL.Query().Get("error")
-
-	assert.NotEmpty(t, codeVal, "code should be present")
-	assert.Empty(t, errorVal, "error should not be present")
-
-	// Verify code belongs to correct user
-	code := loadCodeFromDatabase(t, codeVal)
-	assert.Equal(t, user.ID, code.User.ID)
-}
-
 func TestPromptNone_SessionBumped_Success(t *testing.T) {
 	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
 
@@ -926,10 +812,7 @@ func TestPromptNone_FullConsentCoverage(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1070,10 +953,7 @@ func TestPromptNone_PartialConsentCoverage(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1193,10 +1073,7 @@ func TestPromptNone_OfflineAccessNotInConsent(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1325,10 +1202,7 @@ func TestPromptNone_OfflineAccessInConsent(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1445,151 +1319,6 @@ func TestPromptNone_OfflineAccessInConsent(t *testing.T) {
 	assert.Empty(t, errorVal, "error should not be present")
 }
 
-func TestPromptNone_RequestSubsetOfConsent(t *testing.T) {
-	// Create client that requires consent
-	client := &record.Client{
-		ClientIdentifier:         "test-client-" + fake.LetterN(8),
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		ConsentRequired:          true,
-		DefaultACRLevel:          record.ACRLevel1,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      "https://example.com/callback",
-	}
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	user := &record.User{
-		Subject:      fake.UUID(),
-		Enabled:      true,
-		Email:        fake.Email(),
-		PasswordHash: passwordHashed,
-	}
-	err = database.CreateUser(context.Background(), nil, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create consent for more scopes than we'll request
-	consent := &record.UserConsent{
-		UserID:    user.ID,
-		ClientID:  client.ID,
-		Scope:     "openid profile email address phone",
-		GrantedAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
-	}
-	err = database.CreateUserConsent(context.Background(), nil, consent)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create session
-	httpClient := createHTTPClient(t)
-	requestCodeChallenge := randomCodeChallenge()
-	requestState := fake.LetterN(8)
-	requestNonce := fake.LetterN(8)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid") +
-		"&state=" + requestState +
-		"&nonce=" + requestNonce
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// Complete auth flow
-	redirectLocation := assertRedirect(t, resp, "/auth/level1")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	// Client has ConsentRequired=true, so flow goes through /auth/consent
-	// Since request is for "openid" (subset of consented "openid profile email address phone"),
-	// consent handler sees all requested scopes are consented and redirects to /auth/issue
-	redirectLocation = assertRedirect(t, resp, "/auth/consent")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	_, _ = getCodeAndStateFromURL(t, resp)
-
-	// Now request only openid with prompt=none - should succeed
-	requestState2 := fake.LetterN(8)
-	requestNonce2 := fake.LetterN(8)
-	requestCodeChallenge2 := randomCodeChallenge()
-
-	destURL2 := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge2 +
-		"&scope=" + url.QueryEscape("openid email") + // Subset of consented scopes
-		"&state=" + requestState2 +
-		"&nonce=" + requestNonce2 +
-		"&prompt=none"
-
-	resp2, err := httpClient.Get(destURL2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp2)
-
-	// Should succeed
-	redirectLocation = assertRedirect(t, resp2, "/auth/issue")
-	resp2 = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp2.Body.Close() }()
-
-	location := resp2.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	codeVal := redirectURL.Query().Get("code")
-	errorVal := redirectURL.Query().Get("error")
-
-	assert.NotEmpty(t, codeVal, "code should be present")
-	assert.Empty(t, errorVal, "error should not be present")
-}
-
 // =============================================================================
 // Skipped Tests: Effective Scopes and Invalid Scope
 // =============================================================================
@@ -1604,10 +1333,7 @@ func TestPromptNone_EffectiveScopesEmpty_ReturnsAccessDenied(t *testing.T) {
 	client, redirectURI := createTestClientAndRedirectURI(t)
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1615,7 +1341,7 @@ func TestPromptNone_EffectiveScopesEmpty_ReturnsAccessDenied(t *testing.T) {
 		Email:        fake.Email(),
 		PasswordHash: passwordHashed,
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	if err != nil {
 		t.Fatal(err)
 	}

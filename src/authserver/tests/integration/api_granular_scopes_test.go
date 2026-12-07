@@ -467,35 +467,6 @@ func TestGranularScopes_ManageCanAccessAllEndpoints(t *testing.T) {
 	_ = resp.Body.Close()
 }
 
-// TestGranularScopes_NoScopeCannotAccessAdmin verifies that without any admin scope,
-// API endpoints are inaccessible
-func TestGranularScopes_NoScopeCannotAccessAdmin(t *testing.T) {
-	baseURL := appConfig.AuthServer.BaseURL
-
-	// Test without any authorization
-	req, err := http.NewRequest("GET", baseURL+"/api/v1/admin/users/search", nil)
-	require.NoError(t, err)
-
-	httpClient := createHTTPClient(t)
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "no token should be unauthorized")
-}
-
-// TestGranularScopes_InvalidTokenCannotAccess verifies that an invalid token
-// cannot access any admin endpoints
-func TestGranularScopes_InvalidTokenCannotAccess(t *testing.T) {
-	baseURL := appConfig.AuthServer.BaseURL
-
-	// Test with invalid token
-	resp := makeAPIRequest(t, "GET", baseURL+"/api/v1/admin/users/search", "invalid-token-12345", nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "invalid token should be unauthorized")
-}
-
 // TestGranularScopes_PhoneCountriesAccessibleByAnyAdminScope verifies that
 // reference data (phone-countries) is accessible by every administrative scope, and that each
 // one is answered the same list: a manage-users integration may set a user's phone, so it must

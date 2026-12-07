@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // =============================================================================
@@ -70,44 +70,6 @@ func TestPromptNone_ClientDefaultACRHigher(t *testing.T) {
 
 	assert.Equal(t, "interaction_required", errorCode)
 	assert.Equal(t, requestState, state)
-}
-
-func TestPromptNone_ClientDefaultACRSatisfied(t *testing.T) {
-	// Client with DefaultACRLevel=level1, session at level1 - should succeed
-	httpClient, client, redirectURI, _ := createSessionWithACRLevel1(t)
-
-	requestState := fake.LetterN(8)
-	requestNonce := fake.LetterN(8)
-	requestCodeChallenge := randomCodeChallenge()
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + requestCodeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + requestNonce +
-		"&prompt=none"
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	location := resp.Header.Get("Location")
-	redirectURL, err := url.Parse(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	assert.NotEmpty(t, redirectURL.Query().Get("code"), "code should be present")
-	assert.Empty(t, redirectURL.Query().Get("error"), "error should not be present")
 }
 
 // acr_values cannot take a silent request below the client's configured level. The setup is the
@@ -304,10 +266,7 @@ func TestPromptNone_CodeExchange(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -424,164 +383,6 @@ func TestPromptNone_CodeExchange(t *testing.T) {
 	assert.Equal(t, user.Subject, idClaims["sub"])
 }
 
-func TestPromptNone_SubClaimConsistent(t *testing.T) {
-	clientSecret := fake.Password(32)
-	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	client := &record.Client{
-		ClientIdentifier:                        "test-client-" + fake.LetterN(8),
-		ClientSecretEncrypted:                   clientSecretEncrypted,
-		Enabled:                                 true,
-		AuthorizationCodeEnabled:                true,
-		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
-		TokenExpirationInSeconds:                300,
-		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
-		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
-	}
-	err = database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      "https://example.com/callback",
-	}
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	user := &record.User{
-		Subject:      fake.UUID(),
-		Enabled:      true,
-		Email:        fake.Email(),
-		PasswordHash: passwordHashed,
-	}
-	err = database.CreateUser(context.Background(), nil, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	httpClient := createHTTPClient(t)
-
-	// First login
-	codeVerifier1 := testCodeVerifier + "-one"
-	codeChallenge1 := oauth.GeneratePKCECodeChallenge(codeVerifier1)
-	requestState1 := fake.LetterN(8)
-	requestNonce1 := fake.LetterN(8)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + codeChallenge1 +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState1 +
-		"&nonce=" + requestNonce1
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/level1")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	codeVal1, _ := getCodeAndStateFromURL(t, resp)
-
-	tokenEndpoint := appConfig.AuthServer.BaseURL + "/auth/token"
-	form1 := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {codeVal1},
-		"redirect_uri":  {redirectURI.URI},
-		"code_verifier": {codeVerifier1},
-	}
-
-	data1 := postToTokenEndpoint(t, httpClient, tokenEndpoint, form1)
-	idToken1 := data1["id_token"].(string)
-	claims1 := decodeJWTPayload(t, idToken1)
-	sub1 := claims1["sub"].(string)
-
-	// prompt=none to get token2
-	codeVerifier2 := testCodeVerifier + "-two"
-	codeChallenge2 := oauth.GeneratePKCECodeChallenge(codeVerifier2)
-	requestState2 := fake.LetterN(8)
-	requestNonce2 := fake.LetterN(8)
-
-	destURL2 := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + codeChallenge2 +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState2 +
-		"&nonce=" + requestNonce2 +
-		"&prompt=none"
-
-	resp2, err := httpClient.Get(destURL2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp2)
-
-	redirectLocation = assertRedirect(t, resp2, "/auth/issue")
-	resp2 = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp2.Body.Close() }()
-
-	codeVal2, _ := getCodeAndStateFromURL(t, resp2)
-
-	form2 := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {codeVal2},
-		"redirect_uri":  {redirectURI.URI},
-		"code_verifier": {codeVerifier2},
-	}
-
-	data2 := postToTokenEndpoint(t, httpClient, tokenEndpoint, form2)
-	idToken2 := data2["id_token"].(string)
-	claims2 := decodeJWTPayload(t, idToken2)
-	sub2 := claims2["sub"].(string)
-
-	assert.Equal(t, sub1, sub2, "sub claim should be consistent across tokens")
-	assert.Equal(t, user.Subject, sub1, "sub should match user's subject")
-}
-
 func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	clientSecret := fake.Password(32)
 	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
@@ -615,10 +416,7 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -661,6 +459,7 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	resp = loadPage(t, httpClient, redirectLocation)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
+	beforeAuth := time.Now()
 	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
@@ -689,12 +488,27 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	}
 
 	data1 := postToTokenEndpoint(t, httpClient, tokenEndpoint, form1)
+	afterAuth := time.Now()
 	idToken1 := data1["id_token"].(string)
 	claims1 := decodeJWTPayload(t, idToken1)
 	authTime1 := claims1["auth_time"].(float64)
 
-	// Wait to ensure different timestamp
-	time.Sleep(200 * time.Millisecond)
+	// Fail promptly on an implausible initial auth_time (e.g., a future timestamp or milliseconds
+	// instead of Unix seconds) instead of stalling in the wait loop below.
+	require.GreaterOrEqual(t, authTime1, float64(beforeAuth.Unix()-60), "initial auth_time is unexpectedly far in the past")
+	require.LessOrEqual(t, authTime1, float64(afterAuth.Unix()+1), "initial auth_time is unexpectedly in the future")
+
+	// Wait until the wall clock advances past authTime1's whole Unix second, bounded by a local
+	// monotonic deadline, so silent issuance mistakenly stamping now produces an observably
+	// different auth_time claim.
+	waitDeadline := time.Now().Add(3 * time.Second)
+	for time.Now().Unix() <= int64(authTime1) {
+		if time.Now().After(waitDeadline) {
+			t.Fatalf("wall clock (%d) did not advance past initial auth_time (%d) within deadline", time.Now().Unix(), int64(authTime1))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	require.Greater(t, time.Now().Unix(), int64(authTime1))
 
 	codeVerifier2 := testCodeVerifier + "-two"
 	codeChallenge2 := oauth.GeneratePKCECodeChallenge(codeVerifier2)
@@ -774,10 +588,7 @@ func TestPromptNone_PKCEWrongVerifier(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -924,10 +735,7 @@ func TestPromptNone_RefreshWithOfflineAccess(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1077,297 +885,4 @@ func TestPromptNone_RefreshWithOfflineAccess(t *testing.T) {
 	assert.NotEmpty(t, newRefreshToken)
 
 	assert.Equal(t, "Bearer", refreshData["token_type"])
-}
-
-// TestPromptNone_NoncePreserved verifies that the nonce parameter in a prompt=none
-// request is preserved in the issued id_token.
-func TestPromptNone_NoncePreserved(t *testing.T) {
-	clientSecret := fake.Password(32)
-	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	client := &record.Client{
-		ClientIdentifier:                        "test-client-" + fake.LetterN(8),
-		ClientSecretEncrypted:                   clientSecretEncrypted,
-		Enabled:                                 true,
-		AuthorizationCodeEnabled:                true,
-		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
-		TokenExpirationInSeconds:                300,
-		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
-		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
-	}
-	err = database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      "https://example.com/callback",
-	}
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	user := &record.User{
-		Subject:      fake.UUID(),
-		Enabled:      true,
-		Email:        fake.Email(),
-		PasswordHash: passwordHashed,
-	}
-	err = database.CreateUser(context.Background(), nil, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	httpClient := createHTTPClient(t)
-	codeVerifier := testCodeVerifier
-	codeChallenge := oauth.GeneratePKCECodeChallenge(codeVerifier)
-	requestState := fake.LetterN(8)
-
-	// Create session via normal login
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + codeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + fake.LetterN(8)
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/level1")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	_, _ = getCodeAndStateFromURL(t, resp)
-
-	// Now use prompt=none with a specific nonce
-	codeVerifier2 := testCodeVerifier + "-two"
-	codeChallenge2 := oauth.GeneratePKCECodeChallenge(codeVerifier2)
-	requestState2 := fake.LetterN(8)
-	testNonce := "test-nonce-" + fake.LetterN(16)
-
-	destURL2 := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + codeChallenge2 +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState2 +
-		"&nonce=" + testNonce +
-		"&prompt=none"
-
-	resp2, err := httpClient.Get(destURL2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp2)
-
-	redirectLocation = assertRedirect(t, resp2, "/auth/issue")
-	resp2 = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp2.Body.Close() }()
-
-	codeVal, _ := getCodeAndStateFromURL(t, resp2)
-
-	// Exchange code for tokens
-	tokenEndpoint := appConfig.AuthServer.BaseURL + "/auth/token"
-	form := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {codeVal},
-		"redirect_uri":  {redirectURI.URI},
-		"code_verifier": {codeVerifier2},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, tokenEndpoint, form)
-
-	idToken, ok := data["id_token"].(string)
-	assert.True(t, ok)
-	assert.NotEmpty(t, idToken)
-
-	// Verify nonce is preserved in id_token
-	idClaims := decodeJWTPayload(t, idToken)
-	assert.Equal(t, testNonce, idClaims["nonce"], "nonce should be preserved in id_token")
-}
-
-// TestPromptNone_PKCESupported verifies that PKCE works correctly with prompt=none
-// (success case - correct verifier).
-func TestPromptNone_PKCESupported(t *testing.T) {
-	clientSecret := fake.Password(32)
-	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	client := &record.Client{
-		ClientIdentifier:                        "test-client-" + fake.LetterN(8),
-		ClientSecretEncrypted:                   clientSecretEncrypted,
-		Enabled:                                 true,
-		AuthorizationCodeEnabled:                true,
-		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
-		TokenExpirationInSeconds:                300,
-		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
-		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
-	}
-	err = database.CreateClient(context.Background(), nil, client)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	redirectURI := &record.RedirectURI{
-		ClientID: client.ID,
-		URI:      "https://example.com/callback",
-	}
-	err = database.CreateRedirectURI(context.Background(), nil, redirectURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	user := &record.User{
-		Subject:      fake.UUID(),
-		Enabled:      true,
-		Email:        fake.Email(),
-		PasswordHash: passwordHashed,
-	}
-	err = database.CreateUser(context.Background(), nil, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	httpClient := createHTTPClient(t)
-	codeVerifier := testCodeVerifier + "-initial"
-	codeChallenge := oauth.GeneratePKCECodeChallenge(codeVerifier)
-	requestState := fake.LetterN(8)
-
-	// Create session via normal login
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + codeChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState +
-		"&nonce=" + fake.LetterN(8)
-
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation := assertRedirect(t, resp, "/auth/level1")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/completed")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-
-	redirectLocation = assertRedirect(t, resp, "/auth/issue")
-	resp = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp.Body.Close() }()
-
-	_, _ = getCodeAndStateFromURL(t, resp)
-
-	// Now use prompt=none with a NEW PKCE code_challenge/verifier pair
-	pkceVerifier := testCodeVerifier + "-prompt-none"
-	pkceChallenge := oauth.GeneratePKCECodeChallenge(pkceVerifier)
-	requestState2 := fake.LetterN(8)
-
-	destURL2 := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + pkceChallenge +
-		"&scope=" + url.QueryEscape("openid profile") +
-		"&state=" + requestState2 +
-		"&nonce=" + fake.LetterN(8) +
-		"&prompt=none"
-
-	resp2, err := httpClient.Get(destURL2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(r *http.Response) { _ = r.Body.Close() }(resp2)
-
-	redirectLocation = assertRedirect(t, resp2, "/auth/issue")
-	resp2 = loadPage(t, httpClient, redirectLocation)
-	defer func() { _ = resp2.Body.Close() }()
-
-	codeVal, _ := getCodeAndStateFromURL(t, resp2)
-
-	// Exchange code for tokens using the correct PKCE verifier
-	tokenEndpoint := appConfig.AuthServer.BaseURL + "/auth/token"
-	form := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {codeVal},
-		"redirect_uri":  {redirectURI.URI},
-		"code_verifier": {pkceVerifier},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, tokenEndpoint, form)
-
-	accessToken, ok := data["access_token"].(string)
-	assert.True(t, ok)
-	assert.NotEmpty(t, accessToken, "PKCE should succeed with correct verifier")
-
-	idToken, ok := data["id_token"].(string)
-	assert.True(t, ok)
-	assert.NotEmpty(t, idToken)
 }

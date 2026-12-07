@@ -10,7 +10,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -35,8 +34,7 @@ const deletionUserPassword = "Del3te!My-Account"
 // when the test ends, unless the test deleted them first.
 func consoleSignInUser(t *testing.T, locale string) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(deletionUserPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, deletionUserPassword)
 	user := &record.User{
 		Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("deleting@account.test"), EmailVerified: true,
 		GivenName: "Dana", FamilyName: "Deleting", PasswordHash: hash, Locale: locale,
@@ -154,6 +152,9 @@ func TestAPIAccountDeletion_DeletesWithAnAuthenticatorCode(t *testing.T) {
 }
 
 // A recovery code stands in for the authenticator code, and the user is sent one email, the deletion's, and no recovery-code notice beside it.
+// Waits one second after the deletion email arrives to assert no recovery-code notice was sent
+// beside it. Stays serial because useMailpitSMTP turns SMTPEnabled on in the shared settings row
+// (off in the seed), and no other waiting test requires SMTP on.
 func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 	useMailpitSMTP(t)
 	user := consoleSignInUser(t, "en")

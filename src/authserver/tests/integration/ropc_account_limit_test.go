@@ -9,7 +9,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,6 +69,9 @@ func submitPasswordForm(t *testing.T, f *passwordFormSubmission, email, password
 	return resp
 }
 
+// Takes >1 s on server engines (~2.3 s on SQL Server; ~0.3 s on SQLite) because it sends 210
+// sequential /auth/token/ requests to verify the server's fixed 100/hour account-wide failure
+// budget without weakening the boundary check or changing server code (#1056).
 func TestROPC_AccountWideLimit_SpentOnlyByAWrongPassword(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
 
@@ -78,8 +80,7 @@ func TestROPC_AccountWideLimit_SpentOnlyByAWrongPassword(t *testing.T) {
 
 	t.Run("a two-factor user's right password, refused at the grant past the budget, leaves the sign-in form open", func(t *testing.T) {
 		password := fake.Password(12)
-		passwordHashed, err := passwordhash.Hash(password)
-		require.NoError(t, err)
+		passwordHashed := hashTestPassword(t, password)
 		user := &record.User{
 			Subject:            fake.UUID(),
 			Enabled:            true,

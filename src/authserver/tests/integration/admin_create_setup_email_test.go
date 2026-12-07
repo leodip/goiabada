@@ -42,6 +42,8 @@ func TestAPIUserCreatePost_TheSetupEmailLinkSetsThePassword(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
 	_ = resp.Body.Close()
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, created.User.ID) })
+	require.NotNil(t, created.SetupEmailSent, "setupEmailSent is reported when a setup email was attempted")
+	assert.True(t, *created.SetupEmailSent)
 
 	link := latestResetLink(t, email)
 	parsed, err := url.Parse(link)
@@ -102,23 +104,6 @@ func refusingSMTPPort(t *testing.T) int {
 	port := ln.Addr().(*net.TCPAddr).Port
 	require.NoError(t, ln.Close())
 	return port
-}
-
-// A setup email that is sent is reported in the answer, and arrives.
-func TestAPIUserCreatePost_ASetupEmailSentIsReported(t *testing.T) {
-	useMailpitSMTP(t)
-
-	email := plusAddress()
-	status, members := createUserMembers(t, api.CreateUserAdminRequest{
-		Email:           email,
-		GivenName:       "Setup",
-		FamilyName:      "Sent",
-		SetPasswordType: api.SetPasswordTypeEmail,
-	})
-
-	require.Equal(t, http.StatusCreated, status)
-	assert.Equal(t, json.RawMessage("true"), members["setupEmailSent"])
-	onlyMailTo(t, email)
 }
 
 // #725: a relay that refuses the setup email no longer turns a create into a 500 for a user that

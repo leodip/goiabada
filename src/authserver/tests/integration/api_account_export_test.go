@@ -285,6 +285,7 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	before := time.Now().UTC()
 
 	answer := getAccountExport(t, signedIn.accessToken(t), "gzip")
+	after := time.Now().UTC()
 
 	require.Equal(t, http.StatusOK, answer.status, "%s", answer.raw)
 	assert.Equal(t, "application/json", answer.header.Get("Content-Type"))
@@ -299,7 +300,7 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 		AuditEvents []json.RawMessage                 `json:"auditEvents"`
 	}
 	require.NoError(t, json.Unmarshal(answer.document(t), &document))
-	assert.False(t, document.ExportedAt.Before(before.Truncate(time.Second)))
+	assert.WithinRange(t, document.ExportedAt, before.Add(-time.Minute), after.Add(time.Minute))
 	assert.Equal(t, user.ID, document.Identifiers.ID)
 	assert.Equal(t, user.Email, document.User.Email)
 	assert.Equal(t, "Dana", document.User.GivenName)
@@ -395,6 +396,7 @@ func TestAPIAccountExport_AnOldSignInSignsInAgainWithTheCode(t *testing.T) {
 // console signs in again the session row is the same one, with a fresh sign-in time, that client's
 // refresh succeeds, its access token is still accepted, and no back-channel logout reaches it.
 func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) {
+	waitInParallel(t)
 	adminToken, _ := createAdminClientWithToken(t)
 	receiver := newLogoutReceiver(t)
 	otherClient := backchannelClient(t, adminToken, receiver.uri())

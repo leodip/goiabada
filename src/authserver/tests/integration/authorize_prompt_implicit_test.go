@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // =============================================================================
@@ -190,12 +191,16 @@ func TestPromptNone_ImplicitResponseTypeIDTokenToken(t *testing.T) {
 }
 
 func TestPromptNone_ImplicitAuthTimeCorrect(t *testing.T) {
-	enableImplicitFlowGlobally(t)
+	waitInParallel(t)
 
 	// Establish session at T1
 	httpClient, _, _, _ := createSessionWithACRLevel1(t)
 
+	// Enable implicit grant on this client alone so the test needs no write to the shared settings row.
 	client, redirectURI := createImplicitClientForPromptTests(t)
+	implicitEnabled := true
+	client.ImplicitGrantEnabled = &implicitEnabled
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
 
 	// Wait to ensure different timestamps
 	time.Sleep(1100 * time.Millisecond)

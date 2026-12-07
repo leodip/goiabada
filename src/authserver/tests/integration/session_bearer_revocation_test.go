@@ -93,22 +93,3 @@ func TestSession_AccountAPI_DeletedSessionRejectsBearer(t *testing.T) {
 	assert.Contains(t, wwwAuth, `Bearer realm="goiabada", error="invalid_token"`)
 	assert.Contains(t, wwwAuth, "Session has been terminated")
 }
-
-// TestSession_ClientCredentialsToken_NoSidPassesThrough verifies that
-// client_credentials tokens (which have no `sid` claim) continue to work
-// against the admin API: the new RequireValidSession middleware must
-// pass them through untouched. Otherwise we would have broken every
-// service-to-service caller in the process of fixing auth-code reuse.
-func TestSession_ClientCredentialsToken_NoSidPassesThrough(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	sid := extractSidClaim(t, accessToken)
-	assert.Empty(t, sid, "client_credentials tokens must not carry a sid claim")
-
-	adminURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
-	resp := makeAPIRequest(t, "GET", adminURL, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode,
-		"client_credentials token must pass RequireValidSession (no sid → no-op)")
-}

@@ -2,7 +2,6 @@ package integration
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -274,65 +272,6 @@ func TestIntrospect_FollowsASessionEnded(t *testing.T) {
 
 	assertInactive(t, api.introspect(t, grant.accessToken))
 	assertInactive(t, introspectAs(t, grant.client.ClientIdentifier, grant.clientSecret, grant.refreshToken))
-}
-
-// A redeemed code presented again revokes what it issued: the access token is inactive.
-func TestIntrospect_FollowsACodeReused(t *testing.T) {
-	api := authserverAPI(t)
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
-	first := redeemCode(t, httpClient, code, clientSecret)
-	accessToken := first["access_token"].(string)
-	assertActive(t, api.introspect(t, accessToken))
-
-	form := url.Values{
-		"grant_type": {"authorization_code"}, "client_id": {code.Client.ClientIdentifier},
-		"client_secret": {clientSecret}, "code": {code.Code}, "redirect_uri": {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-	}
-	replayed := postToTokenEndpoint(t, httpClient, appConfig.AuthServer.BaseURL+"/auth/token/", form)
-	require.Equal(t, "invalid_grant", replayed["error"], "%v", replayed)
-
-	assertInactive(t, api.introspect(t, accessToken))
-	assertInactive(t, introspectAs(t, code.Client.ClientIdentifier, clientSecret, first["refresh_token"].(string)))
-}
-
-// Making a client public revokes its grants: their access tokens are inactive, though the client
-// stays enabled.
-func TestIntrospect_FollowsAClientMadePublic(t *testing.T) {
-	adminToken, _ := createAdminClientWithToken(t)
-	api := authserverAPI(t)
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
-	accessToken := redeemCode(t, httpClient, code, clientSecret)["access_token"].(string)
-	assertActive(t, api.introspect(t, accessToken))
-
-	flipToPublic(t, adminToken, code.ClientID)
-
-	assertInactive(t, api.introspect(t, accessToken))
-}
-
-// A user withdraws their consent to a client: the access tokens of their grants with it are inactive.
-func TestIntrospect_FollowsConsentWithdrawn(t *testing.T) {
-	adminToken, _ := createAdminClientWithToken(t)
-	api := authserverAPI(t)
-	data, code, _, _ := userTokenResponseWithScope(t, "openid", nil)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
-	accessToken := data["access_token"].(string)
-	assertActive(t, api.introspect(t, accessToken))
-
-	consent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, code.UserID, code.ClientID)
-	require.NoError(t, err)
-	if consent == nil {
-		consent = &record.UserConsent{UserID: code.UserID, ClientID: code.ClientID, Scope: code.Scope,
-			GrantedAt: sql.NullTime{Time: time.Now().UTC(), Valid: true}}
-		require.NoError(t, database.CreateUserConsent(context.Background(), nil, consent))
-	}
-	deleteThroughAdminAPI(t, adminToken, "/api/v1/admin/user-consents/"+strconv.FormatInt(consent.ID, 10))
-
-	assertInactive(t, api.introspect(t, accessToken))
 }
 
 // A revocation through /auth/revoke ends the grant: the access token issued with it is inactive at

@@ -29,6 +29,11 @@ func TestAPIGroupDelete_Success(t *testing.T) {
 
 	// Assert: Response should be successful
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+
+	var deleteResponse map[string]interface{}
+	err := json.NewDecoder(resp.Body).Decode(&deleteResponse)
+	require.NoError(t, err)
 
 	// Verify group was actually deleted from database
 	deletedGroup, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
@@ -112,8 +117,6 @@ func TestAPIGroupDelete_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed}, // DELETE without ID hits different route
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -151,27 +154,6 @@ func TestAPIGroupDelete_Unauthorized(t *testing.T) {
 	existingGroup, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, existingGroup, "Group should still exist after unauthorized delete attempt")
-}
-
-func TestAPIGroupDelete_InvalidToken(t *testing.T) {
-	// Setup: Create test group
-	testGroup := createTestGroup(t)
-	defer func() {
-		_ = database.DeleteGroup(context.Background(), nil, testGroup.ID)
-	}()
-
-	// Test: Request with invalid access token
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
-	resp := makeAPIRequest(t, "DELETE", url, "invalid-token", nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Should be unauthorized
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-
-	// Verify group still exists (not deleted)
-	existingGroup, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
-	require.NoError(t, err)
-	assert.NotNil(t, existingGroup, "Group should still exist after invalid token delete attempt")
 }
 
 func TestAPIGroupDelete_WithGroupPermissions(t *testing.T) {
@@ -219,27 +201,4 @@ func TestAPIGroupDelete_WithGroupPermissions(t *testing.T) {
 	groupPermissions, err := database.GetGroupPermissionsByGroupID(context.Background(), nil, testGroup.ID)
 	require.NoError(t, err)
 	assert.Empty(t, groupPermissions, "GroupPermission relationships should be deleted")
-}
-
-func TestAPIGroupDelete_ResponseStructure(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test group
-	testGroup := createTestGroup(t)
-	// Note: We won't defer deletion since we're testing the delete endpoint
-
-	// Test: Delete group
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
-	resp := makeAPIRequest(t, "DELETE", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful with proper content type
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-
-	// Parse response - should be empty JSON object or success message
-	var deleteResponse map[string]interface{}
-	err := json.NewDecoder(resp.Body).Decode(&deleteResponse)
-	assert.NoError(t, err)
 }

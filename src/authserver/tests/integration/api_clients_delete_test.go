@@ -108,48 +108,6 @@ func TestAPIClientDelete_NotFoundAndInvalidID(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp2.StatusCode)
 }
 
-// TestAPIClientGetPermissions_IncludesPermissions ensures client-permissions endpoint returns assigned permissions
-func TestAPIClientGetPermissions_IncludesPermissions(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Create a client and assign a permission
-	client := &record.Client{
-		ClientIdentifier: "perm-client-" + fake.LetterN(8),
-		Enabled:          true,
-		IsPublic:         true,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	resource := createResource(t)
-	perm := createPermission(t, resource.ID)
-	err = database.CreateClientPermission(context.Background(), nil, &record.ClientPermission{ClientID: client.ID, PermissionID: perm.ID})
-	require.NoError(t, err)
-
-	// Call GET client permissions by id
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var getResp api.GetClientPermissionsResponse
-	err = json.NewDecoder(resp.Body).Decode(&getResp)
-	require.NoError(t, err)
-
-	// Expect at least one permission present
-	assert.GreaterOrEqual(t, len(getResp.Permissions), 1)
-	// Verify identifiers present
-	found := false
-	for _, p := range getResp.Permissions {
-		if p.ID == perm.ID {
-			found = true
-			break
-		}
-	}
-	assert.True(t, found, "expected assigned permission in client response")
-}
-
 // TestAPIClientDelete_InsufficientScope ensures 403 when token lacks admin scope
 func TestAPIClientDelete_InsufficientScope(t *testing.T) {
 	// A valid token whose only scope is one no route grants, so the route answers 403

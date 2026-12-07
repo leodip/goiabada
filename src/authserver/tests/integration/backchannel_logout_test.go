@@ -298,9 +298,12 @@ func TestBackchannelLogout_AnAdministratorEndingASessionTellsItsApps(t *testing.
 }
 
 // TestBackchannelLogout_AnAppThatFailsIsTriedAgain: a 503 is retried about 15 seconds later with the
-// same token, and the delivery that then succeeds is recorded with both attempts.
+// same token, and the delivery that then succeeds is recorded with both attempts. Keeps the server's
+// real retry delay (the 13 to 18s gap is the assertion) and runs in the top-level parallel group
+// beside the other waiting tests, overlapping TestListener_DropsAPartialHeaderBlock.
 func TestBackchannelLogout_AnAppThatFailsIsTriedAgain(t *testing.T) {
-	requireDatabaseAuditLogs(t)
+	waitInParallel(t)
+	requireDatabaseAuditLogsEnabled(t)
 	rc := newLogoutReceiver(t, http.StatusServiceUnavailable, http.StatusOK)
 	accessToken, _, session, _, _ := accountSessionUser(t, rc)
 
@@ -338,8 +341,11 @@ func TestBackchannelLogout_AnotherUserSigningInOnTheBrowserTellsThePreviousUsers
 // TestBackchannelLogout_AnExpiredSessionEndedByAHandoverTellsNobody: a session past its idle
 // timeout or maximum lifetime sends nothing when another user's sign-in ends it (#784 decision 1).
 func TestBackchannelLogout_AnExpiredSessionEndedByAHandoverTellsNobody(t *testing.T) {
+	holdOffCleanupSweep(t)
+	waitInParallel(t)
 	for _, dead := range deadSessionCases(t) {
 		t.Run(dead.name, func(t *testing.T) {
+			waitInParallel(t)
 			b := createCrossUserBrowser(t, record.ACRLevel1, record.ACRLevel1)
 			rc := newLogoutReceiver(t, http.StatusOK)
 			require.NoError(t, database.SetClientBackchannelLogout(context.Background(), nil, b.client.ID, rc.uri(), false))

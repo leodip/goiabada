@@ -41,9 +41,9 @@
 # Left out as noise at their defaults: revive, goconst, modernize, intrange,
 # contextcheck, exhaustive, perfsprint, prealloc, forcetypeassert and dupword.
 #
-# forbidigo was added on its own, with one rule, under its settings below:
-# database/sql's Begin and BeginTx, outside the transaction runner and the
-# migrator.
+# forbidigo was added on its own, under its settings below: database/sql's
+# Begin and BeginTx outside the transaction runner and the migrator, and
+# passwordhash.Hash inside the integration test package.
 #
 # The binary itself is pinned in src/authserver/versions.yaml
 # (tools.golangci-lint).
@@ -101,11 +101,19 @@ linters:
       # through an interface, is read under the struct's or the interface's
       # own type, and this entry does not see it. The tree's one such struct,
       # the setup wizard's sqlConn, opens no transaction.
+      #
+      # Integration tests hash fixture users at bcrypt.MinCost through
+      # hashTestPassword (docs/development/testing.md), rather than calling the
+      # server's full-cost passwordhash.Hash; exclusions below scope that rule
+      # to authserver/tests/integration/ alone.
       analyze-types: true
       forbid:
         - pattern: '\.(Begin|BeginTx)$'
           pkg: '^database/sql$'
           msg: "open a transaction through RunInTransaction (docs/development/data.md); only commondb/db.go and the migrator begin one"
+        - pattern: '^passwordhash\.Hash$'
+          pkg: '^github\.com/leodip/goiabada/authserver/internal/passwordhash$'
+          msg: "hash integration test user passwords with hashTestPassword (docs/development/testing.md)"
     testifylint:
       # encoded-compare turns assert.Equal into JSONEq wherever a name says
       # JSON. Every comparison it found compares exact bytes on purpose: that
@@ -285,3 +293,9 @@ linters:
       # settings above). A test opens one as it needs.
       - path: (authserver/internal/data/commondb/db\.go|authserver/internal/data/migrator/migrator\.go|_test\.go)$
         linters: [forbidigo]
+        text: RunInTransaction
+      # Integration tests hash fixture users through hashTestPassword; every
+      # other package keeps passwordhash.Hash.
+      - path-except: authserver/tests/integration/
+        linters: [forbidigo]
+        text: hashTestPassword

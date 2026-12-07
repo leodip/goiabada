@@ -10,7 +10,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,8 +66,7 @@ func newReauthFixture(t *testing.T) *reauthFixture {
 
 	email := fake.Email()
 	fx.otpSecret = newOTPSecretForTest(t, email)
-	passwordHashed, err := passwordhash.Hash(fx.password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, fx.password)
 	fx.user = &record.User{
 		Subject:            fake.UUID(),
 		Enabled:            true,

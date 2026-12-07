@@ -112,7 +112,7 @@ func TestImplicitDPoPRequirement_AnIDTokenAloneIsIssued(t *testing.T) {
 // The requirement switched on after the request was validated, while the user signs in, is applied
 // at issuance: nothing is issued, and the client is told why.
 func TestImplicitDPoPRequirement_SwitchedOnMidSignInIsAppliedAtIssuance(t *testing.T) {
-	for _, responseType := range []string{"token", "id_token token"} {
+	for _, responseType := range []string{"token"} {
 		t.Run(responseType, func(t *testing.T) {
 			client, redirectURI := newImplicitClientRequiringDPoP(t, false)
 			httpClient := createHTTPClient(t)

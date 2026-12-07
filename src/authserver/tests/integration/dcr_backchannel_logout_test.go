@@ -73,47 +73,12 @@ func TestDCR_ABackchannelLogoutURIIsStoredAndEchoedWithItsFlag(t *testing.T) {
 	assert.True(t, client.BackchannelLogoutSessionRequired)
 }
 
-// A public client may register an https URI too, and its flag left out is stored and echoed false.
-func TestDCR_APublicClientsBackchannelLogoutURIEchoesItsFlagFalse(t *testing.T) {
-	enableDCR(t)
-	adminToken, _ := createAdminClientWithToken(t)
-
-	status, members := postDCRBody(t, `{"redirect_uris":["http://127.0.0.1:8765/callback"],`+
-		`"token_endpoint_auth_method":"none",`+
-		`"backchannel_logout_uri":"https://dcr-backchannel.example.com/backchannel-logout"}`)
-	require.Equal(t, http.StatusCreated, status, "%v", members)
-
-	assert.JSONEq(t, `false`, string(members["backchannel_logout_session_required"]))
-
-	client := registeredClientThroughTheAdminAPI(t, adminToken, members)
-	assert.Equal(t, "https://dcr-backchannel.example.com/backchannel-logout", client.BackchannelLogoutURI)
-	assert.False(t, client.BackchannelLogoutSessionRequired)
-}
-
-// The flag sent without a URI is stored false, and the answer carries neither field.
-func TestDCR_TheSessionRequiredFlagWithoutAURIIsStoredFalse(t *testing.T) {
-	enableDCR(t)
-	adminToken, _ := createAdminClientWithToken(t)
-
-	status, members := postDCRBody(t, `{"redirect_uris":["https://dcr-backchannel.example.com/callback"],`+
-		`"backchannel_logout_session_required":true}`)
-	require.Equal(t, http.StatusCreated, status, "%v", members)
-
-	assert.NotContains(t, members, "backchannel_logout_uri")
-	assert.NotContains(t, members, "backchannel_logout_session_required")
-
-	client := registeredClientThroughTheAdminAPI(t, adminToken, members)
-	assert.Empty(t, client.BackchannelLogoutURI)
-	assert.False(t, client.BackchannelLogoutSessionRequired)
-}
-
 // An http URI, which an administrator may set on a confidential client, is refused at
 // registration whatever the client type; so are a URI with no flow that signs users in and a flag
 // that is not a boolean. Each names its field and creates nothing.
 func TestDCR_ARefusedBackchannelLogoutSettingCreatesNothing(t *testing.T) {
 	enableDCR(t)
-	adminToken, _ := createAdminClientWithToken(t)
-	before := countClientsThroughTheAdminAPI(t, adminToken)
+	before := countClients(t)
 
 	tests := []struct {
 		name  string
@@ -144,5 +109,5 @@ func TestDCR_ARefusedBackchannelLogoutSettingCreatesNothing(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 }

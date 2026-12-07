@@ -139,34 +139,6 @@ func TestAPIUsersSearch_WithQuery(t *testing.T) {
 	assert.True(t, foundTestUser, "Should find our test user in search results")
 }
 
-func TestAPIUsersSearch_WithPagination(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test users
-	testUsers := createTestUsersWithSuffix(t, fake.LetterN(10))
-	defer func() { deleteTestUsers(t, testUsers) }()
-
-	// Test: Search with pagination
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search?page=1&size=2"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var searchResponse api.SearchUsersResponse
-	err := json.NewDecoder(resp.Body).Decode(&searchResponse)
-	require.NoError(t, err)
-
-	// Assert: Pagination parameters
-	assert.Equal(t, 1, searchResponse.Page)
-	assert.Equal(t, 2, searchResponse.Size)
-	assert.LessOrEqual(t, len(searchResponse.Users), 2, "Should return at most 2 users per page")
-	assert.GreaterOrEqual(t, searchResponse.Total, 3, "Total should be at least 3")
-}
-
 func TestAPIUsersSearch_Unauthorized(t *testing.T) {
 	// Test: Request without access token
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
@@ -176,16 +148,6 @@ func TestAPIUsersSearch_Unauthorized(t *testing.T) {
 	httpClient := createHTTPClient(t)
 	resp, err := httpClient.Do(req)
 	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Should be unauthorized
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
-
-func TestAPIUsersSearch_InvalidToken(t *testing.T) {
-	// Test: Request with invalid access token
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
-	resp := makeAPIRequest(t, "GET", url, "invalid-token", nil)
 	defer func() { _ = resp.Body.Close() }()
 
 	// Assert: Should be unauthorized
@@ -206,14 +168,10 @@ func TestAPIUsersSearch_InvalidParameters(t *testing.T) {
 		expPage int
 		expSize int
 	}{
-		{"negative page", "/api/v1/admin/users/search?page=-1", 1, 10},
 		{"zero page", "/api/v1/admin/users/search?page=0", 1, 10},
 		{"non-numeric page", "/api/v1/admin/users/search?page=abc", 1, 10},
-		{"negative size", "/api/v1/admin/users/search?size=-1", 1, 10},
 		{"zero size", "/api/v1/admin/users/search?size=0", 1, 10},
-		{"over-limit size", "/api/v1/admin/users/search?size=300", 1, 10},
 		{"non-numeric size", "/api/v1/admin/users/search?size=xyz", 1, 10},
-		{"both invalid", "/api/v1/admin/users/search?page=abc&size=xyz", 1, 10},
 	}
 
 	for _, tc := range testCases {

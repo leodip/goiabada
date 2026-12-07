@@ -2,18 +2,13 @@ package integration
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"testing"
 
-	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,8 +79,7 @@ func TestStoredRuleBreakingRedirectURIs_CompleteSignInAndTokenExchange(t *testin
 			}))
 
 			password := fake.Password(8)
-			passwordHash, err := passwordhash.Hash(password)
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, password)
 			user := &record.User{
 				Subject:      fake.UUID(),
 				Enabled:      true,
@@ -194,101 +188,21 @@ func TestStoredRuleBreakingPostLogoutRedirectURIs_CompleteSignOut(t *testing.T) 
 }
 
 // Stored HTTP(S) URIs whose authority carries a port and no hostname (RFC 9110 sections 4.2.1-4.2.2)
-// fail the existing host requirement everywhere: sign-in refuses them, sign-out does not redirect
-// to them, carrying them back on a list save fails with not_absolute, and removing or replacing
-// them permits the save.
-func TestStoredPortOnlyHTTPURIs_RefusedAtSignInSignOutAndSaveUntilRemoved(t *testing.T) {
+// fail the existing host requirement at sign-out (sign-in and list-save refusals are held at the
+// unit tier and by TestAuthorize_ValidateClientAndRedirectURI_RedirectURIIsNotAbsolute).
+func TestStoredPortOnlyHTTPURIs_RefusedAtSignOut(t *testing.T) {
 	const portOnlyURI = "https://:443/return"
 
-	t.Run("sign-in refuses a stored port-only redirect URI", func(t *testing.T) {
-		client := newRedirectURIsClient(t, "port-only-signin-")
-		require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
-			ClientID: client.ID,
-			URI:      portOnlyURI,
-		}))
+	grant := createOfflineGrant(t)
+	storeSignOutRedirectURI(t, grant.client.ID, portOnlyURI)
+	idToken, _ := sessionBoundGrantOnSameSession(t, grant)
 
-		destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-			"&redirect_uri=" + url.QueryEscape(portOnlyURI) +
-			"&response_type=code&scope=openid"
-		httpClient := createHTTPClient(t)
-		resp, err := httpClient.Get(destURL)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+	resp, err := grant.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(idToken) +
+		"&post_logout_redirect_uri=" + url.QueryEscape(portOnlyURI) + "&state=bye-state")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
 
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Empty(t, resp.Header.Get("Location"))
-		doc, err := goquery.NewDocumentFromReader(resp.Body)
-		require.NoError(t, err)
-		assert.Equal(t,
-			"Invalid redirect_uri parameter. The redirect URI must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host.",
-			doc.Find("p#errorMsg").Text())
-	})
-
-	t.Run("sign-out refuses a stored port-only post_logout_redirect_uri", func(t *testing.T) {
-		grant := createOfflineGrant(t)
-		storeSignOutRedirectURI(t, grant.client.ID, portOnlyURI)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
-
-		resp, err := grant.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(idToken) +
-			"&post_logout_redirect_uri=" + url.QueryEscape(portOnlyURI) + "&state=bye-state")
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Empty(t, resp.Header.Get("Location"), "sign-out must not redirect to a port-only URI")
-		assertSessionGone(t, grant.sessionIdentifier)
-	})
-
-	t.Run("redirect URI list save refuses carry-back and allows removal or replacement", func(t *testing.T) {
-		accessToken, _ := createAdminClientWithToken(t)
-		client := newRedirectURIsClient(t, "port-only-redir-save-")
-		baseURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/redirect-uris"
-		require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{
-			ClientID: client.ID,
-			URI:      portOnlyURI,
-		}))
-		loaded := readRedirectURIs(t, accessToken, client.ID)
-		require.Equal(t, []string{portOnlyURI}, loaded)
-
-		resp := makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
-			RedirectURIs:         []string{portOnlyURI, "https://added.example.com/cb"},
-			ExpectedRedirectURIs: loaded,
-		})
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-		assert.Equal(t, "handler.client_redirect_uris.not_absolute", body["error_code"])
-		assert.Equal(t, loaded, readRedirectURIs(t, accessToken, client.ID))
-
-		replacement := []string{"https://app.example.com:443/return"}
-		resp = makeAPIRequest(t, "PUT", baseURL, accessToken, api.UpdateClientRedirectURIsRequest{
-			RedirectURIs:         replacement,
-			ExpectedRedirectURIs: loaded,
-		})
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Equal(t, replacement, readRedirectURIs(t, accessToken, client.ID))
-	})
-
-	t.Run("sign-out redirect URI list save refuses carry-back and allows removal or replacement", func(t *testing.T) {
-		accessToken, _ := createAdminClientWithToken(t)
-		client := newRedirectURIsClient(t, "port-only-signout-save-")
-		require.NoError(t, database.CreatePostLogoutRedirectURI(context.Background(), nil, &record.PostLogoutRedirectURI{
-			ClientID: client.ID,
-			URI:      portOnlyURI,
-		}))
-		loaded := readPostLogoutRedirectURIs(t, accessToken, client.ID)
-		require.Equal(t, []string{portOnlyURI}, loaded)
-
-		status, body := savePostLogoutRedirectURIs(t, accessToken, client.ID,
-			[]string{portOnlyURI, "https://added.example.com/bye"}, loaded)
-		assert.Equal(t, http.StatusBadRequest, status)
-		assert.Equal(t, "handler.client_post_logout_redirect_uris.not_absolute", body["error_code"])
-		assert.Equal(t, loaded, storedPostLogoutRedirectURIs(t, client.ID))
-
-		status, _ = savePostLogoutRedirectURIs(t, accessToken, client.ID, []string{}, loaded)
-		require.Equal(t, http.StatusOK, status)
-		assert.Empty(t, storedPostLogoutRedirectURIs(t, client.ID))
-	})
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Empty(t, resp.Header.Get("Location"), "sign-out must not redirect to a port-only URI")
+	assertSessionGone(t, grant.sessionIdentifier)
 }

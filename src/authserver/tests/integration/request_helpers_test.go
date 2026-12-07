@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -122,7 +123,39 @@ func userTokenResponseWithScope(t *testing.T, scope string, beforeExchange func(
 	return data, code, httpClient, clientSecret
 }
 
+// postToTokenEndpoint sends a form-encoded POST request to the token endpoint and returns its JSON
+// body.
+//
+// When the JSON carries a token (access_token, id_token, or refresh_token), it requires HTTP 200,
+// Cache-Control containing no-store, Pragma containing no-cache, and a Content-Type media type of
+// application/json (RFC 6749 section 5.1).
+//
+// When the JSON carries error, it requires only that the HTTP status is not 200 (RFC 6749
+// section 5.2). That refusal check is deliberately limited: it holds neither the exact status
+// (400, or 401 with a WWW-Authenticate challenge when client authentication through the
+// Authorization header fails), nor the challenge, nor a refusal's headers, so a refusal answered
+// with a 500 passes it. Tests that assert a refusal's exact status, challenge, or headers must
+// inspect the *http.Response directly.
+//
+// An answer carrying neither a token nor error is checked only as a JSON object.
 func postToTokenEndpoint(t *testing.T, client *http.Client, url string, formData url.Values) map[string]interface{} {
+	t.Helper()
+	return doPostToTokenEndpoint(t, client, url, formData, nil)
+}
+
+// postToTokenEndpointWithBasicAuth sends a POST request to the token endpoint using HTTP Basic
+// authentication and enforces the same response status, cache-header, and Content-Type checks as
+// postToTokenEndpoint (including the same deliberately limited refusal check: non-200 only, not
+// the exact 400/401 status, WWW-Authenticate challenge, or refusal headers).
+func postToTokenEndpointWithBasicAuth(t *testing.T, client *http.Client, url string, formData url.Values, clientID, clientSecret string) map[string]interface{} {
+	t.Helper()
+	return doPostToTokenEndpoint(t, client, url, formData, func(req *http.Request) {
+		req.SetBasicAuth(clientID, clientSecret)
+	})
+}
+
+func doPostToTokenEndpoint(t *testing.T, client *http.Client, url string, formData url.Values, configure func(*http.Request)) map[string]interface{} {
+	t.Helper()
 	formDataString := formData.Encode()
 	requestBody := strings.NewReader(formDataString)
 	request, err := http.NewRequest("POST", url, requestBody)
@@ -132,6 +165,9 @@ func postToTokenEndpoint(t *testing.T, client *http.Client, url string, formData
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Referer", url)
 	request.Header.Set("Origin", appConfig.AuthServer.BaseURL)
+	if configure != nil {
+		configure(request)
+	}
 
 	resp, err := client.Do(request)
 	if err != nil {
@@ -144,50 +180,74 @@ func postToTokenEndpoint(t *testing.T, client *http.Client, url string, formData
 		t.Fatal(err)
 	}
 
-	var data interface{}
+	var data map[string]interface{}
 	err = json.Unmarshal(body, &data)
-	if err != nil {
+	if err != nil || data == nil {
 		// Include the status and the body: the token endpoint renders an HTML
 		// error page on an internal failure, and the bare json error ("invalid
 		// character '<'") says nothing about what actually went wrong.
-		t.Fatalf("token endpoint did not return JSON: %v (status %d, body: %s)",
+		t.Fatalf("token endpoint did not return JSON object: %v (status %d, body: %s)",
 			err, resp.StatusCode, string(body))
 	}
 
-	return data.(map[string]interface{})
+	assertTokenEndpointResponse(t, resp, data)
+	return data
 }
 
-// postToTokenEndpointWithBasicAuth sends a POST request to the token endpoint using HTTP Basic authentication
-func postToTokenEndpointWithBasicAuth(t *testing.T, client *http.Client, url string, formData url.Values, clientID, clientSecret string) map[string]interface{} {
-	formDataString := formData.Encode()
-	requestBody := strings.NewReader(formDataString)
-	request, err := http.NewRequest("POST", url, requestBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.Header.Set("Referer", url)
-	request.Header.Set("Origin", appConfig.AuthServer.BaseURL)
-	request.SetBasicAuth(clientID, clientSecret)
+func assertTokenEndpointResponse(t *testing.T, resp *http.Response, data map[string]interface{}) {
+	t.Helper()
 
-	resp, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
+	if responseCarriesToken(data) {
+		require.Equal(t, http.StatusOK, resp.StatusCode,
+			"token response must return HTTP 200")
+		require.True(t, headerHasDirective(resp.Header.Values("Cache-Control"), "no-store"),
+			"token response must carry Cache-Control: no-store (RFC 6749 section 5.1), got %q",
+			resp.Header.Values("Cache-Control"))
+		require.True(t, headerHasDirective(resp.Header.Values("Pragma"), "no-cache"),
+			"token response must carry Pragma: no-cache (RFC 6749 section 5.1), got %q",
+			resp.Header.Values("Pragma"))
+		mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		require.NoError(t, err, "token response must carry a valid Content-Type header, got %q",
+			resp.Header.Get("Content-Type"))
+		require.Equal(t, "application/json", mediaType,
+			"token response Content-Type must be application/json (RFC 6749 section 5.1)")
 	}
 
-	var data interface{}
-	err = json.Unmarshal(body, &data)
-	if err != nil {
-		t.Fatal(err)
+	if responseHasNonEmptyField(data, "error") {
+		require.NotEqual(t, http.StatusOK, resp.StatusCode,
+			"token error response must not return HTTP 200 (RFC 6749 section 5.2)")
 	}
+}
 
-	return data.(map[string]interface{})
+func responseCarriesToken(data map[string]interface{}) bool {
+	for _, key := range []string{"access_token", "id_token", "refresh_token"} {
+		if responseHasNonEmptyField(data, key) {
+			return true
+		}
+	}
+	return false
+}
+
+func responseHasNonEmptyField(data map[string]interface{}, key string) bool {
+	v, ok := data[key]
+	if !ok || v == nil {
+		return false
+	}
+	if s, ok := v.(string); ok {
+		return s != ""
+	}
+	return true
+}
+
+func headerHasDirective(values []string, directive string) bool {
+	for _, raw := range values {
+		for _, part := range strings.Split(raw, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), directive) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func dumpResponseBody(t *testing.T, response *http.Response) {
