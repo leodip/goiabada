@@ -71,10 +71,20 @@ func runE2ELib(t *testing.T, plan []string, script string) e2eLibRun {
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(stub, "plan"), []byte(strings.Join(plan, "\n")+"\n"), 0o600))
 
+	// Copy lib.sh into the temp directory so sourcing it does not read this checkout's gitignored
+	// e2e/.lane or e2e/.env (e2e/.lane overrides E2E_VPS_HOST, E2E_LANE, and E2E_SSH_KNOWN_HOSTS
+	// whenever e2e/lane.sh has pointed the checkout at a local lane).
+	libSrc := filepath.Join(filepath.Dir(SourceRoot(t)), "e2e", "infra", "lib.sh")
+	libBody, err := os.ReadFile(libSrc)
+	require.NoError(t, err)
+	libDir := filepath.Join(stub, "e2e", "infra")
+	require.NoError(t, os.MkdirAll(libDir, 0o755))
+	lib := filepath.Join(libDir, "lib.sh")
+	require.NoError(t, os.WriteFile(lib, libBody, 0o600))
+
 	// A run whose tunnel is never stopped ends here rather than at the test binary's timeout.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	lib := filepath.Join(filepath.Dir(SourceRoot(t)), "e2e", "infra", "lib.sh")
 	cmd := exec.CommandContext(ctx, "bash", "-c", `. "$1" || exit 1`+"\n"+script, "bash", lib)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
