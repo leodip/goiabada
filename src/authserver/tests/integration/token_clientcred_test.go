@@ -414,6 +414,12 @@ func TestToken_ClientCred_SpecificScope(t *testing.T) {
 	// Ensure the other scope is not present in the returned scope
 	unrequestedScope := fmt.Sprintf("%s:%s", resourceBIdentifier, permissionBIdentifier)
 	assert.NotContains(t, scope, unrequestedScope, "Returned scope should not contain the unrequested scope")
+
+	// RFC 9700 section 2.3: the JWT claims themselves carry only the requested scope and name as
+	// audience only the resource in that scope, never the other resource the client also holds.
+	claims := decodeJWTPayload(t, data["access_token"].(string))
+	assert.Equal(t, requestedScope, claims["scope"])
+	assert.Equal(t, resourceAIdentifier, claims["aud"])
 }
 
 // TestToken_ClientCred_AuthServerScopeNotReachableByCollision is the escalation case

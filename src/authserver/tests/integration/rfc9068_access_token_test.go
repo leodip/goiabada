@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -308,4 +309,35 @@ func TestRFC9068_ATokenOfADisabledOrDeletedClientIsRefused(t *testing.T) {
 		require.NoError(t, database.DeleteClient(context.Background(), nil, code.Client.ID))
 		assertUserinfoRefuses(t, accessToken, http.StatusUnauthorized, "invalid_token")
 	})
+}
+
+// RFC 9700 section 2.3: a user's access token carries only the scope asked for, leaving out other
+// permissions the user holds, and names as audience only authserver (for openid) and the requested
+// resource.
+func TestRFC9068_UserAccessTokenCarriesOnlyRequestedScopeAndAudiences(t *testing.T) {
+	resourceA := createResourceWithID(t, "priv-a-"+strings.ToLower(fake.LetterN(8)))
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceA.ID) })
+	permA := createPermissionWithID(t, resourceA.ID, "read")
+
+	resourceB := createResourceWithID(t, "priv-b-"+strings.ToLower(fake.LetterN(8)))
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resourceB.ID) })
+	permB := createPermissionWithID(t, resourceB.ID, "read")
+
+	requested := "openid " + resourceA.ResourceIdentifier + ":read"
+	data, _, _, _ := userTokenResponseWithScope(t, requested, func(user *record.User) {
+		assignPermissionToUser(t, user.ID, permA.ID)
+		assignPermissionToUser(t, user.ID, permB.ID)
+	})
+
+	accessToken, ok := data["access_token"].(string)
+	require.True(t, ok)
+	claims := decodeJWTPayload(t, accessToken)
+	scopeStr, ok := claims["scope"].(string)
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{"openid", resourceA.ResourceIdentifier + ":read"}, strings.Fields(scopeStr))
+	assert.NotContains(t, scopeStr, resourceB.ResourceIdentifier)
+
+	aud, ok := claims["aud"].([]interface{})
+	require.True(t, ok, "aud should list authserver and resource A: %v", claims["aud"])
+	assert.ElementsMatch(t, []interface{}{builtin.AuthServerResourceIdentifier, resourceA.ResourceIdentifier}, aud)
 }

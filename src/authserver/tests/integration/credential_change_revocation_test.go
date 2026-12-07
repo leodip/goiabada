@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1107,4 +1108,36 @@ func TestCredentialChange_ResidualRacingChildIsFailClosed(t *testing.T) {
 		"a racing child at the previous generation must be refused: %v", data)
 	assert.Empty(t, data["access_token"],
 		"and no new credential may be minted from it")
+}
+
+// RFC 9700 section 4.14.2 MAY: an administrator setting a new password through
+// PUT /api/v1/admin/users/{id}/password ends the user's refresh tokens.
+func TestCredentialChange_AdminSetPasswordStopsRefreshing(t *testing.T) {
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	grant := createOfflineGrant(t)
+	t.Cleanup(func() {
+		_ = database.DeleteClient(context.Background(), nil, grant.client.ID)
+		_ = database.DeleteUser(context.Background(), nil, grant.user.ID)
+	})
+
+	// Baseline: the grant refreshes before the administrator sets a new password.
+	first := grant.refresh(t)
+	require.NotEmpty(t, first["access_token"], "refresh should work before admin password change: %v", first)
+	grant.refreshToken = first["refresh_token"].(string)
+
+	before := generationOf(t, grant.user.ID)
+	resp := makeAPIRequest(t, http.MethodPut,
+		appConfig.AuthServer.BaseURL+"/api/v1/admin/users/"+strconv.FormatInt(grant.user.ID, 10)+"/password",
+		adminToken, api.UpdateUserPasswordRequest{NewPassword: fake.Password(20)})
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "admin set-password should succeed: %s", string(body))
+	assert.Equal(t, before+1, generationOf(t, grant.user.ID), "admin set-password must advance the generation")
+
+	after := grant.refresh(t)
+	assert.Equal(t, "invalid_grant", after["error"],
+		"the refresh token must stop working after an administrator sets a new password: %v", after)
+	assert.Empty(t, after["access_token"])
 }
