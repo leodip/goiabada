@@ -27,6 +27,8 @@
 // A browser restores the form after Back without firing a change, each engine in its own way, so this
 // file runs in Chromium, Firefox and WebKit (playwright.config.ts, #811 decision 5): the sample, and on
 // a custom brand the list of failing pairs (#815 decisions 8 and 9), follow the form as it was restored.
+// The 56 per-language Custom and full-footer fits carry @chromium-only (#1057 decision 1); the four
+// all-language fits and every other test here stay in all three engines.
 import type { Page } from "@playwright/test";
 import { expectFieldRefusal } from "../../../lib/admin-console";
 import {
@@ -734,36 +736,47 @@ for (const viewport of desktops) {
     }
   });
 
-  // The Colors section makes the form far longer, the preview staying beside it (#815).
+  // The Colors section makes the form far longer, the preview staying beside it (#815). Run in
+  // Chromium only (#1057 decision 1); every engine still checks all 14 languages in the two
+  // "in every language" fits above and below.
   for (const locale of locales) {
-    test(`at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in ${locale}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
-      await page.locator("#theme-custom").check();
-      for (const mode of ["basic", "advanced"] as const) {
-        await page.locator(`#paletteMode-${mode}`).check();
-        await expect(page.locator("#brand-palette")).toBeVisible();
-        await expectWholePreviewOnScreen(page, viewport, `${locale}`);
-      }
-    });
+    test(
+      `at ${viewport.width}×${viewport.height} the whole preview stays on screen beside the form on Custom, in Basic and Advanced, in ${locale}`,
+      { tag: "@chromium-only" },
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await page.locator("#theme-custom").check();
+        for (const mode of ["basic", "advanced"] as const) {
+          await page.locator(`#paletteMode-${mode}`).check();
+          await expect(page.locator("#brand-palette")).toBeVisible();
+          await expectWholePreviewOnScreen(page, viewport, `${locale}`);
+        }
+      },
+    );
   }
 
   // A footer of three links, each with a label in every built-in language, and the whole contact
   // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
-  // fall off the screen.
+  // fall off the screen. Run in Chromium only (#1057 decision 1); every engine still checks all 14
+  // languages in the two "in every language" fits above and below.
   for (const locale of locales) {
-    test(`at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in ${locale}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
-      await fillBrandFooter(page, fullFooter);
-      await expect
-        .poll(async () => (await sampleFooter(previewSample(page, "light"))).links, `the sample's links (${locale})`)
-        .toEqual(fullFooter.footerLinks!.map((link) => link.labels![locale]));
-      expect((await sampleFooter(previewSample(page, "light"))).contact, `the sample's contact (${locale})`).toHaveLength(4);
-      await expectWholePreviewOnScreen(page, viewport, locale);
-    });
+    test(
+      `at ${viewport.width}×${viewport.height} the whole preview with three footer links and the whole support contact stays on screen beside the form, in ${locale}`,
+      { tag: "@chromium-only" },
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await fillBrandFooter(page, fullFooter);
+        await expect
+          .poll(async () => (await sampleFooter(previewSample(page, "light"))).links, `the sample's links (${locale})`)
+          .toEqual(fullFooter.footerLinks!.map((link) => link.labels![locale]));
+        expect((await sampleFooter(previewSample(page, "light"))).contact, `the sample's contact (${locale})`).toHaveLength(4);
+        await expectWholePreviewOnScreen(page, viewport, locale);
+      },
+    );
   }
 
   test(`at ${viewport.width}×${viewport.height} the whole preview of a brand with a logo, a background and an uploaded font stays on screen beside the form, in every language`, async ({ page }) => {

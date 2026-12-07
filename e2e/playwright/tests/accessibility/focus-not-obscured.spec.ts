@@ -20,8 +20,9 @@ import { uniqueIdentifier } from "../../lib/unique";
 
 test.use({ viewport: { width: 320, height: 480 } });
 
-// One worker per browser, rather than one per test: each worker signs the administrator in, and the
-// three browsers' workers count under the seeded cap of sessions per user (e2e/README.md).
+// Keep this file's six tests on one Chromium worker too (firefox and webkit already run on one
+// worker each in playwright.config.ts, starting beside Chromium without adding administrator
+// sign-ins under the seeded cap of 20 sessions per user; e2e/README.md).
 test.describe.configure({ mode: "default" });
 
 type Placement = "wholly" | "partly";

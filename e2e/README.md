@@ -171,15 +171,20 @@ state of both applications in the light and the dark scheme, the layout at phone
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
-`tests/admin-console/branding/preview.spec.ts`, `tests/admin-console/branding/font-and-logo.spec.ts`,
-`tests/admin-console/branding/footer-languages.spec.ts` and `tests/admin-console/early-submit.spec.ts`
-run in Firefox and WebKit too, as the `firefox` and `webkit` projects, since how a browser scrolls a
-focused field into view, where focus lands after showing or hiding a control, how it restores a form
-after Back, how it parses scripts and fires submit events before deferred scripts run, how it reads
-a font and picks a picture's source, and how it lays a page out right to left, is its engine's own
-code. They run eight at a time against an
-environment that stays up between runs, so every test keeps to these rules, which is what lets the
-suite run again and again without a reset:
+`tests/admin-console/branding/preview.spec.ts` (except its 56 per-language Custom and full-footer fits,
+tagged `@chromium-only`, while every engine still checks all 14 languages in the four all-language fits),
+`tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
+`tests/admin-console/early-submit.spec.ts`, and the password sign-in journey in
+`tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
+WebKit too, as the `firefox` and `webkit` projects (52 tests each). How a browser scrolls a focused
+field into view, where focus lands after showing or hiding a control, how it restores a form after
+Back, how it parses scripts and fires submit events before deferred scripts run, how it reads a font
+and picks a picture's source, how it lays a page out right to left, and how a user signs in to a
+client app with a password, is its engine's own code. `playwright.config.ts` lists `firefox` and
+`webkit` before `chromium`, on one worker each, so both start at once beside six Chromium workers
+(and Chromium takes all eight slots once they finish) rather than waiting behind Chromium. They run
+eight at a time against an environment that stays up between runs, so every test keeps to these
+rules, which is what lets the suite run again and again without a reset:
 
 - **It creates what it needs under a unique name** (`e2e-<kind>-<random>`, `lib/unique.ts`) through a
   fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `legalDocuments`
@@ -207,10 +212,13 @@ suite run again and again without a reset:
   Every browser context is a device of its own through its own cookies, so no sign-in ends another
   worker's session. A run signs the administrator in about sixteen times, and the rate-limits suite
   once, under the seeded cap of 20 sessions per user, and the sessions the cap ends are the least
-  recently used, those earlier runs left. The Firefox and WebKit projects add a worker each, since
-  each runs its specs on one worker (`playwright.config.ts`). A test that signs the administrator
-  in again for a browser of its own, as the safe mode tests do (`signInAsAdminInSafeMode`), signs out
-  before it ends (`signOutOfConsole`), so it adds no session to that count.
+  recently used, those earlier runs left. The Firefox and WebKit projects stay on one worker each
+  (`playwright.config.ts`), starting beside six Chromium workers: a worker slot Firefox or WebKit
+  frees goes to Chromium, which would have used all eight slots anyway, so starting them first does
+  not grow the administrator sign-in count and the seeded cap of 20 sessions stays as it is. A test
+  that signs the administrator in again for a browser of its own, as the safe mode tests do
+  (`signInAsAdminInSafeMode`), signs out before it ends (`signOutOfConsole`), so it adds no session
+  to that count.
 - **It imports `test` from `lib/fixtures.ts`**, whose watcher fails a test in which a page of the auth
   server or the admin console reported a Content-Security-Policy violation, such as an inline script
   or an `eval` the servers' `script-src 'self'` refused, or an inline style or another site's image
