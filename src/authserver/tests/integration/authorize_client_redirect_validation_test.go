@@ -9,7 +9,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -372,8 +371,7 @@ func TestAuthorize_ValidateClientAndRedirectURI_StoredLoopbackHTTPStillReceivesT
 			require.NoError(t, database.CreateRedirectURI(context.Background(), nil, &record.RedirectURI{ClientID: client.ID, URI: stored}))
 
 			password := fake.Password(8)
-			passwordHashed, err := passwordhash.Hash(password)
-			require.NoError(t, err)
+			passwordHashed := hashTestPassword(t, password)
 			user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: passwordHashed}
 			require.NoError(t, database.CreateUser(context.Background(), nil, user))
 

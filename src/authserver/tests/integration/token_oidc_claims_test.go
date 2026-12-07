@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/gender"
 	"github.com/leodip/goiabada/core/oauth"
@@ -321,10 +320,7 @@ func createAuthCodeWithNamedUser(t *testing.T, clientSecret, scope, givenName, m
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	// The gender column is 16 characters and the claim is echoed back verbatim,
 	// so the fixture picks one of the two strings gender.Gender.String() returns

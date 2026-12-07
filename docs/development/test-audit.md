@@ -1522,6 +1522,18 @@ All paths in the table below are under `src/authserver/tests/data/`. Three decis
 - **CI timings, coverage, and mutations:** only local runs were measured here (disk-backed SQL Server); CI per-job times, coverage, and mutation reruns wait for PR CI and `#1058`.
 - **Follow-up drafted:** removing the 150 unreachable `.down.sql` files below floor `44` (39 SQLite, 39 MySQL, 35 PostgreSQL, 37 SQL Server) — or documenting why they stay — is drafted in `followup-down-migrations-below-the-rollback-floor.md`.
 
+### Go integration tier (#1056)
+
+Reviewing `src/authserver/tests/integration` from `5209d4640` (unchanged from the `#1052` baseline at `b88190cb7`: **319 / 310** test files and **1,985** declared top-level tests). No server code, migration, API, or page changes; `#1052` baseline numbers above stay unchanged for `#1058`.
+
+#### Tests removed or changed
+
+All paths in the table below are under `src/authserver/tests/integration/`.
+
+| File | Test | Outcome & timing | Change | Surviving check / mutation |
+|---|---|---|---|---|
+| `fixture_helpers_test.go` (+ 65 files) | `hashTestPassword` (128 fixture user hashes) | Cheaper (SQLite whole tier `269.790 s → 159.187 s`; PostgreSQL whole tier passing at `279.476 s`; baseline `265 s`, target `≤ 120 s`) | Added `hashTestPassword(t, password)` using `bcrypt.MinCost` (cost 4) and replaced all 128 direct `passwordhash.Hash` fixture calls; added `.golangci.yml` `forbidigo` rule forbidding `passwordhash.Hash` in `src/authserver/tests/integration/` alone. Server code and `internal/passwordhash` stay unchanged at cost 10. | Server verifies cost-4 hashes with the same code (mutating `hashTestPassword` to hash `password+"x"` fails `TestAPIAccountPasswordPut_Success` at `POST /auth/pwd`); calling `passwordhash.Hash` in an integration test fails `lint` (`forbidigo`). |
+
 ## Commands to reproduce this baseline
 
 Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); original nine-input coverage `covdata` runs ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), while the full coverage recipe emitting all four `untested-<tier>.coverprofile` inventories to reproduce the corrected table runs at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.

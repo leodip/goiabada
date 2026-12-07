@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 )
@@ -225,10 +224,7 @@ func TestPromptNone_ConsentRequired_ReturnsConsentRequired(t *testing.T) {
 
 	// Create user and session
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -346,10 +342,7 @@ func walkDCRClientToConsentScreen(t *testing.T, clientName string) (*http.Client
 	redirectURI := &redirectURIs[0]
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -926,10 +919,7 @@ func TestPromptNone_FullConsentCoverage(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1070,10 +1060,7 @@ func TestPromptNone_PartialConsentCoverage(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1193,10 +1180,7 @@ func TestPromptNone_OfflineAccessNotInConsent(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1325,10 +1309,7 @@ func TestPromptNone_OfflineAccessInConsent(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1469,10 +1450,7 @@ func TestPromptNone_RequestSubsetOfConsent(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1604,10 +1582,7 @@ func TestPromptNone_EffectiveScopesEmpty_ReturnsAccessDenied(t *testing.T) {
 	client, redirectURI := createTestClientAndRedirectURI(t)
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1615,7 +1590,7 @@ func TestPromptNone_EffectiveScopesEmpty_ReturnsAccessDenied(t *testing.T) {
 		Email:        fake.Email(),
 		PasswordHash: passwordHashed,
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/oauth"
@@ -481,8 +480,7 @@ func TestToken_Refresh_ConsentRemoved(t *testing.T) {
 
 	// Create a user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,
@@ -613,8 +611,7 @@ func TestToken_Refresh_ConsentDoesNotIncludeScope(t *testing.T) {
 	require.NoError(t, err)
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,

@@ -9,7 +9,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -336,8 +335,7 @@ func TestToken_Refresh_Replay_ContainsFamilyAfterPermissionRemoved(t *testing.T)
 	require.NoError(t, database.CreatePermission(ctx, nil, perm))
 
 	password := fake.Password(12)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,

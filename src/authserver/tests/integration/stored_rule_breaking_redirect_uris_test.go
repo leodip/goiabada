@@ -11,7 +11,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/oauth"
@@ -84,8 +83,7 @@ func TestStoredRuleBreakingRedirectURIs_CompleteSignInAndTokenExchange(t *testin
 			}))
 
 			password := fake.Password(8)
-			passwordHash, err := passwordhash.Hash(password)
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, password)
 			user := &record.User{
 				Subject:      fake.UUID(),
 				Enabled:      true,

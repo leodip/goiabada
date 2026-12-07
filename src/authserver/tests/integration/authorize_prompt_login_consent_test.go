@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -44,10 +43,7 @@ func TestPromptConsent_ForcesConsentEvenWhenAlreadyConsented(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -431,10 +427,7 @@ func TestPromptConsent_UserDeclines(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -640,10 +633,7 @@ func TestPromptLogin_NewAuthTime(t *testing.T) {
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

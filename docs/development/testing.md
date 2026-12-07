@@ -162,6 +162,18 @@ before its first change; each registers a `t.Cleanup` that writes the whole row 
 run with the row at its start and fails the tier naming each changed field, so a test that forgets
 fails the run instead of the tests after it (#433).
 
+**Test users' password hashes in the integration tier**: an integration test that writes a fixture
+user directly into the database hashes their password through `hashTestPassword(t, password)` in
+`tests/integration/fixture_helpers_test.go` (bcrypt at `bcrypt.MinCost`, cost 4), rather than
+calling the server's `passwordhash.Hash`. The auth server reads the cost from the stored hash and
+verifies a cost-4 hash with the same code as a production hash, while bcrypt at cost 10 took about
+two thirds of a typical integration test's time (hashing the fixture and comparing it on sign-in).
+No server code changes: every hash the server itself writes (registration, password reset, password
+change, an administrator setting a password) and its dummy-hash comparison stay at full cost (10).
+A `forbidigo` rule in `.golangci.yml` forbids `passwordhash.Hash` inside
+`src/authserver/tests/integration/` (leave a `//nolint:forbidigo` comment saying why only when the
+server's own hash function is the subject of the test) (#1056).
+
 **Tests that something did not happen or stayed as it was**: an assertion of absence (no audit
 entry, no consent, no successor token) first requires that the read succeeded, through a helper that
 fails the test otherwise (`requireAuditLogs` for the audit log list), and that what records the
@@ -232,7 +244,8 @@ three `Unit / race` jobs do the same beside the plain unit jobs, one job per tie
 stop queueing behind the auth server leg (#691). A race build running under `go test` also hashes
 passwords, and compares refusals against its dummy hash, at bcrypt's minimum cost, so bcrypt does not
 dominate the tier. Production builds, every other tier and a race binary run outside `go test` keep
-the default cost for both; `passwordhash`'s `TestCostOutsideGoTest` runs a probe binary outside the
+the default cost in `passwordhash` for both (integration test fixtures hash their own users
+separately through `hashTestPassword`); `passwordhash`'s `TestCostOutsideGoTest` runs a probe binary outside the
 test harness, in the test's own build, to hold that. The detector needs cgo, so the dev
 container ships gcc and pins `CGO_ENABLED=0` for everything except the race runs, each of which sets
 it to 1 for itself. Code whose correctness is a locking argument (`authserver/internal/ratelimit`,

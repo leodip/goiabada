@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -30,8 +29,7 @@ func TestIDTokenHint_PromptLogin_MismatchedUser_BlocksBeforeBinding(t *testing.T
 	// Step 1: Create User A and User B
 	// =========================================================================
 	passwordA := fake.Password(10)
-	passwordHashedA, err := passwordhash.Hash(passwordA)
-	require.NoError(t, err)
+	passwordHashedA := hashTestPassword(t, passwordA)
 
 	userA := &record.User{
 		Subject:      fake.UUID(),
@@ -39,12 +37,11 @@ func TestIDTokenHint_PromptLogin_MismatchedUser_BlocksBeforeBinding(t *testing.T
 		Email:        fake.Email(),
 		PasswordHash: passwordHashedA,
 	}
-	err = database.CreateUser(context.Background(), nil, userA)
+	err := database.CreateUser(context.Background(), nil, userA)
 	require.NoError(t, err)
 
 	passwordB := fake.Password(10)
-	passwordHashedB, err := passwordhash.Hash(passwordB)
-	require.NoError(t, err)
+	passwordHashedB := hashTestPassword(t, passwordB)
 
 	userB := &record.User{
 		Subject:      fake.UUID(),
@@ -246,8 +243,7 @@ func TestIDTokenHint_PromptLogin_MatchingUser_Success(t *testing.T) {
 	// Step 1: Create User A
 	// =========================================================================
 	password := fake.Password(10)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -255,7 +251,7 @@ func TestIDTokenHint_PromptLogin_MatchingUser_Success(t *testing.T) {
 		Email:        fake.Email(),
 		PasswordHash: passwordHashed,
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	// =========================================================================
@@ -436,8 +432,7 @@ func TestIDTokenHint_PromptLogin_MatchingUser_Success(t *testing.T) {
 func TestIDTokenHint_NoPrompt_MismatchedUser_BlocksBeforeBinding(t *testing.T) {
 	// Create two users
 	passwordA := fake.Password(10)
-	passwordHashedA, err := passwordhash.Hash(passwordA)
-	require.NoError(t, err)
+	passwordHashedA := hashTestPassword(t, passwordA)
 
 	userA := &record.User{
 		Subject:      fake.UUID(),
@@ -445,12 +440,11 @@ func TestIDTokenHint_NoPrompt_MismatchedUser_BlocksBeforeBinding(t *testing.T) {
 		Email:        fake.Email(),
 		PasswordHash: passwordHashedA,
 	}
-	err = database.CreateUser(context.Background(), nil, userA)
+	err := database.CreateUser(context.Background(), nil, userA)
 	require.NoError(t, err)
 
 	passwordB := fake.Password(10)
-	passwordHashedB, err := passwordhash.Hash(passwordB)
-	require.NoError(t, err)
+	passwordHashedB := hashTestPassword(t, passwordB)
 
 	userB := &record.User{
 		Subject:      fake.UUID(),

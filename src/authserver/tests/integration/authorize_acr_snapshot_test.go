@@ -7,7 +7,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,8 +55,7 @@ func TestACRSnapshot_ClientRaisedMidCeremonyDoesNotElevateTheACR(t *testing.T) {
 	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
 
 	password := fake.Password(10)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	// No OTP: this user has no second factor to present, so an acr naming one can only have come
 	// from the client row rather than from anything the ceremony did.

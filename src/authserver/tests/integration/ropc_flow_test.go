@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -60,8 +59,7 @@ func createROPCClientAllowing(t *testing.T, clientSecret string, isPublic bool, 
 
 // Helper function to create a user for ROPC tests
 func createROPCUser(t *testing.T, password string) *record.User {
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -72,7 +70,7 @@ func createROPCUser(t *testing.T, password string) *record.User {
 		FamilyName:   fake.LastName(),
 	}
 
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	assert.NoError(t, err)
 
 	return user
@@ -334,15 +332,14 @@ func TestROPC_DisabledUser(t *testing.T) {
 	client := createROPCClient(t, "", true)
 
 	// Create disabled user
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      false, // Disabled
 		Email:        fake.Email(),
 		PasswordHash: passwordHashed,
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
@@ -468,8 +465,7 @@ func TestROPC_UserWith2FAEnabled(t *testing.T) {
 	client := createROPCClient(t, "", true)
 
 	// Create user with 2FA (OTP) enabled
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:            fake.UUID(),
 		Enabled:            true,
@@ -478,7 +474,7 @@ func TestROPC_UserWith2FAEnabled(t *testing.T) {
 		OTPEnabled:         true, // 2FA enabled
 		OTPSecretEncrypted: encryptOTPSecretForTest(t, "JBSWY3DPEHPK3PXP"),
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"

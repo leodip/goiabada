@@ -9,7 +9,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,8 +77,7 @@ func TestROPC_AccountWideLimit_SpentOnlyByAWrongPassword(t *testing.T) {
 
 	t.Run("a two-factor user's right password, refused at the grant past the budget, leaves the sign-in form open", func(t *testing.T) {
 		password := fake.Password(12)
-		passwordHashed, err := passwordhash.Hash(password)
-		require.NoError(t, err)
+		passwordHashed := hashTestPassword(t, password)
 		user := &record.User{
 			Subject:            fake.UUID(),
 			Enabled:            true,

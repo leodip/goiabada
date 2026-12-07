@@ -18,10 +18,8 @@ import (
 // helper to set a user's password to a known value
 func setUserPassword(t *testing.T, user *record.User, newPassword string) {
 	t.Helper()
-	hash, err := passwordhash.Hash(newPassword)
-	require.NoError(t, err)
-	user.PasswordHash = hash
-	err = database.UpdateUser(context.Background(), nil, user)
+	user.PasswordHash = hashTestPassword(t, newPassword)
+	err := database.UpdateUser(context.Background(), nil, user)
 	assert.NoError(t, err)
 }
 

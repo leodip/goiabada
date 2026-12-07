@@ -9,7 +9,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,8 +54,7 @@ func turnOnTurnstile(t *testing.T, secretKey string) {
 // turnstileUser is an enabled user whose password is password.
 func turnstileUser(t *testing.T, password string) *record.User {
 	t.Helper()
-	hashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hashed := hashTestPassword(t, password)
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: strings.ToLower(fake.Email()), PasswordHash: hashed}
 	require.NoError(t, database.CreateUser(context.Background(), nil, user))
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })

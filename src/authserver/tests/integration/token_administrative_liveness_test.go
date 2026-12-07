@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -157,8 +156,7 @@ func issueUserTokenThroughGroup(t *testing.T, adminToken string, scope string, p
 	saveGroupPermissions(t, adminToken, group.ID, permissionIDs, []int64{})
 
 	password := fake.Password(12)
-	hashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hashed := hashTestPassword(t, password)
 	user := &record.User{
 		Subject:      fake.UUID(),
 		Enabled:      true,

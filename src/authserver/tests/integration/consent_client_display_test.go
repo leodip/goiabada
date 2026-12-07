@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/require"
 )
@@ -32,8 +31,7 @@ func TestConsent_ClientDisplay_ShowDisplayName(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -81,8 +79,7 @@ func TestConsent_ClientDisplay_ShowLogo_WithLogo(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -130,8 +127,7 @@ func TestConsent_ClientDisplay_ShowDescription(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -182,8 +178,7 @@ func TestConsent_ClientDisplay_AllEnabled(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -235,8 +230,7 @@ func TestConsent_ClientDisplay_AllDisabled(t *testing.T) {
 
 	// Create user
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

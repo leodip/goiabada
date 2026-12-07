@@ -43,8 +43,7 @@ func setUserPasswordForOTP(t *testing.T, userID int64, newPassword string) {
 		t.Fatalf("user %d not found", userID)
 	}
 
-	hash, err := passwordhash.Hash(newPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, newPassword)
 	user.PasswordHash = hash
 	err = database.UpdateUser(context.Background(), nil, user)
 	require.NoError(t, err)

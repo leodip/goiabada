@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/testutil/mailpit"
 )
@@ -25,8 +24,7 @@ import (
 // language and region given.
 func resetLinkUser(t *testing.T, givenName, locale string) *record.User {
 	t.Helper()
-	passwordHashed, err := passwordhash.Hash(fake.Password(12) + "aA1!")
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, fake.Password(12)+"aA1!")
 	user := &record.User{
 		Subject:       fake.UUID(),
 		Enabled:       true,

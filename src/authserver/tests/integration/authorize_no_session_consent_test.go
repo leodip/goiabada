@@ -13,7 +13,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 )
@@ -44,10 +43,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsFu
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -180,10 +176,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsPa
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -319,10 +312,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPDisabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -460,10 +450,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPDisabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -605,10 +592,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPEnabled_ConsentIsR
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -758,10 +742,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPEnabled_ConsentIsR
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -915,10 +896,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPDisabled_ConsentI
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	user := &record.User{
@@ -1066,10 +1044,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPDisabled_ConsentI
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	user := &record.User{
@@ -1221,10 +1196,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPEnabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -1374,10 +1346,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPEnabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -1530,10 +1499,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsCa
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1660,10 +1626,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPDisabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -1778,10 +1741,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPEnabled_ConsentIsR
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -1908,10 +1868,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPDisabled_ConsentI
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	user := &record.User{
@@ -2036,10 +1993,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPEnabled_ConsentIs
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -2171,10 +2125,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ElevenScope
 	}
 
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	if err != nil {
-		t.Fatal(err)
-	}
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

@@ -18,7 +18,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -105,9 +104,7 @@ func newExportedUser(t *testing.T) (*record.User, exportSecrets) {
 		resetCodeHash:    hashutil.HashString("export-reset-code-" + fake.LetterN(8)),
 		recoveryCodeHash: hashutil.HashString("export-recovery-code-" + fake.LetterN(8)),
 	}
-	var err error
-	secrets.passwordHash, err = passwordhash.Hash(secrets.password)
-	require.NoError(t, err)
+	secrets.passwordHash = hashTestPassword(t, secrets.password)
 	otpSealed, err := dataCipher.Encrypt(secrets.otpSecret)
 	require.NoError(t, err)
 	emailCodeSealed, err := dataCipher.Encrypt(secrets.emailCode)

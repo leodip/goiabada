@@ -317,8 +317,7 @@ func createOfflineGrant(t *testing.T) *offlineGrant {
 	require.NoError(t, database.CreatePostLogoutRedirectURI(context.Background(), nil, signOutRedirectURI))
 
 	password := fake.Password(12)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

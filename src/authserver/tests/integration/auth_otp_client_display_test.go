@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/require"
 )
@@ -32,8 +31,7 @@ func TestAuthOTP_ClientDisplay_ShowDisplayName_Enabled(t *testing.T) {
 
 	// Create user with OTP enabled
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -89,8 +87,7 @@ func TestAuthOTP_ClientDisplay_AllEnabled_Enabled(t *testing.T) {
 
 	// Create user with OTP enabled
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -147,8 +144,7 @@ func TestAuthOTP_ClientDisplay_AllDisabled_Enabled(t *testing.T) {
 
 	// Create user with OTP enabled
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	userEmail := fake.Email()
 	otpSecret := newOTPSecretForTest(t, userEmail)
@@ -201,8 +197,7 @@ func TestAuthOTP_ClientDisplay_ShowDisplayName_Enrollment(t *testing.T) {
 
 	// Create user WITHOUT OTP (enrollment scenario)
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -254,8 +249,7 @@ func TestAuthOTP_ClientDisplay_AllEnabled_Enrollment(t *testing.T) {
 
 	// Create user WITHOUT OTP (enrollment scenario)
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),
@@ -308,8 +302,7 @@ func TestAuthOTP_ClientDisplay_AllDisabled_Enrollment(t *testing.T) {
 
 	// Create user WITHOUT OTP (enrollment scenario)
 	password := fake.Password(8)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      fake.UUID(),

@@ -10,7 +10,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -35,8 +34,7 @@ const deletionUserPassword = "Del3te!My-Account"
 // when the test ends, unless the test deleted them first.
 func consoleSignInUser(t *testing.T, locale string) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(deletionUserPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, deletionUserPassword)
 	user := &record.User{
 		Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("deleting@account.test"), EmailVerified: true,
 		GivenName: "Dana", FamilyName: "Deleting", PasswordHash: hash, Locale: locale,

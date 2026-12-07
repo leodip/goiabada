@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -58,8 +57,7 @@ func createUserWithSubject(t *testing.T, subject string) (*record.User, string) 
 	t.Helper()
 
 	password := fake.Password(12)
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	user := &record.User{
 		Subject:      subject,
@@ -69,7 +67,7 @@ func createUserWithSubject(t *testing.T, subject string) (*record.User, string) 
 		GivenName:    fake.FirstName(),
 		FamilyName:   fake.LastName(),
 	}
-	err = database.CreateUser(context.Background(), nil, user)
+	err := database.CreateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	return user, password
@@ -397,10 +395,9 @@ func ropcTokenResponse(t *testing.T, scope string, beforeGrant func(user *record
 
 	password := fake.Password(12)
 	user, _ := createUserWithSubject(t, fake.UUID())
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 	user.PasswordHash = passwordHashed
-	err = database.UpdateUser(context.Background(), nil, user)
+	err := database.UpdateUser(context.Background(), nil, user)
 	require.NoError(t, err)
 
 	if beforeGrant != nil {

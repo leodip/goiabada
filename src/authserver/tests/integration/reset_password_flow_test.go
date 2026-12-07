@@ -68,8 +68,7 @@ func createResetTestUser(t *testing.T, email string) (*record.User, string) {
 	t.Helper()
 
 	password := fake.Password(12) + "aA1!"
-	passwordHashed, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHashed := hashTestPassword(t, password)
 
 	// Verified, because recovery goes only to an address the account has proven (#404
 	// decision 1): an unverified one is sent nothing.
