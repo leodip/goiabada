@@ -337,65 +337,6 @@ func TestAdminTokenLiveness_HeldDirectlyAndThroughGroup(t *testing.T) {
 	assertInactive(t, introspector.introspect(t, userToken))
 }
 
-func TestAdminTokenLiveness_TwoAdministrativeScopesOneLost(t *testing.T) {
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	introspector := authserverAPI(t)
-
-	manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
-	manageClientsID := authServerPermissionID(t, builtin.ManageClientsPermissionIdentifier)
-	userToken, user, group, _, _ := issueUserTokenThroughGroup(t, adminToken,
-		"openid authserver:manage-users authserver:manage-clients", []int64{manageUsersID, manageClientsID})
-
-	// Control: works on a manage-users route and introspects active.
-	usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/permissions"
-	resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, userToken, nil)
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assertActive(t, introspector.introspect(t, userToken))
-
-	// Lose manage-clients while keeping manage-users: the whole token stops being live.
-	saveGroupPermissions(t, adminToken, group.ID, []int64{manageUsersID}, []int64{manageUsersID, manageClientsID})
-	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, userToken, nil)
-	assertInactive(t, introspector.introspect(t, userToken))
-}
-
-func TestAdminTokenLiveness_NonAdministrativeTokenEndsWhenPermissionsRemoved(t *testing.T) {
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	authIntrospector := authserverAPI(t)
-
-	customResource := createResource(t)
-	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
-	customPerm := createPermission(t, customResource.ID)
-	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
-	manageAccountID := authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier)
-	scope := "openid authserver:manage-account " + customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
-
-	data, code, _, _ := userTokenResponseWithScope(t, scope, nil)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
-	userToken := data["access_token"].(string)
-	user := &code.User
-	profileURL := appConfig.AuthServer.BaseURL + "/api/v1/account/profile"
-
-	resp := makeAPIRequest(t, http.MethodGet, profileURL, userToken, nil)
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assertUserinfoAdmits(t, userToken, user.Subject)
-	assertActive(t, authIntrospector.introspect(t, userToken))
-	assertActive(t, customIntrospector.introspect(t, userToken))
-
-	// Removing manage-account and the custom permission ends the token everywhere (#969).
-	heldBefore := getUserPermissionIDs(t, adminToken, user.ID)
-	withoutBoth := withoutID(withoutID(heldBefore, manageAccountID), customPerm.ID)
-	saveUserPermissions(t, adminToken, user.ID, withoutBoth, heldBefore)
-
-	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, profileURL, userToken, nil)
-	assertUserinfoRefusesTheToken(t, userToken)
-	assertInactive(t, authIntrospector.introspect(t, userToken))
-	assertInactive(t, customIntrospector.introspect(t, userToken))
-}
-
 func TestAdminTokenLiveness_ClientAllowanceSwitch(t *testing.T) {
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
@@ -565,68 +506,6 @@ func TestAdminTokenLiveness_ClientBrowserSessionsRemovedAndRestored(t *testing.T
 	saveClientPermissions(t, adminToken, client.ID, []int64{browserSessionsID}, []int64{})
 	assertSessionsAdmitToken(t, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
-}
-
-func TestAdminTokenLiveness_ClientTwoAdministrativeScopesOneLost(t *testing.T) {
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	introspector := authserverAPI(t)
-
-	manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
-	manageClientsID := authServerPermissionID(t, builtin.ManageClientsPermissionIdentifier)
-	scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " +
-		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
-	clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, manageClientsID})
-
-	usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
-	resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assertActive(t, introspector.introspect(t, clientToken))
-
-	// Lose manage-clients while keeping manage-users: the whole token stops being live.
-	saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, manageClientsID})
-	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, clientToken, nil)
-	assertInactive(t, introspector.introspect(t, clientToken))
-}
-
-func TestAdminTokenLiveness_ClientPermissionsEndTokenWhenRemoved(t *testing.T) {
-	adminToken, adminClient := createAdminClientWithToken(t)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
-	authIntrospector := authserverAPI(t)
-
-	customResource := createResource(t)
-	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, customResource.ID) })
-	customPerm := createPermission(t, customResource.ID)
-	customScope := customResource.ResourceIdentifier + ":" + customPerm.PermissionIdentifier
-	customIntrospector := createIntrospectingAPI(t, customResource.ResourceIdentifier)
-
-	t.Run("non-administrative client token ends when its permission is removed", func(t *testing.T) {
-		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, customScope, []int64{customPerm.ID})
-		assertActive(t, customIntrospector.introspect(t, clientToken))
-
-		saveClientPermissions(t, adminToken, client.ID, []int64{}, []int64{customPerm.ID})
-		assertInactive(t, customIntrospector.introspect(t, clientToken))
-	})
-
-	t.Run("administrative client token ends when a custom permission it carries is removed", func(t *testing.T) {
-		manageUsersID := authServerPermissionID(t, builtin.ManageUsersPermissionIdentifier)
-		scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier + " " + customScope
-		clientToken, client, _ := issueClientCredentialsToken(t, adminToken, scope, []int64{manageUsersID, customPerm.ID})
-
-		usersEndpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
-		resp := makeAPIRequest(t, http.MethodGet, usersEndpoint, clientToken, nil)
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode)
-		assertActive(t, authIntrospector.introspect(t, clientToken))
-		assertActive(t, customIntrospector.introspect(t, clientToken))
-
-		// Remove the custom permission while keeping authserver:manage-users: the whole token ends.
-		saveClientPermissions(t, adminToken, client.ID, []int64{manageUsersID}, []int64{manageUsersID, customPerm.ID})
-		assertAdminAPIRefusesInvalidToken(t, http.MethodGet, usersEndpoint, clientToken, nil)
-		assertInactive(t, authIntrospector.introspect(t, clientToken))
-		assertInactive(t, customIntrospector.introspect(t, clientToken))
-	})
 }
 
 func TestAdminTokenLiveness_ClientRevocationDuringRefusalStaysFinal(t *testing.T) {

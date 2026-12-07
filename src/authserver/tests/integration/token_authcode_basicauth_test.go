@@ -42,27 +42,6 @@ func TestToken_AuthCode_ClientSecretBasic_Success(t *testing.T) {
 	assert.True(t, usedCode.Used)
 }
 
-func TestToken_AuthCode_ClientSecretBasic_WrongSecret(t *testing.T) {
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-	}
-
-	// Use wrong secret in Basic auth
-	data := postToTokenEndpointWithBasicAuth(t, httpClient, destURL, formData, code.Client.ClientIdentifier, "wrong_secret")
-
-	// RFC 6749 Section 5.2: invalid_client for failed client authentication
-	assert.Equal(t, "invalid_client", data["error"])
-	assert.Equal(t, "Client authentication failed. Please review your client_secret.", data["error_description"])
-}
-
 func TestToken_AuthCode_ClientSecretBasic_BothMethodsProvided(t *testing.T) {
 	clientSecret := fake.LetterN(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")

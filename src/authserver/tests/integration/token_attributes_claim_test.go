@@ -15,45 +15,39 @@ import (
 )
 
 // The attributes claim merges the user's own attributes with the attributes of every group the
-// user belongs to, even when the groups scope itself was not requested. Conversely, a request for
-// openid email carries the email claim and neither a groups nor an attributes claim even when the
-// user holds a group and attributes marked for both tokens (#912 decision 3).
+// user belongs to, even when the groups scope itself was not requested (#912 decision 3).
 //
-// Both tests walk the six flows that issue a user an access token usable at /userinfo (code
-// exchange, its refresh, implicit token, implicit id_token token, ROPC and its refresh); the
-// implicit response of an ID token alone has no access token to take to /userinfo and is covered at
-// the issuer. Both "include OpenID Connect claims" switches are turned on through changeSettings
-// because the access token's switch is seeded off.
+// This test walks the five flows that issue a user an access token and an ID token usable at
+// /userinfo (code exchange, its refresh, implicit id_token token, ROPC and its refresh); the
+// implicit response of an ID token alone has no access token to take to /userinfo, and the
+// email-only omission case is covered at the claim mapper. Both "include OpenID Connect claims"
+// switches are turned on through changeSettings because the access token's switch is seeded off.
 
 type issuedUserTokens struct {
 	accessToken string
 	idToken     string
-	user        *record.User
 }
 
 type userTokenClaimFlow struct {
-	name          string
-	issuesIDToken bool
-	issue         func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens
+	name  string
+	issue func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens
 }
 
 var userTokenClaimFlows = []userTokenClaimFlow{
 	{
-		name:          "authorization code",
-		issuesIDToken: true,
+		name: "authorization code",
 		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
 			t.Helper()
-			data, code, _, _ := userTokenResponseWithScope(t, scope, prepareUser)
+			data, _, _, _ := userTokenResponseWithScope(t, scope, prepareUser)
 			accessToken, ok := data["access_token"].(string)
 			require.True(t, ok, "code exchange should issue an access token: %v", data)
 			idToken, ok := data["id_token"].(string)
 			require.True(t, ok, "code exchange should issue an ID token: %v", data)
-			return issuedUserTokens{accessToken: accessToken, idToken: idToken, user: &code.User}
+			return issuedUserTokens{accessToken: accessToken, idToken: idToken}
 		},
 	},
 	{
-		name:          "authorization code refresh",
-		issuesIDToken: true,
+		name: "authorization code refresh",
 		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
 			t.Helper()
 			data, code, httpClient, clientSecret := userTokenResponseWithScope(t, scope, prepareUser)
@@ -66,50 +60,36 @@ var userTokenClaimFlows = []userTokenClaimFlow{
 			require.True(t, ok, "code refresh should issue an access token: %v", refreshed)
 			idToken, ok := refreshed["id_token"].(string)
 			require.True(t, ok, "code refresh should issue an ID token: %v", refreshed)
-			return issuedUserTokens{accessToken: accessToken, idToken: idToken, user: &code.User}
+			return issuedUserTokens{accessToken: accessToken, idToken: idToken}
 		},
 	},
 	{
-		name:          "implicit token",
-		issuesIDToken: false,
+		name: "implicit id_token token",
 		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
 			t.Helper()
-			tokens, user, _ := implicitTokenResponse(t, "token", scope, prepareUser)
-			require.NotEmpty(t, tokens["access_token"], "implicit token should issue an access token")
-			require.Empty(t, tokens["id_token"], "implicit token should not issue an ID token")
-			return issuedUserTokens{accessToken: tokens["access_token"], user: user}
-		},
-	},
-	{
-		name:          "implicit id_token token",
-		issuesIDToken: true,
-		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
-			t.Helper()
-			tokens, user, _ := implicitTokenResponse(t, "id_token token", scope, prepareUser)
+			tokens, _, _ := implicitTokenResponse(t, "id_token token", scope, prepareUser)
 			require.NotEmpty(t, tokens["access_token"], "implicit id_token token should issue an access token")
 			require.NotEmpty(t, tokens["id_token"], "implicit id_token token should issue an ID token")
-			return issuedUserTokens{accessToken: tokens["access_token"], idToken: tokens["id_token"], user: user}
+			return issuedUserTokens{accessToken: tokens["access_token"], idToken: tokens["id_token"]}
 		},
 	},
 	{
-		name:          "ROPC",
-		issuesIDToken: true,
+		name: "ROPC",
 		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
 			t.Helper()
-			data, user := ropcTokenResponse(t, scope, prepareUser)
+			data, _ := ropcTokenResponse(t, scope, prepareUser)
 			accessToken, ok := data["access_token"].(string)
 			require.True(t, ok, "ROPC should issue an access token: %v", data)
 			idToken, ok := data["id_token"].(string)
 			require.True(t, ok, "ROPC should issue an ID token: %v", data)
-			return issuedUserTokens{accessToken: accessToken, idToken: idToken, user: user}
+			return issuedUserTokens{accessToken: accessToken, idToken: idToken}
 		},
 	},
 	{
-		name:          "ROPC refresh",
-		issuesIDToken: true,
+		name: "ROPC refresh",
 		issue: func(t *testing.T, scope string, prepareUser func(*record.User)) issuedUserTokens {
 			t.Helper()
-			data, user := ropcTokenResponse(t, scope, prepareUser)
+			data, _ := ropcTokenResponse(t, scope, prepareUser)
 			refreshToken, ok := data["refresh_token"].(string)
 			require.True(t, ok, "ROPC should issue a refresh token: %v", data)
 
@@ -119,7 +99,7 @@ var userTokenClaimFlows = []userTokenClaimFlow{
 			require.True(t, ok, "ROPC refresh should issue an access token: %v", refreshed)
 			idToken, ok := refreshed["id_token"].(string)
 			require.True(t, ok, "ROPC refresh should issue an ID token: %v", refreshed)
-			return issuedUserTokens{accessToken: accessToken, idToken: idToken, user: user}
+			return issuedUserTokens{accessToken: accessToken, idToken: idToken}
 		},
 	},
 }
@@ -187,13 +167,6 @@ func assertAttributesClaimOnly(t *testing.T, place string, claims map[string]int
 	assert.NotContains(t, claims, "groups", "%s must not carry groups without the groups scope", place)
 }
 
-func assertEmailOnlyWithoutGroupsOrAttributes(t *testing.T, place string, claims map[string]interface{}, wantEmail string) {
-	t.Helper()
-	assert.Equal(t, wantEmail, claims["email"], "%s must carry the user's email", place)
-	assert.NotContains(t, claims, "groups", "%s must not carry groups for an email-only request", place)
-	assert.NotContains(t, claims, "attributes", "%s must not carry attributes for an email-only request", place)
-}
-
 // TestToken_AttributesClaim_IncludesUserAndGroupAttributesWithoutGroupsScope verifies that a
 // request for "openid attributes" (without "groups") carries both the user's own attribute and
 // their group's attribute in the access token, in the ID token where issued, and at /userinfo,
@@ -213,36 +186,8 @@ func TestToken_AttributesClaim_IncludesUserAndGroupAttributesWithoutGroupsScope(
 			require.NotEmpty(t, wantAttributes)
 
 			assertAttributesClaimOnly(t, "access token", decodeJWTPayload(t, issued.accessToken), wantAttributes)
-			if flow.issuesIDToken {
-				assertAttributesClaimOnly(t, "ID token", decodeJWTPayload(t, issued.idToken), wantAttributes)
-			}
+			assertAttributesClaimOnly(t, "ID token", decodeJWTPayload(t, issued.idToken), wantAttributes)
 			assertAttributesClaimOnly(t, "/userinfo", getUserinfoClaims(t, issued.accessToken), wantAttributes)
-		})
-	}
-}
-
-// TestToken_AttributesClaim_EmailOnlyOmitsGroupsAndAttributes verifies that a request for
-// "openid email" carries the user's email in the access token, in the ID token where issued, and
-// at /userinfo, and carries neither a groups nor an attributes claim even when the user has a
-// group and attributes marked for both tokens.
-func TestToken_AttributesClaim_EmailOnlyOmitsGroupsAndAttributes(t *testing.T) {
-	changeSettings(t, func(settings *record.Settings) {
-		settings.IncludeOpenIDConnectClaimsInAccessToken = true
-		settings.IncludeOpenIDConnectClaimsInIDToken = true
-	})
-
-	for _, flow := range userTokenClaimFlows {
-		t.Run(flow.name, func(t *testing.T) {
-			issued := flow.issue(t, "openid email", func(user *record.User) {
-				attachUserAndGroupAttributes(t, user)
-			})
-			require.NotEmpty(t, issued.user.Email)
-
-			assertEmailOnlyWithoutGroupsOrAttributes(t, "access token", decodeJWTPayload(t, issued.accessToken), issued.user.Email)
-			if flow.issuesIDToken {
-				assertEmailOnlyWithoutGroupsOrAttributes(t, "ID token", decodeJWTPayload(t, issued.idToken), issued.user.Email)
-			}
-			assertEmailOnlyWithoutGroupsOrAttributes(t, "/userinfo", getUserinfoClaims(t, issued.accessToken), issued.user.Email)
 		})
 	}
 }

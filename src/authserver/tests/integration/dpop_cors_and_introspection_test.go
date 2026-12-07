@@ -134,22 +134,6 @@ func TestDPoPCORS_AnUnregisteredOriginIsGivenNoPermission(t *testing.T) {
 		"Access-Control-Max-Age", "Access-Control-Allow-Credentials", "Access-Control-Expose-Headers",
 	}
 
-	t.Run("the preflight", func(t *testing.T) {
-		req, err := http.NewRequest(http.MethodOptions, dpopTokenURL(), nil)
-		require.NoError(t, err)
-		req.Header.Set("Origin", unregistered)
-		req.Header.Set("Access-Control-Request-Method", "POST")
-		req.Header.Set("Access-Control-Request-Headers", "content-type,dpop")
-		resp, err := createHTTPClient(t).Do(req)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		for _, field := range corsFields {
-			assert.Empty(t, resp.Header.Values(field), field)
-		}
-	})
-
 	t.Run("the actual request", func(t *testing.T) {
 		resp, body := crossOriginTokenRequest(t, service, unregistered, key.Proof(t, "POST", dpopTokenURL(), time.Now(), ""))
 

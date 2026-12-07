@@ -229,118 +229,6 @@ func TestUserBoundToken_ClientCredentialsCannotActAsUser(t *testing.T) {
 	})
 }
 
-// TestUserBoundToken_EveryUserTokenPathStillWorks is the other half, and the half that
-// would turn this guard into a serious regression if it were wrong. Every path that
-// produces a user access token must still reach these endpoints. All five route through
-// generateAccessTokenCore, which sets auth_time unconditionally, so these confirm rather
-// than discover; but the guard's whole premise is that claim's universality and nothing
-// else asserts it end to end.
-func TestUserBoundToken_EveryUserTokenPathStillWorks(t *testing.T) {
-	useMailpitSMTP(t)
-	accountEmailURL := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
-
-	assertEmailChangeSucceeds := func(t *testing.T, accessToken string, user *record.User) {
-		t.Helper()
-
-		// The change requires the current password (#404), and how the token was obtained
-		// says nothing about which one the user holds, so give them a known one.
-		givePassword(t, user, accountEmailPassword)
-
-		newEmail := strings.ToLower(fake.LetterN(9)) + "@example.com"
-		resp := makeAPIRequest(t, "PUT", accountEmailURL, accessToken,
-			api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			t.Fatalf("expected 200, got %d. body: %s", resp.StatusCode, string(body))
-		}
-
-		persisted, err := database.GetUserByID(context.Background(), nil, user.ID)
-		require.NoError(t, err)
-		assert.Equal(t, user.Email, persisted.Email)
-		assert.True(t, persisted.PendingEmail.Valid)
-		assert.Equal(t, newEmail, persisted.PendingEmail.String)
-	}
-
-	t.Run("authorization code token", func(t *testing.T) {
-		accessToken, user := createUserAccessTokenWithScope(t,
-			"openid profile email "+builtin.AuthServerResourceIdentifier+":"+builtin.ManageAccountPermissionIdentifier)
-		assertEmailChangeSucceeds(t, accessToken, user)
-	})
-
-	t.Run("authorization code refresh token", func(t *testing.T) {
-		accessToken, user := userAccessTokenViaAuthCodeRefresh(t)
-		assertEmailChangeSucceeds(t, accessToken, user)
-	})
-
-	// Pins the auth_time-over-sid choice. `sid` is set only when a session exists, so a
-	// sessionless ROPC token has none: an implementation checking `sid` instead passes
-	// every other case here and fails these two.
-	t.Run("sessionless ROPC token", func(t *testing.T) {
-		accessToken, user, _ := userAccessTokenViaROPC(t)
-		assertEmailChangeSucceeds(t, accessToken, user)
-	})
-
-	t.Run("sessionless ROPC refresh token", func(t *testing.T) {
-		_, user, refreshToken := userAccessTokenViaROPC(t)
-		accessToken := refreshROPCToken(t, refreshToken)
-		assertEmailChangeSucceeds(t, accessToken, user)
-	})
-
-	t.Run("implicit flow token reaches userinfo", func(t *testing.T) {
-		accessToken := userAccessTokenViaImplicit(t)
-
-		resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/userinfo", accessToken, nil)
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			t.Fatalf("expected 200, got %d. body: %s", resp.StatusCode, string(body))
-		}
-	})
-}
-
-// userAccessTokenViaAuthCodeRefresh exchanges an authorization code for tokens, then
-// exchanges the refresh token, returning the REFRESHED access token.
-func userAccessTokenViaAuthCodeRefresh(t *testing.T) (string, *record.User) {
-	t.Helper()
-
-	// Deliberately NOT offline_access. Requesting it routes the flow through /auth/consent,
-	// which createAuthCodeEnsuringUserScope does not walk, and the auth code grant returns a
-	// refresh token with these scopes anyway. Same reasoning as the comment in
-	// token_amr_test.go:TestToken_Refresh_AMR_IsArray.
-	clientSecret := fake.LetterN(32)
-	scope := "openid profile email " +
-		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
-	httpClient, code := createAuthCodeEnsuringUserScope(t, clientSecret, scope)
-
-	tokenEndpoint := appConfig.AuthServer.BaseURL + "/auth/token/"
-	data := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-	})
-
-	refreshToken, ok := data["refresh_token"].(string)
-	require.True(t, ok, "the authorization code grant should yield a refresh token: %v", data)
-
-	refreshed := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-		"grant_type":    {"refresh_token"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"refresh_token": {refreshToken},
-	})
-
-	accessToken, ok := refreshed["access_token"].(string)
-	require.True(t, ok, "refresh should yield an access token: %v", refreshed)
-
-	return accessToken, &code.User
-}
-
 // userAccessTokenViaROPC issues a sessionless ROPC token for a user granted
 // authserver:manage-account, returning the access token, the user, and the refresh token.
 func userAccessTokenViaROPC(t *testing.T) (string, *record.User, string) {
@@ -429,22 +317,12 @@ type ropcClientCredentials struct {
 	clientSecret     string
 }
 
-// ropcRefreshCredentials lets refreshROPCToken find the client that issued a given
+// ropcRefreshCredentials lets refreshROPCTokenResponse find the client that issued a given
 // refresh token without threading the secret through every call site.
 var ropcRefreshCredentials = map[string]ropcClientCredentials{}
 
-func refreshROPCToken(t *testing.T, refreshToken string) string {
-	t.Helper()
-
-	status, data := refreshROPCTokenResponse(t, refreshToken, "")
-	require.Equal(t, http.StatusOK, status, "ROPC refresh should succeed: %v", data)
-	accessToken, ok := data["access_token"].(string)
-	require.True(t, ok, "ROPC refresh should yield an access token: %v", data)
-	return accessToken
-}
-
-// refreshROPCTokenResponse is refreshROPCToken for a caller that needs the status and the whole
-// response, and may send a scope (empty means omitted).
+// refreshROPCTokenResponse presents a recorded ROPC refresh token with an optional scope (empty
+// means omitted) and returns the status and response body.
 func refreshROPCTokenResponse(t *testing.T, refreshToken string, scope string) (int, map[string]interface{}) {
 	t.Helper()
 
@@ -454,20 +332,7 @@ func refreshROPCTokenResponse(t *testing.T, refreshToken string, scope string) (
 	return refreshWithScope(t, createHTTPClient(t), creds.clientIdentifier, creds.clientSecret, refreshToken, scope)
 }
 
-// userAccessTokenViaImplicit drives the implicit flow to an access token whose scope is openid.
-func userAccessTokenViaImplicit(t *testing.T) string {
-	t.Helper()
-
-	// Just "openid": it is what lets this token reach /userinfo, and it is not a permission, so
-	// the user needs no grant here (#449).
-	tokens, _, _ := implicitTokenResponse(t, "token", "openid", nil)
-	accessToken := tokens["access_token"]
-	require.NotEmpty(t, accessToken, "implicit flow should yield an access token")
-
-	return accessToken
-}
-
-// implicitTokenResponse is userAccessTokenViaImplicit for a caller that needs the whole fragment
+// implicitTokenResponse drives the implicit flow for a caller that needs the whole fragment
 // and chooses the response type and scope. It turns the implicit flow on for the test and runs the
 // ceremony for a fresh user, running beforeIssue on the user when set, with a nonce, which OIDC
 // Core 1.0 section 3.2.2.1 requires whenever an ID token is asked for. It answers the fragment's

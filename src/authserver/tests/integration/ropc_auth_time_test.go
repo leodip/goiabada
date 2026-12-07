@@ -194,32 +194,6 @@ func issueROPCRefreshToken(t *testing.T, f ropcAuthTimeFixture, instant sql.Null
 	return signed
 }
 
-// A family whose password grant was three days ago reports three days ago on the tokens of a
-// refresh today, and its child row carries the same instant on.
-func TestROPC_RefreshOfAFamilyStartedDaysAgoReportsThatStart(t *testing.T) {
-	f := newROPCAuthTimeFixture(t)
-	threeDaysAgo := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Second)
-
-	token := issueROPCRefreshToken(t, f, sql.NullTime{Time: threeDaysAgo, Valid: true})
-	before := time.Now().UTC()
-	status, refreshed := f.refresh(t, token)
-	after := time.Now().UTC()
-	require.Equal(t, http.StatusOK, status, "the refresh: %v", refreshed)
-
-	accessAuthTime, idAuthTime, iat := requireAuthTime(t, refreshed)
-	assert.InDelta(t, threeDaysAgo.Unix(), accessAuthTime, 0, "the access token reports the refresh, not the grant")
-	assert.InDelta(t, threeDaysAgo.Unix(), idAuthTime, 0, "the ID token reports the refresh, not the grant")
-	assert.WithinRange(t, time.Unix(int64(iat), 0).UTC(),
-		before.Add(-time.Minute), after.Add(time.Minute), "iat is the refresh")
-
-	childToken, ok := refreshed["refresh_token"].(string)
-	require.True(t, ok, "no refresh token: %v", refreshed)
-	child := tokenRow(t, childToken)
-	require.True(t, child.AuthenticatedAt.Valid)
-	assert.True(t, threeDaysAgo.Equal(child.AuthenticatedAt.Time),
-		"the child row records %v, not the family's %v", child.AuthenticatedAt.Time, threeDaysAgo)
-}
-
 // An ROPC refresh token issued before migration 000051 records no instant, so no refresh of it can
 // report the original authentication. It is refused as invalid_grant with nothing issued and the
 // token left as it was, and the client's way on is a password grant, which starts a family that

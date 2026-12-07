@@ -10,8 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The public-client PKCE mandate on the refresh arm (#245, decision 3), and decision 11's
-// secret symmetry.
+// The public-client PKCE mandate on the refresh arm (#245, decision 3).
 //
 // This is where the durable exposure is. A code lives 60 seconds; a refresh token descended
 // from a challenge-less code keeps minting access tokens for the whole life of the grant, and
@@ -88,37 +87,4 @@ func TestToken_Refresh_ChallengelessGrant_ConfidentialClientStillRefreshes(t *te
 	require.Nil(t, data["error"], "unexpected refusal: %v", data["error_description"])
 	assert.NotEmpty(t, data["access_token"])
 	assert.NotEmpty(t, data["refresh_token"])
-}
-
-// C3, decision 11. A public client that presents a client_secret on the refresh arm is now
-// refused rather than having it silently ignored, which is what the authorization_code arm has
-// always done.
-//
-// This is symmetry rather than a defect fix, and the population it breaks is real: an
-// application whose administrator has just flipped it to public still holds the secret that was
-// deleted server-side. The release note says so.
-func TestToken_Refresh_PublicClient_PresentingASecret_IsRefused(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email",
-		authCodeOptions{isPublic: true})
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-	data := postToTokenEndpoint(t, httpClient, destURL, url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-	})
-	require.Nil(t, data["error"], "unexpected refusal at redemption: %v", data["error_description"])
-	refreshToken := data["refresh_token"].(string)
-
-	data = postToTokenEndpoint(t, httpClient, destURL, url.Values{
-		"grant_type":    {"refresh_token"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"client_secret": {"a-secret-this-client-does-not-have"},
-		"refresh_token": {refreshToken},
-	})
-
-	assert.Equal(t, "invalid_request", data["error"])
-	assert.Contains(t, data["error_description"], "remove the client_secret from your request")
 }

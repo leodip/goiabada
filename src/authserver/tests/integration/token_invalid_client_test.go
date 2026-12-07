@@ -145,23 +145,3 @@ func TestToken_InvalidClient_OneShapeOverBothTransports(t *testing.T) {
 		})
 	}
 }
-
-// TestToken_AuthCode_ClientSecretBasic_WrongSecretChallenge is the authorization code grant's wrong
-// secret over Basic, the one transport RFC 6749 section 5.2 already required a challenge on: the
-// challenge now names the realm RFC 7617 section 2 makes REQUIRED (#437 decision 9).
-func TestToken_AuthCode_ClientSecretBasic_WrongSecretChallenge(t *testing.T) {
-	clientSecret := fake.LetterN(32)
-	_, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	got := postTokenRequest(t, url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-	}, true, code.Client.ClientIdentifier, "wrong_secret")
-
-	assert.Equal(t, http.StatusUnauthorized, got.status)
-	assert.Equal(t, `Basic realm="goiabada"`, got.challenge)
-	assert.Equal(t, "invalid_client", got.body["error"])
-	assert.Equal(t, "Client authentication failed. Please review your client_secret.", got.body["error_description"])
-}

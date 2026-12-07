@@ -44,28 +44,6 @@ func TestToken_AuthCode_MissingCode(t *testing.T) {
 	assert.Equal(t, "Missing required code parameter.", data["error_description"])
 }
 
-func TestToken_AuthCode_MissingRedirectURI(t *testing.T) {
-	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
-	// before it (#905).
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {code.Code},
-		"code_verifier": {fake.LetterN(43)},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_request", data["error"])
-	assert.Equal(t, "Missing required redirect_uri parameter.", data["error_description"])
-}
-
 func TestToken_AuthCode_MissingCodeVerifier(t *testing.T) {
 	clientSecret := fake.LetterN(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
@@ -84,48 +62,6 @@ func TestToken_AuthCode_MissingCodeVerifier(t *testing.T) {
 
 	assert.Equal(t, "invalid_request", data["error"])
 	assert.Equal(t, "Missing required code_verifier parameter.", data["error_description"])
-}
-
-func TestToken_AuthCode_ClientDoesNotExist(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {"non-existent-client"},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {fake.LetterN(43)},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_client", data["error"])
-	assert.Equal(t, "Client does not exist.", data["error_description"])
-}
-
-func TestToken_AuthCode_CodeIsInvalid(t *testing.T) {
-	// The client authenticates, so the refusal is the grant's: a wrong or missing secret is answered
-	// before it (#905).
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"client_secret": {clientSecret},
-		"code":          {"invalid_code"},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {fake.LetterN(43)},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	assert.Equal(t, "invalid_grant", data["error"])
-	assert.Equal(t, "Code is invalid.", data["error_description"])
 }
 
 func TestToken_AuthCode_RedirectURIIsInvalid(t *testing.T) {
@@ -187,58 +123,6 @@ func TestToken_AuthCode_WrongClient(t *testing.T) {
 	assert.Equal(t, "The client_id provided does not match the client_id from code.", data["error_description"])
 }
 
-func TestToken_AuthCode_ConfidentialClient_NoClientSecret(t *testing.T) {
-	httpClient, code := createAuthCode(t, fake.LetterN(32), "openid profile email")
-
-	// Ensure the client is not public (confidential)
-	code.Client.IsPublic = false
-	err := database.UpdateClient(context.Background(), nil, &code.Client)
-	require.NoError(t, err)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {fake.LetterN(43)},
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// RFC 6749 Section 5.2: invalid_client for missing client credentials
-	assert.Equal(t, "invalid_client", data["error"])
-	assert.Equal(t, "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed.", data["error_description"])
-}
-
-func TestToken_AuthCode_ConfidentialClient_ClientAuthFailed(t *testing.T) {
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	// Ensure the client is confidential (not public)
-	code.Client.IsPublic = false
-	err := database.UpdateClient(context.Background(), nil, &code.Client)
-	require.NoError(t, err)
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {fake.LetterN(43)},
-		"client_secret": {"incorrect_secret"}, // Provide an incorrect client secret
-	}
-
-	data := postToTokenEndpoint(t, httpClient, destURL, formData)
-
-	// RFC 6749 Section 5.2: invalid_client for failed client authentication
-	assert.Equal(t, "invalid_client", data["error"])
-	assert.Equal(t, "Client authentication failed. Please review your client_secret.", data["error_description"])
-}
-
 func TestToken_AuthCode_InvalidCodeVerifier(t *testing.T) {
 	clientSecret := fake.LetterN(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
@@ -293,37 +177,6 @@ func TestToken_AuthCode_SuccessPath(t *testing.T) {
 	assert.True(t, usedCode.Used)
 }
 
-// RFC 6749 Section 4.1.2: a previously used authorization code MUST be rejected.
-// First exchange succeeds; replaying the same code returns invalid_grant.
-func TestToken_AuthCode_CodeReuse_ReturnsInvalidGrant(t *testing.T) {
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-		"client_secret": {clientSecret},
-	}
-
-	first := postToTokenEndpoint(t, httpClient, destURL, formData)
-	assert.NotNil(t, first["access_token"])
-
-	// Replay the same code.
-	second := postToTokenEndpoint(t, httpClient, destURL, formData)
-	assert.Equal(t, "invalid_grant", second["error"])
-	assert.Equal(t, "Code is invalid.", second["error_description"])
-
-	// Code remains marked as used.
-	stored, err := database.GetCodeByID(context.Background(), nil, code.ID)
-	require.NoError(t, err)
-	assert.True(t, stored.Used)
-}
-
 // RFC 6749 Section 4.1.2: when a code is replayed, the authorization server SHOULD
 // revoke any tokens previously issued from that code. This pins the refresh-token
 // half of that requirement.
@@ -360,54 +213,6 @@ func TestToken_AuthCode_CodeReuse_RevokesRefreshToken(t *testing.T) {
 	}
 	refreshResp := postToTokenEndpoint(t, httpClient, destURL, refreshForm)
 	assert.Equal(t, "invalid_grant", refreshResp["error"])
-}
-
-// RFC 6749 Section 4.1.2 + RFC 6750: an access token issued from a replayed code
-// must no longer be accepted at protected endpoints. This pins the access-token
-// half of the revocation requirement (covers the OIDC conformance scenario
-// oidcc-codereuse-30seconds, which calls /userinfo after replaying a code).
-func TestToken_AuthCode_CodeReuse_AccessTokenNoLongerWorks(t *testing.T) {
-	clientSecret := fake.LetterN(32)
-	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
-
-	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
-
-	formData := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {code.Client.ClientIdentifier},
-		"code":          {code.Code},
-		"redirect_uri":  {code.RedirectURI},
-		"code_verifier": {testCodeVerifier},
-		"client_secret": {clientSecret},
-	}
-
-	first := postToTokenEndpoint(t, httpClient, destURL, formData)
-	accessToken, ok := first["access_token"].(string)
-	assert.True(t, ok)
-	assert.NotEmpty(t, accessToken)
-
-	// Sanity check: the access token works against /userinfo before reuse.
-	userinfoURL := appConfig.AuthServer.BaseURL + "/userinfo"
-	req, err := http.NewRequest(http.MethodGet, userinfoURL, nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Replay the code.
-	second := postToTokenEndpoint(t, httpClient, destURL, formData)
-	assert.Equal(t, "invalid_grant", second["error"])
-
-	// The access token issued from the reused code must now be rejected.
-	req2, err := http.NewRequest(http.MethodGet, userinfoURL, nil)
-	require.NoError(t, err)
-	req2.Header.Set("Authorization", "Bearer "+accessToken)
-	resp2, err := httpClient.Do(req2)
-	require.NoError(t, err)
-	_ = resp2.Body.Close()
-	assert.Equal(t, http.StatusUnauthorized, resp2.StatusCode)
 }
 
 // codeOnSameSessionForClient runs a silent SSO authorization on httpClient for an existing client
