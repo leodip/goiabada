@@ -23,6 +23,15 @@ func TestSecurityHeaders_ThePagesAndTheirFilesCarryThePolicy(t *testing.T) {
 	_ = page.Body.Close()
 	require.Equal(t, http.StatusOK, page.StatusCode, "the sign-in form, the challenge off")
 	assert.Equal(t, []string{plainPolicy}, page.Header.Values("Content-Security-Policy"))
+	assert.Equal(t, []string{"DENY"}, page.Header.Values("X-Frame-Options"))
+
+	// An authorization refusal page carries the same anti-framing headers (RFC 6749 section 10.13).
+	refusal := loadPage(t, createHTTPClient(t),
+		appConfig.AuthServer.BaseURL+"/auth/authorize/?client_id=does-not-exist&redirect_uri=https%3A%2F%2Fattacker.example%2Fcb")
+	_ = refusal.Body.Close()
+	require.Equal(t, http.StatusOK, refusal.StatusCode)
+	assert.Equal(t, []string{plainPolicy}, refusal.Header.Values("Content-Security-Policy"))
+	assert.Equal(t, []string{"DENY"}, refusal.Header.Values("X-Frame-Options"))
 
 	stylesheet := loadPage(t, form.httpClient, appConfig.AuthServer.BaseURL+"/static/main.css")
 	_ = stylesheet.Body.Close()

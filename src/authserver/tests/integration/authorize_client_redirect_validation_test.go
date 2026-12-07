@@ -142,25 +142,37 @@ func TestAuthorize_ValidateClientAndRedirectURI_RedirectURIIsMissing(t *testing.
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&redirect_uri="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier + tc.extra
 
-	httpClient := createHTTPClient(t)
+			httpClient := createHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"))
+
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			errorMsg := doc.Find("p#errorMsg").Text()
+			assert.Equal(t, "The redirect_uri parameter is missing.", errorMsg)
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	errorMsg := doc.Find("p#errorMsg").Text()
-	assert.Equal(t, "The redirect_uri parameter is missing.", errorMsg)
 }
 
 func TestAuthorize_ValidateClientAndRedirectURI_ClientDoesNotHaveRedirectURI(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -176,4 +177,93 @@ func newRegisteredQueryClient(t *testing.T) (*record.Client, *record.User, strin
 	require.NoError(t, err)
 
 	return client, user, password
+}
+
+// RFC 6749 sections 3.1 and 4.1.2: a granted authorization request comes back with the code in the
+// query (no fragment) and the state echoed byte for byte (including characters URLs treat specially),
+// and omits the state parameter entirely when none or an empty value was sent.
+func TestAuthorize_CodeResponse_StateEchoedExactlyAndOmittedWhenAbsent(t *testing.T) {
+	browser, client, redirectURI, _ := createSessionWithACRLevel1(t)
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+	client.ClientSecretEncrypted = clientSecretEncrypted
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
+
+	issueCode := func(t *testing.T, rawQuery string) *url.URL {
+		t.Helper()
+		resp, err := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize/?" + rawQuery)
+		require.NoError(t, err)
+		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+		redirectLocation := assertRedirect(t, resp, "/auth/level1completed")
+		resp = loadPage(t, browser, redirectLocation)
+		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+		redirectLocation = assertRedirect(t, resp, "/auth/completed")
+		resp = loadPage(t, browser, redirectLocation)
+		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+		redirectLocation = assertRedirect(t, resp, "/auth/issue")
+		resp = loadPage(t, browser, redirectLocation)
+		defer func() { _ = resp.Body.Close() }()
+
+		require.Equal(t, http.StatusFound, resp.StatusCode)
+		issued, err := url.Parse(resp.Header.Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, redirectURI.URI, issued.Scheme+"://"+issued.Host+issued.Path)
+		assert.Empty(t, issued.Fragment, "nothing in the fragment for response_type=code")
+		return issued
+	}
+
+	baseParams := func() url.Values {
+		return url.Values{
+			"client_id":             {client.ClientIdentifier},
+			"redirect_uri":          {redirectURI.URI},
+			"response_type":         {"code"},
+			"code_challenge_method": {"S256"},
+			"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+			"scope":                 {"openid"},
+		}
+	}
+
+	t.Run("every URL-special character survives untouched and the code redeems", func(t *testing.T) {
+		const state = `a b+c&d=e%f#g"h\i~j/k?l`
+		params := baseParams()
+		params.Set("state", state)
+
+		issued := issueCode(t, params.Encode())
+
+		assert.Equal(t, []string{state}, issued.Query()["state"])
+		code := issued.Query().Get("code")
+		require.NotEmpty(t, code)
+		for i := 0; i < len(code); i++ {
+			assert.True(t, code[i] >= 0x20 && code[i] <= 0x7E, "code byte %d (%q) must be VSCHAR", i, code[i])
+		}
+
+		status, body := postFormToTokenEndpoint(t, url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"code":          {code},
+			"redirect_uri":  {redirectURI.URI},
+			"code_verifier": {testCodeVerifier},
+		})
+		assert.Equal(t, http.StatusOK, status, "%v", body)
+		assert.NotEmpty(t, body["access_token"])
+	})
+
+	t.Run("absent state returns no state parameter", func(t *testing.T) {
+		issued := issueCode(t, baseParams().Encode())
+
+		assert.NotEmpty(t, issued.Query().Get("code"))
+		assert.NotContains(t, issued.Query(), "state")
+	})
+
+	t.Run("empty state parameter is treated as omitted", func(t *testing.T) {
+		issued := issueCode(t, baseParams().Encode()+"&state=")
+
+		assert.NotEmpty(t, issued.Query().Get("code"))
+		assert.NotContains(t, issued.Query(), "state")
+	})
 }

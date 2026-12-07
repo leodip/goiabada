@@ -35,28 +35,39 @@ func TestAuthorize_ValidateRequest_ResponseTypeIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI
-
 	httpClient := createAuthenticatedHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&response_type="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&state=" + requestState + tc.extra
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, "invalid_request", redirectLocation.Query().Get("error"))
+			assert.Equal(t, "The response_type parameter is missing.", redirectLocation.Query().Get("error_description"))
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_request", errorCode)
-	assert.Equal(t, "The response_type parameter is missing.", errorDescription)
 }
 
 func TestAuthorize_ValidateRequest_ResponseTypeIsInvalid(t *testing.T) {
@@ -563,31 +574,42 @@ func TestAuthorize_ValidateScopes_ScopeIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
-		"&redirect_uri=" + redirectURI.URI +
-		"&response_type=code" +
-		"&code_challenge_method=S256" +
-		"&code_challenge=" + randomCodeChallenge()
-
 	httpClient := createAuthenticatedHTTPClient(t)
 
-	resp, err := httpClient.Get(destURL)
-	if err != nil {
-		t.Fatal(err)
+	// RFC 6749 section 3.1: a parameter sent without a value is treated as omitted.
+	for _, tc := range []struct {
+		name  string
+		extra string
+	}{
+		{"absent", ""},
+		{"empty value", "&scope="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requestState := fake.LetterN(8)
+			destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+				"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+				"&response_type=code" +
+				"&code_challenge_method=S256" +
+				"&code_challenge=" + randomCodeChallenge() +
+				"&state=" + requestState + tc.extra
+
+			resp, err := httpClient.Get(destURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusFound, resp.StatusCode)
+
+			redirectLocation, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, "invalid_scope", redirectLocation.Query().Get("error"))
+			assert.Contains(t, redirectLocation.Query().Get("error_description"), "The 'scope' parameter is missing")
+			assert.Equal(t, requestState, redirectLocation.Query().Get("state"))
+		})
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusFound, resp.StatusCode)
-
-	redirectLocation, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errorCode := redirectLocation.Query().Get("error")
-	errorDescription := redirectLocation.Query().Get("error_description")
-
-	assert.Equal(t, "invalid_scope", errorCode)
-	assert.Contains(t, errorDescription, "The 'scope' parameter is missing")
 }
 
 // The authserver resource has no userinfo permission since #449, so an explicit request for it

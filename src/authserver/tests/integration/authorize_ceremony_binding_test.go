@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // createConsentClient makes a client whose authorization always reaches the consent screen.
@@ -406,4 +408,104 @@ func TestAuthorize_AnotherUsersSignInEndsOneAbandonedAtItsEnrolment(t *testing.T
 		t.Fatal(err)
 	}
 	assert.False(t, storedA.OTPEnabled, "the key A's page showed is enrolled for nobody")
+}
+
+// RFC 6749 section 10.12: the consent form refuses a forged submission — cross-site (403 from the
+// CSRF middleware), from another browser without the session cookie, or from the same browser
+// without the ceremony id — and none of them disturbs the live ceremony, so the user's own Allow
+// still finishes and issues the code.
+func TestAuthorize_ConsentForm_RefusesForgedSubmissionsAndStillCompletes(t *testing.T) {
+	client, redirectURI := createConsentClient(t)
+	user, password := createCeremonyUser(t)
+	httpClient := createHTTPClient(t)
+
+	state := fake.LetterN(8)
+	resp, err := httpClient.Get(authorizeURLFor(client, redirectURI, "openid", state))
+	require.NoError(t, err)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	consentURL := assertRedirect(t, resp, "/auth/consent")
+	consentPage := loadPage(t, httpClient, consentURL)
+	defer func() { _ = consentPage.Body.Close() }()
+
+	ceremonyID := getCeremonyIDFromPage(t, consentPage)
+	redirectHost, err := url.Parse(redirectURI.URI)
+	require.NoError(t, err)
+
+	postRaw := func(t *testing.T, caller *http.Client, form url.Values, headers map[string]string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, appConfig.AuthServer.BaseURL+"/auth/consent", strings.NewReader(form.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		r, err := caller.Do(req)
+		require.NoError(t, err)
+		return r
+	}
+
+	approval := url.Values{
+		"ceremonyId": {ceremonyID},
+		"consent0":   {"on"},
+		"btnSubmit":  {"submit"},
+	}
+
+	t.Run("cross-site POST is refused 403", func(t *testing.T) {
+		forged := postRaw(t, httpClient, approval, map[string]string{
+			"Origin":         "https://attacker.example",
+			"Sec-Fetch-Site": "cross-site",
+		})
+		defer func() { _ = forged.Body.Close() }()
+
+		assert.Equal(t, http.StatusForbidden, forged.StatusCode)
+		assert.NotContains(t, forged.Header.Get("Location"), redirectHost.Host)
+	})
+
+	t.Run("another browser with no cookie is not sent to the client", func(t *testing.T) {
+		forged := postRaw(t, createHTTPClient(t), approval, map[string]string{
+			"Origin": appConfig.AuthServer.BaseURL,
+		})
+		defer func() { _ = forged.Body.Close() }()
+
+		assert.NotContains(t, forged.Header.Get("Location"), redirectHost.Host)
+		assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", forged.Header.Get("Location"))
+	})
+
+	t.Run("same browser without ceremonyId is refused 400", func(t *testing.T) {
+		unbound := postRaw(t, httpClient, url.Values{
+			"consent0":  {"on"},
+			"btnSubmit": {"submit"},
+		}, map[string]string{
+			"Origin": appConfig.AuthServer.BaseURL,
+		})
+		defer func() { _ = unbound.Body.Close() }()
+
+		assertCeremonyNoLongerActive(t, unbound, "consent POST without ceremonyId")
+	})
+
+	// None of the forged submissions touched the ceremony: the user's own Allow still finishes it.
+	resp = postConsent(t, httpClient, consentURL, consentPage, []int{0})
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	assertCodeFor(t, httpClient, assertRedirect(t, resp, "/auth/issue"), client, redirectURI, state)
 }
