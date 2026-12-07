@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -358,8 +359,8 @@ func (r *sqliteGatedRows) release() {
 }
 
 // sqliteQueryWrites reports whether a SQL statement executed through Query/QueryContext can write
-// to SQLite (such as INSERT ... RETURNING, UPDATE ... RETURNING, DELETE ... RETURNING, or a CTE).
-// Only single-statement SELECT, VALUES, and read-only PRAGMA queries skip the writer lock.
+// to SQLite (such as INSERT ... RETURNING, UPDATE ... RETURNING, DELETE ... RETURNING, a CTE, or
+// a PRAGMA). Only single-statement SELECT and VALUES queries skip the writer lock.
 func sqliteQueryWrites(query string) bool {
 	s := query
 	for {
@@ -393,8 +394,6 @@ func sqliteQueryWrites(query string) bool {
 	switch strings.ToUpper(s[:i]) {
 	case "SELECT", "VALUES":
 		return false
-	case "PRAGMA":
-		return strings.Contains(s[i:], "=")
 	default:
 		return true
 	}
@@ -538,6 +537,45 @@ func TestParallelHarnessGates(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("prepared INSERT ... RETURNING did not finish after RUnlock")
 		}
+
+		// Parenthesized writable PRAGMAs (e.g. PRAGMA user_version(1), PRAGMA wal_checkpoint(TRUNCATE))
+		// lack '=' and must also take the writer lock rather than bypassing sqliteProcessGate as reads.
+		var origUserVersion int
+		require.NoError(t, sqliteDB.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&origUserVersion))
+		t.Cleanup(func() {
+			_, _ = sqliteDB.DB.ExecContext(context.Background(), fmt.Sprintf("PRAGMA user_version(%d)", origUserVersion))
+		})
+		nextUserVersion := origUserVersion + 1
+
+		sqliteProcessGate.RLock()
+		rlockHeld = true
+		pragmaDone := make(chan error, 1)
+		go func() {
+			pragmaDone <- func() error {
+				rows, qErr := sqliteDB.DB.QueryContext(ctx, fmt.Sprintf("PRAGMA user_version(%d)", nextUserVersion))
+				if qErr != nil {
+					return qErr
+				}
+				defer func() { _ = rows.Close() }()
+				return rows.Err()
+			}()
+		}()
+		select {
+		case err := <-pragmaDone:
+			t.Fatalf("PRAGMA user_version(%d) completed while HTTP reader held RLock (err=%v)", nextUserVersion, err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		rlockHeld = false
+		sqliteProcessGate.RUnlock()
+		select {
+		case err := <-pragmaDone:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("PRAGMA user_version write did not finish after RUnlock")
+		}
+		var updatedUserVersion int
+		require.NoError(t, sqliteDB.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&updatedUserVersion))
+		assert.Equal(t, nextUserVersion, updatedUserVersion)
 	})
 
 	t.Run("cleanup_sweep_hold_refuses_parallel_settings_write", func(t *testing.T) {

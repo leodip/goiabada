@@ -459,6 +459,7 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	resp = loadPage(t, httpClient, redirectLocation)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
+	beforeAuth := time.Now()
 	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
 
@@ -487,13 +488,24 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	}
 
 	data1 := postToTokenEndpoint(t, httpClient, tokenEndpoint, form1)
+	afterAuth := time.Now()
 	idToken1 := data1["id_token"].(string)
 	claims1 := decodeJWTPayload(t, idToken1)
 	authTime1 := claims1["auth_time"].(float64)
 
-	// Wait until the wall clock advances past authTime1's whole Unix second so silent issuance
-	// mistakenly stamping now produces an observably different auth_time claim.
+	// Fail promptly on an implausible initial auth_time (e.g., a future timestamp or milliseconds
+	// instead of Unix seconds) instead of stalling in the wait loop below.
+	require.GreaterOrEqual(t, authTime1, float64(beforeAuth.Unix()-60), "initial auth_time is unexpectedly far in the past")
+	require.LessOrEqual(t, authTime1, float64(afterAuth.Unix()+1), "initial auth_time is unexpectedly in the future")
+
+	// Wait until the wall clock advances past authTime1's whole Unix second, bounded by a local
+	// monotonic deadline, so silent issuance mistakenly stamping now produces an observably
+	// different auth_time claim.
+	waitDeadline := time.Now().Add(3 * time.Second)
 	for time.Now().Unix() <= int64(authTime1) {
+		if time.Now().After(waitDeadline) {
+			t.Fatalf("wall clock (%d) did not advance past initial auth_time (%d) within deadline", time.Now().Unix(), int64(authTime1))
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	require.Greater(t, time.Now().Unix(), int64(authTime1))
