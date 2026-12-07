@@ -147,8 +147,9 @@ func TestDPoPCORS_AnUnregisteredOriginIsGivenNoPermission(t *testing.T) {
 }
 
 // An API introspecting a bound access token is answered token_type DPoP and the token's cnf, the
-// proof key's thumbprint as jkt (RFC 9449 section 6.2), beside RFC 7662's members; the same
-// client's Bearer token is answered token_type Bearer with no cnf.
+// proof key's thumbprint as jkt (RFC 9449 section 6.2), beside RFC 7662's members; a DPoP header
+// sent to introspection is ignored; an unlisted caller gets {"active": false} with no cnf; and the
+// same client's Bearer token is answered token_type Bearer with no cnf.
 func TestDPoPIntrospection_ABoundTokenIsAnsweredDPoPWithItsConfirmation(t *testing.T) {
 	service := createDPoPService(t)
 	api := createIntrospectingAPI(t, service.resource.ResourceIdentifier)
@@ -158,7 +159,7 @@ func TestDPoPIntrospection_ABoundTokenIsAnsweredDPoPWithItsConfirmation(t *testi
 		service.client.ClientIdentifier, service.secret, key)["access_token"].(string)
 	claims := decodeJWTPayload(t, bound)
 
-	assert.Equal(t, map[string]any{
+	want := map[string]any{
 		"active":     true,
 		"scope":      claims["scope"],
 		"client_id":  service.client.ClientIdentifier,
@@ -171,7 +172,28 @@ func TestDPoPIntrospection_ABoundTokenIsAnsweredDPoPWithItsConfirmation(t *testi
 		"jti":        claims["jti"],
 		"token_type": "DPoP",
 		"cnf":        map[string]any{"jkt": "cn-I_WNMClehiVp51i_0VpOENW1upEerA8sEam5hn-s"},
-	}, api.introspect(t, bound))
+	}
+	assert.Equal(t, want, api.introspect(t, bound))
+
+	t.Run("a DPoP header sent to introspection is ignored", func(t *testing.T) {
+		answer := postIntrospect(t, introspectRequest{
+			form:      url.Values{"token": {bound}},
+			basicUser: api.client.ClientIdentifier,
+			basicPass: api.secret,
+			header:    map[string]string{"DPoP": "not-a-proof"},
+		})
+		require.Equal(t, http.StatusOK, answer.status, answer.body)
+		assert.Equal(t, "application/json", answer.header.Get("Content-Type"))
+		assert.Equal(t, "no-store", answer.header.Get("Cache-Control"))
+		var members map[string]any
+		require.NoError(t, json.Unmarshal([]byte(answer.body), &members), answer.body)
+		assert.Equal(t, want, members)
+	})
+
+	t.Run("an unlisted caller gets inactive and no cnf", func(t *testing.T) {
+		unlisted := createIntrospectingAPI(t)
+		assert.Equal(t, map[string]any{"active": false}, unlisted.introspect(t, bound))
+	})
 
 	resp, body := postWithProof(t, url.Values{"grant_type": {"client_credentials"}},
 		service.client.ClientIdentifier, service.secret, "")

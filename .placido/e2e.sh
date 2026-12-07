@@ -5,7 +5,7 @@
 # part of the default gate: pass --rate-limits to run it on a lane.
 #
 #   .placido/e2e.sh                       # the whole e2e suite
-#   .placido/e2e.sh tests/oauth           # passes through to Playwright: runs tests/oauth plus setup and the whole system project (setup's teardown)
+#   .placido/e2e.sh tests/auth-pages      # passes through to Playwright: runs tests/auth-pages plus setup and the whole system project (setup's teardown)
 #   .placido/e2e.sh --only <spec>...      # setup's sweep alone, then only the named specs (--no-deps, in each project matching them), no rerun
 #   .placido/e2e.sh --rate-limits [args]  # build on a lane, run e2e/test-rate-limits.sh (no rerun), and confirm the rate limiter is off after
 #

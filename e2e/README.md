@@ -156,16 +156,20 @@ scripts, focus and layout, the admin console as a person uses it, the test app s
 client, and nginx, TLS and the proxy. A rule the server enforces over HTTP, such as a protocol
 refusal or a form's validation, belongs in the Go integration tier; a spec walks the journey once,
 not each rule ([Choosing a tier](../docs/development/testing.md#choosing-a-tier)). Each test costs
-about four seconds of a run that takes half an hour, so a new spec earns its place. The protocol
-folders below predate this rule, and #1057 brings them in line.
+about four seconds of a run that takes half an hour, so a new spec earns its place.
 
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
 `admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `users/`, `legal-documents/`,
 `account/`, `settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single
 sign-on across its two sites, signing out, being told when a session ends, the authorization parameters, and the auth server's own
-pages), OAuth 2.0 and its security practice section by section (`rfc6749/`, `rfc9700/`), DPoP through the
-real proxy (`rfc9449/`, proofs signed by `lib/dpop.ts` with Node's built-in crypto), the protocol
-itself where no page reaches it (`oauth/`), the Turnstile challenge on the auth server's forms with
+pages), the real deployment behind nginx and TLS (`deployment/`: HTTP-to-HTTPS redirects, TLS 1.2/1.3
+vs 1.0/1.1, HSTS on HTTPS CORS preflights, forwarded-address headers, Basic authentication and
+`no-store` headers crossing nginx, and DPoP proofs naming the public URL rather than an internal
+address, with proofs signed by `lib/dpop.ts` using Node's built-in crypto), the auth server's pages
+in a browser (`auth-pages/`: framing and subresource checks across sign-in and error pages, the
+`form_post` page without JavaScript, the `Keep me signed in` checkbox's accessible name and
+`__Host-` sign-in cookie in the browser's jar, and the admin console returning a user only to its
+own pages after sign-in), the Turnstile challenge on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,

@@ -15,5 +15,5 @@ checklist, and the same rule on standards.
   result, and each run rebuilds the environment on the VPS and runs the suite, about
   twenty minutes. The gate left that environment running this branch, so to check a
   change to the specs alone, run `e2e/test.sh` against it, narrowed to the failing
-  area (`tests/oauth`, a file, or `--grep`). A change under `src/` needs the rebuild,
+  area (`tests/auth-pages`, a file, or `--grep`). A change under `src/` needs the rebuild,
   which placido's run on your result does.

@@ -33,8 +33,9 @@ assertion there beats a new test.
 **A higher tier only for what the lower one cannot see:** an integration test for what a unit test
 doubles away (the wiring, the middleware), a data test for what the SQL decides, an e2e test for the
 browser and the deployment. A protocol rule checked over HTTP belongs in the integration tier, not in
-a Playwright spec that opens a browser only to create a client and sign in: the pairing on #1057
-found 92 protocol specs that repeat an integration test.
+a Playwright spec that opens a browser only to create a client and sign in: #1057 moved the
+protocol rules into the Go integration and unit tiers and kept only deployment (`tests/deployment/`)
+and browser-page (`tests/auth-pages/`) checks in Playwright.
 
 **What only e2e can show:**
 

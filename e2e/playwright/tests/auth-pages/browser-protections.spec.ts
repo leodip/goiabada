@@ -1,15 +1,14 @@
-// RFC 9700 browser and HTTPS edge protections that require a real browser or the deployment's
-// HTTPS reverse proxy. 4.16: every page of the sign-in refuses framing with X-Frame-Options and
-// CSP frame-ancestors. 4.2.4: those pages load nothing from another site, send a Referrer-Policy,
-// and render the form_post fallback when JavaScript is disabled. RFC 6797 section 7.1 (#715): a
-// CORS preflight over HTTPS carries Strict-Transport-Security and the baseline security headers.
+// Auth server pages in a real browser (RFC 9700 sections 4.16 and 4.2.4): every sign-in page, its
+// error pages included, refuses framing, sends the full CSP and Referrer-Policy, and loads no
+// subresource from another site; and with JavaScript disabled, the form_post page holds its card,
+// says it is returning the user, and posts the response to the redirect URI when Continue is pressed.
 import type { Request, Response } from "@playwright/test";
 import { clientUrl } from "../../lib/admin-console";
 import { expectCardHeldBack } from "../../lib/auto-submit";
 import { continuePastRecoveryCodes, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
-import { authorizeEndpoint, codeRequest, emptyBrowser, tokenEndpoint } from "../../lib/rfc6749";
+import { authorizeEndpoint, codeRequest, emptyBrowser } from "../../lib/rfc6749";
 import { browserSignInClient } from "../../lib/test-clients";
 import { freshTotp } from "../../lib/totp";
 
@@ -21,7 +20,7 @@ const authOrigin = new URL(env.authUrl).origin;
 const contentSecurityPolicy =
   "script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
-test("every page of the sign-in, its error pages included, refuses framing and loads nothing from another site (sections 4.16, 4.2.4)", async ({
+test("every page of the sign-in, its error pages included, refuses framing and loads nothing from another site (RFC 9700 sections 4.16, 4.2.4)", async ({
   page,
   browser,
   clients,
@@ -92,46 +91,9 @@ test("every page of the sign-in, its error pages included, refuses framing and l
   expect(elsewhere, "requests to other sites").toEqual([]);
 });
 
-test("a CORS preflight to the token endpoint carries Strict-Transport-Security and the baseline security headers over HTTPS, granted or refused (RFC 6797 section 7.1, #715)", async ({
-  page,
-  clients,
-  request,
-}) => {
-  const client = await clients.create();
-  const registered = `https://${client.identifier}.example.com`;
-  await page.goto(clientUrl(client.id, "web-origins"));
-  await page.locator("#webOrigin").fill(registered);
-  await page.locator("#addOriginBtn").click();
-  await page.locator("#btnSave").click();
-  await expect(page.getByText("Web origins saved.")).toBeVisible();
-  expect(new URL(tokenEndpoint).protocol, "the preflight crosses the deployment's HTTPS edge").toBe("https:");
-
-  for (const [origin, allowed] of [
-    [registered, registered],
-    ["https://elsewhere.example", undefined],
-  ] as const) {
-    await test.step(origin, async () => {
-      const response = await request.fetch(tokenEndpoint, {
-        method: "OPTIONS",
-        headers: { Origin: origin, "Access-Control-Request-Method": "POST" },
-        failOnStatusCode: false,
-        maxRedirects: 0,
-      });
-      expect(response.status()).toBe(200);
-      const headers = response.headers();
-      expect(headers["access-control-allow-origin"]).toBe(allowed);
-      expect(headers["strict-transport-security"]).toBe("max-age=31536000; includeSubDomains");
-      expect(headers["x-frame-options"]).toBe("DENY");
-      expect(headers["content-security-policy"]).toBe(contentSecurityPolicy);
-      expect(headers["x-content-type-options"]).toBe("nosniff");
-      expect(headers["referrer-policy"]).toBe("same-origin");
-    });
-  }
-});
-
 // With no script to submit it, the form_post page says what it is doing and offers the button that
 // sends the response on, once its card's 2-second hold has passed.
-test("without JavaScript, the form_post page says it is returning the user, and Continue posts the response to the redirect URI (section 4.2.4)", async ({
+test("without JavaScript, the form_post page says it is returning the user, and Continue posts the response to the redirect URI (RFC 9700 section 4.2.4)", async ({
   page,
   browser,
   clients,

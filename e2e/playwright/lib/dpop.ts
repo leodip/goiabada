@@ -3,18 +3,8 @@
 // so a test comparing it with a token's cnf.jkt checks the server against an answer it did not
 // compute.
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
-import { grantClientPermission, readClientSecret } from "./admin-console";
-import { env } from "./environment";
-import type { TestClient } from "./fixtures";
-import { clientCredentialsToken } from "./oauth";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { expectNoStore, postToken, tokenEndpoint, type RawAnswer } from "./rfc6749";
-
-// The DPoP challenge the auth server's userinfo and API send after the Bearer challenge on every
-// 401, with no error: the realm and the algorithms a proof may be signed with, in discovery's order
-// (#42 decisions 4 and 10). A 401's error follows it in the challenge of the scheme the request used.
-export const authServerDPoPChallenge =
-  'DPoP realm="goiabada", algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519 EdDSA"';
 
 export interface DPoPKey {
   privateKey: KeyObject;
@@ -98,27 +88,4 @@ export function expectBoundTokenResponse(answer: RawAnswer, key: DPoPKey) {
   expect(claims.cnf, "cnf.jkt is the proof key's thumbprint").toEqual({ jkt: key.thumbprint });
   nonceOf(answer);
   expectNoStore(answer);
-}
-
-// Sets a client's "Require DPoP for token requests" through the Admin API, PUT
-// /api/v1/admin/clients/{id}/dpop, with the token of a caller client of the test's own holding
-// authserver:manage-clients, and checks the answer carries the value set.
-export async function setRequireDPoP(
-  page: Page,
-  request: APIRequestContext,
-  clients: { create(options: { authorizationCode: boolean; clientCredentials: boolean }): Promise<TestClient> },
-  clientId: number,
-  required: boolean,
-) {
-  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
-  await grantClientPermission(page, caller.id, "authserver", "manage-clients");
-  const token = await clientCredentialsToken(request, caller.identifier, await readClientSecret(page, caller.id), "authserver:manage-clients");
-  expect(token.status, JSON.stringify(token.body)).toBe(200);
-  const response = await request.put(`${env.authUrl}/api/v1/admin/clients/${clientId}/dpop`, {
-    headers: { Authorization: `Bearer ${String(token.body.access_token)}` },
-    data: { dpopBoundAccessTokens: required },
-    failOnStatusCode: false,
-  });
-  expect(response.status(), await response.text()).toBe(200);
-  expect((await response.json()).client.dpopBoundAccessTokens).toBe(required);
 }

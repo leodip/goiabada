@@ -1,7 +1,7 @@
 // RFC 9700 section 4.11.1, open redirection at the admin console. The admin console is a client
-// itself, so after sign-in it must return a user only to its own pages and never to an external
-// URL or a scheme-relative path. Auth-server open-redirection rules (deferred errors, prompt=none,
-// and logout redirect targets) are covered in the Go integration and unit tiers.
+// itself, so after sign-in through the auth server it must return a user only to its own pages and
+// never to an external URL or a scheme-relative path. Auth-server open-redirection rules (deferred
+// errors, prompt=none, and logout redirect targets) are covered in the Go integration and unit tiers.
 import type { BrowserContext } from "@playwright/test";
 import { submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
@@ -16,7 +16,7 @@ async function catchElsewhere(context: BrowserContext) {
   await context.route("https://evil.example/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>elsewhere</h1>" }));
 }
 
-test("the admin console, a client itself, returns a user only to its own pages after sign-in (section 4.11.1)", async ({ browser, users }) => {
+test("the admin console, a client itself, returns a user only to its own pages after sign-in (RFC 9700 section 4.11.1)", async ({ browser, users }) => {
   const user = await users.create();
   const context = await emptyBrowser(browser);
   await catchElsewhere(context);
