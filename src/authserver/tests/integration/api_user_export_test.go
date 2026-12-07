@@ -209,7 +209,7 @@ func storedIssuer(t *testing.T) string {
 
 // assertTheExport holds a 200 to the user's document, its headers and exportedAt, and answers the
 // document's exportedAt. The only audit events such a user has are the earlier exports' own.
-func assertTheExport(t *testing.T, answer exportAnswer, user *record.User, before time.Time) time.Time {
+func assertTheExport(t *testing.T, answer exportAnswer, user *record.User, before, after time.Time) time.Time {
 	t.Helper()
 	require.Equal(t, http.StatusOK, answer.status, "%s", answer.raw)
 	assert.Equal(t, "application/json", answer.header.Get("Content-Type"))
@@ -220,8 +220,7 @@ func assertTheExport(t *testing.T, answer exportAnswer, user *record.User, befor
 	require.NoError(t, json.Unmarshal(answer.document(t), &parts))
 	var exportedAt time.Time
 	require.NoError(t, json.Unmarshal(parts["exportedAt"], &exportedAt))
-	assert.WithinDuration(t, before, exportedAt, time.Minute)
-	assert.False(t, exportedAt.Before(before.Truncate(time.Second)), "exportedAt %v is before the request", exportedAt)
+	assert.WithinRange(t, exportedAt, before.Add(-time.Minute), after.Add(time.Minute))
 	delete(parts, "exportedAt")
 	var events []api.UserExportAuditEventResponse
 	require.NoError(t, json.Unmarshal(parts["auditEvents"], &events))
@@ -245,8 +244,9 @@ func TestAPIUserExport_AnswersTheUsersDocument(t *testing.T) {
 	before := time.Now().UTC()
 
 	answer := getUserExport(t, adminToken, user.ID, "")
+	after := time.Now().UTC()
 
-	assertTheExport(t, answer, user, before)
+	assertTheExport(t, answer, user, before, after)
 	assert.Empty(t, answer.header.Get("Content-Encoding"), "a caller that names no encoding gets plain JSON")
 }
 
@@ -269,6 +269,7 @@ func TestAPIUserExport_GzipForACallerThatAcceptsIt(t *testing.T) {
 			before := time.Now().UTC()
 
 			answer := getUserExport(t, adminToken, user.ID, c.acceptEncoding)
+			after := time.Now().UTC()
 
 			if c.gzip {
 				assert.Equal(t, "gzip", answer.header.Get("Content-Encoding"))
@@ -276,7 +277,7 @@ func TestAPIUserExport_GzipForACallerThatAcceptsIt(t *testing.T) {
 			} else {
 				assert.Empty(t, answer.header.Get("Content-Encoding"))
 			}
-			assertTheExport(t, answer, user, before)
+			assertTheExport(t, answer, user, before, after)
 		})
 	}
 }

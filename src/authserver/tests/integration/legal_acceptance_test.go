@@ -375,7 +375,7 @@ func TestLegalAcceptance_ASignInWithADocumentOwedLandsOnTheStepAndAcceptRecordsT
 			"so the page is drawn in the app's brand (#812)")
 	assert.Empty(t, acceptedVersionIDs(t, f.user.ID), "showing the step records nothing")
 
-	started := time.Now().UTC().Add(-time.Second)
+	started := time.Now().UTC()
 	resp := postStep(t, browser, stepURL, page, []string{version1}, false)
 	_ = page.Body.Close()
 	f.assertCodeIssued(t, browser, resp)

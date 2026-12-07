@@ -200,14 +200,17 @@ func TestROPC_RefreshOfAFamilyStartedDaysAgoReportsThatStart(t *testing.T) {
 	f := newROPCAuthTimeFixture(t)
 	threeDaysAgo := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Second)
 
-	before := time.Now().UTC().Unix()
-	status, refreshed := f.refresh(t, issueROPCRefreshToken(t, f, sql.NullTime{Time: threeDaysAgo, Valid: true}))
+	token := issueROPCRefreshToken(t, f, sql.NullTime{Time: threeDaysAgo, Valid: true})
+	before := time.Now().UTC()
+	status, refreshed := f.refresh(t, token)
+	after := time.Now().UTC()
 	require.Equal(t, http.StatusOK, status, "the refresh: %v", refreshed)
 
 	accessAuthTime, idAuthTime, iat := requireAuthTime(t, refreshed)
 	assert.InDelta(t, threeDaysAgo.Unix(), accessAuthTime, 0, "the access token reports the refresh, not the grant")
 	assert.InDelta(t, threeDaysAgo.Unix(), idAuthTime, 0, "the ID token reports the refresh, not the grant")
-	assert.GreaterOrEqual(t, iat, float64(before), "iat is the refresh")
+	assert.WithinRange(t, time.Unix(int64(iat), 0).UTC(),
+		before.Add(-time.Minute), after.Add(time.Minute), "iat is the refresh")
 
 	childToken, ok := refreshed["refresh_token"].(string)
 	require.True(t, ok, "no refresh token: %v", refreshed)

@@ -170,7 +170,9 @@ func TestAPIGroupsGet_EnhancedResponseStructure(t *testing.T) {
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: true,
 	}
+	before := time.Now().UTC()
 	err := database.CreateGroup(context.Background(), nil, testGroup)
+	after := time.Now().UTC()
 	require.NoError(t, err)
 	defer func() {
 		_ = database.DeleteGroup(context.Background(), nil, testGroup.ID)
@@ -210,16 +212,13 @@ func TestAPIGroupsGet_EnhancedResponseStructure(t *testing.T) {
 	assert.True(t, foundGroup.IncludeInAccessToken, "IncludeInAccessToken should be true")
 
 	// Assert: Timestamp fields should be present and valid
-	assert.NotNil(t, foundGroup.CreatedAt, "CreatedAt should not be nil")
-	assert.NotNil(t, foundGroup.UpdatedAt, "UpdatedAt should not be nil")
+	require.NotNil(t, foundGroup.CreatedAt, "CreatedAt should not be nil")
+	require.NotNil(t, foundGroup.UpdatedAt, "UpdatedAt should not be nil")
 	assert.False(t, foundGroup.CreatedAt.IsZero(), "CreatedAt should not be zero time")
 	assert.False(t, foundGroup.UpdatedAt.IsZero(), "UpdatedAt should not be zero time")
 
-	// Assert: CreatedAt and UpdatedAt should be reasonable (within the last minute)
-	// Note: We're being lenient here since test execution timing can vary
-	timeCutoff := time.Now().Add(-1 * time.Minute)
-	assert.True(t, foundGroup.CreatedAt.After(timeCutoff), "CreatedAt should be recent")
-	assert.True(t, foundGroup.UpdatedAt.After(timeCutoff), "UpdatedAt should be recent")
+	assert.WithinRange(t, *foundGroup.CreatedAt, before.Add(-time.Minute), after.Add(time.Minute), "CreatedAt should be recent")
+	assert.WithinRange(t, *foundGroup.UpdatedAt, before.Add(-time.Minute), after.Add(time.Minute), "UpdatedAt should be recent")
 
 	// Assert: CreatedAt should be before or equal to UpdatedAt
 	assert.True(t, foundGroup.CreatedAt.Before(*foundGroup.UpdatedAt) || foundGroup.CreatedAt.Equal(*foundGroup.UpdatedAt),

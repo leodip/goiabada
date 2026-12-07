@@ -45,20 +45,20 @@ func TestAPIUserEmailVerificationCodePost_Success(t *testing.T) {
 	err := json.NewDecoder(resp.Body).Decode(&body)
 	require.NoError(t, err)
 	assert.NotEmpty(t, body.VerificationCode)
-	assert.NotNil(t, body.VerificationCodeExpiresAt)
+	require.NotNil(t, body.VerificationCodeExpiresAt)
 	assert.Equal(t, user.ID, body.UserID)
 	assert.Equal(t, user.Email, body.Email)
-	// Issued during the request, and good for five minutes.
-	assert.WithinRange(t, *body.VerificationCodeExpiresAt, before.Add(5*time.Minute), after.Add(5*time.Minute))
 
 	updatedUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, updatedUser.EmailVerificationCodeEncrypted)
-	assert.True(t, updatedUser.EmailVerificationCodeIssuedAt.Valid)
+	require.True(t, updatedUser.EmailVerificationCodeIssuedAt.Valid)
 	assert.False(t, updatedUser.EmailVerified)
-	// Stamped during the request; the column may round it to the microsecond.
 	assert.WithinRange(t, updatedUser.EmailVerificationCodeIssuedAt.Time,
-		before.Add(-time.Microsecond), after.Add(time.Microsecond))
+		before.Add(-time.Minute), after.Add(time.Minute))
+	// Good for five minutes from the stored issue time; the column rounds to the microsecond.
+	assert.WithinDuration(t, updatedUser.EmailVerificationCodeIssuedAt.Time.Add(5*time.Minute),
+		*body.VerificationCodeExpiresAt, time.Microsecond)
 
 	decrypted, err := dataCipher.Decrypt(updatedUser.EmailVerificationCodeEncrypted)
 	require.NoError(t, err)

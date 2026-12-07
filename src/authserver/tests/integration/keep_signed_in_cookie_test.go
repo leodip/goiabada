@@ -150,7 +150,9 @@ func TestKeepSignedIn_APageRefreshSendsTheCookieAgainAsTheSettingAnswers(t *test
 			cookie, hash, _ := staleSignedInBrowserSession(t)
 			staleRow := readBrowserSessionRow(t, hash)
 
+			before := time.Now().UTC()
 			resp := getWithSessionCookie(t, appConfig.AuthServer.BaseURL+"/auth/logout/declined", cookie)
+			after := time.Now().UTC()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			row := readBrowserSessionRow(t, hash)
@@ -163,7 +165,10 @@ func TestKeepSignedIn_APageRefreshSendsTheCookieAgainAsTheSettingAnswers(t *test
 			}
 			require.Len(t, reissued, 1, "the cookie is sent again")
 			if mode == record.KeepSignedInAlways {
-				assert.InDelta(t, time.Until(row.ExpiresAt).Seconds(), reissued[0].MaxAge, 3, "and expires with the row")
+				cookieLifetime := time.Duration(reissued[0].MaxAge) * time.Second
+				assert.WithinRange(t, row.ExpiresAt,
+					before.Add(cookieLifetime-time.Minute), after.Add(cookieLifetime+time.Minute),
+					"and expires with the row")
 			} else {
 				assert.True(t, endsWithTheBrowser(reissued[0]),
 					"and ends with the browser: Max-Age %d, Expires %q", reissued[0].MaxAge, reissued[0].RawExpires)

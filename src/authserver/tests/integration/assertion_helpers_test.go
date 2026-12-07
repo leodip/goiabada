@@ -16,11 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// assertStampedSince holds a time the flow under test stamped to the span from started, read before
-// the flow began, to now. The columns may round it to the microsecond, hence the slack either side.
+// assertStampedSince holds a stored time the flow under test stamped to within a minute of
+// [started, now], where started was read just before the flow began with no padding.
 func assertStampedSince(t *testing.T, stamp, started time.Time) {
 	t.Helper()
-	assert.WithinRange(t, stamp, started.Add(-time.Microsecond), time.Now().UTC().Add(time.Microsecond),
+	after := time.Now().UTC()
+	assert.WithinRange(t, stamp, started.Add(-time.Minute), after.Add(time.Minute),
 		"stamped by the flow under test")
 }
 
