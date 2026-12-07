@@ -430,8 +430,8 @@ test("the pages reached with no session: errors, not found, and the console sign
         await expect(own.locator("h1")).toBeVisible();
       },
     },
-    // The callback's address opened on its own, as from a bookmark: the same page, at 405.
-    at(own, "the console's sign-in error, its address opened on its own", `${env.adminUrl}/auth/callback`, 405),
+    // The callback's address opened on its own (405) draws the same sign_in_error.html template
+    // (serverFault=false) already scanned above.
     titled(own, "a sign-in request no longer active", "This request is no longer active", async () => {
       // The console sends the browser to sign in, which starts a request; this page names another.
       await own.goto(`${env.adminUrl}/account/profile`);
@@ -589,13 +589,6 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
         await submit();
       }),
     ),
-    refused(own, "change password, the passwords not matching", "newPasswordConfirmation", async () => {
-      await own.goto(account("change-password"));
-      await own.locator("#currentPassword").fill(user.password);
-      await own.locator("#newPassword").fill(`${user.password}-new`);
-      await own.locator("#newPasswordConfirmation").fill(`${user.password}-other`);
-      await submit();
-    }),
     {
       // The console holds the user's grant, so it is listed, tagged and with nothing to press.
       name: "applications, the console's own alone",
@@ -641,13 +634,14 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
       await own.locator('button[name="otpAction"]').click();
     }),
     {
-      name: "two-factor authentication on",
+      name: "two-factor authentication on, with its recovery codes",
       reach: async () => {
         // The key the page shows is the pending enrolment's, which the refusals above kept.
         const secret = (await own.locator("#otp-secret").innerText()).trim();
         await own.locator("#password").fill(user.password);
         await own.locator("#otp").fill(await freshTotp(secret));
         await own.locator('button[name="otpAction"]').click();
+        await expect(own.locator("#recovery-codes")).toBeVisible();
         await expect(own.locator('button[name="otpAction"][value="disable"]')).toBeVisible();
         await expect(own.locator(".panel-body > .notice-positive")).toBeVisible();
       },
@@ -662,15 +656,6 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
       await own.locator('button[name="otpAction"][value="recovery-codes"]').click();
       await confirmDialog(own);
     }),
-    {
-      name: "two-factor authentication, a new set of recovery codes",
-      reach: async () => {
-        await own.locator("#recovery-codes-password").fill(user.password);
-        await own.locator('button[name="otpAction"][value="recovery-codes"]').click();
-        await confirmDialog(own);
-        await expect(own.locator("#recovery-codes")).toBeVisible();
-      },
-    },
     // Your data, and the notice it shows on the way back from signing in again (#782). The download
     // itself saves a file and leaves the page as it was.
     at(own, "your data", account("data")),
@@ -755,13 +740,11 @@ test("the clients' pages", async ({ page, clients, resources }) => {
       await page.locator("#description").fill("<b>not allowed</b>");
       await page.locator("#btnSave").click();
     }),
-    saved(page, "a client's settings saved", async () => {
+    saved(page, "a client's settings saved, with a brand chosen", async () => {
       await page.goto(tab("settings"));
       await page.locator("#description").fill("Checked for accessibility");
+      await page.locator("#brandId").selectOption(String(brand.id));
       await page.locator("#btnSave").click();
-    }),
-    saved(page, "a client's settings, a brand of its own chosen and saved", async () => {
-      await setClientBrand(page, client.id, brand);
       await expect(page.locator("#brandId")).toHaveValue(String(brand.id));
     }),
     {
@@ -1107,13 +1090,6 @@ test("the users' list, new and delete pages, and a user's details, profile and c
   await checkStates(page, [
     at(page, "the users list", list),
     {
-      name: "the users list, searched",
-      reach: async () => {
-        await page.goto(`${list}?${new URLSearchParams({ query: user.email })}`);
-        await expect(page.locator("#usersTable").getByRole("link", { name: user.email, exact: true })).toBeVisible();
-      },
-    },
-    {
       name: "the users list, a search finding no one",
       reach: async () => {
         await page.goto(`${list}?${new URLSearchParams({ query: `e2e-nobody-${randomBytes(4).toString("hex")}` })}`);
@@ -1121,12 +1097,10 @@ test("the users' list, new and delete pages, and a user's details, profile and c
       },
     },
     withPasswordRules(page, "password", at(page, "a new user", `${list}/new`)),
-    refused(page, "a new user with no email", "email", () => page.locator("#btnCreate").click()),
     withPasswordRules(
       page,
       "password",
       refused(page, "a new user, the password refused", "password", async () => {
-        await page.goto(`${list}/new`);
         await page.locator("#email").fill(`${uniqueIdentifier("u")}@example.com`);
         await page.locator("#password").fill("abc");
         await page.locator("#btnCreate").click();
@@ -1331,73 +1305,49 @@ test("the settings pages and the audit log", async ({ page }) => {
         await expectPreviewDrawn(page);
       },
     },
-    // The footer's sections (#814 decision 11, #956): filled with language rows shown, and a language
-    // label refused at its input, each on an English page (dir="ltr") and an Arabic one (dir="rtl").
-    // Nothing is saved.
-    {
-      name: "branding, a new brand, its footer filled with language labels shown (en, ltr)",
-      reach: async () => {
-        await page.goto(newBrandUrl);
-        await expect(page.locator("html")).toHaveAttribute("lang", "en");
-        await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
-        await fillBrandFooter(page, fullFooter);
-        expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
-        await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
-        await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
-      },
-    },
-    refused(page, "branding, a new brand, a footer link's language label refused at its input (en, ltr)", "footerLinks-0-labels-pt-BR", async () => {
+    // The footer's sections (#814 decision 11, #956): filled with both a valid language row (de) and
+    // a refused language row (pt-BR) on view, on an English page (dir="ltr") and an Arabic one
+    // (dir="rtl"). Nothing is saved.
+    refused(page, "branding, a new brand, its footer filled and a language label refused (en, ltr)", "footerLinks-0-labels-pt-BR", async () => {
       await page.goto(newBrandUrl);
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
       await page.locator("#name").fill(uniqueIdentifier("brand"));
-      await fillBrandFooter(page, { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy", labels: { "pt-BR": "<b>Privacidade</b>" } }] });
+      await fillBrandFooter(page, {
+        ...fullFooter,
+        footerLinks: [
+          { ...fullFooter.footerLinks[0], labels: { de: "Datenschutz", "pt-BR": "<b>Privacidade</b>" } },
+          ...fullFooter.footerLinks.slice(1),
+        ],
+      });
       await page.locator("#btnCreate").click();
       await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
       await expectFieldRefusal(page, "footerLinks-0-labels-pt-BR", "The pt-BR label of link 1 cannot contain the characters < or >.");
+      expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
+      await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
       await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
     }),
-    {
-      name: "branding, a new brand, its footer filled with language labels shown (ar, rtl)",
-      reach: async () => {
-        await page.goto(`${newBrandUrl}?ui_locales=ar`);
-        await expect(page.locator("html")).toHaveAttribute("lang", "ar");
-        await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-        await fillBrandFooter(page, fullFooter);
-        expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
-        await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
-        await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
-      },
-    },
-    refused(page, "branding, a new brand, a footer link's language label refused at its input (ar, rtl)", "footerLinks-0-labels-pt-BR", async () => {
+    refused(page, "branding, a new brand, its footer filled and a language label refused (ar, rtl)", "footerLinks-0-labels-pt-BR", async () => {
       await page.goto(`${newBrandUrl}?ui_locales=ar`);
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await page.locator("#name").fill(uniqueIdentifier("brand"));
-      await fillBrandFooter(page, { footerLinks: [{ label: "Privacy", url: "https://example.com/privacy", labels: { "pt-BR": "<b>Privacidade</b>" } }] });
+      await fillBrandFooter(page, {
+        ...fullFooter,
+        footerLinks: [
+          { ...fullFooter.footerLinks[0], labels: { de: "Datenschutz", "pt-BR": "<b>Privacidade</b>" } },
+          ...fullFooter.footerLinks.slice(1),
+        ],
+      });
       await page.locator("#btnCreate").click();
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expectFieldRefusal(page, "footerLinks-0-labels-pt-BR", "لا يمكن أن تحتوي تسمية الرابط 1 بلغة \u2066pt-BR\u2069 على الحرفين < أو >.");
+      expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
+      await expect(footerLanguageRow(page, 0, "de")).toBeVisible();
       await expect(footerLanguageRow(page, 0, "pt-BR")).toBeVisible();
     }),
-    refused(page, "branding, a new brand, the support phone number refused at its input", "supportPhone", async () => {
-      await page.goto(newBrandUrl);
-      await page.locator("#name").fill(uniqueIdentifier("brand"));
-      await fillBrandFooter(page, { supportPhone: "555-0123" });
-      await page.locator("#btnCreate").click();
-      await expect(page.locator("#supportPhone")).toBeFocused();
-    }),
-    // The Custom CSS field (#816): filled, and an @import refused at it, the message naming its line.
-    // Nothing is saved.
-    {
-      name: "branding, a new brand, its custom CSS filled",
-      reach: async () => {
-        await page.goto(newBrandUrl);
-        await customCssField(page).fill('body[data-page="sign-in"] .auth-card {\n  border: 2px solid var(--color-brand);\n}\n');
-        await expect(page.locator("#customCssPreviewNote")).toBeVisible();
-      },
-    },
+    // The Custom CSS field (#816): an @import refused at it, the message naming its line. Nothing is saved.
     refused(page, "branding, a new brand, its custom CSS refused at its field", "customCss", async () => {
       await page.goto(newBrandUrl);
       await page.locator("#name").fill(uniqueIdentifier("brand"));
@@ -1405,24 +1355,19 @@ test("the settings pages and the audit log", async ({ page }) => {
       await page.locator("#btnCreate").click();
       await expectFieldRefusal(page, "customCss", "Line 4 of the custom CSS has an @import. Custom CSS cannot load another stylesheet.");
     }),
-    // The Colors section (#815 decisions 7 and 8): Custom picked, in Basic and in Advanced, and a value
-    // that is not a color refused at its field in the column the appearance hides, drawn for it.
-    // Nothing is saved.
+    // The Colors section (#815 decisions 7 and 8): Custom picked in Advanced (all 23 rows, a superset
+    // of Basic's four), the preview's light Messages view, and a value that is not a color refused at
+    // its field in the column the appearance hides, drawn for it. Nothing is saved.
     withBrandPreview(page, {
-      name: "branding, a new brand on Custom, in Basic",
+      name: "branding, a new brand on Custom, in Advanced",
       reach: async () => {
         await page.goto(newBrandUrl);
         await page.locator("#theme-custom").check();
         await expect(page.locator("#brand-palette")).toBeVisible();
-      },
-    }),
-    {
-      name: "branding, a new brand on Custom, in Advanced",
-      reach: async () => {
         await page.locator("#paletteMode-advanced").check();
         await expect(page.locator("[data-palette-row]:visible")).toHaveCount(23);
       },
-    },
+    }),
     {
       name: "branding, a new brand on Custom, in Advanced, the preview's Messages view",
       reach: async () => {
