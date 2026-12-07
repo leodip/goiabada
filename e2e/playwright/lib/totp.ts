@@ -28,17 +28,6 @@ export function totp(secret: string, at = Date.now()): string {
   return totpForStep(secret, Math.floor(at / 1000 / 30));
 }
 
-export interface TotpCode {
-  code: string;
-  step: number;
-}
-
-export interface FreshTotpOptions {
-  // Hand out a code of the current 30-second step rather than the previous one, so the code stays
-  // inside the server's two-step window if the clock crosses a boundary before it is replayed.
-  currentStep?: boolean;
-}
-
 // The last 30-second step a code was used in, per secret: Goiabada refuses a code from a step at or
 // below one already consumed, so each code a test sends must come from a strictly later step.
 const lastStep = new Map<string, number>();
@@ -60,33 +49,19 @@ async function untilMidStep(): Promise<number> {
   }
 }
 
-// A code that will be accepted, with the 30-second step that produced it. The server accepts the
-// previous step and the current one and no later step (src/authserver/internal/otp/verifier.go, #142),
-// so by default this hands out the earliest accepted step this secret has not used: the previous step
-// first, then the current one, avoiding a 30-second wait for a second code. Pass { currentStep: true }
-// when a test needs a code of the current step itself.
-export async function freshTotpWithStep(secret: string, { currentStep = false }: FreshTotpOptions = {}): Promise<TotpCode> {
+// A code that will be accepted. The server accepts the previous step and the current one and no
+// later step (src/authserver/internal/otp/verifier.go, #142), so this hands out the earliest
+// accepted step this secret has not used: the previous step first, then the current one, avoiding
+// a 30-second wait for a second code.
+export async function freshTotp(secret: string): Promise<string> {
   for (;;) {
     const current = await untilMidStep();
-    const earliest = currentStep ? current : current - 1;
-    const step = Math.max(earliest, (lastStep.get(secret) ?? -1) + 1);
+    const step = Math.max(current - 1, (lastStep.get(secret) ?? -1) + 1);
     if (step <= current) {
       lastStep.set(secret, step);
-      return { code: totpForStep(secret, step), step };
+      return totpForStep(secret, step);
     }
     // Every accepted step for this secret is spent: wait for the next step to begin.
     await new Promise((resolve) => setTimeout(resolve, (30 - ((Date.now() / 1000) % 30) + 0.5) * 1000));
   }
-}
-
-// A code that will be accepted, from freshTotpWithStep.
-export async function freshTotp(secret: string, options?: FreshTotpOptions): Promise<string> {
-  return (await freshTotpWithStep(secret, options)).code;
-}
-
-// The code a device whose clock runs a step ahead shows now: the next step's, which the server
-// refuses — with the clock message at setup and as a wrong code against a stored authenticator
-// (#142, #950). From the middle of a step, so it is the server's next step too.
-export async function nextStepTotp(secret: string): Promise<string> {
-  return totpForStep(secret, (await untilMidStep()) + 1);
 }

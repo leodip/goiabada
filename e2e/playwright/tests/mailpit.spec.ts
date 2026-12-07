@@ -11,9 +11,10 @@ import { defaultMailWaitMs, defaultReadTimeoutMs, mailTo, waitForMail, waitForSu
 type Reply = { status: number; body: unknown; after?: number };
 type Answer = Reply | "hang" | "drop";
 
-// What the stub was asked: each search's query and each message's ID, in order.
+// What the stub was asked: each search's query, when it arrived, and each message's ID, in order.
 interface Asked {
   searches: string[];
+  searchTimes: number[];
   messages: string[];
 }
 
@@ -29,13 +30,14 @@ const test = base.extend<{ mailpit: (searches: Answer[], messages?: Answer[]) =>
     // A worker runs one test at a time, so the address e2e/test.sh set is put back before the next.
     const before = process.env.E2E_MAILPIT_URL;
     await use(async (searches, messages = [message("unused")]) => {
-      const asked: Asked = { searches: [], messages: [] };
+      const asked: Asked = { searches: [], searchTimes: [], messages: [] };
       const next = (queue: Answer[]) => (queue.length > 1 ? queue.shift()! : queue[0]);
       const server = http.createServer((req, res) => {
         const url = new URL(req.url ?? "/", "http://stub");
         let answer: Answer = { status: 404, body: {} };
         if (url.pathname === "/api/v1/search") {
           asked.searches.push(url.searchParams.get("query") ?? "");
+          asked.searchTimes.push(Date.now());
           answer = next(searches);
         } else if (url.pathname.startsWith("/api/v1/message/")) {
           asked.messages.push(url.pathname.slice("/api/v1/message/".length));
@@ -86,7 +88,7 @@ test("a search and a message read that get no answer, or lose their connection, 
 });
 
 test("a wait whose reads Mailpit never answers ends after its window, saying its last read failed", async ({ mailpit, request }) => {
-  await mailpit(["hang"]);
+  const asked = await mailpit(["hang"]);
   const started = Date.now();
 
   const error = await waitForMail(request, address, 1, { waitMs: 2_000, readTimeoutMs: 700 }).catch((e: Error) => e);
@@ -95,10 +97,14 @@ test("a wait whose reads Mailpit never answers ends after its window, saying its
   expect((error as Error).message).toMatch(
     /^mail to someone@example\.com: not found within 2s\. The last read failed: Mailpit at http:\/\/127\.0\.0\.1:\d+ did not answer \/api\/v1\/search: .*Timeout 700ms exceeded/,
   );
+  // Two 700ms hung reads plus the 100ms pause take ~1.5s; a third starts only if more than the
+  // 200ms backoff remains before the 2s deadline, so scheduler delay can legitimately finish after
+  // two reads without reaching 2s, while a fourth read can never start before the deadline.
+  expect(asked.searches.length).toBeGreaterThanOrEqual(2);
+  expect(asked.searches.length).toBeLessThanOrEqual(3);
+  for (const at of asked.searchTimes) expect(at - started).toBeLessThan(2_050);
   // At most the last read, started before the window was up, runs past it.
-  const elapsed = Date.now() - started;
-  expect(elapsed).toBeGreaterThanOrEqual(2_000);
-  expect(elapsed).toBeLessThan(3_200);
+  expect(Date.now() - started).toBeLessThan(3_200);
 });
 
 test("a wait that Mailpit answers without the message ends after its window, naming what Mailpit holds for the address", async ({

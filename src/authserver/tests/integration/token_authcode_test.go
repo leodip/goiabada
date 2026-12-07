@@ -150,13 +150,13 @@ func TestToken_AuthCode_WrongClient(t *testing.T) {
 }
 
 // RFC 6749 section 4.1.2: authorization codes MUST be short lived (at most 10 minutes
-// recommended; Goiabada expires unused codes after 60 seconds). Backdating created_at tests
-// expiry deterministically with no sleep.
+// recommended; Goiabada expires unused codes after 60 seconds). Backdating created_at by 65 seconds
+// tests the 60-second expiry boundary deterministically with no sleep.
 func TestToken_AuthCode_ExpiredCode(t *testing.T) {
 	clientSecret := fake.LetterN(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
 
-	backdateCodeCreatedAt(t, code.ID, time.Now().UTC().Add(-2*time.Minute))
+	backdateCodeCreatedAt(t, code.ID, time.Now().UTC().Add(-65*time.Second))
 
 	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
 	status, body, err := concurrentTokenPost(httpClient, destURL, url.Values{

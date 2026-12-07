@@ -45,7 +45,10 @@ func assertNamesClientRow(t *testing.T, accessToken string, client *record.Clien
 
 func TestClientRowBinding_AClientCredentialsTokenIsRefusedOnceAnOlderClientTakesItsIdentifier(t *testing.T) {
 	manager, _ := createAdminClientWithToken(t)
-	older := createOlderClient(t)
+	// Give the older client the same client-credentials grant and authserver:manage permission as
+	// original so neither flow liveness nor permission liveness can mask a lost client_internal_id check.
+	_, older, _ := createAdminClientWithTokenAndSecret(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, older.ID) })
 	accessToken, original, _ := createAdminClientWithTokenAndSecret(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, original.ID) })
 	observer := authserverAPI(t)

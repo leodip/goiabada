@@ -150,20 +150,3 @@ async function followFrom(api: APIRequestContext, start: string): Promise<Author
   }
   throw new Error(`more than 10 redirects from ${authorizeEndpoint}`);
 }
-
-// The parameters of an authorization response: the query, or the fragment when there is one.
-function responseParams(url: URL): URLSearchParams {
-  return url.hash.length > 1 ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
-}
-
-// Section 4.1.2.1: an error response's error, error_description and error_uri within the characters
-// the RFC allows, and the state exactly as sent (none when none was).
-export function expectAuthorizeError(url: URL, error: string, state: string | undefined) {
-  const params = responseParams(url);
-  expect(params.get("error"), `authorization error ${params.get("error") ?? "none"}`).toBe(error);
-  expect(params.get("error")).toMatch(errorChars);
-  if (params.has("error_description")) expect(params.get("error_description")).toMatch(errorChars);
-  if (params.has("error_uri")) expect(params.get("error_uri")).toMatch(errorUriChars);
-  expect(params.get("state")).toBe(state ?? null);
-  expect(params.has("code")).toBe(false);
-}

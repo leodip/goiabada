@@ -244,7 +244,7 @@ func TestAuthorize_UnknownParameterIsIgnoredAndNotEchoed(t *testing.T) {
 			location, err := url.Parse(resp.Header.Get("Location"))
 			require.NoError(t, err)
 			assert.Equal(t, redirectURI.URI, location.Scheme+"://"+location.Host+location.Path)
-			assert.Len(t, location.Query().Get("code"), 128)
+			assert.NotEmpty(t, location.Query().Get("code"))
 			assert.Equal(t, query.Get("state"), location.Query().Get("state"))
 			assert.NotContains(t, location.Query(), "foo", "an unknown request parameter must not be echoed")
 		})

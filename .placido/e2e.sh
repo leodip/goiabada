@@ -6,7 +6,7 @@
 #
 #   .placido/e2e.sh                       # the whole e2e suite
 #   .placido/e2e.sh tests/auth-pages      # passes through to Playwright: runs tests/auth-pages plus setup and the whole system project (setup's teardown)
-#   .placido/e2e.sh --only <spec>...      # setup's sweep alone, then only the named specs (--no-deps, in each project matching them), no rerun
+#   .placido/e2e.sh --only <spec>... [options]  # setup's sweep alone, then only the named specs (spec path or folder first; ordinary tests finish before selected system tests), no rerun
 #   .placido/e2e.sh --rate-limits [args]  # build on a lane, run e2e/test-rate-limits.sh (no rerun), and confirm the rate limiter is off after
 #
 # When at most 20 tests fail in a default run given no Playwright option, they run once more
@@ -51,21 +51,8 @@ while (($# > 0)); do
 done
 
 if [[ "$mode" == only ]]; then
-  has_spec=0
-  after_dd=0
-  for arg in "$@"; do
-    if ((after_dd)); then
-      has_spec=1
-      break
-    elif [[ "$arg" == -- ]]; then
-      after_dd=1
-    elif [[ "$arg" != -* ]]; then
-      has_spec=1
-      break
-    fi
-  done
-  if ((!has_spec)); then
-    echo "--only requires at least one spec path or folder (see .placido/e2e.sh --help)." >&2
+  if (($# == 0)) || [[ -z "$1" || "$1" == -* ]]; then
+    echo "--only requires a spec path or folder as its first argument (see .placido/e2e.sh --help)." >&2
     exit 2
   fi
 fi
@@ -177,6 +164,105 @@ rerun_failed_tests() { # first_status
   printf '%s\n' "$names"
 }
 
+# Lists the Playwright projects matched by a --only selection in config order, one per line.
+selected_projects() {
+  local -a list_args=()
+  local skip_next=0 after_dd=0 arg
+  for arg in "$@"; do
+    if ((skip_next)); then
+      skip_next=0
+      continue
+    fi
+    if ((after_dd)); then
+      list_args+=("$arg")
+      continue
+    fi
+    case "$arg" in
+      --) after_dd=1; list_args+=("$arg") ;;
+      --reporter | --add-reporter) skip_next=1 ;;
+      --reporter=* | --add-reporter=*) ;;
+      *) list_args+=("$arg") ;;
+    esac
+  done
+  (
+    cd "$suite" &&
+      E2E_ENVIRONMENT=process \
+      E2E_TAG=list \
+      E2E_AUTH_URL=https://auth.example \
+      E2E_ADMIN_URL=https://admin.example \
+      E2E_WEBTEST1_URL=https://web1.example \
+      E2E_WEBTEST2_URL=https://web2.example \
+      E2E_ADMIN_EMAIL=admin@example.com \
+      E2E_ADMIN_PASSWORD=unused \
+      npx playwright test --list --reporter=json --no-deps "${list_args[@]}" 2>/dev/null
+  ) | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+order = [p["name"] for p in data.get("config", {}).get("projects", [])]
+matched = set()
+def walk(suite):
+    for spec in suite.get("specs", []):
+        for test in spec.get("tests", []):
+            name = test.get("projectName")
+            if name:
+                matched.add(name)
+    for child in suite.get("suites", []):
+        walk(child)
+for s in data.get("suites", []):
+    walk(s)
+for name in order:
+    if name in matched:
+        print(name)
+'
+}
+
+# Runs a --only selection after the setup sweep. Passing --no-deps to a mixed selection clears
+# setup's teardown ordering, which would let the serial system project overlap ordinary browser
+# tests, so mixed selections finish their ordinary projects before starting system tests.
+run_only_selection() {
+  local -a ordinary_flags=() args_no_project=()
+  local has_system=0 project projects_out
+  if projects_out="$(selected_projects "$@")"; then
+    while IFS= read -r project; do
+      [[ -z "$project" ]] && continue
+      if [[ "$project" == system ]]; then
+        has_system=1
+      elif [[ "$project" != setup ]]; then
+        ordinary_flags+=(--project="$project")
+      fi
+    done <<< "$projects_out"
+  fi
+
+  if ((${#ordinary_flags[@]} > 0 && has_system)); then
+    local skip_next=0 after_dd=0 arg
+    for arg in "$@"; do
+      if ((skip_next)); then
+        skip_next=0
+        continue
+      fi
+      if ((after_dd)); then
+        args_no_project+=("$arg")
+        continue
+      fi
+      case "$arg" in
+        --) after_dd=1; args_no_project+=("$arg") ;;
+        --project) skip_next=1 ;;
+        --project=*) ;;
+        *) args_no_project+=("$arg") ;;
+      esac
+    done
+    "$worktree/e2e/test.sh" --no-deps "${ordinary_flags[@]}" "${args_no_project[@]}" || {
+      local rc=$?
+      echo "Selected ordinary tests failed; the selected system tests did not run." >&2
+      return "$rc"
+    }
+    "$worktree/e2e/test.sh" --no-deps --project=system "${args_no_project[@]}"
+    return $?
+  fi
+
+  "$worktree/e2e/test.sh" --no-deps "$@"
+}
+
 # What an earlier run's rerun kept of its first run, so that what this run leaves is its own.
 rm -rf "$suite/test-results-first-run" "$suite/playwright-report-first-run"
 
@@ -184,7 +270,7 @@ case "$mode" in
   only)
     if "$worktree/e2e/reset.sh" --source; then
       if "$worktree/e2e/test.sh" --project=setup --no-deps; then
-        "$worktree/e2e/test.sh" --no-deps "$@"
+        run_only_selection "$@"
         status=$?
       else
         status=$?

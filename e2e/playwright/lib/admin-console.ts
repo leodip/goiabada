@@ -505,22 +505,6 @@ export async function enablePasswordGrant(page: Page, id: number) {
   await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
 }
 
-// Sets the client's implicit grant to on or off, whatever the global setting.
-export async function setImplicitGrant(page: Page, id: number, value: "on" | "off") {
-  await page.goto(clientUrl(id, "oauth2-flows"));
-  await page.locator(`input[name="implicitGrantEnabled"][value="${value}"]`).check();
-  await page.locator("#btnSave").click();
-  await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
-}
-
-// Sets whether the client must use PKCE: on, off, or as the global setting says.
-export async function setPkceRequired(page: Page, id: number, value: "global" | "on" | "off") {
-  await page.goto(clientUrl(id, "oauth2-flows"));
-  await page.locator(`input[name="pkceRequired"][value="${value}"]`).check();
-  await page.locator("#btnSave").click();
-  await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
-}
-
 // Adds resource:permission to the Permissions tab's table, without saving. Choosing a resource
 // reloads the permission list from /admin/get-permissions, and that reload resets the choice, so the
 // permission is picked only once the list has arrived. Each option carries its identifier, its label
@@ -604,14 +588,6 @@ export async function retireLegalDocument(page: Page, id: number) {
   await page.locator("#btnRetire").click();
   await confirmDialog(page);
   await expect(page.getByText("Document retired.", { exact: true })).toBeVisible();
-}
-
-// Restores a retired legal document, answering the question with Restore.
-export async function restoreLegalDocument(page: Page, id: number) {
-  await page.goto(legalDocumentUrl(id, "versions"));
-  await page.locator("#btnRestore").click();
-  await confirmDialog(page);
-  await expect(page.getByText("Document restored.", { exact: true })).toBeVisible();
 }
 
 // A legal document's delete page asks for its short name.

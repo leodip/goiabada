@@ -1,7 +1,6 @@
 // Settings - Email and Audit logging. The baseline sends through the environment's Mailpit
 // (lib/settings.ts); what is mailed is tested in email.spec.ts. Runs alone, and every test puts the
 // settings back.
-import type { Page } from "@playwright/test";
 import { cancelDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
