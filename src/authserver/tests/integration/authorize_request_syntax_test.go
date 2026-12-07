@@ -35,11 +35,10 @@ func authorizeRequest(client *record.Client, redirectURI *record.RedirectURI, ov
 	return appConfig.AuthServer.BaseURL + "/auth/authorize/?" + query.Encode()
 }
 
-// answeredAtOnce sends the request from a browser that holds a session, which answers a refusal on
-// the redirect itself (#213), and returns that redirect.
-func answeredAtOnce(t *testing.T, destURL string) *http.Response {
+// answeredAtOnceWith sends the request over a browser that already holds a session, which answers
+// a refusal on the redirect itself (#213), and returns that redirect.
+func answeredAtOnceWith(t *testing.T, httpClient *http.Client, destURL string) *http.Response {
 	t.Helper()
-	httpClient := createAuthenticatedHTTPClient(t)
 
 	resp, err := httpClient.Get(destURL)
 	require.NoError(t, err)
@@ -47,6 +46,13 @@ func answeredAtOnce(t *testing.T, destURL string) *http.Response {
 
 	require.Equal(t, http.StatusFound, resp.StatusCode)
 	return resp
+}
+
+// answeredAtOnce sends the request from a fresh browser that holds a session, which answers a
+// refusal on the redirect itself (#213), and returns that redirect.
+func answeredAtOnce(t *testing.T, destURL string) *http.Response {
+	t.Helper()
+	return answeredAtOnceWith(t, createAuthenticatedHTTPClient(t), destURL)
 }
 
 // A response_type that repeats a value or names an unknown one is unsupported_response_type. Each
@@ -93,6 +99,9 @@ func TestAuthorize_AnImpossibleS256ChallengeIsRefused(t *testing.T) {
 		description = "The code_challenge parameter is either missing or incorrect. It must be the SHA-256 hash of the code_verifier, base64url-encoded without padding: 43 characters of A-Z, a-z, 0-9, '-' and '_'."
 	)
 	client, redirectURI := createTestClientAndRedirectURI(t)
+	// Reuse one signed-in browser across the 15 refusal cases: each immediate error redirect
+	// leaves the browser session untouched.
+	browser := createAuthenticatedHTTPClient(t)
 
 	for name, challenge := range map[string]string{
 		"the lower spare bit set":  realChallenge[:42] + "N",
@@ -112,7 +121,7 @@ func TestAuthorize_AnImpossibleS256ChallengeIsRefused(t *testing.T) {
 		"non-ASCII":                realChallenge[:41] + "é",
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := answeredAtOnce(t, authorizeRequest(client, redirectURI, map[string]string{"code_challenge": challenge}))
+			resp := answeredAtOnceWith(t, browser, authorizeRequest(client, redirectURI, map[string]string{"code_challenge": challenge}))
 
 			errorCode, gotDescription, _ := getErrorFromURL(t, resp)
 

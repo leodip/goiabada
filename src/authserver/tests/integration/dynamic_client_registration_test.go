@@ -855,17 +855,15 @@ func TestDCR_PublicClient_PKCERequiredIsWrittenExplicitly(t *testing.T) {
 	})
 }
 
-// countClientsThroughTheAdminAPI is how many clients the admin API lists, which is how a refused
-// registration is shown to have created nothing without reading a row behind the endpoint's back.
-func countClientsThroughTheAdminAPI(t *testing.T, adminToken string) int {
+// countClients is how many client rows exist in the database. Refused registration tests compare
+// this count before and after (in a serial test) to prove nothing — even a nameless or partly
+// written client — was persisted, without paying GET /api/v1/admin/clients's 3N+1 child-table
+// queries over every client left by earlier tests (#1056).
+func countClients(t *testing.T) int {
 	t.Helper()
-	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/admin/clients", adminToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var body api.GetClientsResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-	return len(body.Clients)
+	clients, err := database.GetAllClients(context.Background(), nil)
+	require.NoError(t, err)
+	return len(clients)
 }
 
 // httpsRedirectURIOfBytes is a confidential client's https redirect URI of exactly n bytes.
@@ -881,8 +879,6 @@ func httpsRedirectURIOfBytes(t *testing.T, host string, n int) string {
 // leaves the client list as it was.
 func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 	enableDCR(t)
-
-	adminToken, _ := createAdminClientWithToken(t)
 
 	tooMany := make([]string, record.RedirectURIsMaxPerClient+1)
 	for i := range tooMany {
@@ -912,7 +908,7 @@ func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			before := countClientsThroughTheAdminAPI(t, adminToken)
+			before := countClients(t)
 
 			tc.request.ClientName = "Refused Registration"
 			resp := makeDCRRequest(t, tc.request)
@@ -923,7 +919,7 @@ func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&errorResp))
 			assert.Equal(t, tc.code, errorResp.Error)
 
-			assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+			assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 		})
 	}
 }
@@ -1122,8 +1118,7 @@ func TestDCR_SignOutRedirectURIsAreStoredAndEchoed(t *testing.T) {
 func TestDCR_ARefusedSignOutRedirectURICreatesNothing(t *testing.T) {
 	enableDCR(t)
 
-	adminToken, _ := createAdminClientWithToken(t)
-	before := countClientsThroughTheAdminAPI(t, adminToken)
+	before := countClients(t)
 
 	resp := makeDCRRequest(t, oidc.DynamicClientRegistrationRequest{
 		ClientName:              "Refused Sign-out Registration",
@@ -1140,5 +1135,5 @@ func TestDCR_ARefusedSignOutRedirectURICreatesNothing(t *testing.T) {
 	assert.Contains(t, errorResp.ErrorDescription, "post_logout_redirect_uris")
 	assert.Contains(t, errorResp.ErrorDescription, "https://dcr-sign-out.example.com/signed-out")
 
-	assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 }

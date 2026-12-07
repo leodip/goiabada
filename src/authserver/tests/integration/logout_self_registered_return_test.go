@@ -24,10 +24,16 @@ type selfRegisteredSignIn struct {
 	signOutRedirectURI string
 }
 
-// signInSelfRegisteredClient registers a confidential client via dynamic client registration with a
-// sign-out redirect URI, signs a fresh user in through it (approving consent), exchanges the code,
-// and returns the signed-in browser client, ID token, and session identifier.
-func signInSelfRegisteredClient(t *testing.T) selfRegisteredSignIn {
+type selfRegisteredLogoutClient struct {
+	clientID           string
+	clientSecret       string
+	redirectURI        string
+	signOutRedirectURI string
+}
+
+// registerSelfRegisteredLogoutClient registers one confidential client via dynamic client
+// registration with a sign-out redirect URI, shared across fresh-user sign-ins in the test.
+func registerSelfRegisteredLogoutClient(t *testing.T) selfRegisteredLogoutClient {
 	t.Helper()
 	enableDCR(t)
 
@@ -54,13 +60,27 @@ func signInSelfRegisteredClient(t *testing.T) selfRegisteredSignIn {
 	require.True(t, client.CreatedViaDCR)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
 
+	return selfRegisteredLogoutClient{
+		clientID:           registered.ClientID,
+		clientSecret:       registered.ClientSecret,
+		redirectURI:        redirectURI,
+		signOutRedirectURI: signOutURI,
+	}
+}
+
+// signInSelfRegisteredClient signs a fresh user in through the self-registered client (approving
+// consent), exchanges the code, and returns the signed-in browser client, ID token, and session
+// identifier.
+func signInSelfRegisteredClient(t *testing.T, registered selfRegisteredLogoutClient) selfRegisteredSignIn {
+	t.Helper()
+
 	user, password := createCeremonyUser(t)
 	httpClient := createHTTPClient(t)
 
 	codeVerifier := fake.LetterN(64)
 	state := fake.LetterN(8)
-	authorizeURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + registered.ClientID +
-		"&redirect_uri=" + url.QueryEscape(redirectURI) +
+	authorizeURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + registered.clientID +
+		"&redirect_uri=" + url.QueryEscape(registered.redirectURI) +
 		"&response_type=code" +
 		"&code_challenge_method=S256" +
 		"&code_challenge=" + oauth.GeneratePKCECodeChallenge(codeVerifier) +
@@ -106,16 +126,16 @@ func signInSelfRegisteredClient(t *testing.T) selfRegisteredSignIn {
 	page = loadPage(t, httpClient, location)
 	defer func() { _ = page.Body.Close() }()
 
-	require.True(t, strings.HasPrefix(page.Header.Get("Location"), redirectURI+"?"))
+	require.True(t, strings.HasPrefix(page.Header.Get("Location"), registered.redirectURI+"?"))
 	codeVal, stateVal := getCodeAndStateFromURL(t, page)
 	require.Equal(t, state, stateVal)
 
 	tokens := postToTokenEndpoint(t, httpClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
 		"grant_type":    {"authorization_code"},
-		"client_id":     {registered.ClientID},
-		"client_secret": {registered.ClientSecret},
+		"client_id":     {registered.clientID},
+		"client_secret": {registered.clientSecret},
 		"code":          {codeVal},
-		"redirect_uri":  {redirectURI},
+		"redirect_uri":  {registered.redirectURI},
 		"code_verifier": {codeVerifier},
 	})
 	require.Nil(t, tokens["error"], "token exchange failed: %v", tokens["error_description"])
@@ -130,7 +150,7 @@ func signInSelfRegisteredClient(t *testing.T) selfRegisteredSignIn {
 		httpClient:         httpClient,
 		idToken:            idToken,
 		sessionIdentifier:  sessions[0].SessionIdentifier,
-		signOutRedirectURI: signOutURI,
+		signOutRedirectURI: registered.signOutRedirectURI,
 	}
 }
 
@@ -144,7 +164,12 @@ func signInSelfRegisteredClient(t *testing.T) selfRegisteredSignIn {
 //     receive the redirect (on GET and through cross-site POST -> GET);
 //   - an administrator's client is not subject to the rule and still redirects without a browser
 //     session.
+//
+// Takes >1 s on SQL Server because it runs eight full sign-in ceremonies (seven through a
+// self-registered client, which always requires consent, plus one administrator-created client).
 func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t *testing.T) {
+	registered := registerSelfRegisteredLogoutClient(t)
+
 	t.Run("self-registered client from a browser with no session stays on Signed out with the note", func(t *testing.T) {
 		for _, viaPost := range []bool{false, true} {
 			name := "GET"
@@ -152,7 +177,7 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 				name = "cross-origin POST followed by GET"
 			}
 			t.Run(name, func(t *testing.T) {
-				dcr := signInSelfRegisteredClient(t)
+				dcr := signInSelfRegisteredClient(t, registered)
 				cookieless := createHTTPClient(t)
 
 				form := url.Values{
@@ -187,7 +212,7 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 	})
 
 	t.Run("self-registered client from a browser with no session omits the note when no return was asked for", func(t *testing.T) {
-		dcr := signInSelfRegisteredClient(t)
+		dcr := signInSelfRegisteredClient(t, registered)
 		cookieless := createHTTPClient(t)
 
 		resp, err := cookieless.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(dcr.idToken))
@@ -235,7 +260,7 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				dcr := signInSelfRegisteredClient(t)
+				dcr := signInSelfRegisteredClient(t, registered)
 
 				sess, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, dcr.sessionIdentifier)
 				require.NoError(t, err)
@@ -274,7 +299,7 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 				name = "cross-origin POST followed by GET"
 			}
 			t.Run(name, func(t *testing.T) {
-				dcr := signInSelfRegisteredClient(t)
+				dcr := signInSelfRegisteredClient(t, registered)
 
 				form := url.Values{
 					"id_token_hint":            {dcr.idToken},
@@ -311,13 +336,12 @@ func TestLogout_SelfRegisteredClient_ReturnNeedsBrowserSignedInToHintedSession(t
 	})
 
 	t.Run("administrator's client still returns when the browser has no session", func(t *testing.T) {
-		grant := createOfflineGrant(t)
+		grant := createLogoutHintSession(t)
 		require.False(t, grant.client.CreatedViaDCR)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
 
 		cookieless := createHTTPClient(t)
 		form := url.Values{
-			"id_token_hint":            {idToken},
+			"id_token_hint":            {grant.idToken},
 			"post_logout_redirect_uri": {grant.signOutRedirectURI},
 			"state":                    {"admin-no-session"},
 		}

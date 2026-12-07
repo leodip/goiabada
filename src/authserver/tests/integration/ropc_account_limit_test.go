@@ -69,6 +69,9 @@ func submitPasswordForm(t *testing.T, f *passwordFormSubmission, email, password
 	return resp
 }
 
+// Takes >1 s on server engines (~2.3 s on SQL Server; ~0.3 s on SQLite) because it sends 210
+// sequential /auth/token/ requests to verify the server's fixed 100/hour account-wide failure
+// budget without weakening the boundary check or changing server code (#1056).
 func TestROPC_AccountWideLimit_SpentOnlyByAWrongPassword(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
 

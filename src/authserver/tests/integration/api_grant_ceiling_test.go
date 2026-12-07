@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -38,17 +39,35 @@ var administrativePermissionIdentifiers = []string{
 	"browser-sessions",
 }
 
+var (
+	authServerPermissionIDMu    sync.Mutex
+	authServerPermissionIDCache = map[string]int64{}
+)
+
 // authServerPermissionID is the id of a built-in permission on the authserver resource.
+// Seeded built-in authserver permissions are immutable for the life of the integration database,
+// so caching their IDs avoids repeating two SQL round-trips on every ceiling subtest.
 func authServerPermissionID(t *testing.T, identifier string) int64 {
 	t.Helper()
+	authServerPermissionIDMu.Lock()
+	if id, ok := authServerPermissionIDCache[identifier]; ok {
+		authServerPermissionIDMu.Unlock()
+		return id
+	}
+	authServerPermissionIDMu.Unlock()
+
 	resource, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
 	require.NoError(t, err)
 	permissions, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
 	require.NoError(t, err)
+
+	authServerPermissionIDMu.Lock()
+	defer authServerPermissionIDMu.Unlock()
 	for _, permission := range permissions {
-		if permission.PermissionIdentifier == identifier {
-			return permission.ID
-		}
+		authServerPermissionIDCache[permission.PermissionIdentifier] = permission.ID
+	}
+	if id, ok := authServerPermissionIDCache[identifier]; ok {
+		return id
 	}
 	t.Fatalf("the authserver resource has no permission %q", identifier)
 	return 0

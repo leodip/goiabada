@@ -145,8 +145,8 @@ func TestLogout_CrossOriginPost_AnotherSessionsHint_AsksVisitorAndKeepsSession(t
 // absent state across the parking hop, and an encrypted hint stays encrypted in the table.
 func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testing.T) {
 	t.Run("non-empty query beats body", func(t *testing.T) {
-		grant := createOfflineGrant(t)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+		grant := createLogoutHintSession(t)
+		idToken := grant.idToken
 		queryState := "state-from-query"
 
 		query := url.Values{
@@ -186,8 +186,8 @@ func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testin
 	})
 
 	t.Run("empty query state falls back to non-empty body state", func(t *testing.T) {
-		grant := createOfflineGrant(t)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+		grant := createLogoutHintSession(t)
+		idToken := grant.idToken
 		bodyState := "state-from-body-fallback"
 
 		query := url.Values{
@@ -243,8 +243,8 @@ func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testin
 			{"absent state", false, ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				grant := createOfflineGrant(t)
-				idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+				grant := createLogoutHintSession(t)
+				idToken := grant.idToken
 
 				form := url.Values{
 					"id_token_hint":            {idToken},
@@ -271,8 +271,8 @@ func TestLogout_PostParking_QueryBeatsBody_EmptyState_AndEncryptedHint(t *testin
 	})
 
 	t.Run("encrypted hint stays encrypted in parked_requests and decrypts on GET", func(t *testing.T) {
-		grant := createOfflineGrant(t)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+		grant := createLogoutHintSession(t)
+		idToken := grant.idToken
 
 		jwe, err := idtokenhint.Encrypt(idToken, grant.clientSecret)
 		require.NoError(t, err)

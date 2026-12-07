@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,9 +13,93 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// logoutHintSession is a signed-in browser session with a confidential client's session-bound
+// id_token carrying sid and a registered sign-out redirect URI, built in one openid ceremony
+// without the offline_access consent screen or second SSO round-trip createOfflineGrant pays.
+type logoutHintSession struct {
+	httpClient         *http.Client
+	client             *record.Client
+	clientSecret       string
+	signOutRedirectURI string
+	idToken            string
+	sessionIdentifier  string
+}
+
+func createLogoutHintSession(t *testing.T) *logoutHintSession {
+	t.Helper()
+	ctx := context.Background()
+
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	client := &record.Client{
+		ClientIdentifier:         "logout-hint-" + fake.LetterN(8),
+		ClientSecretEncrypted:    clientSecretEncrypted,
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		ConsentRequired:          false,
+		DefaultACRLevel:          record.ACRLevel1,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	redirectURI := &record.RedirectURI{ClientID: client.ID, URI: "https://example.com/callback"}
+	require.NoError(t, database.CreateRedirectURI(ctx, nil, redirectURI))
+	signOutRedirectURI := &record.PostLogoutRedirectURI{ClientID: client.ID, URI: "https://example.com/signed-out"}
+	require.NoError(t, database.CreatePostLogoutRedirectURI(ctx, nil, signOutRedirectURI))
+
+	password := fake.Password(12)
+	user := &record.User{
+		Subject:      fake.UUID(),
+		Enabled:      true,
+		Email:        strings.ToLower(fake.LetterN(12)) + "@example.com",
+		PasswordHash: hashTestPassword(t, password),
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+
+	httpClient := createHTTPClient(t)
+	codeVerifier := testCodeVerifier
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + oauth.GeneratePKCECodeChallenge(codeVerifier) +
+		"&scope=openid" +
+		"&state=" + fake.LetterN(8) +
+		"&nonce=" + fake.LetterN(8)
+
+	code := signInWithPassword(t, httpClient, destURL, user.Email, password, false, "")
+	require.NotEmpty(t, code)
+
+	tokens := postToTokenEndpoint(t, httpClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI.URI},
+		"code_verifier": {codeVerifier},
+	})
+	idToken, ok := tokens["id_token"].(string)
+	require.True(t, ok, "expected an id_token to use as the logout hint: %v", tokens)
+	sessionID := claimString(t, idToken, "sid")
+	require.NotEmpty(t, sessionID)
+
+	return &logoutHintSession{
+		httpClient:         httpClient,
+		client:             client,
+		clientSecret:       clientSecret,
+		signOutRedirectURI: signOutRedirectURI.URI,
+		idToken:            idToken,
+		sessionIdentifier:  sessionID,
+	}
+}
 
 var (
 	cleanupHoldMu         sync.Mutex
@@ -259,6 +344,9 @@ func TestLogout_ConfirmedHint_AgedBrowserSessionAndDeadPointer_UpkeepKeepsConten
 // counts as not signed in. Both when the hint names that timed-out session and when it names
 // another session, no question is asked, the hinted app's part ends on the server, and the
 // browser's session (with its sign-in in progress) is kept.
+//
+// Takes >1 s on SQL Server (~1.1 s; ~0.14 s on SQLite) because its four subtests run ten full
+// sign-in ceremonies across both timeout kinds and both hint targets (#1056).
 func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 	holdOffCleanupSweep(t)
 
@@ -293,8 +381,7 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 
 	for _, tc := range timeoutCases {
 		t.Run("hint names the browser's own timed-out session ("+tc.name+")", func(t *testing.T) {
-			visitor := createOfflineGrant(t)
-			visitorIDToken, _ := sessionBoundGrantOnSameSession(t, visitor)
+			visitor := createLogoutHintSession(t)
 
 			// Start a sign-in in progress on the same browser session before the user_sessions row
 			// times out, so we can prove the browser session's contents survive.
@@ -311,7 +398,7 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 			cookieBefore := requireSessionCookie(t, visitor.httpClient)
 			browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
 
-			logoutResp, err := visitor.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(visitorIDToken))
+			logoutResp, err := visitor.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(visitor.idToken))
 			require.NoError(t, err)
 			defer func() { _ = logoutResp.Body.Close() }()
 
@@ -331,24 +418,28 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 		})
 
 		t.Run("hint names another session while browser holds a timed-out session ("+tc.name+")", func(t *testing.T) {
-			visitor := createOfflineGrant(t)
+			visitorBrowser, _, _, visitorUser := createSessionWithACRLevel1(t)
+			visitorSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, visitorUser.ID)
+			require.NoError(t, err)
+			require.Len(t, visitorSessions, 1)
+			visitorSessionID := visitorSessions[0].SessionIdentifier
+
 			client, redirectURI, user, password := newLevel1Actors(t)
-			authResp := beginAuthorizeWithPromptLogin(t, visitor.httpClient, client, redirectURI)
+			authResp := beginAuthorizeWithPromptLogin(t, visitorBrowser, client, redirectURI)
 			defer func() { _ = authResp.Body.Close() }()
 
-			other := createOfflineGrant(t)
-			otherIDToken, _ := sessionBoundGrantOnSameSession(t, other)
+			other := createLogoutHintSession(t)
 
-			visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
+			visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
 			require.NoError(t, err)
 			require.NotNil(t, visitorSession)
 			tc.backdate(visitorSession)
 			require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
 
-			cookieBefore := requireSessionCookie(t, visitor.httpClient)
+			cookieBefore := requireSessionCookie(t, visitorBrowser)
 			browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
 
-			logoutResp, err := visitor.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(otherIDToken))
+			logoutResp, err := visitorBrowser.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(other.idToken))
 			require.NoError(t, err)
 			defer func() { _ = logoutResp.Body.Close() }()
 
@@ -361,14 +452,14 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 			otherSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, other.sessionIdentifier)
 			require.NoError(t, err)
 			assert.Nil(t, otherSessionAfter)
-			visitorSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
+			visitorSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
 			require.NoError(t, err)
 			assert.NotNil(t, visitorSessionAfter)
 
 			// The visitor's browser session and sign-in in progress survived intact.
-			cookieAfter := requireSessionCookie(t, visitor.httpClient)
+			cookieAfter := requireSessionCookie(t, visitorBrowser)
 			assert.Equal(t, browserSessionIDBefore, decodeSessionIdentifier(t, cookieAfter))
-			completeLevel1(t, visitor.httpClient, authResp, user.Email, password)
+			completeLevel1(t, visitorBrowser, authResp, user.Email, password)
 		})
 	}
 }

@@ -126,6 +126,9 @@ func withDPoPJkt(client *record.Client, redirectURI *record.RedirectURI, jkt str
 // with dpop_jkt, and finds the code row bound to that key: through the password form, from a POST
 // parked for its GET, through consent, a one-time code, legal acceptance, the single sign-on
 // shortcut and prompt=none. A request without dpop_jkt gets a code bound to no key.
+//
+// Takes >1 s on server engines because it runs 14 full end-to-end authorization ceremonies
+// (7 distinct ceremony paths, each with and without dpop_jkt).
 func TestDPoPJkt_IsCarriedThroughEveryStepToTheCode(t *testing.T) {
 	key := dpoptest.RFC7517Key(t)
 
@@ -133,6 +136,10 @@ func TestDPoPJkt_IsCarriedThroughEveryStepToTheCode(t *testing.T) {
 		user, password := newLegalAcceptanceUser(t)
 		return ceremonyUser{email: user.Email, password: password}
 	}
+
+	// Share one signed-in browser across the SSO and prompt=none subtests: issuing a code through
+	// an existing session leaves the session intact for the next request.
+	ssoBrowser, ssoClient, ssoRedirectURI, _ := createSessionWithACRLevel1(t)
 
 	for _, tc := range []struct {
 		name string
@@ -212,19 +219,17 @@ func TestDPoPJkt_IsCarriedThroughEveryStepToTheCode(t *testing.T) {
 		{
 			name: "the single sign-on shortcut",
 			run: func(t *testing.T, jkt string) (*record.Code, []string) {
-				browser, client, redirectURI, _ := createSessionWithACRLevel1(t)
-				resp, err := browser.Get(withDPoPJkt(client, redirectURI, jkt, nil))
+				resp, err := ssoBrowser.Get(withDPoPJkt(ssoClient, ssoRedirectURI, jkt, nil))
 				require.NoError(t, err)
-				return walkToCode(t, browser, resp, ceremonyUser{})
+				return walkToCode(t, ssoBrowser, resp, ceremonyUser{})
 			},
 		},
 		{
 			name: "prompt=none",
 			run: func(t *testing.T, jkt string) (*record.Code, []string) {
-				browser, client, redirectURI, _ := createSessionWithACRLevel1(t)
-				resp, err := browser.Get(withDPoPJkt(client, redirectURI, jkt, map[string]string{"prompt": "none"}))
+				resp, err := ssoBrowser.Get(withDPoPJkt(ssoClient, ssoRedirectURI, jkt, map[string]string{"prompt": "none"}))
 				require.NoError(t, err)
-				return walkToCode(t, browser, resp, ceremonyUser{})
+				return walkToCode(t, ssoBrowser, resp, ceremonyUser{})
 			},
 		},
 	} {
@@ -248,6 +253,9 @@ func TestDPoPJkt_AuthorizationRequestRefusals(t *testing.T) {
 	malformed := "The dpop_jkt parameter is incorrect. It must be the SHA-256 JWK thumbprint of the DPoP key (RFC 7638), " +
 		"base64url-encoded without padding: 43 characters of A-Z, a-z, 0-9, '-' and '_'."
 	client, redirectURI := createTestClientAndRedirectURI(t)
+	// Reuse one signed-in browser across the refusal subtests: each immediate error redirect
+	// leaves the browser session untouched.
+	browser := createAuthenticatedHTTPClient(t)
 
 	for name, jkt := range map[string]string{
 		"a spare bit set": thumbprint[:42] + "t",
@@ -262,7 +270,7 @@ func TestDPoPJkt_AuthorizationRequestRefusals(t *testing.T) {
 		"a tab":           thumbprint[:20] + "\t" + thumbprint[21:],
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := answeredAtOnce(t, authorizeRequest(client, redirectURI, map[string]string{"dpop_jkt": jkt}))
+			resp := answeredAtOnceWith(t, browser, authorizeRequest(client, redirectURI, map[string]string{"dpop_jkt": jkt}))
 			errorCode, description, _ := getErrorFromURL(t, resp)
 			assert.Equal(t, "invalid_request", errorCode)
 			assert.Equal(t, malformed, description)
@@ -270,7 +278,7 @@ func TestDPoPJkt_AuthorizationRequestRefusals(t *testing.T) {
 	}
 
 	t.Run("sent twice", func(t *testing.T) {
-		resp := answeredAtOnce(t, authorizeRequest(client, redirectURI, map[string]string{"dpop_jkt": thumbprint})+
+		resp := answeredAtOnceWith(t, browser, authorizeRequest(client, redirectURI, map[string]string{"dpop_jkt": thumbprint})+
 			"&dpop_jkt="+thumbprint)
 		errorCode, description, _ := getErrorFromURL(t, resp)
 		assert.Equal(t, "invalid_request", errorCode)
@@ -284,7 +292,7 @@ func TestDPoPJkt_AuthorizationRequestRefusals(t *testing.T) {
 		require.NoError(t, database.UpdateClient(context.Background(), nil, implicit))
 		for _, responseType := range []string{"token", "id_token", "id_token token"} {
 			t.Run(responseType, func(t *testing.T) {
-				resp := answeredAtOnce(t, authorizeRequest(implicit, implicitRedirect, map[string]string{
+				resp := answeredAtOnceWith(t, browser, authorizeRequest(implicit, implicitRedirect, map[string]string{
 					"response_type": responseType, "scope": "openid", "nonce": "the-nonce", "dpop_jkt": thumbprint,
 				}))
 				parsed, err := url.Parse(resp.Header.Get("Location"))

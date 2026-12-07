@@ -184,6 +184,9 @@ var membershipCeilingChanges = []membershipCeilingChange{
 	},
 }
 
+// Can reach ~1 s on SQL Server (~0.19 s on SQLite) because its 24 subtests exercise all 4 group
+// membership and deletion routes across all 6 administrative permissions with live HTTP requests
+// and audit-log checks (#1056).
 func TestMembershipCeiling_AGranularTokenCannotMoveAUserThroughAnAdministrativeGroup(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	manageToken, _ := createAdminClientWithToken(t)

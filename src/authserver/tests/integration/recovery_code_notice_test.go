@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -135,6 +137,28 @@ func TestRecoveryCode_SendsNothingWhereNoneMayGo(t *testing.T) {
 	assert.Empty(t, sentTo(t, unverified.Email), "an unverified address is sent nothing")
 }
 
+// consoleNoticeUser creates a user with passwordNoticeCurrent, the given locale and verified flag,
+// and signs them into the admin console once for an account-scoped console token (avoiding
+// passwordNoticeUser's extra thrown-away sign-in ceremony on a second client).
+func consoleNoticeUser(t *testing.T, locale string, verified bool) (string, *record.User) {
+	t.Helper()
+	ctx := context.Background()
+	u := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         plusAddress(),
+		EmailVerified: verified,
+		GivenName:     fake.FirstName(),
+		FamilyName:    fake.LastName(),
+		Locale:        locale,
+		PasswordHash:  hashTestPassword(t, passwordNoticeCurrent),
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, u))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, u.ID) })
+	assignPermissionToUser(t, u.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
+	return consoleAccessToken(t, u, passwordNoticeCurrent), u
+}
+
 func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 	useMailpitSMTP(t)
 
@@ -148,8 +172,7 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 		{"id-ID", "Kode pemulihan Anda telah diganti", "Kode pemulihan Anda sebelumnya tidak lagi berlaku, baik yang sudah digunakan maupun belum."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
-			_, u := passwordNoticeUser(t, tc.locale, true)
-			accessToken := consoleAccessToken(t, u, passwordNoticeCurrent)
+			accessToken, u := consoleNoticeUser(t, tc.locale, true)
 			oldCodes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
 			status, body := postRecoveryCodes(t, accessToken, passwordNoticeCurrent)
@@ -173,20 +196,17 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 func TestAPIAccountRecoveryCodesPost_SendsNothingWhereNoneMayGo(t *testing.T) {
 	useMailpitSMTP(t)
 
-	_, refused := passwordNoticeUser(t, "en", true)
-	refusedToken := consoleAccessToken(t, refused, passwordNoticeCurrent)
+	refusedToken, refused := consoleNoticeUser(t, "en", true)
 	setUpAuthenticatorOnTheAccountPages(t, refusedToken)
 	status, body := postRecoveryCodes(t, refusedToken, "Not-the-password-1")
 	require.Equal(t, http.StatusBadRequest, status, string(body))
 
-	_, unverified := passwordNoticeUser(t, "en", false)
-	unverifiedToken := consoleAccessToken(t, unverified, passwordNoticeCurrent)
+	unverifiedToken, unverified := consoleNoticeUser(t, "en", false)
 	setUpAuthenticatorOnTheAccountPages(t, unverifiedToken)
 	status, body = postRecoveryCodes(t, unverifiedToken, passwordNoticeCurrent)
 	require.Equal(t, http.StatusOK, status, string(body))
 
-	_, verified := passwordNoticeUser(t, "en", true)
-	verifiedToken := consoleAccessToken(t, verified, passwordNoticeCurrent)
+	verifiedToken, verified := consoleNoticeUser(t, "en", true)
 	setUpAuthenticatorOnTheAccountPages(t, verifiedToken)
 	status, body = postRecoveryCodes(t, verifiedToken, passwordNoticeCurrent)
 	require.Equal(t, http.StatusOK, status, string(body))

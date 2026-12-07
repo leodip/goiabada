@@ -46,8 +46,7 @@ func TestDCR_DPoPBoundAccessTokensIsStoredAndEchoed(t *testing.T) {
 
 func TestDCR_ADPoPBoundAccessTokensThatIsNotABooleanCreatesNothing(t *testing.T) {
 	enableDCR(t)
-	adminToken, _ := createAdminClientWithToken(t)
-	before := countClientsThroughTheAdminAPI(t, adminToken)
+	before := countClients(t)
 
 	for _, value := range []string{`"true"`, `1`, `null`, `{}`, `[true]`} {
 		t.Run(value, func(t *testing.T) {
@@ -67,5 +66,5 @@ func TestDCR_ADPoPBoundAccessTokensThatIsNotABooleanCreatesNothing(t *testing.T)
 	require.Equal(t, http.StatusBadRequest, status, "%v", members)
 	assert.JSONEq(t, `"backchannel_logout_session_required must be a boolean"`, string(members["error_description"]))
 
-	assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 }

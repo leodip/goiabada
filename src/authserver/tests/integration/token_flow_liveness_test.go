@@ -179,14 +179,16 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 	require.NotContains(t, payload, "auth_time")
 	require.NotContains(t, payload, "grant_id")
 
-	clientsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	clientURL := appConfig.AuthServer.BaseURL + clientPath
 	// A route that admin-read does not reach (requires manage-users or manage), to observe the
 	// guard order of decision 5: 403 while flow is on, 401 while flow is off.
 	forbiddenRouteURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/create"
 
-	// Control: admitted at the list of clients, active at introspection, and 403 on a route whose
-	// scope the token lacks.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	// Control: admitted at a single-client admin-read route (same scopesClientsRead middleware as
+	// /api/v1/admin/clients, without listing every client left by earlier tests), active at
+	// introspection, and 403 on a route whose scope the token lacks.
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 	resp := makeAPIRequest(t, http.MethodPost, forbiddenRouteURL, clientToken, map[string]any{})
 	_ = resp.Body.Close()
@@ -200,7 +202,7 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 
 	// Refused 401 invalid_token with no audit entry, inactive at introspection, and the
 	// insufficient-scope route now answers 401 because liveness runs ahead of per-route scope.
-	refusedReq, err := http.NewRequest(http.MethodGet, clientsURL, nil)
+	refusedReq, err := http.NewRequest(http.MethodGet, clientURL, nil)
 	require.NoError(t, err)
 	refusedReq.Header.Set("Authorization", "Bearer "+clientToken)
 	refusedRequestID := "flow-cc-" + fake.LetterN(16)
@@ -228,7 +230,7 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 		AuthorizationCodeEnabled: client.AuthorizationCodeEnabled,
 		ClientCredentialsEnabled: true,
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 	resp = makeAPIRequest(t, http.MethodPost, forbiddenRouteURL, clientToken, map[string]any{})
 	_ = resp.Body.Close()
@@ -244,8 +246,10 @@ func TestFlowLiveness_ClientMadePublicEndsClientCredentialsToken(t *testing.T) {
 	clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
 		builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
 
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+
 	// Control: works and introspects active while confidential.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIAdmitsToken(t, clientPath, clientToken)
 	assertActive(t, introspector.introspect(t, clientToken))
 
 	// Switching the confidential client to public turns client credentials off in the same save.
@@ -257,7 +261,7 @@ func TestFlowLiveness_ClientMadePublicEndsClientCredentialsToken(t *testing.T) {
 	require.True(t, refreshed.IsPublic)
 	require.False(t, refreshed.ClientCredentialsEnabled)
 
-	assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+	assertAPIRefusesToken(t, clientPath, clientToken)
 	assertInactive(t, introspector.introspect(t, clientToken))
 }
 
@@ -429,8 +433,10 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 	ccToken := ccData["access_token"].(string)
 	implicitToken, implicitUser := issueImplicitAccessToken(t, client, redirectURI.URI, "openid")
 
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+
 	// Control: both tokens work and are active.
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -441,7 +447,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: true,
 		ImplicitGrantEnabled:     flowBoolPtr(true),
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -452,7 +458,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: false,
 		ImplicitGrantEnabled:     flowBoolPtr(true),
 	})
-	assertAPIRefusesToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIRefusesToken(t, clientPath, ccToken)
 	assertInactive(t, introspector.introspect(t, ccToken))
 	assertUserinfoAdmits(t, implicitToken, implicitUser.Subject)
 	assertActive(t, introspector.introspect(t, implicitToken))
@@ -463,7 +469,7 @@ func TestFlowLiveness_EachFlowJudgedByItsOwnSwitch(t *testing.T) {
 		ClientCredentialsEnabled: true,
 		ImplicitGrantEnabled:     flowBoolPtr(false),
 	})
-	assertAPIAdmitsToken(t, "/api/v1/admin/clients", ccToken)
+	assertAPIAdmitsToken(t, clientPath, ccToken)
 	assertActive(t, introspector.introspect(t, ccToken))
 	assertUserinfoRefusesTheToken(t, implicitToken)
 	assertInactive(t, introspector.introspect(t, implicitToken))
@@ -481,8 +487,9 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		adminReadID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
 		clientToken, client, clientSecret := issueClientCredentialsToken(t, adminToken,
 			builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
+		clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIAdmitsToken(t, clientPath, clientToken)
 		assertActive(t, introspector.introspect(t, clientToken))
 
 		// Remove the administrative permission first (while client credentials is still on), then
@@ -491,7 +498,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
 			ClientCredentialsEnabled: false,
 		})
-		assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIRefusesToken(t, clientPath, clientToken)
 		assertInactive(t, introspector.introspect(t, clientToken))
 
 		// Another client trying to revoke during the refusal still meets 400 invalid_grant.
@@ -510,7 +517,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 			ClientCredentialsEnabled: true,
 		})
 		saveClientPermissions(t, adminToken, client.ID, []int64{adminReadID}, []int64{})
-		assertAPIRefusesToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIRefusesToken(t, clientPath, clientToken)
 		assertInactive(t, introspector.introspect(t, clientToken))
 	})
 
@@ -566,7 +573,8 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		adminReadID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
 		clientToken, client, _ := issueClientCredentialsToken(t, adminToken,
 			builtin.AuthServerResourceIdentifier+":"+builtin.AdminReadPermissionIdentifier, []int64{adminReadID})
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+		clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+		assertAPIAdmitsToken(t, clientPath, clientToken)
 		assertActive(t, introspector.introspect(t, clientToken))
 
 		// Disable the client and also turn its client credentials flow off: ownership is checked
@@ -589,7 +597,7 @@ func TestFlowLiveness_RevocationDuringRefusalStaysFinal(t *testing.T) {
 		saveClientOAuth2Flows(t, adminToken, client.ID, api.UpdateClientOAuth2FlowsRequest{
 			ClientCredentialsEnabled: true,
 		})
-		assertAPIAdmitsToken(t, "/api/v1/admin/clients", clientToken)
+		assertAPIAdmitsToken(t, clientPath, clientToken)
 		assertActive(t, introspector.introspect(t, clientToken))
 	})
 

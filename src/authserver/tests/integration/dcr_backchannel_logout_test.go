@@ -112,8 +112,7 @@ func TestDCR_TheSessionRequiredFlagWithoutAURIIsStoredFalse(t *testing.T) {
 // that is not a boolean. Each names its field and creates nothing.
 func TestDCR_ARefusedBackchannelLogoutSettingCreatesNothing(t *testing.T) {
 	enableDCR(t)
-	adminToken, _ := createAdminClientWithToken(t)
-	before := countClientsThroughTheAdminAPI(t, adminToken)
+	before := countClients(t)
 
 	tests := []struct {
 		name  string
@@ -144,5 +143,5 @@ func TestDCR_ARefusedBackchannelLogoutSettingCreatesNothing(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, before, countClientsThroughTheAdminAPI(t, adminToken), "a refused registration creates no client")
+	assert.Equal(t, before, countClients(t), "a refused registration creates no client")
 }
