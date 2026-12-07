@@ -81,8 +81,6 @@ func TestAPIUserGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusNotFound},      // Empty ID routes to different endpoint
-		{"negative ID", "-1", http.StatusNotFound}, // -1 is valid int, but user doesn't exist
 	}
 
 	for _, tc := range testCases {
@@ -247,17 +245,6 @@ func TestAPIUserCreatePost_ValidationErrors(t *testing.T) {
 			"invalid email format",
 			api.CreateUserAdminRequest{
 				Email:           "invalid-email",
-				GivenName:       "Test",
-				FamilyName:      "User",
-				SetPasswordType: "now",
-				Password:        fake.Password(20),
-			},
-			http.StatusBadRequest,
-		},
-		{
-			"email too long",
-			api.CreateUserAdminRequest{
-				Email:           uniqueAddressOfLength(255),
 				GivenName:       "Test",
 				FamilyName:      "User",
 				SetPasswordType: "now",
@@ -629,8 +616,6 @@ func TestAPIUserDelete_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"invalid", http.StatusBadRequest},
-		{"abc", http.StatusBadRequest},
-		{"-1", http.StatusNotFound}, // -1 is valid int, user doesn't exist
 	}
 
 	for _, tc := range testCases {

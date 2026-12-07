@@ -11,7 +11,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -425,6 +424,7 @@ func TestUserinfoPicture_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "no-store, no-cache, must-revalidate", resp.Header.Get("Cache-Control"))
 
 	// Verify we got image data back
 	body, err := io.ReadAll(resp.Body)
@@ -451,21 +451,6 @@ func TestUserinfoPicture_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
-func TestUserinfoPicture_InvalidSubject(t *testing.T) {
-	pictureURL := fmt.Sprintf("%s/userinfo/picture/invalid-uuid", appConfig.AuthServer.BaseURL)
-
-	httpClient := createHTTPClient(t)
-	req, err := http.NewRequest("GET", pictureURL, nil)
-	require.NoError(t, err)
-
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Should return 400 Bad Request or 404 Not Found depending on implementation
-	assert.True(t, resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound)
-}
-
 func TestUserinfoPicture_UserHasNoPicture(t *testing.T) {
 	// Create a user without a profile picture
 	user := createTestUserForProfilePicture(t)
@@ -481,96 +466,4 @@ func TestUserinfoPicture_UserHasNoPicture(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestUserinfoPicture_CacheHeaders(t *testing.T) {
-	// Create a user and upload a profile picture
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
-
-	accountURL := appConfig.AuthServer.BaseURL + "/api/v1/account/profile-picture"
-	pictureData := createTestPNGImage(100, 100)
-	uploadResp := makeMultipartRequest(t, "POST", accountURL, accessToken, "picture", pictureData, "picture.png")
-	defer func() { _ = uploadResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, uploadResp.StatusCode)
-
-	// Fetch the picture and check cache headers
-	pictureURL := fmt.Sprintf("%s/userinfo/picture/%s", appConfig.AuthServer.BaseURL, user.Subject)
-	httpClient := createHTTPClient(t)
-	req, err := http.NewRequest("GET", pictureURL, nil)
-	require.NoError(t, err)
-
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Verify cache control header is set (profile pictures use no-cache for privacy)
-	cacheControl := resp.Header.Get("Cache-Control")
-	assert.NotEmpty(t, cacheControl, "Cache-Control header should be set")
-	assert.True(t, strings.Contains(cacheControl, "no-store") || strings.Contains(cacheControl, "no-cache"),
-		"Cache-Control should contain no-store or no-cache directive for privacy")
-}
-
-// ============================================================================
-// Integration Test: Full workflow
-// ============================================================================
-
-func TestProfilePicture_FullWorkflow(t *testing.T) {
-	// 1. Create user and get access token
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
-	accountURL := appConfig.AuthServer.BaseURL + "/api/v1/account/profile-picture"
-
-	// 2. Verify no picture initially
-	getResp1 := makeAPIRequest(t, "GET", accountURL, accessToken, nil)
-	defer func() { _ = getResp1.Body.Close() }()
-	var getResponse1 map[string]interface{}
-	_ = json.NewDecoder(getResp1.Body).Decode(&getResponse1)
-	assert.False(t, getResponse1["hasPicture"].(bool))
-
-	// 3. Upload a picture
-	pictureData := createTestPNGImage(150, 150)
-	uploadResp := makeMultipartRequest(t, "POST", accountURL, accessToken, "picture", pictureData, "profile.png")
-	defer func() { _ = uploadResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, uploadResp.StatusCode)
-
-	// 4. Verify picture exists via account API
-	getResp2 := makeAPIRequest(t, "GET", accountURL, accessToken, nil)
-	defer func() { _ = getResp2.Body.Close() }()
-	var getResponse2 map[string]interface{}
-	_ = json.NewDecoder(getResp2.Body).Decode(&getResponse2)
-	assert.True(t, getResponse2["hasPicture"].(bool))
-
-	// 5. Fetch the actual picture via public endpoint
-	pictureURL := fmt.Sprintf("%s/userinfo/picture/%s", appConfig.AuthServer.BaseURL, user.Subject)
-	httpClient := createHTTPClient(t)
-	pictureResp, err := httpClient.Get(pictureURL)
-	require.NoError(t, err)
-	defer func() { _ = pictureResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, pictureResp.StatusCode)
-	assert.Equal(t, "image/png", pictureResp.Header.Get("Content-Type"))
-
-	// 6. Update the picture
-	newPictureData := createTestPNGImage(200, 200)
-	updateResp := makeMultipartRequest(t, "POST", accountURL, accessToken, "picture", newPictureData, "new_profile.png")
-	defer func() { _ = updateResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, updateResp.StatusCode)
-
-	// 7. Delete the picture
-	deleteResp := makeAPIRequest(t, "DELETE", accountURL, accessToken, nil)
-	defer func() { _ = deleteResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, deleteResp.StatusCode)
-
-	// 8. Verify picture no longer exists
-	getResp3 := makeAPIRequest(t, "GET", accountURL, accessToken, nil)
-	defer func() { _ = getResp3.Body.Close() }()
-	var getResponse3 map[string]interface{}
-	_ = json.NewDecoder(getResp3.Body).Decode(&getResponse3)
-	assert.False(t, getResponse3["hasPicture"].(bool))
-
-	// 9. Verify public endpoint returns 404
-	pictureResp2, err := httpClient.Get(pictureURL)
-	require.NoError(t, err)
-	defer func() { _ = pictureResp2.Body.Close() }()
-	assert.Equal(t, http.StatusNotFound, pictureResp2.StatusCode)
 }

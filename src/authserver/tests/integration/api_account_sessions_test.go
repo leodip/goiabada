@@ -164,30 +164,6 @@ func TestAPIAccountSessionDelete_Success(t *testing.T) {
 	assert.Nil(t, s)
 }
 
-func TestAPIAccountSessionDelete_ForbiddenOnOtherUsersSession(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
-
-	// Create another user and a session for them
-	other := &record.User{Subject: fake.UUID(), Enabled: true, Email: "other-" + fake.UUID()[:8] + "@acctsess.test"}
-	err := database.CreateUser(context.Background(), nil, other)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteUser(context.Background(), nil, other.ID) }()
-
-	otherSession := createTestUserSession(t, other.ID, fake.UUID())
-	defer func() { _ = database.DeleteUserSession(context.Background(), nil, otherSession.ID) }()
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/sessions/" + strconv.FormatInt(otherSession.ID, 10)
-	resp := makeAPIRequest(t, "DELETE", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
-	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-
-	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "Forbidden", errResp.ErrorDescription)
-}
-
 // TestAPIAccountSessionDelete_TerminatesTheOfflineGrantsOfThatSession is the self-service half of
 // #129's headline claim, end to end. The bearer is the offline grant's own access token, which
 // carries authserver:manage-account and no `sid`: the account API accepts that, because
@@ -216,9 +192,8 @@ func TestAPIAccountSessionDelete_TerminatesTheOfflineGrantsOfThatSession(t *test
 }
 
 // TestAPIAccountSessionDelete_ForbiddenDoesNotTerminate pairs the ownership check with the new
-// consequence. KEEP THIS. TestAPIAccountSessionDelete_ForbiddenOnOtherUsersSession above asserts only
-// the status code, which a handler that terminated first and refused afterwards would still satisfy,
-// and after #129 that mistake revokes a stranger's grants.
+// consequence: asserting only the 403 status would still pass a handler that terminated first and
+// refused afterwards, which after #129 revokes a stranger's grants.
 func TestAPIAccountSessionDelete_ForbiddenDoesNotTerminate(t *testing.T) {
 	callerToken, _ := getUserAccessTokenWithAccountScope(t)
 

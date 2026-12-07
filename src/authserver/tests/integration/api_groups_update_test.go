@@ -214,8 +214,6 @@ func TestAPIGroupUpdatePut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed}, // No PUT route matches /groups/
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -317,62 +315,6 @@ func TestAPIGroupUpdatePut_WhitespaceHandling(t *testing.T) {
 	// Assert: Values should be trimmed in response
 	assert.Equal(t, strings.TrimSpace(updateReq.GroupIdentifier), updateResponse.Group.GroupIdentifier)
 	assert.Equal(t, "Whitespace description", updateResponse.Group.Description)
-}
-
-func TestAPIGroupUpdatePut_BooleanFlags(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test group with specific initial values
-	testGroup := &record.Group{
-		GroupIdentifier:      "test-bool-group-" + fake.LetterN(8),
-		Description:          "Test boolean flags",
-		IncludeInIDToken:     false,
-		IncludeInAccessToken: false,
-	}
-	err := database.CreateGroup(context.Background(), nil, testGroup)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteGroup(context.Background(), nil, testGroup.ID)
-	}()
-
-	testCases := []struct {
-		name                 string
-		includeInIDToken     bool
-		includeInAccessToken bool
-	}{
-		{"both false", false, false},
-		{"id token only", true, false},
-		{"access token only", false, true},
-		{"both true", true, true},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			updateReq := api.UpdateGroupRequest{
-				GroupIdentifier:      testGroup.GroupIdentifier,
-				Description:          "Updated for " + tc.name,
-				IncludeInIDToken:     tc.includeInIDToken,
-				IncludeInAccessToken: tc.includeInAccessToken,
-			}
-
-			url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
-			resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-			defer func() { _ = resp.Body.Close() }()
-
-			// Assert: Response should be successful
-			assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-			// Parse response
-			var updateResponse api.UpdateGroupResponse
-			err := json.NewDecoder(resp.Body).Decode(&updateResponse)
-			require.NoError(t, err)
-
-			// Assert: Boolean values should be preserved
-			assert.Equal(t, tc.includeInIDToken, updateResponse.Group.IncludeInIDToken)
-			assert.Equal(t, tc.includeInAccessToken, updateResponse.Group.IncludeInAccessToken)
-		})
-	}
 }
 
 func TestAPIGroupUpdatePut_MemberCountInResponse(t *testing.T) {

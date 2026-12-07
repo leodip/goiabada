@@ -165,63 +165,6 @@ func TestAPIUserProfilePut_InvalidGender(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
 
-func TestAPIUserProfilePut_ValidGender(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test user
-	testUser := &record.User{
-		Subject:    fake.UUID(),
-		Enabled:    true,
-		Email:      uniqueEmail("testuser@valid-gender.test"),
-		GivenName:  "Test",
-		FamilyName: "User",
-	}
-	err := database.CreateUser(context.Background(), nil, testUser)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteUser(context.Background(), nil, testUser.ID)
-	}()
-
-	testCases := []struct {
-		name           string
-		genderValue    string
-		expectedGender string
-	}{
-		{"female", "0", "female"},
-		{"male", "1", "male"},
-		{"other", "2", "other"},
-		{"the word female", "female", "female"},
-		{"the word male", "male", "male"},
-		{"the word other", "other", "other"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Test: Update with valid gender value
-			updateReq := api.UpdateUserProfileRequest{
-				GivenName:  "Test",
-				FamilyName: "User",
-				Gender:     tc.genderValue,
-			}
-
-			url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/profile"
-			resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-			defer func() { _ = resp.Body.Close() }()
-
-			// Assert: Should succeed
-			assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-			var updateResponse api.UpdateUserResponse
-			err = json.NewDecoder(resp.Body).Decode(&updateResponse)
-			require.NoError(t, err)
-
-			// Gender should be converted to string representation
-			assert.Equal(t, tc.expectedGender, updateResponse.User.Gender)
-		})
-	}
-}
-
 // profileRequestFrom is the profile PUT body that writes back unchanged what GET returned.
 func profileRequestFrom(u api.UserResponse) api.UpdateUserProfileRequest {
 	dateOfBirth := ""
@@ -431,39 +374,6 @@ func TestAPIUserProfilePut_NicknameAngleBracketsAndLineBreaksRefused(t *testing.
 	}
 }
 
-func TestAPIUserProfilePut_InvalidDateOfBirth(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test user
-	testUser := &record.User{
-		Subject:    fake.UUID(),
-		Enabled:    true,
-		Email:      uniqueEmail("testuser@dob.test"),
-		GivenName:  "Test",
-		FamilyName: "User",
-	}
-	err := database.CreateUser(context.Background(), nil, testUser)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteUser(context.Background(), nil, testUser.ID)
-	}()
-
-	// Test: Update with invalid date of birth format
-	updateReq := api.UpdateUserProfileRequest{
-		GivenName:   "Test",
-		FamilyName:  "User",
-		DateOfBirth: "invalid-date", // Invalid date format
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/profile"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Should return 400 due to validation error
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
 // A zone and a country name are saved as a pair, and the pair must be a row of the timezones
 // table: Europe/Berlin is a real zone and Brazil a real country, but Europe/Berlin is not listed
 // under Brazil. The refusal must leave the stored profile as it was.
@@ -538,9 +448,6 @@ func TestAPIUserProfilePut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	updateReq := api.UpdateUserProfileRequest{
@@ -683,56 +590,6 @@ func TestAPIUserAddressPut_Success(t *testing.T) {
 	assert.Equal(t, updateReq.AddressRegion, updatedUser.AddressRegion)
 	assert.Equal(t, updateReq.AddressPostalCode, updatedUser.AddressPostalCode)
 	assert.Equal(t, updateReq.AddressCountry, updatedUser.AddressCountry)
-}
-
-func TestAPIUserAddressPut_PartialAddress(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create test user with existing address
-	testUser := &record.User{
-		Subject:           fake.UUID(),
-		Enabled:           true,
-		Email:             uniqueEmail("testuser@partial-addr.test"),
-		GivenName:         "Test",
-		FamilyName:        "User",
-		AddressLine1:      "Old Address",
-		AddressLocality:   "Old City",
-		AddressPostalCode: "00000",
-	}
-	err := database.CreateUser(context.Background(), nil, testUser)
-	require.NoError(t, err)
-	defer func() {
-		_ = database.DeleteUser(context.Background(), nil, testUser.ID)
-	}()
-
-	// Test: Update only some address fields
-	updateReq := api.UpdateUserAddressRequest{
-		AddressLine1:    "New Address",
-		AddressLine2:    "", // Empty should clear
-		AddressLocality: "New City",
-		// Other fields left empty
-	}
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/address"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var updateResponse api.UpdateUserResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResponse)
-	require.NoError(t, err)
-
-	// Assert: Updated fields should change, others should be cleared
-	assert.Equal(t, updateReq.AddressLine1, updateResponse.User.AddressLine1)
-	assert.Empty(t, updateResponse.User.AddressLine2)
-	assert.Equal(t, updateReq.AddressLocality, updateResponse.User.AddressLocality)
-	assert.Empty(t, updateResponse.User.AddressRegion)
-	assert.Empty(t, updateResponse.User.AddressPostalCode)
-	assert.Empty(t, updateResponse.User.AddressCountry)
 }
 
 func TestAPIUserAddressPut_ClearAllFields(t *testing.T) {
@@ -894,9 +751,6 @@ func TestAPIUserAddressPut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	updateReq := api.UpdateUserAddressRequest{

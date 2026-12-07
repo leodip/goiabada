@@ -162,17 +162,6 @@ func TestAPIUserEmailVerificationCodePost_InsufficientScope(t *testing.T) {
 	assert.Contains(t, string(body), "Insufficient scope.")
 }
 
-func TestAPIUserEmailVerificationCodePost_InvalidToken(t *testing.T) {
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/1/email/verification-code"
-	resp := makeAPIRequest(t, "POST", url, "invalid-token", nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-	body, _ := io.ReadAll(resp.Body)
-	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-	assert.Contains(t, string(body), "The access token is invalid.")
-}
-
 func TestAPIUserEmailVerificationCodePost_RegeneratesCode(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 

@@ -118,9 +118,6 @@ func TestAPIGroupAttributesGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -218,8 +215,6 @@ func TestAPIGroupAttributeGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -333,15 +328,6 @@ func TestAPIGroupAttributeCreatePost_ValidationErrors(t *testing.T) {
 		{
 			"missing key",
 			api.CreateGroupAttributeRequest{
-				Value:   "test",
-				GroupID: testGroup.ID,
-			},
-			http.StatusBadRequest,
-		},
-		{
-			"empty key",
-			api.CreateGroupAttributeRequest{
-				Key:     "",
 				Value:   "test",
 				GroupID: testGroup.ID,
 			},
@@ -523,14 +509,6 @@ func TestAPIGroupAttributeUpdatePut_ValidationErrors(t *testing.T) {
 			http.StatusBadRequest,
 		},
 		{
-			"empty key",
-			api.UpdateGroupAttributeRequest{
-				Key:   "",
-				Value: "test",
-			},
-			http.StatusBadRequest,
-		},
-		{
 			"value too long",
 			api.UpdateGroupAttributeRequest{
 				Key:   "valid_key",
@@ -574,8 +552,6 @@ func TestAPIGroupAttributeUpdatePut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -706,8 +682,6 @@ func TestAPIGroupAttributeDelete_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {

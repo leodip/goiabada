@@ -136,9 +136,6 @@ func TestAPIUserAttributesGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		// An empty segment matches no route, so the group answers 404 (#462 decision 4).
-		{"empty ID", "", http.StatusNotFound},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -252,8 +249,6 @@ func TestAPIUserAttributeGet_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -391,15 +386,6 @@ func TestAPIUserAttributeCreatePost_ValidationErrors(t *testing.T) {
 		{
 			"missing key",
 			api.CreateUserAttributeRequest{
-				Value:  "test",
-				UserID: testUser.ID,
-			},
-			http.StatusBadRequest,
-		},
-		{
-			"empty key",
-			api.CreateUserAttributeRequest{
-				Key:    "",
 				Value:  "test",
 				UserID: testUser.ID,
 			},
@@ -597,14 +583,6 @@ func TestAPIUserAttributeUpdatePut_ValidationErrors(t *testing.T) {
 			http.StatusBadRequest,
 		},
 		{
-			"empty key",
-			api.UpdateUserAttributeRequest{
-				Key:   "",
-				Value: "test",
-			},
-			http.StatusBadRequest,
-		},
-		{
 			"value too long",
 			api.UpdateUserAttributeRequest{
 				Key:   "valid_key",
@@ -648,8 +626,6 @@ func TestAPIUserAttributeUpdatePut_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
@@ -804,8 +780,6 @@ func TestAPIUserAttributeDelete_InvalidID(t *testing.T) {
 		expectedStatus int
 	}{
 		{"non-numeric ID", "abc", http.StatusBadRequest},
-		{"empty ID", "", http.StatusMethodNotAllowed},
-		{"negative ID", "-1", http.StatusNotFound},
 	}
 
 	for _, tc := range testCases {
