@@ -255,8 +255,8 @@ isolated values, is the Go tests'.
 
 - The Arabic row of the translations table (`lib/translations.ts`) gives its direction, `rtl`, and
   the walk (`lib/translations-walk.ts`, run by `tests/accessibility/translations.spec.ts` and
-  `translations.system.ts`) holds every page it visits, at 320 pixels in the light and the dark
-  scheme, to that direction and to its fit check, `fitsIn`, which skips what lies wholly beyond the
+  `translations.system.ts`) holds every page it visits, at 320 pixels in the light scheme,
+  to that direction and to its fit check, `fitsIn`, which skips what lies wholly beyond the
   edge a line starts from, where the console's closed drawer waits, on either side. An email's
   opening tag carries the row's `lang` and `dir`. A sentence holding a value the page isolates, as
   the verification wait holds its duration, is written in the row with the isolate characters where
