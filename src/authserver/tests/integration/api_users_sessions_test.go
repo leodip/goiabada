@@ -370,6 +370,11 @@ type deadSessionCase struct {
 func deadSessionCases(t *testing.T) []deadSessionCase {
 	t.Helper()
 
+	// Every caller backdates a user_sessions row past its idle timeout or maximum lifetime and
+	// expects that row to stay stored until the action under test runs; keep the background
+	// cleanup worker's startup sweep from deleting it mid-fixture (#948 decision 6).
+	holdOffCleanupSweep(t)
+
 	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
 	require.NoError(t, err)
 	idle := time.Duration(settings.UserSessionIdleTimeoutInSeconds) * time.Second

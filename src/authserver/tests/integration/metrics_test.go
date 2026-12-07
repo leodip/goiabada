@@ -16,8 +16,8 @@ import (
 )
 
 // The running server's metrics listener (#400), which the test script and CI start it with: the
-// one place main's wiring of the listener and the real router are exercised together. The server
-// answers other tests' requests while this one runs, so a count is read as how much it grew.
+// one place main's wiring of the listener and the real router are exercised together. Earlier tests
+// already exercised the server before these run, so a count is read as how much it grew.
 
 // scrapeMetrics reads the exposition from the metrics listener the server under test was started
 // with.
@@ -51,9 +51,9 @@ func sampleValue(t *testing.T, exposition, series string) float64 {
 	return 0
 }
 
+// Runs serially because TestMetrics_EachListenerServesOnlyItsOwn hits the unmatched GET /metrics
+// route on the main listener, which would otherwise satisfy the unmatched 404 counter growth check.
 func TestMetrics_TheListenerCountsTheRequestsTheServerAnswers(t *testing.T) {
-	t.Parallel()
-
 	const discovery = `goiabada_http_requests_total{route="/.well-known/openid-configuration",method="GET",status="200"}`
 	const unmatched = `goiabada_http_requests_total{route="unmatched",method="GET",status="404"}`
 
@@ -87,10 +87,10 @@ func TestMetrics_TheListenerCountsTheRequestsTheServerAnswers(t *testing.T) {
 
 // A client credentials grant is counted as a token issued, and a request naming no client as a
 // token request refused, under the grant it asked for and the RFC 6749 section 5.2 code it was
-// answered with (#400 decision 5).
+// answered with (#400 decision 5). Runs serially because parallel waiting tests call
+// createAdminClientWithToken, which takes a client_credentials grant and would otherwise satisfy
+// the >= 1 counter growth assertion.
 func TestMetrics_TheTokenEndpointCountsWhatItIssuesAndRefuses(t *testing.T) {
-	t.Parallel()
-
 	const issued = `goiabada_tokens_issued_total{grant_type="client_credentials"}`
 	const refused = `goiabada_token_requests_refused_total{grant_type="client_credentials",error="invalid_request"}`
 

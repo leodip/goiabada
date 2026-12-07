@@ -479,7 +479,8 @@ func backdateCodeCreatedAt(t *testing.T, codeID int64, createdAt time.Time) {
 // session-bound and offline grants on that session, the browser session and single sign-on all
 // survive, and no back-channel logout token is sent.
 func TestToken_AuthCode_CodeReuse_RevokesOnlyItsOwnGrant(t *testing.T) {
-	requireDatabaseAuditLogs(t)
+	waitInParallel(t)
+	requireDatabaseAuditLogsEnabled(t)
 
 	// Client B establishes the browser session with an offline grant, then gets a second,
 	// session-bound grant on the same session.

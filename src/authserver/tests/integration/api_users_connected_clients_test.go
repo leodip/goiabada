@@ -328,7 +328,8 @@ func TestAPIUserConnectedClients_Scopes(t *testing.T) {
 // and the client, alone, is sent one logout token naming the user and no session (#135 decisions 1
 // and 3).
 func TestAPIUserConnectedClientDelete_EndsTheClientOnEverySessionAndTellsIt(t *testing.T) {
-	requireDatabaseAuditLogs(t)
+	waitInParallel(t)
+	requireDatabaseAuditLogsEnabled(t)
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 

@@ -188,7 +188,8 @@ func disconnectID(t *testing.T, accessToken string, clientID int64) (int, map[st
 func disconnectedClientEntries(t *testing.T, userID, clientID int64) []map[string]interface{} {
 	t.Helper()
 	adminToken, _ := createAdminClientWithToken(t)
-	logs := requireAuditLogs(t, adminToken, "auditEvent="+audit.EventDisconnectedClient)
+	logs := requireAuditLogs(t, adminToken,
+		"auditEvent="+audit.EventDisconnectedClient+"&userId="+strconv.FormatInt(userID, 10))
 	var entries []map[string]interface{}
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}

@@ -104,6 +104,19 @@ func requireDatabaseAuditLogs(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) { settings.AuditLogsInDatabaseEnabled = true })
 }
 
+// requireDatabaseAuditLogsEnabled asserts without writing the settings row that database audit
+// logging is on, as seeded (internal/bootstrap/seed.go). Parallel tests call this after
+// t.Parallel() returns, when every serial test has restored the settings row, rather than calling
+// requireDatabaseAuditLogs which writes the row and registers a restore cleanup.
+func requireDatabaseAuditLogsEnabled(t *testing.T) {
+	t.Helper()
+	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settings)
+	require.True(t, settings.AuditLogsInDatabaseEnabled,
+		"parallel tests rely on the seeded AuditLogsInDatabaseEnabled=true setting")
+}
+
 // D1. The flip revokes, and the event says so.
 //
 // The grant presented here existed when the flip ran, so BOTH gates could refuse it: its own row

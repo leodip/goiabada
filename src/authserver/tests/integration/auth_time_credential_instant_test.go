@@ -59,6 +59,7 @@ type pausedCeremony struct {
 // only a real ceremony shows the value surviving the AuthContext, the code row and the token
 // issuer to reach the claim a relying party actually reads.
 func TestAuthTime_IsTheInstantTheCredentialWasAccepted(t *testing.T) {
+	waitInParallel(t)
 	client, clientSecret, redirectURI, user, password := newAuthTimeFixture(t)
 
 	// One client for both ceremonies, so the second arrives carrying the first's cookie, which
@@ -114,12 +115,22 @@ func assertAuthTimeIsTheCredentialInstant(t *testing.T, c pausedCeremony, arm st
 		arm, c.authTime, c.resumedAt, c.resumedAt.Sub(c.authTime))
 }
 
-// runPausedCeremony drives one authorization code ceremony to a token, pausing between the
-// password being accepted and the redirect chain that completes it. prompt is appended to the
-// authorization request verbatim, so "" is a plain sign-in and "&prompt=login" forces one.
+// runPausedCeremony drives one authorization code ceremony to a token, pausing browserPause
+// between the password being accepted and the redirect chain that completes it.
 func runPausedCeremony(t *testing.T, httpClient *http.Client, clientIdentifier string,
 	clientSecret string, redirectURI string, email string, password string,
 	prompt string) pausedCeremony {
+	t.Helper()
+	return runCeremonyWithPause(t, httpClient, clientIdentifier, clientSecret, redirectURI,
+		email, password, prompt, browserPause)
+}
+
+// runCeremonyWithPause drives one authorization code ceremony to a token, optionally pausing
+// between the password being accepted and the redirect chain that completes it. prompt is appended
+// to the authorization request verbatim, so "" is a plain sign-in and "&prompt=login" forces one.
+func runCeremonyWithPause(t *testing.T, httpClient *http.Client, clientIdentifier string,
+	clientSecret string, redirectURI string, email string, password string,
+	prompt string, pause time.Duration) pausedCeremony {
 
 	t.Helper()
 
@@ -159,9 +170,11 @@ func runPausedCeremony(t *testing.T, httpClient *http.Client, clientIdentifier s
 
 	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
 
-	// The browser pauses here, holding a redirect it has not followed. Everything after this
-	// point runs at least browserPause after the password was accepted.
-	time.Sleep(browserPause)
+	// When pause > 0, the browser pauses here, holding a redirect it has not followed. Everything
+	// after this point runs at least pause after the password was accepted.
+	if pause > 0 {
+		time.Sleep(pause)
+	}
 	resumedAt := time.Now().UTC()
 
 	resp = loadPage(t, httpClient, redirectLocation)
@@ -275,8 +288,10 @@ func TestAuthTime_MaxAgeIsMeasuredFromTheLastSignIn(t *testing.T) {
 
 	longAgo := time.Duration(settings.UserSessionMaxLifetimeInSeconds)*time.Second - 10*time.Minute
 
-	signedIn := runPausedCeremony(t, httpClient, client.ClientIdentifier, clientSecret,
-		redirectURI.URI, user.Email, password, "")
+	// The session row's timestamps are aged directly in the database below, so the initial
+	// sign-in needs no pause between password acceptance and completion.
+	signedIn := runCeremonyWithPause(t, httpClient, client.ClientIdentifier, clientSecret,
+		redirectURI.URI, user.Email, password, "", 0)
 	if signedIn.sid == "" {
 		t.Fatal("the ID token carried no sid, so the session row cannot be found")
 	}

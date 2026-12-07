@@ -395,6 +395,7 @@ func TestAPIAccountExport_AnOldSignInSignsInAgainWithTheCode(t *testing.T) {
 // console signs in again the session row is the same one, with a fresh sign-in time, that client's
 // refresh succeeds, its access token is still accepted, and no back-channel logout reaches it.
 func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) {
+	waitInParallel(t)
 	adminToken, _ := createAdminClientWithToken(t)
 	receiver := newLogoutReceiver(t)
 	otherClient := backchannelClient(t, adminToken, receiver.uri())

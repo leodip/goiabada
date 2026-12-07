@@ -36,7 +36,7 @@ type disconnectedUser struct {
 // newDisconnectedUser builds it for user, or for a new user when user is nil.
 func newDisconnectedUser(t *testing.T, user *record.User) *disconnectedUser {
 	t.Helper()
-	requireDatabaseAuditLogs(t)
+	requireDatabaseAuditLogsEnabled(t)
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 
@@ -104,6 +104,7 @@ func (d *disconnectedUser) assertSessionUntouched(t *testing.T) {
 // the user's consent, and the client is sent one logout token naming the user and no session, which
 // asks it to end every session it has for them. A repeated DELETE is 404 and sends nothing.
 func TestBackchannelLogout_AnAdministratorWithdrawingAConsentTellsTheClient(t *testing.T) {
+	waitInParallel(t)
 	d := newDisconnectedUser(t, nil)
 	path := "/api/v1/admin/user-consents/" + strconv.FormatInt(d.consent.ID, 10)
 
@@ -124,6 +125,7 @@ func TestBackchannelLogout_AnAdministratorWithdrawingAConsentTellsTheClient(t *t
 // TestBackchannelLogout_AUserWithdrawingTheirConsentTellsTheClient: the user withdraws their own
 // consent under Account, and the client is told as above.
 func TestBackchannelLogout_AUserWithdrawingTheirConsentTellsTheClient(t *testing.T) {
+	waitInParallel(t)
 	accessToken, user := getUserAccessTokenWithAccountScope(t)
 	d := newDisconnectedUser(t, user)
 
@@ -140,6 +142,7 @@ func TestBackchannelLogout_AUserWithdrawingTheirConsentTellsTheClient(t *testing
 // requires sid is sent a token for each still-valid session of the user it is on: the valid one, not
 // the expired one, and not the valid one it is not on.
 func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOfEachValidSession(t *testing.T) {
+	waitInParallel(t)
 	d := newDisconnectedUser(t, nil)
 	require.NoError(t, database.SetClientBackchannelLogout(context.Background(), nil, d.client.ID, d.told.uri(), true))
 
@@ -174,6 +177,7 @@ func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOfEachVali
 // that requires sid and is on no valid session of the user is told nothing, though its grant is
 // still revoked.
 func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOnNoValidSessionNothing(t *testing.T) {
+	waitInParallel(t)
 	d := newDisconnectedUser(t, nil)
 	require.NoError(t, database.SetClientBackchannelLogout(context.Background(), nil, d.client.ID, d.told.uri(), true))
 	dead := deadSessionCases(t)[0]
@@ -199,6 +203,7 @@ func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOnNoValidS
 // Account's connected clients, and the client is told as for a consent withdrawal, its consent
 // deleted with the rest.
 func TestBackchannelLogout_DisconnectingAConnectedClientTellsIt(t *testing.T) {
+	waitInParallel(t)
 	accessToken, user := getUserAccessTokenWithAccountScope(t)
 	d := newDisconnectedUser(t, user)
 

@@ -43,7 +43,8 @@ func dialAuthServer(t *testing.T) net.Conn {
 // stopwatch started before the dial can only overstate the wait, and the floor is the bound itself.
 // The client's read deadline is the ceiling: readHeaderTimeout plus a 20s margin, far short of the
 // 60s readTimeout net/http would fall back to without it, so a listener that lost the bound fails
-// here rather than hanging. The bound's exact value is the unit tier's.
+// here rather than hanging. The bound's exact value is the unit tier's. Keeps the server's real
+// 10s readHeaderTimeout and runs in the top-level parallel group beside the other waiting tests.
 func TestListener_DropsAPartialHeaderBlock(t *testing.T) {
 	t.Parallel()
 	beforeDial := time.Now()

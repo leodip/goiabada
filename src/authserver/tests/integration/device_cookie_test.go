@@ -101,7 +101,7 @@ type deviceFixture struct {
 
 func newDeviceFixture(t *testing.T) *deviceFixture {
 	t.Helper()
-	requireDatabaseAuditLogs(t)
+	requireDatabaseAuditLogsEnabled(t)
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 

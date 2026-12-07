@@ -35,8 +35,9 @@ type ropcAuthTimeFixture struct {
 
 func newROPCAuthTimeFixture(t *testing.T) ropcAuthTimeFixture {
 	t.Helper()
-	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
 
+	// createROPCClient enables ResourceOwnerPasswordCredentialsEnabled on the client itself,
+	// overriding the global setting so this fixture needs no write to the shared settings row.
 	clientSecret := fake.Password(32)
 	password := fake.Password(12)
 	return ropcAuthTimeFixture{
@@ -96,6 +97,7 @@ func requireAuthTime(t *testing.T, body map[string]interface{}) (accessAuthTime,
 // more later, while iat moves on. The second refresh is what shows the instant was copied to the
 // child row rather than read from the parent alone.
 func TestROPC_RefreshKeepsThePasswordGrantsAuthTime(t *testing.T) {
+	waitInParallel(t)
 	f := newROPCAuthTimeFixture(t)
 
 	status, granted, err := concurrentTokenPost(f.httpClient, f.tokenURL, url.Values{

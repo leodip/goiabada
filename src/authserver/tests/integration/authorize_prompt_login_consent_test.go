@@ -601,6 +601,7 @@ func TestPromptLogin_UserDisabled(t *testing.T) {
 // TestPromptLogin_NewAuthTime verifies that prompt=login re-authentication
 // creates a new auth_time in the issued token (not preserving the old one).
 func TestPromptLogin_NewAuthTime(t *testing.T) {
+	waitInParallel(t)
 	clientSecret := fake.Password(32)
 	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
 	if err != nil {

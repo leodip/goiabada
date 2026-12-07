@@ -174,10 +174,32 @@ A `forbidigo` rule in `.golangci.yml` forbids `passwordhash.Hash` inside
 `src/authserver/tests/integration/` (leave a `//nolint:forbidigo` comment saying why only when the
 server's own hash function is the subject of the test) (#1056).
 
+**Integration tests that wait**: while **Fast by design** above holds as the general rule, an
+integration test that asserts nothing arrived (such as the two-second back-channel logout quiet
+period), waits out a real server timer (the ~15-second back-channel retry or 10-second listener
+header timeout), or pauses to cross a whole Unix second for `auth_time` keeps its full wait and
+runs beside the other waiting tests through `waitInParallel(t)` in
+`tests/integration/parallel_db_gate_test.go` (which calls `t.Parallel()` and coordinates the
+harness's SQLite two-process WAL gate and SQL Server non-RCSI round-trip gate). Non-waiting
+integration tests stay serial. A parallel waiting test must own its own user, client, session, and
+receiving app; make no write to the shared settings row (including through a helper — rely on the
+seeded `AuditLogsInDatabaseEnabled: true` via read-only `requireDatabaseAuditLogsEnabled(t)` after
+`waitInParallel(t)`, and use per-client flow overrides rather than toggling global settings); count
+no list other tests add to (scoping audit queries to its own `requestID` or `userID`); and add
+nothing to a server-wide counter that another parallel test reads (metrics tests asserting counter
+growth run serially). When several waiting tests need the same non-seeded setting, group them as
+`waitInParallel(t)` subtests of one serial parent that sets the field once through `changeSettings`
+and restores it in the parent's cleanup after its subtests finish (as
+`TestBackchannelLogout_ASignInOverTheCap` does); Go finishes each serial parent before running the
+next test, so it never overlaps the top-level parallel group. A lone waiting test needing a
+non-seeded setting stays serial with a comment saying why it waits and why it cannot join the
+group (#1056).
+
 **Tests that something did not happen or stayed as it was**: an assertion of absence (no audit
 entry, no consent, no successor token) first requires that the read succeeded, through a helper that
 fails the test otherwise (`requireAuditLogs` for the audit log list), and that what records the
-thing is on (`requireDatabaseAuditLogs`). A test that a refusal leaves a record untouched seeds a
+thing is on (`requireDatabaseAuditLogs`, or read-only `requireDatabaseAuditLogsEnabled` in a
+parallel test). A test that a refusal leaves a record untouched seeds a
 record the request would not write (another scope, an earlier `GrantedAt`) and compares it before
 and after. A test of data an older release left, such as a code, token or consent the current code
 no longer writes, builds that data before the request under test, and does not rewrite rows after a

@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/config"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
+	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 )
 
@@ -68,6 +69,13 @@ func TestMain(m *testing.M) {
 		dataKey, previousDataKey, false)
 	if err != nil {
 		panic(err)
+	}
+	if sqliteDB, ok := database.(*sqlitedb.Database); ok {
+		if gateErr := enableSQLiteProcessGate(sqliteDB, appConfig.Database.DSN); gateErr != nil {
+			panic(gateErr)
+		}
+	} else if dialect == data.MSSQL {
+		enableMSSQLParallelHTTPGate()
 	}
 
 	// configure mailpit

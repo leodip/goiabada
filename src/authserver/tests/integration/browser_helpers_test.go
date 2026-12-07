@@ -35,7 +35,7 @@ func createHTTPClient(t *testing.T) *http.Client {
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 	}
-	client.Transport = tr
+	client.Transport = wrapTransportForIntegrationGate(tr)
 	return client
 }
 
