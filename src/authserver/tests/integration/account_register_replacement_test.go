@@ -116,6 +116,7 @@ func TestSelfRegister_WithVerificationARegistrationJustInsideTheWindowIsKept(t *
 	after, err := database.GetPreRegistrationByEmail(context.Background(), nil, email)
 	require.NoError(t, err)
 	require.NotNil(t, after)
+	assert.Equal(t, pending.ID, after.ID, "the pending registration is untouched")
 	assert.Equal(t, pending.VerificationCodeHash, after.VerificationCodeHash, "the row is untouched")
 }
 

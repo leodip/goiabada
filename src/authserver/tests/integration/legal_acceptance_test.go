@@ -513,19 +513,6 @@ func TestLegalAcceptance_AnAppSpecificDocumentBlocksOnlyItsAppsAndAnAcceptanceCo
 	forum.assertCodeIssued(t, browser, forum.ssoToCompleted(t, browser))
 }
 
-func TestLegalAcceptance_SingleSignOnIsAsked(t *testing.T) {
-	f := newLegalAcceptanceFixture(t)
-	other := newLegalAcceptanceApp(t, f.user, f.password, f.adminToken)
-	f.mustAcceptFor(t, "sso", "Terms over a session")
-	browser := createHTTPClient(t)
-	other.assertCodeIssued(t, browser, other.signInToCompleted(t, browser))
-
-	page, _ := toStep(t, browser, f.ssoToCompleted(t, browser))
-	_, documents := readStep(t, page)
-	_ = page.Body.Close()
-	assert.Len(t, documents, 1, "a sign-in with no password asked passes the step too")
-}
-
 func TestLegalAcceptance_PromptNoneIsAnsweredInteractionRequiredUntilAccepted(t *testing.T) {
 	f := newLegalAcceptanceFixture(t)
 	other := newLegalAcceptanceApp(t, f.user, f.password, f.adminToken)

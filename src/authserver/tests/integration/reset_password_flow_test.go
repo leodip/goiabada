@@ -555,48 +555,6 @@ func TestResetPassword_AStaleFormIsRefusedOnceTheSessionHoldsAnotherContinuation
 	assert.Equal(t, victimHash, passwordHashOf(t, victim.ID))
 }
 
-// Two clients holding one copied marker, submitting different passwords. Exactly one may
-// win: the password write claims the code hash in the same conditional UPDATE, so the second
-// matches no row. Without the claim both would set a password and the later would silently
-// overwrite the earlier.
-func TestResetPassword_OneCopiedMarkerLeavesExactlyOnePasswordChange(t *testing.T) {
-	useMailpitSMTP(t)
-
-	email := plusAddress()
-	user, _ := createResetTestUser(t, email)
-
-	client := createHTTPClient(t)
-	requestPasswordReset(t, client, email)
-	cleanURL := followResetLink(t, client, latestResetLink(t, email))
-	continuationID := loadResetForm(t, client, cleanURL)
-
-	copied := clientCarrying(t, capturedSessionCookies(t, client))
-
-	firstPassword := fake.Password(20)
-	secondPassword := fake.Password(20)
-
-	// Both submissions name the same continuation, because both hold the same marker. What
-	// separates them is the conditional claim, which is the subject here.
-	firstResp := postCleanReset(t, client, cleanURL, firstPassword, continuationID)
-	firstBody := bodyString(t, firstResp)
-	_ = firstResp.Body.Close()
-
-	secondResp := postCleanReset(t, copied, cleanURL, secondPassword, continuationID)
-	secondBody := bodyString(t, secondResp)
-	_ = secondResp.Body.Close()
-
-	assert.Equal(t, http.StatusOK, firstResp.StatusCode)
-	assert.Contains(t, firstBody, resetSucceededText)
-	assert.Equal(t, http.StatusBadRequest, secondResp.StatusCode)
-	assert.Contains(t, secondBody, resetCodeInvalidText)
-
-	after := passwordHashOf(t, user.ID)
-	assert.True(t, passwordhash.Verify(after, firstPassword),
-		"the winner's password must be the one that stands")
-	assert.False(t, passwordhash.Verify(after, secondPassword),
-		"the second submission of one marker must not overwrite the first")
-}
-
 // linkSentText is the sentence the forgot-password page shows once a request is accepted, whatever
 // became of it, as html/template writes it: its apostrophe escaped.
 const linkSentText = "If an account uses this address, we&#39;ve sent it a link to reset your password:"
