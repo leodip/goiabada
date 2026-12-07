@@ -9,7 +9,7 @@
 // pass or fail; e2e/test.sh switches it off before each run too, in case a run was killed with it on.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import { clientIdFromList, safeModeNotice, safeModeSessionNotice, safeModeSwitchNotice, setClientBrand } from "../../../lib/admin-console";
 import { blueberryLightMail, mailLook, pageToken, saveCustomCss, warmBasicPalette, withCustomBrand } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
@@ -21,23 +21,15 @@ import { browserSignInClient } from "../../../lib/test-clients";
 
 const run = promisify(execFile);
 
-// How long one switch may take: the script, which restarts the auth server over SSH, and then the
-// console, which keeps the auth server's public settings half a minute.
+// How long one switch may take: the script restarts the auth server container and waits for /health.
 const scriptTimeout = 180_000;
-const consoleTimeout = 60_000;
 
-// Switches safe mode on or off, the auth server restarted with it, and waits for the console to know.
-async function switchSafeMode(page: Page, to: "on" | "off") {
+// Switches safe mode on or off, recreating the auth server container with the new env value.
+// Assigning or restoring the console's own client brand right after invalidates the console's
+// 30-second public-settings cache (handler_admin_client_settings.go), so the console picks up the
+// change at once without waiting out the TTL (whose expiry is unit-tested in publicsettings).
+async function switchSafeMode(to: "on" | "off") {
   await run(safeModeScript, [to], { timeout: scriptTimeout });
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`${env.adminUrl}/admin/clients`);
-        return (await safeModeNotice(page).count()) > 0 && (await safeModeNotice(page).innerText()).trim() === safeModeSwitchNotice;
-      },
-      { message: `the console says the switch is ${to}`, timeout: consoleTimeout, intervals: [2_000] },
-    )
-    .toBe(to === "on");
 }
 
 const outlined = "rgb(18, 52, 86)";
@@ -82,9 +74,9 @@ test("GOIABADA_AUTHSERVER_BRAND_SAFE_MODE draws every page and email without the
   clients,
   users,
 }) => {
-  // Two switches, each allowed its own waits, and a minute for the rest, so the test's timeout never
-  // cuts a wait short and a slow switch fails at the wait that ran out.
-  test.setTimeout(2 * (scriptTimeout + consoleTimeout) + 60_000);
+  // Two container restarts, each allowed its own wait, and a minute for the rest, so the test's
+  // timeout never cuts a switch short.
+  test.setTimeout(2 * scriptTimeout + 60_000);
   const { client } = await browserSignInClient(page, clients);
   const consoleClient = await clientIdFromList(page, "admin-console-client");
   const user = await users.create({ emailVerified: true });
@@ -96,7 +88,7 @@ test("GOIABADA_AUTHSERVER_BRAND_SAFE_MODE draws every page and email without the
       // Off, the sign-in is drawn in the brand as saved.
       expect(await signInLook(browser, client)).toEqual({ stylesheets: ["stylesheet"], outline: outlined, canvas: warmBasicPalette.light.canvas });
 
-      await switchSafeMode(page, "on");
+      await switchSafeMode("on");
       // The client's sign-in, asking for nothing, links the safe stylesheet: no custom CSS, and
       // Blueberry's colors in place of the palette.
       expect(await signInLook(browser, client), "the switch on").toEqual({
@@ -112,7 +104,8 @@ test("GOIABADA_AUTHSERVER_BRAND_SAFE_MODE draws every page and email without the
       expect(mail.html).not.toContain(warmBasicPalette.light.brand);
 
       // The console's admin pages say the switch is on, not a console session's safe mode, and its
-      // Account pages, given the brand through the console's own client, draw it safe.
+      // Account pages, given the brand through the console's own client, draw it safe. Changing the
+      // console client's brand also invalidates the console's public-settings cache at once.
       await setClientBrand(page, consoleClient, brand);
       await page.goto(`${env.adminUrl}/admin/settings/branding`);
       await expect(safeModeNotice(page)).toHaveText(safeModeSwitchNotice);
@@ -121,19 +114,28 @@ test("GOIABADA_AUTHSERVER_BRAND_SAFE_MODE draws every page and email without the
       await expect(safeModeNotice(page), "the notice is on admin pages alone").toHaveCount(0);
       expect(await page.locator(".page-title").first().evaluate((title) => getComputedStyle(title).outlineColor)).not.toBe(outlined);
       expect(await pageToken(page, "canvas")).toBe(blueberryLightMail.canvas);
-      await setClientBrand(page, consoleClient, "default");
 
       // Nothing stored changed: the brand still holds its palette and its CSS.
       await page.goto(`${env.adminUrl}/admin/settings/branding/${brand.id}/edit`);
       await expect(page.locator("#theme-custom")).toBeChecked();
       await expect(page.locator("#customCss")).toHaveValue(/outline: 6px solid rgb\(18, 52, 86\)/);
     } finally {
-      // The console's own client first, a save that cannot fail for the switch, then the switch.
+      // Switch safe mode off first, then restore the console's own client to the default brand so
+      // that save invalidates the console's public-settings cache at once; still restore the client
+      // if the switch fails.
+      let switchError: unknown;
+      try {
+        await switchSafeMode("off");
+      } catch (error) {
+        switchError = error;
+      }
       await setClientBrand(page, consoleClient, "default").catch(() => undefined);
-      await switchSafeMode(page, "off");
+      if (switchError) throw switchError;
     }
 
-    // Off again, the sign-in is drawn in the brand as saved.
+    // Off again, the console clears its notice and the sign-in is drawn in the brand as saved.
+    await page.goto(`${env.adminUrl}/admin/clients`);
+    await expect(safeModeNotice(page), "the console clears the switch notice").toHaveCount(0);
     expect(await signInLook(browser, client), "the switch off").toEqual({ stylesheets: ["stylesheet"], outline: outlined, canvas: warmBasicPalette.light.canvas });
   });
 });

@@ -6,7 +6,7 @@ import { signInToConsole, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { linksIn, waitForMail } from "../../../lib/mailpit";
-import { freshTotp, nextStepTotp, totp } from "../../../lib/totp";
+import { freshTotp, freshTotpWithStep, nextStepTotp, totp } from "../../../lib/totp";
 
 const wrongPassword = "That password isn't right. Try again.";
 const wrongCode =
@@ -267,8 +267,10 @@ test("a missing or wrong code at sign-in is refused", async ({ browser, users })
 // The code is still inside its window, its own step or the one after, so only the replay check
 // refuses it, and the same sentence as a wrong code says nothing about why.
 test("a code used to sign in is refused at the next sign-in while still in its window, and a later one signs in", async ({ browser, users }) => {
-  // Three codes from three steps: the enrolment's, the sign-in's and the last.
-  test.setTimeout(150_000);
+  // This test's subject is the replay window itself: the replayed code must come from the current
+  // step so it stays inside the server's two-step window across sign-out, and the proving sign-in
+  // after it must wait for the next 30-second step to begin.
+  test.setTimeout(90_000);
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/otp");
   const secret = await turnOn(own.page, user.password);
@@ -279,8 +281,7 @@ test("a code used to sign in is refused at the next sign-in while still in its w
   await page.goto(`${env.adminUrl}/account/profile`);
   await submitPassword(page, user.email, user.password);
   await expect(page).toHaveURL(/\/auth\/otp/);
-  const used = await freshTotp(secret);
-  const usedStep = Math.floor(Date.now() / 30_000);
+  const { code: used, step: usedStep } = await freshTotpWithStep(secret, { currentStep: true });
   await page.locator("#otp").fill(used);
   await page.getByRole("button", { name: "Verify" }).click();
   await page.waitForURL(`${env.adminUrl}/account/profile`);
@@ -292,11 +293,11 @@ test("a code used to sign in is refused at the next sign-in while still in its w
   await page.goto(`${env.adminUrl}/account/profile`);
   await submitPassword(page, user.email, user.password);
   await expect(page).toHaveURL(/\/auth\/otp/);
-  await page.locator("#otp").fill(totp(secret, usedStep * 30_000));
-  // Still the used code's step or the one after, which the window accepts.
-  expect(Math.floor(Date.now() / 30_000) - usedStep).toBeLessThanOrEqual(1);
+  await page.locator("#otp").fill(used);
   await page.getByRole("button", { name: "Verify" }).click();
   await expectRefusal(page, "otp-error", "otp", wrongCode);
+  // Still the used code's step or the one after, which the server's window accepts.
+  expect(Math.floor(Date.now() / 30_000) - usedStep).toBeLessThanOrEqual(1);
 
   // A code from a later step signs in, so the refusal was the replay and not the account.
   await page.locator("#otp").fill(await freshTotp(secret));
@@ -311,8 +312,8 @@ test("a code used to sign in is refused at the next sign-in while still in its w
 // the wrong-code message so it tells someone guessing nothing (#950). Either way no step is spent,
 // so the code the app shows next turns two-factor authentication on and signs in.
 test("a code from the next 30 seconds gets the clock message at setup and the wrong-code message at sign-in", async ({ browser, users }) => {
-  // Three codes from three steps: the account page's, the sign-in's, and the one either waits for.
-  test.setTimeout(150_000);
+  // Enrolment uses the previous step and sign-in the current one, so only step-margin waits apply.
+  test.setTimeout(60_000);
   const user = await users.create();
   const own = await signInToConsole(browser, user, "/account/otp");
   const secret = (await own.page.locator("#otp-secret").innerText()).trim();

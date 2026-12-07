@@ -108,12 +108,17 @@ test("a deletion with the password lands on /account/deleted, mails the user and
 });
 
 test("with two-factor authentication on, a deletion with the authentication code", async ({ browser, request, users }) => {
-  // Three codes from three steps: the enrolment's, the sign-in's and the deletion's.
-  test.setTimeout(150_000);
   const user = await users.create({ emailVerified: true });
-  const { secret } = await turnOnTwoFactor(browser, user);
-  const own = await signInToConsole(browser, { ...user, otpSecret: secret }, "/account/delete");
+  // Stay in the session that enrolled two-factor authentication so only two codes are needed
+  // (enrolment on the previous step, deletion on the current one) instead of a third step's wait.
+  const own = await signInToConsole(browser, user, "/account/otp");
+  const secret = (await own.page.locator("#otp-secret").innerText()).trim();
+  await own.page.locator("#password").fill(user.password);
+  await own.page.locator("#otp").fill(await freshTotp(secret));
+  await own.page.getByRole("button", { name: "Turn on two-factor authentication" }).click();
+  await expect(own.page.getByText("Two-factor authentication is on.")).toBeVisible();
 
+  await own.page.goto(`${env.adminUrl}/account/delete`);
   await own.page.getByLabel("Password", { exact: true }).fill(user.password);
   await own.page.getByLabel("Authentication code").fill(await freshTotp(secret));
   await deleteMyAccount(own.page);

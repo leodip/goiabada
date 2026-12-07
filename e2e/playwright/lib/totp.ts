@@ -15,22 +15,37 @@ function base32Decode(secret: string): Buffer {
   return Buffer.from(bytes);
 }
 
-export function totp(secret: string, at = Date.now()): string {
+function totpForStep(secret: string, step: number): string {
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  counter.writeBigUInt64BE(BigInt(step));
   const hmac = createHmac("sha1", base32Decode(secret)).update(counter).digest();
   const offset = hmac[hmac.length - 1] & 0x0f;
   const code = (hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
   return code.toString().padStart(6, "0");
 }
 
-// The last 30-second step a code was used in, per secret: Goiabada refuses a code used once already,
-// so the next code a test sends must come from a later step.
+export function totp(secret: string, at = Date.now()): string {
+  return totpForStep(secret, Math.floor(at / 1000 / 30));
+}
+
+export interface TotpCode {
+  code: string;
+  step: number;
+}
+
+export interface FreshTotpOptions {
+  // Hand out a code of the current 30-second step rather than the previous one, so the code stays
+  // inside the server's two-step window if the clock crosses a boundary before it is replayed.
+  currentStep?: boolean;
+}
+
+// The last 30-second step a code was used in, per secret: Goiabada refuses a code from a step at or
+// below one already consumed, so each code a test sends must come from a strictly later step.
 const lastStep = new Map<string, number>();
 
 // The seconds kept clear at each end of a 30-second step. The last ones can turn before the server
-// checks a code. The first ones would send the next step's code from a runner whose clock runs a
-// little ahead of the server's, which the server refuses (#142).
+// checks a code (which would expire a previous-step code). The first ones would send the next step's
+// code from a runner whose clock runs a little ahead of the server's, which the server refuses (#142).
 const stepMargin = 5;
 
 // Waits until the runner's clock is at least stepMargin seconds from either end of a step, and
@@ -45,24 +60,33 @@ async function untilMidStep(): Promise<number> {
   }
 }
 
-// A code that will be accepted: from a step after the last one this secret's code was used in, and
-// from the middle of a step (untilMidStep).
-export async function freshTotp(secret: string): Promise<string> {
+// A code that will be accepted, with the 30-second step that produced it. The server accepts the
+// previous step and the current one and no later step (src/authserver/internal/otp/verifier.go, #142),
+// so by default this hands out the earliest accepted step this secret has not used: the previous step
+// first, then the current one, avoiding a 30-second wait for a second code. Pass { currentStep: true }
+// when a test needs a code of the current step itself.
+export async function freshTotpWithStep(secret: string, { currentStep = false }: FreshTotpOptions = {}): Promise<TotpCode> {
   for (;;) {
-    const step = await untilMidStep();
-    if (step > (lastStep.get(secret) ?? -1)) {
+    const current = await untilMidStep();
+    const earliest = currentStep ? current : current - 1;
+    const step = Math.max(earliest, (lastStep.get(secret) ?? -1) + 1);
+    if (step <= current) {
       lastStep.set(secret, step);
-      return totp(secret);
+      return { code: totpForStep(secret, step), step };
     }
-    // This step's code is spent: wait for the next step to begin.
-    await new Promise((resolve) => setTimeout(resolve, (30 - (Date.now() / 1000) % 30 + 0.5) * 1000));
+    // Every accepted step for this secret is spent: wait for the next step to begin.
+    await new Promise((resolve) => setTimeout(resolve, (30 - ((Date.now() / 1000) % 30) + 0.5) * 1000));
   }
+}
+
+// A code that will be accepted, from freshTotpWithStep.
+export async function freshTotp(secret: string, options?: FreshTotpOptions): Promise<string> {
+  return (await freshTotpWithStep(secret, options)).code;
 }
 
 // The code a device whose clock runs a step ahead shows now: the next step's, which the server
 // refuses — with the clock message at setup and as a wrong code against a stored authenticator
 // (#142, #950). From the middle of a step, so it is the server's next step too.
 export async function nextStepTotp(secret: string): Promise<string> {
-  await untilMidStep();
-  return totp(secret, Date.now() + 30_000);
+  return totpForStep(secret, (await untilMidStep()) + 1);
 }
