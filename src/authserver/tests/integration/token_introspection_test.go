@@ -206,6 +206,12 @@ func TestIntrospect_ARefreshTokenIsActiveToItsOwnClientAlone(t *testing.T) {
 		"jti":       claims["jti"],
 	}, members)
 	assertInactive(t, authserverAPI(t).introspect(t, refreshToken))
+	// Another confidential client with the same issuing flow enabled must still get inactive:
+	// ownership (stored.ClientID == client.ID), not the flow check, must refuse it.
+	otherClient := createIntrospectingAPI(t)
+	otherClient.client.AuthorizationCodeEnabled = true
+	require.NoError(t, database.UpdateClient(context.Background(), nil, otherClient.client))
+	assertInactive(t, otherClient.introspect(t, refreshToken))
 
 	status, rotated := refreshAuthCodeGrant(t, httpClient, code, clientSecret, refreshToken, "")
 	require.Equal(t, http.StatusOK, status, "introspection spent nothing: %v", rotated)
