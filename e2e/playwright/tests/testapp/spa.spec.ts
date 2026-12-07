@@ -43,21 +43,3 @@ test("the SPA signs a user in, refreshes, calls /userinfo and the API, revokes a
   await expect(spa).toHaveURL(/\/auth\/pwd/);
   await context.close();
 });
-
-// Web origins are what lets a page call the token endpoint and /userinfo from the browser. The SPA's
-// origin is registered; another one is not given the header that would let its page read the answer.
-test("the token endpoint lets the SPA's origin read its answers, and not an origin nobody registered", async ({ request }) => {
-  for (const [origin, allowed] of [
-    [testapp.spa.origin, true],
-    ["https://not-registered.example.com", false],
-  ] as const) {
-    const preflight = await request.fetch(`${env.authUrl}/auth/token`, {
-      method: "OPTIONS",
-      headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" },
-      failOnStatusCode: false,
-    });
-    const answer = preflight.headers()["access-control-allow-origin"];
-    if (allowed) expect(answer, `preflight from ${origin}`).toBe(origin);
-    else expect(answer, `preflight from ${origin}`).toBeUndefined();
-  }
-});

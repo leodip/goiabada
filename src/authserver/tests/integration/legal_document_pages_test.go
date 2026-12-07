@@ -103,6 +103,8 @@ func TestLegalDocumentPages_TheCurrentVersionAndEveryEarlierOne(t *testing.T) {
 
 	status, page := getPublicPage(t, "/legal/"+shortName)
 	require.Equal(t, http.StatusOK, status)
+	assert.True(t, strings.HasPrefix(strings.TrimSpace(page.Find("title").First().Text()), "Privacy notice, revised – "),
+		"the page title starts with the document title: %q", page.Find("title").First().Text())
 	assert.Equal(t, "Privacy notice, revised", strings.TrimSpace(page.Find("h1").First().Text()))
 	text, err := page.Find(".legal-text").Html()
 	require.NoError(t, err)
@@ -118,9 +120,15 @@ func TestLegalDocumentPages_TheCurrentVersionAndEveryEarlierOne(t *testing.T) {
 		"/legal/" + shortName + "/versions/1": "Version 1",
 		"/legal/" + shortName + "/versions/2": "Version 2",
 	}, linksIn(page, "#legal-document-versions"))
+	assert.Equal(t, "page", page.Find(`#legal-document-versions a[href="/legal/`+shortName+`/versions/2"]`).AttrOr("aria-current", ""),
+		"the current version link is marked aria-current=page")
+	assert.Empty(t, page.Find(`#legal-document-versions a[href="/legal/`+shortName+`/versions/1"]`).AttrOr("aria-current", ""))
 
 	status, page = getPublicPage(t, "/legal/"+shortName+"/versions/1")
 	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "page", page.Find(`#legal-document-versions a[href="/legal/`+shortName+`/versions/1"]`).AttrOr("aria-current", ""),
+		"the viewed version link is marked aria-current=page")
+	assert.Empty(t, page.Find(`#legal-document-versions a[href="/legal/`+shortName+`/versions/2"]`).AttrOr("aria-current", ""))
 	assert.Equal(t, "Privacy notice", strings.TrimSpace(page.Find("h1").First().Text()))
 	text, err = page.Find(".legal-text").Html()
 	require.NoError(t, err)

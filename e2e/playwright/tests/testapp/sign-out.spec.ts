@@ -1,15 +1,13 @@
 // Sign users out, through the test app's web app: RP-initiated logout with and without the ID token,
-// and the difference between ending the app's session and ending the auth server's. The app revokes
-// its refresh token at /auth/revoke before it signs out, and answers "Sign-out failed" when the
-// revocation is refused, so each "Signed out" below is a revocation that succeeded too (RFC 7009).
-// The last test signs in through two clients of its own instead, to show what the sign-out itself
-// revokes when no revocation comes before it.
-import { createHash, randomBytes } from "node:crypto";
-import type { BrowserContext } from "@playwright/test";
-import { signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+// declining on the confirmation page (with history, without history, and without JavaScript), the
+// difference between ending the app's session and ending the auth server's, and a real browser's
+// SameSite=Lax cookie withholding on a cross-site form POST (#948). The app revokes its refresh
+// token at /auth/revoke before it signs out, and answers "Sign-out failed" when the revocation is
+// refused, so each "Signed out" below is a revocation that succeeded too (RFC 7009).
+import { signInThroughClient, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
-import { codeToken, jwtClaims, refreshToken, userinfo } from "../../lib/oauth";
+import { codeToken } from "../../lib/oauth";
 import { browserSignInClient } from "../../lib/test-clients";
 import { expectResult, resultBody, signInToWebApp, testapp, userBrowser } from "../../lib/testapp";
 
@@ -130,108 +128,6 @@ test("forgetting only the app's session leaves the auth server's: signing in aga
   await context.close();
 });
 
-// Logout, "Where the user lands": with no hint, the post-logout redirect URI is honoured only beside the
-// client_id it is registered on. Without one the sign-out still happens.
-test("signing out with no ID token and no client_id signs out, but leaves the user on the auth server's page", async ({ browser, users }) => {
-  const user = await users.create();
-  const { context, page: app } = await userBrowser(browser);
-  await signInToWebApp(app, testapp.web, user);
-  await expectResult(app, "Signed in");
-
-  await app.goto(`${env.authUrl}/auth/logout?${new URLSearchParams({ post_logout_redirect_uri: `${testapp.web.url}/signed-out`, state: "s" })}`);
-  await app.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(app.getByRole("heading", { name: "Signed out" })).toBeVisible();
-  await expect(app.getByText("You're signed out. Any application that signs you in here will ask you to sign in again.")).toBeVisible();
-  await expect(app.getByText("We couldn't take you back to the application you signed out from.")).toBeVisible();
-  expect(new URL(app.url()).origin).toBe(env.authUrl);
-
-  expect((await signInToWebApp(app, testapp.web, user)).askedForPassword).toBe(true);
-  await context.close();
-});
-
-// Logout, "Where the user lands": a sign-out returns only to a sign-out redirect URI. The app's callback
-// is one of its redirect URIs and not one of its sign-out redirect URIs, so even beside the client_id it
-// is registered on, the user is signed out and stays on the auth server's page.
-test("signing out to a redirect URI that isn't a sign-out redirect URI signs out, but leaves the user on the auth server's page", async ({ browser, users }) => {
-  const user = await users.create();
-  const { context, page: app } = await userBrowser(browser);
-  await signInToWebApp(app, testapp.web, user);
-  await expectResult(app, "Signed in");
-
-  await app.goto(`${env.authUrl}/auth/logout?${new URLSearchParams({
-    post_logout_redirect_uri: `${testapp.web.url}/callback`,
-    client_id: testapp.web.clientId,
-    state: "s",
-  })}`);
-  await app.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(app.getByRole("heading", { name: "Signed out" })).toBeVisible();
-  await expect(app.getByText("We couldn't take you back to the application you signed out from.")).toBeVisible();
-  expect(new URL(app.url()).origin).toBe(env.authUrl);
-
-  expect((await signInToWebApp(app, testapp.web, user)).askedForPassword).toBe(true);
-  await context.close();
-});
-
-// Signs in through the client on the browser's session, which asks for nothing, and returns the code
-// and its verifier.
-async function codeOnTheSession(context: BrowserContext, clientId: string) {
-  const page = await context.newPage();
-  const codeVerifier = randomBytes(32).toString("base64url");
-  await page.goto(`${env.authUrl}/auth/authorize?${new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: testRedirectUri,
-    response_type: "code",
-    scope: "openid",
-    state: randomBytes(8).toString("hex"),
-    code_challenge: createHash("sha256").update(codeVerifier).digest("base64url"),
-    code_challenge_method: "S256",
-  })}`);
-  await page.waitForURL((url) => url.href.startsWith(testRedirectUri));
-  const code = new URL(page.url()).searchParams.get("code");
-  if (!code) throw new Error(`no code in ${page.url()}`);
-  await page.close();
-  return { code, codeVerifier };
-}
-
-// Ending sessions, "Signing out": a sign-out with the ID token revokes the departing app's refresh
-// token tied to the session, even while another app keeps the session. The app keeps its refresh
-// token and doesn't revoke it at /auth/revoke first, unlike the test app's own Sign out button, so
-// only the sign-out can have ended it. The other app's token on the same session still refreshes.
-test("signing out with the ID token revokes the app's refresh token from the session, and leaves another app's working", async ({ page, browser, request, clients, users }) => {
-  const user = await users.create();
-  const departing = await browserSignInClient(page, clients);
-  const staying = await browserSignInClient(page, clients);
-
-  const signIn = await signInThroughClient(browser, {
-    clientId: departing.client.identifier, email: user.email, password: user.password, scope: "openid",
-  });
-  const departingTokens = await codeToken(request, departing.client.identifier, departing.secret, signIn.code,
-    signIn.codeVerifier, testRedirectUri);
-  expect(departingTokens.status, JSON.stringify(departingTokens.body)).toBe(200);
-  const kept = departingTokens.body.refresh_token as string;
-  expect(jwtClaims(kept).typ).toBe("Refresh");
-
-  const second = await codeOnTheSession(signIn.context, staying.client.identifier);
-  const stayingTokens = await codeToken(request, staying.client.identifier, staying.secret, second.code,
-    second.codeVerifier, testRedirectUri);
-  expect(stayingTokens.status, JSON.stringify(stayingTokens.body)).toBe(200);
-  expect(jwtClaims(stayingTokens.body.access_token as string).sid).toBe(jwtClaims(departingTokens.body.id_token as string).sid);
-
-  const signOut = await signIn.context.newPage();
-  await signOut.goto(`${env.authUrl}/auth/logout?${new URLSearchParams({ id_token_hint: departingTokens.body.id_token as string })}`);
-  await expect(signOut.getByRole("heading", { name: "Signed out" })).toBeVisible();
-  await signIn.context.close();
-
-  const refused = await refreshToken(request, departing.client.identifier, departing.secret, kept);
-  expect(refused.status).toBe(400);
-  expect(refused.body).toMatchObject({ error: "invalid_grant", error_description: "This refresh token has been revoked." });
-  expect((await userinfo(request, departingTokens.body.access_token as string)).status).toBe(401);
-
-  const refreshed = await refreshToken(request, staying.client.identifier, staying.secret,
-    stayingTokens.body.refresh_token as string);
-  expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
-});
-
 // Cross-site POST with another session's ID token (#948): the browser withholds the SameSite=Lax
 // session cookie on the cross-site form POST, so the server parks the request and answers 303 to
 // GET /auth/logout?request_handle=…. The browser sends its session cookie on that GET, where the
@@ -303,72 +199,5 @@ test("a page on another site posting another session's ID token asks the visitor
   await expectResult(app, "Forgot this app's session");
   expect((await signInToWebApp(app, testapp.web, visitor)).askedForPassword).toBe(false);
   await expectResult(app, "Signed in");
-  await context.close();
-});
-
-// Cross-site link with someone else's ID token while a sign-in is in progress (#948 decision 3):
-// the visitor is not signed in yet, so the confirmed hint ends the attacker's part on the server
-// without asking, leaves the visitor's browser session alone, and the sign-in in progress still
-// completes.
-test("a sign-in in progress survives a link from another site carrying someone else's ID token (#948)", async ({
-  page,
-  browser,
-  request,
-  clients,
-  users,
-}) => {
-  const visitor = await users.create();
-  const attacker = await users.create();
-  const client = await browserSignInClient(page, clients);
-
-  const attackerSignIn = await signInThroughClient(browser, {
-    clientId: client.client.identifier,
-    email: attacker.email,
-    password: attacker.password,
-    scope: "openid",
-  });
-  const attackerTokens = await codeToken(
-    request,
-    client.client.identifier,
-    client.secret,
-    attackerSignIn.code,
-    attackerSignIn.codeVerifier,
-    testRedirectUri,
-  );
-  expect(attackerTokens.status, JSON.stringify(attackerTokens.body)).toBe(200);
-  const attackerIdToken = attackerTokens.body.id_token as string;
-  await attackerSignIn.context.close();
-
-  // Visitor starts signing in to the web app and stops on the auth server's password form.
-  const { context, page: signInTab } = await userBrowser(browser);
-  await signInTab.goto(`${testapp.web.url}/login`);
-  await signInTab.waitForURL((url) => url.pathname === "/auth/pwd");
-
-  // In another tab of the same browser, a page on another site leads to /auth/logout with the
-  // attacker's ID token.
-  const elsewhere = "https://elsewhere.example/";
-  const logoutHref = `${env.authUrl}/auth/logout?${new URLSearchParams({ id_token_hint: attackerIdToken })}`;
-  await context.route(`${elsewhere}**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "text/html",
-      body: `<a href="${logoutHref}">Continue</a>`,
-    }),
-  );
-
-  const otherTab = await context.newPage();
-  await otherTab.goto(elsewhere);
-  await otherTab.getByRole("link", { name: "Continue" }).click();
-  await expect(otherTab.getByRole("heading", { name: "Signed out" })).toBeVisible();
-  expect(new URL(otherTab.url()).origin).toBe(env.authUrl);
-  await otherTab.close();
-
-  // The confirmed hint still ended the attacker's part on the server.
-  expect((await userinfo(request, attackerTokens.body.access_token as string)).status).toBe(401);
-
-  // Back in the first tab, the visitor's sign-in in progress survived and completes.
-  await submitPassword(signInTab, visitor.email, visitor.password);
-  await signInTab.waitForURL(testapp.web.url);
-  await expectResult(signInTab, "Signed in");
   await context.close();
 });

@@ -160,8 +160,8 @@ test("the Authorization header names the Bearer or DPoP scheme, case-insensitive
   for (const header of [null, "", "Basic dXNlcjpwYXNz", "DPoP", "Bearer "]) assert.equal(readCredentials(header), undefined, String(header));
 });
 
-test("every 401 and 403 names both schemes, Bearer first, with the error and any scope in the challenge of the scheme used", () => {
-  const algs = `algs="${algorithms.join(" ")}"`;
+test("every 401 and 403 names both schemes, Bearer first, listing the ten DPoP algorithms, with the error and any scope in the challenge of the scheme used", () => {
+  const algs = 'algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519"';
   assert.equal(challenge("product-api"), `Bearer realm="product-api", DPoP realm="product-api", ${algs}`);
   assert.equal(
     challenge("product-api", new Refusal(401, "Bearer", "invalid_token", "Expired.")),
