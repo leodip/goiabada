@@ -1,11 +1,14 @@
 # End-to-end environment
 
-A real Goiabada deployment on the maintainer's VPS, built from a release tag, for browser tests.
+A real Goiabada deployment — in a local Docker [lane](#lanes), where placido's last gate
+(`.placido/e2e.sh`) builds from the checkout and runs the browser suite, or on the maintainer's VPS,
+built from a release tag or `--source` — for browser tests.
 It builds the environment, deploys the test app beside it, checks that both are reachable, and runs
 two Playwright suites against them:
 
-- **e2e** (`playwright/tests/`, `e2e/test.sh`): the product works. Every page, flow and protocol rule,
-  eight tests at a time, with the auth server's rate limiter off.
+- **e2e** (`playwright/tests/`, `e2e/test.sh`): the product works in a browser and behind nginx —
+  the admin console, the test app, accessibility, Turnstile, and the deployment's TLS and proxy
+  behavior — eight tests at a time, with the auth server's rate limiter off.
 - **rate-limits** (`playwright/rate-limits/`, `e2e/test-rate-limits.sh`): the rate limiter works. The
   limits the auth server counts by a client's address, one test at a time, with the limiter on.
 
@@ -31,10 +34,11 @@ and the README on your own machine, with Docker alone (see [Screenshots](#screen
 
 ## Contribute tests
 
-The suites run against the maintainer's VPS and require SSH access to it. External contributors
-do not have that access, so you cannot run these suites against the project's environment.
-The public test URLs alone are insufficient: the runner also controls the rate limiter and opens
-an SSH tunnel to Mailpit.
+Placido's last gate runs the browser suite on a local Docker [lane](#lanes) on the maintainer's
+machine (`.placido/e2e.sh`), and the maintainer also runs both suites against the VPS (which
+requires SSH access). External contributors do not have access to those environments, so you cannot
+run these suites against the project's environment. The public test URLs alone are insufficient: the
+runner also controls the rate limiter and opens an SSH tunnel to Mailpit.
 
 New and improved e2e tests are welcome. Follow the [browser test conventions](#browser-tests) below,
 and check the TypeScript locally first, from `e2e/playwright/`:
@@ -156,7 +160,8 @@ scripts, focus and layout, the admin console as a person uses it, the test app s
 client, and nginx, TLS and the proxy. A rule the server enforces over HTTP, such as a protocol
 refusal or a form's validation, belongs in the Go integration tier; a spec walks the journey once,
 not each rule ([Choosing a tier](../docs/development/testing.md#choosing-a-tier)). Each test costs
-about four seconds of a run that takes half an hour, so a new spec earns its place.
+about three seconds of worker time in a suite that takes about eight minutes (about ten minutes with
+the environment build), so a new spec earns its place.
 
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
 `admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `users/`, `legal-documents/`,
@@ -206,8 +211,8 @@ rules, which is what lets the suite run again and again without a reset:
   setup step restores the seeded settings before a run if one failed to. It cannot do so for the
   Turnstile challenge, which would refuse its sign-in, or for a removed admin console callback
   address, so `test.sh` and `test-rate-limits.sh` run the auth server's `recover --disable-turnstile`
-  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the VPS
-  first.
+  and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the target
+  host first.
 - **It never depends on what another test did**, or on counts or order.
 - **Users other than the administrator sign in through the browser** where the subject needs it
   (`lib/console-user.ts`, `lib/browser-sign-in.ts`), always from an empty browser state: inside a test,
@@ -345,7 +350,10 @@ It is shared with other services, so the scripts touch only what is theirs: the 
 
 A lane is the same environment on your own computer: a container that stands in for the VPS
 (`lane/Dockerfile`), with a Docker engine, nginx and an SSH server of its own, which the scripts above
-reach over SSH as they reach the VPS. Its names end in `.goiabada.test`, which no public DNS holds,
+reach over SSH as they reach the VPS. Placido's last gate (`.placido/e2e.sh`) takes a free lane among
+lanes 2 to 4 (holding a lock until the gate ends), builds from the worktree's `src/`, and runs the
+browser suite there in about ten minutes; lane 1 is reserved for interactive QA, and the VPS is the
+maintainer's own environment. Its names end in `.goiabada.test`, which no public DNS holds,
 and its certificate comes from a certificate authority made on your computer that may sign names under
 `goiabada.test` and nothing else. Every container the lane runs, and every port they publish, stays
 inside it, so lanes never meet each other, the VPS, or a placido run's stack.
