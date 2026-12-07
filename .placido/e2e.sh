@@ -2,23 +2,73 @@
 # placido's last gate for Goiabada: take a lane of its own on this computer (e2e/lane.sh, a
 # whole deployment in Docker), build the e2e environment on it from this worktree's src/,
 # then run the e2e suite against it (e2e/run.sh --source). The rate-limits suite is not
-# part of it: it runs by hand, before a release.
+# part of the default gate: pass --rate-limits to run it on a lane.
 #
-#   .placido/e2e.sh                  # the whole e2e suite
-#   .placido/e2e.sh tests/oauth      # one area; any Playwright argument passes through
+#   .placido/e2e.sh                       # the whole e2e suite
+#   .placido/e2e.sh tests/oauth           # passes through to Playwright: runs tests/oauth plus setup and the whole system project (setup's teardown)
+#   .placido/e2e.sh --only <spec>...      # setup's sweep alone, then only the named specs (--no-deps, in each project matching them), no rerun
+#   .placido/e2e.sh --rate-limits [args]  # build on a lane, run e2e/test-rate-limits.sh (no rerun), and confirm the rate limiter is off after
 #
-# When at most 20 tests fail in a run given no Playwright option, they run once more against
-# the same environment, alone and one at a time, after the setup project's sweep. If they
-# pass, the gate prints FLAKY with their names and passes.
+# When at most 20 tests fail in a default run given no Playwright option, they run once more
+# against the same environment, alone and one at a time, after the setup project's sweep. If
+# they pass, the gate prints FLAKY with their names and passes.
 #
 # Runs take lanes 2 to 4 (PLACIDO_E2E_LANES), one each, held by a lock for the whole gate:
 # with all of them taken, a run waits for one. Lane 1 is QA's. The VPS is not used: since
 # 2026-12-05 its environment is Leonardo's own, to explore, and only `pl vps` touches it.
 set -uo pipefail
 
-case "${1:-}" in
-  -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
-esac
+mode="default"
+while (($# > 0)); do
+  case "$1" in
+    -h | --help)
+      if [[ "$mode" == default ]]; then
+        sed -n '2,${/^#/!q; s/^# \{0,1\}//p}' "$0"
+        exit 0
+      fi
+      break
+      ;;
+    --only)
+      if [[ "$mode" != default ]]; then
+        echo "Choose at most one of --only and --rate-limits (see .placido/e2e.sh --help)." >&2
+        exit 2
+      fi
+      mode="only"
+      shift
+      ;;
+    --rate-limits)
+      if [[ "$mode" != default ]]; then
+        echo "Choose at most one of --only and --rate-limits (see .placido/e2e.sh --help)." >&2
+        exit 2
+      fi
+      mode="rate-limits"
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ "$mode" == only ]]; then
+  has_spec=0
+  after_dd=0
+  for arg in "$@"; do
+    if ((after_dd)); then
+      has_spec=1
+      break
+    elif [[ "$arg" == -- ]]; then
+      after_dd=1
+    elif [[ "$arg" != -* ]]; then
+      has_spec=1
+      break
+    fi
+  done
+  if ((!has_spec)); then
+    echo "--only requires at least one spec path or folder (see .placido/e2e.sh --help)." >&2
+    exit 2
+  fi
+fi
 
 # The most failed tests the gate reruns. More than that is not the environment dropping a
 # request here and there.
@@ -127,30 +177,61 @@ rerun_failed_tests() { # first_status
   printf '%s\n' "$names"
 }
 
-# The rerun picks its tests by their IDs and runs them with options of its own, so it follows
-# only a run given test locations alone, or nothing, as placido gives it. A Playwright option,
-# such as --last-failed or --repeat-each, changes which tests run in a way the rerun would not
-# repeat, and such a run goes as given, reading and writing Playwright's own last-run file.
-rerunnable=1
-for arg in "$@"; do
-  [[ "$arg" == -* ]] && rerunnable=0
-done
-
 # What an earlier run's rerun kept of its first run, so that what this run leaves is its own.
 rm -rf "$suite/test-results-first-run" "$suite/playwright-report-first-run"
 
-if ((rerunnable)); then
-  PLAYWRIGHT_LAST_RUN_OUTPUT_FILE="$last_run" "$worktree/e2e/run.sh" --source "$@"
-else
-  "$worktree/e2e/run.sh" --source "$@"
-fi
-status=$?
-if ((status != 0 && rerunnable)); then
-  rerun_failed_tests "$status"
-  status=$?
-elif ((status != 0)); then
-  echo "No rerun: the gate reruns only a run given test locations alone, and this one was given a Playwright option."
-fi
+case "$mode" in
+  only)
+    if "$worktree/e2e/reset.sh" --source; then
+      if "$worktree/e2e/test.sh" --project=setup --no-deps; then
+        "$worktree/e2e/test.sh" --no-deps "$@"
+        status=$?
+      else
+        status=$?
+        echo "The setup project's sweep failed; the named specs did not run." >&2
+      fi
+    else
+      status=$?
+    fi
+    ;;
+  rate-limits)
+    if "$worktree/e2e/reset.sh" --source; then
+      "$worktree/e2e/test-rate-limits.sh" "$@"
+      status=$?
+      # test-rate-limits.sh switches the limiter off in an EXIT trap that only warns on failure,
+      # so confirm the running auth server has it off before this script can succeed.
+      if ! "$worktree/e2e/infra/rate-limiter.sh" off; then
+        echo "The rate limiter was not confirmed off after the rate-limits suite." >&2
+        ((status == 0)) && status=1
+      fi
+    else
+      status=$?
+    fi
+    ;;
+  default)
+    # The rerun picks its tests by their IDs and runs them with options of its own, so it follows
+    # only a run given test locations alone, or nothing, as placido gives it. A Playwright option,
+    # such as --last-failed or --repeat-each, changes which tests run in a way the rerun would not
+    # repeat, and such a run goes as given, reading and writing Playwright's own last-run file.
+    rerunnable=1
+    for arg in "$@"; do
+      [[ "$arg" == -* ]] && rerunnable=0
+    done
+
+    if ((rerunnable)); then
+      PLAYWRIGHT_LAST_RUN_OUTPUT_FILE="$last_run" "$worktree/e2e/run.sh" --source "$@"
+    else
+      "$worktree/e2e/run.sh" --source "$@"
+    fi
+    status=$?
+    if ((status != 0 && rerunnable)); then
+      rerun_failed_tests "$status"
+      status=$?
+    elif ((status != 0)); then
+      echo "No rerun: the gate reruns only a run given test locations alone, and this one was given a Playwright option."
+    fi
+    ;;
+esac
 
 if ((status == 0)); then
   echo "The environment stays up on lane $lane until the next run takes the lane:"
