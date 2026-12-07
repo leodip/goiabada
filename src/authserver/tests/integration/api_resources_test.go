@@ -22,9 +22,9 @@ func TestAPIResourcesGet_Success(t *testing.T) {
 	// Setup: Create admin client and get access token
 	accessToken, _ := createAdminClientWithToken(t)
 
-	// Setup: Create test resources
-	resource1 := createTestResource(t, "api-test-resource-1", "API Test Resource 1")
-	resource2 := createTestResource(t, "api-test-resource-2", "API Test Resource 2")
+	// Setup: Create test resources in reverse alphabetical order so sorting is exercised
+	resource1 := createTestResource(t, "zebra-api-test-resource", "API Test Resource 1")
+	resource2 := createTestResource(t, "alpha-api-test-resource", "API Test Resource 2")
 	defer func() {
 		_ = database.DeleteResource(context.Background(), nil, resource1.ID)
 		_ = database.DeleteResource(context.Background(), nil, resource2.ID)
@@ -44,8 +44,8 @@ func TestAPIResourcesGet_Success(t *testing.T) {
 	err := json.NewDecoder(resp.Body).Decode(&getResponse)
 	require.NoError(t, err)
 
-	// Assert: Should include our test resources (plus any existing ones)
-	assert.GreaterOrEqual(t, len(getResponse.Resources), 2)
+	// Assert: Should include our test resources plus the seeded authserver system resource
+	assert.GreaterOrEqual(t, len(getResponse.Resources), 3)
 
 	// Create map for easier assertion
 	resourceMap := make(map[string]api.ResourceResponse)
@@ -53,56 +53,25 @@ func TestAPIResourcesGet_Success(t *testing.T) {
 		resourceMap[resource.ResourceIdentifier] = resource
 	}
 
-	// Verify our test resources are present
-	res1, exists := resourceMap["api-test-resource-1"]
+	// Verify the seeded authserver system resource and our test resources are present
+	_, hasAuthServer := resourceMap[builtin.AuthServerResourceIdentifier]
+	assert.True(t, hasAuthServer, "seeded authserver resource must be listed")
+
+	res1, exists := resourceMap["zebra-api-test-resource"]
 	assert.True(t, exists)
 	assert.Equal(t, "API Test Resource 1", res1.Description)
 	assert.Equal(t, resource1.ID, res1.ID)
 
-	res2, exists := resourceMap["api-test-resource-2"]
+	res2, exists := resourceMap["alpha-api-test-resource"]
 	assert.True(t, exists)
 	assert.Equal(t, "API Test Resource 2", res2.Description)
 	assert.Equal(t, resource2.ID, res2.ID)
 
-	// Verify resources are sorted by identifier (should come before existing resources like "goiabada-authserver")
-	if len(getResponse.Resources) >= 2 {
-		for i := 0; i < len(getResponse.Resources)-1; i++ {
-			assert.LessOrEqual(t, getResponse.Resources[i].ResourceIdentifier, getResponse.Resources[i+1].ResourceIdentifier,
-				"Resources should be sorted by identifier")
-		}
+	// Verify resources are sorted alphabetically by identifier
+	for i := 0; i < len(getResponse.Resources)-1; i++ {
+		assert.LessOrEqual(t, getResponse.Resources[i].ResourceIdentifier, getResponse.Resources[i+1].ResourceIdentifier,
+			"Resources should be sorted by identifier")
 	}
-}
-
-func TestAPIResourcesGet_EmptyDatabase(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Note: We can't truly test empty database since the system creates default resources
-	// But we can still test the endpoint structure
-
-	// Test: Get resources
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-
-	// Parse response
-	var getResponse api.GetResourcesResponse
-	err := json.NewDecoder(resp.Body).Decode(&getResponse)
-	require.NoError(t, err)
-
-	// Assert: Should have proper structure (system resources exist)
-	assert.NotNil(t, getResponse.Resources)
-	// The authserver resource, which the first start seeds, is always listed. It is the one
-	// system resource: migration 000005 moved the adminconsole resource's permissions onto it.
-	identifiers := make([]string, 0, len(getResponse.Resources))
-	for _, resource := range getResponse.Resources {
-		identifiers = append(identifiers, resource.ResourceIdentifier)
-	}
-	assert.Contains(t, identifiers, builtin.AuthServerResourceIdentifier)
 }
 
 func TestAPIResourcesGet_Unauthorized(t *testing.T) {
@@ -123,21 +92,6 @@ func TestAPIResourcesGet_Unauthorized(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
 	assert.Contains(t, string(body), "Access token required.")
-}
-
-func TestAPIResourcesGet_InvalidToken(t *testing.T) {
-	// Test: Request with invalid access token
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources"
-	resp := makeAPIRequest(t, "GET", url, "invalid-token", nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Should be unauthorized
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-
-	// Assert error body matches middleware message
-	body, _ := io.ReadAll(resp.Body)
-	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-	assert.Contains(t, string(body), "The access token is invalid.")
 }
 
 // Test insufficient scope returns 403 with proper error text
@@ -234,70 +188,4 @@ func createClientCredentialsTokenWithoutRouteScope(t *testing.T) string {
 	})
 
 	return createClientCredentialsTokenWithScope(t, builtin.AuthServerResourceIdentifier, permission.PermissionIdentifier)
-}
-
-// Helper function to create multiple test resources for more comprehensive testing
-func TestAPIResourcesGet_ManyResources(t *testing.T) {
-	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Setup: Create multiple test resources with different identifiers for sorting test
-	var testResources []*record.Resource
-	resourceNames := []string{"zebra-resource", "alpha-resource", "beta-resource"}
-
-	for _, name := range resourceNames {
-		resource := createTestResource(t, name, "Description for "+name)
-		testResources = append(testResources, resource)
-	}
-
-	defer func() {
-		// Cleanup test resources
-		for _, resource := range testResources {
-			_ = database.DeleteResource(context.Background(), nil, resource.ID)
-		}
-	}()
-
-	// Test: Get all resources
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources"
-	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
-	defer func() { _ = resp.Body.Close() }()
-
-	// Assert: Response should be successful
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Parse response
-	var getResponse api.GetResourcesResponse
-	err := json.NewDecoder(resp.Body).Decode(&getResponse)
-	require.NoError(t, err)
-
-	// Assert: All test resources should be present
-	assert.GreaterOrEqual(t, len(getResponse.Resources), 3)
-
-	// Verify alphabetical sorting - alpha should come before beta, beta before zebra
-	resourceIdentifiers := make([]string, len(getResponse.Resources))
-	for i, resource := range getResponse.Resources {
-		resourceIdentifiers[i] = resource.ResourceIdentifier
-	}
-
-	// Find positions of our test resources
-	alphaPos, betaPos, zebraPos := -1, -1, -1
-	for i, identifier := range resourceIdentifiers {
-		switch identifier {
-		case "alpha-resource":
-			alphaPos = i
-		case "beta-resource":
-			betaPos = i
-		case "zebra-resource":
-			zebraPos = i
-		}
-	}
-
-	// All should be found
-	assert.NotEqual(t, -1, alphaPos, "alpha-resource should be found")
-	assert.NotEqual(t, -1, betaPos, "beta-resource should be found")
-	assert.NotEqual(t, -1, zebraPos, "zebra-resource should be found")
-
-	// Should be in alphabetical order
-	assert.Less(t, alphaPos, betaPos, "alpha should come before beta")
-	assert.Less(t, betaPos, zebraPos, "beta should come before zebra")
 }

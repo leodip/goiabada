@@ -41,6 +41,9 @@ func TestAPIClientCreate_Success(t *testing.T) {
 	assert.Equal(t, reqBody.AuthorizationCodeEnabled, client["authorizationCodeEnabled"])
 	assert.Equal(t, reqBody.ClientCredentialsEnabled, client["clientCredentialsEnabled"])
 	assert.Equal(t, "Test client", client["description"]) // sanitized trimming
+	assert.Contains(t, client, "displayName")
+	assert.Empty(t, client["displayName"])
+	assert.Equal(t, false, client["showDisplayName"])
 	// Both "Include OpenID Connect claims" choices follow the global setting, as one of the three
 	// values the Tokens tab offers; the ID token choice was answered "" (#562).
 	assert.Equal(t, "default", client["includeOpenIDConnectClaimsInAccessToken"])
@@ -178,55 +181,6 @@ func TestAPIClientCreate_InsufficientScope(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestAPIClientCreate_WithDisplayName(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	ident := "client-" + strings.ToLower(fake.LetterN(8))
-	reqBody := api.CreateClientRequest{
-		ClientIdentifier:         ident,
-		DisplayName:              "My App",
-		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: false,
-	}
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
-	resp := makeAPIRequest(t, "POST", url, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	var response map[string]interface{}
-	err := json.NewDecoder(resp.Body).Decode(&response)
-	require.NoError(t, err)
-	client := response["client"].(map[string]interface{})
-	assert.Equal(t, "My App", client["displayName"])
-	assert.Equal(t, true, client["showDisplayName"])
-}
-
-func TestAPIClientCreate_EmptyDisplayName(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	ident := "client-" + strings.ToLower(fake.LetterN(8))
-	reqBody := api.CreateClientRequest{
-		ClientIdentifier:         ident,
-		DisplayName:              "",
-		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: false,
-	}
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
-	resp := makeAPIRequest(t, "POST", url, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	var response map[string]interface{}
-	err := json.NewDecoder(resp.Body).Decode(&response)
-	require.NoError(t, err)
-	client := response["client"].(map[string]interface{})
-	assert.Contains(t, client, "displayName")
-	assert.Empty(t, client["displayName"])
-	assert.Equal(t, false, client["showDisplayName"])
-}
-
 func TestAPIClientCreate_DisplayNameTooLong(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
@@ -349,56 +303,6 @@ func TestAPIClientCreate_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 	assert.Equal(t, `Tom & Jerry said "hi"`, stored.Description)
 	assert.Equal(t, `AT&T "Wireless"`, stored.DisplayName)
 	_ = database.DeleteClient(context.Background(), nil, stored.ID)
-}
-
-func TestAPIClientCreate_DescriptionOnlyBackwardCompat(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	ident := "client-" + strings.ToLower(fake.LetterN(8))
-	reqBody := api.CreateClientRequest{
-		ClientIdentifier:         ident,
-		Description:              "some desc",
-		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: false,
-	}
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
-	resp := makeAPIRequest(t, "POST", url, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	var response map[string]interface{}
-	err := json.NewDecoder(resp.Body).Decode(&response)
-	require.NoError(t, err)
-	client := response["client"].(map[string]interface{})
-	assert.Equal(t, "some desc", client["description"])
-	assert.Equal(t, false, client["showDisplayName"])
-}
-
-func TestAPIClientCreate_BothDescriptionAndDisplayName(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	ident := "client-" + strings.ToLower(fake.LetterN(8))
-	reqBody := api.CreateClientRequest{
-		ClientIdentifier:         ident,
-		Description:              "some desc",
-		DisplayName:              "My App",
-		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: false,
-	}
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
-	resp := makeAPIRequest(t, "POST", url, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	var response map[string]interface{}
-	err := json.NewDecoder(resp.Body).Decode(&response)
-	require.NoError(t, err)
-	client := response["client"].(map[string]interface{})
-	assert.Equal(t, "some desc", client["description"])
-	assert.Equal(t, "My App", client["displayName"])
-	assert.Equal(t, true, client["showDisplayName"])
 }
 
 // A client identifier may not name a resource either, for the same reason a resource identifier

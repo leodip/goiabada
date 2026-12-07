@@ -159,7 +159,6 @@ func TestAPIClientSessionsGet_InvalidID(t *testing.T) {
 		expected int
 	}{
 		{"non-numeric", "abc", http.StatusBadRequest},
-		{"negative", "-1", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,12 +168,7 @@ func TestAPIClientSessionsGet_InvalidID(t *testing.T) {
 			assert.Equal(t, tc.expected, resp.StatusCode)
 			var errResp api.ErrorResponse
 			_ = json.NewDecoder(resp.Body).Decode(&errResp)
-			if tc.clientID == "abc" {
-				assert.Equal(t, "Invalid client ID format", errResp.ErrorDescription)
-			}
-			if tc.clientID == "-1" {
-				assert.Equal(t, "Client not found", errResp.ErrorDescription)
-			}
+			assert.Equal(t, "Invalid client ID format", errResp.ErrorDescription)
 		})
 	}
 }

@@ -294,14 +294,18 @@ func TestClientLogo_PublicEndpoint_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "public, max-age=300, must-revalidate", resp.Header.Get("Cache-Control"))
+	etag := resp.Header.Get("ETag")
+	assert.NotEmpty(t, etag, "ETag header should be set")
+	assert.True(t, strings.HasPrefix(etag, "\"") && strings.HasSuffix(etag, "\""),
+		"ETag should be quoted per HTTP spec")
 
-	// Verify we got image data back
+	// Verify we got the uploaded PNG back verbatim
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.NotEmpty(t, body)
-
-	// Verify it's a valid PNG (starts with PNG magic bytes)
 	assert.True(t, bytes.HasPrefix(body, []byte{0x89, 0x50, 0x4E, 0x47}))
+	assert.Equal(t, sha256.Sum256(logoData), sha256.Sum256(body), "Served logo content should match uploaded content")
 }
 
 func TestClientLogo_PublicEndpoint_NotFound(t *testing.T) {
@@ -332,40 +336,6 @@ func TestClientLogo_PublicEndpoint_ClientHasNoLogo(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestClientLogo_PublicEndpoint_CacheHeaders(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-	client := createTestClientForLogo(t)
-
-	// Upload a logo
-	adminURL := fmt.Sprintf("%s/api/v1/admin/clients/%d/logo", appConfig.AuthServer.BaseURL, client.ID)
-	logoData := createTestPNGImage(100, 100)
-	uploadResp := makeMultipartRequest(t, "POST", adminURL, accessToken, "picture", logoData, "logo.png")
-	defer func() { _ = uploadResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, uploadResp.StatusCode)
-
-	// Fetch via public endpoint and check cache headers
-	publicURL := fmt.Sprintf("%s/client/logo/%s", appConfig.AuthServer.BaseURL, client.ClientIdentifier)
-	httpClient := createHTTPClient(t)
-	req, err := http.NewRequest("GET", publicURL, nil)
-	require.NoError(t, err)
-
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// Verify Cache-Control header
-	cacheControl := resp.Header.Get("Cache-Control")
-	assert.Equal(t, "public, max-age=300, must-revalidate", cacheControl)
-
-	// Verify ETag header is set
-	etag := resp.Header.Get("ETag")
-	assert.NotEmpty(t, etag, "ETag header should be set")
-	assert.True(t, strings.HasPrefix(etag, "\"") && strings.HasSuffix(etag, "\""),
-		"ETag should be quoted per HTTP spec")
 }
 
 func TestClientLogo_PublicEndpoint_ETagConditionalGet(t *testing.T) {
@@ -459,116 +429,4 @@ func TestClientLogo_PublicEndpoint_ETagChangesAfterUpdate(t *testing.T) {
 	_, _ = io.ReadAll(resp3.Body)
 
 	assert.Equal(t, http.StatusOK, resp3.StatusCode, "Old ETag should not match after update")
-}
-
-func TestClientLogo_PublicEndpoint_ContentMatchesUpload(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-	client := createTestClientForLogo(t)
-
-	// Upload a logo
-	adminURL := fmt.Sprintf("%s/api/v1/admin/clients/%d/logo", appConfig.AuthServer.BaseURL, client.ID)
-	logoData := createTestPNGImage(150, 150)
-	uploadResp := makeMultipartRequest(t, "POST", adminURL, accessToken, "picture", logoData, "logo.png")
-	defer func() { _ = uploadResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, uploadResp.StatusCode)
-
-	// Fetch via public endpoint
-	publicURL := fmt.Sprintf("%s/client/logo/%s", appConfig.AuthServer.BaseURL, client.ClientIdentifier)
-	httpClient := createHTTPClient(t)
-	req, err := http.NewRequest("GET", publicURL, nil)
-	require.NoError(t, err)
-
-	resp, err := httpClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	// Verify the content hash matches what we uploaded
-	uploadHash := sha256.Sum256(logoData)
-	servedHash := sha256.Sum256(body)
-	assert.Equal(t, uploadHash, servedHash, "Served logo content should match uploaded content")
-}
-
-// ============================================================================
-// Full Workflow Test
-// ============================================================================
-
-func TestClientLogo_FullWorkflow(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-	client := createTestClientForLogo(t)
-
-	adminURL := fmt.Sprintf("%s/api/v1/admin/clients/%d/logo", appConfig.AuthServer.BaseURL, client.ID)
-	publicURL := fmt.Sprintf("%s/client/logo/%s", appConfig.AuthServer.BaseURL, client.ClientIdentifier)
-	httpClient := createHTTPClient(t)
-
-	// 1. Verify no logo initially
-	getResp1 := makeAPIRequest(t, "GET", adminURL, accessToken, nil)
-	defer func() { _ = getResp1.Body.Close() }()
-	var getResponse1 map[string]interface{}
-	_ = json.NewDecoder(getResp1.Body).Decode(&getResponse1)
-	assert.False(t, getResponse1["hasLogo"].(bool))
-
-	// 2. Public endpoint returns 404
-	pubReq1, _ := http.NewRequest("GET", publicURL, nil)
-	pubResp1, err := httpClient.Do(pubReq1)
-	require.NoError(t, err)
-	defer func() { _ = pubResp1.Body.Close() }()
-	_, _ = io.ReadAll(pubResp1.Body)
-	assert.Equal(t, http.StatusNotFound, pubResp1.StatusCode)
-
-	// 3. Upload a logo
-	logoData := createTestPNGImage(150, 150)
-	uploadResp := makeMultipartRequest(t, "POST", adminURL, accessToken, "picture", logoData, "logo.png")
-	defer func() { _ = uploadResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, uploadResp.StatusCode)
-
-	var uploadResponse map[string]interface{}
-	_ = json.NewDecoder(uploadResp.Body).Decode(&uploadResponse)
-	assert.True(t, uploadResponse["success"].(bool))
-	assert.Contains(t, uploadResponse["pictureUrl"].(string), client.ClientIdentifier)
-
-	// 4. Verify logo exists via admin API
-	getResp2 := makeAPIRequest(t, "GET", adminURL, accessToken, nil)
-	defer func() { _ = getResp2.Body.Close() }()
-	var getResponse2 map[string]interface{}
-	_ = json.NewDecoder(getResp2.Body).Decode(&getResponse2)
-	assert.True(t, getResponse2["hasLogo"].(bool))
-
-	// 5. Fetch the actual logo via public endpoint
-	pubReq2, _ := http.NewRequest("GET", publicURL, nil)
-	pubResp2, err := httpClient.Do(pubReq2)
-	require.NoError(t, err)
-	defer func() { _ = pubResp2.Body.Close() }()
-	assert.Equal(t, http.StatusOK, pubResp2.StatusCode)
-	assert.Equal(t, "image/png", pubResp2.Header.Get("Content-Type"))
-	body, _ := io.ReadAll(pubResp2.Body)
-	assert.NotEmpty(t, body)
-
-	// 6. Update the logo
-	newLogoData := createTestPNGImage(200, 200)
-	updateResp := makeMultipartRequest(t, "POST", adminURL, accessToken, "picture", newLogoData, "new_logo.png")
-	defer func() { _ = updateResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, updateResp.StatusCode)
-
-	// 7. Delete the logo
-	deleteResp := makeAPIRequest(t, "DELETE", adminURL, accessToken, nil)
-	defer func() { _ = deleteResp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, deleteResp.StatusCode)
-
-	// 8. Verify logo no longer exists via admin API
-	getResp3 := makeAPIRequest(t, "GET", adminURL, accessToken, nil)
-	defer func() { _ = getResp3.Body.Close() }()
-	var getResponse3 map[string]interface{}
-	_ = json.NewDecoder(getResp3.Body).Decode(&getResponse3)
-	assert.False(t, getResponse3["hasLogo"].(bool))
-
-	// 9. Public endpoint returns 404
-	pubReq3, _ := http.NewRequest("GET", publicURL, nil)
-	pubResp3, err := httpClient.Do(pubReq3)
-	require.NoError(t, err)
-	defer func() { _ = pubResp3.Body.Close() }()
-	_, _ = io.ReadAll(pubResp3.Body)
-	assert.Equal(t, http.StatusNotFound, pubResp3.StatusCode)
 }

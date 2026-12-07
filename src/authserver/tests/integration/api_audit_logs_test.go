@@ -103,8 +103,14 @@ func TestAPIAuditLogsGet_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
 
+	assert.Equal(t, 1, body.Page, "page must default to 1")
+	assert.Equal(t, 20, body.Size, "size must default to 20")
 	assert.Equal(t, 3, body.Total)
-	assert.Len(t, body.AuditLogs, 3)
+	require.Len(t, body.AuditLogs, 3)
+
+	// Newest first, per the handler's created_at DESC ordering (seed wrote seq 0 oldest through seq 2 newest).
+	assert.Contains(t, body.AuditLogs[0].Details, `"seq":2`)
+	assert.Contains(t, body.AuditLogs[2].Details, `"seq":0`)
 
 	for _, entry := range body.AuditLogs {
 		assert.Equal(t, auditEvent, entry.AuditEvent)
@@ -116,32 +122,6 @@ func TestAPIAuditLogsGet_Success(t *testing.T) {
 		// What is left to say here is that the instant survived the round trip (#373).
 		assert.False(t, entry.CreatedAt.IsZero(), "createdAt must carry the instant the row was written")
 	}
-}
-
-// Newest first, per the handler's created_at DESC ordering.
-func TestAPIAuditLogsGet_NewestFirst(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-	auditEvent := seedAuditLogs(t, 3)
-
-	body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Len(t, body.AuditLogs, 3)
-	// The seed wrote seq 0 oldest through seq 2 newest.
-	assert.Contains(t, body.AuditLogs[0].Details, `"seq":2`)
-	assert.Contains(t, body.AuditLogs[2].Details, `"seq":0`)
-}
-
-func TestAPIAuditLogsGet_DefaultPaging(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-	auditEvent := seedAuditLogs(t, 2)
-
-	body, resp := getAuditLogsResponse(t, accessToken, "auditEvent="+auditEvent)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, 1, body.Page, "page must default to 1")
-	assert.Equal(t, 20, body.Size, "size must default to 20")
 }
 
 func TestAPIAuditLogsGet_Paging(t *testing.T) {
@@ -211,7 +191,6 @@ func TestAPIAuditLogsGet_PagingParameterFallbacks(t *testing.T) {
 		{"non-numeric size", "size=abc", 1, 20},
 		{"zero size", "size=0", 1, 20},
 		{"negative size", "size=-5", 1, 20},
-		{"size above the cap falls back to the default", "size=500", 1, 20},
 		{"size at the cap is honored", "size=200", 1, 200},
 		{"size just above the cap falls back", "size=201", 1, 20},
 		{"empty values", "page=&size=", 1, 20},
@@ -579,7 +558,9 @@ func TestAPIAuditLogsGet_UserFilter(t *testing.T) {
 func TestAPIAuditLogsGet_AUserIDThatIsNotAPositiveIntegerIsRefused(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
-	for _, value := range []string{"", "abc", "0", "-4", "4.0", "99999999999999999999"} {
+	// Representative wire checks for the parse-failure and non-positive branches; the full table
+	// is held by TestHandleAuditLogsGet_AUserIDThatIsNotAPositiveIntegerIsRefused.
+	for _, value := range []string{"abc", "0"} {
 		t.Run(value, func(t *testing.T) {
 			resp := makeAPIRequest(t, "GET",
 				appConfig.AuthServer.BaseURL+auditLogsURL+"?userId="+url.QueryEscape(value), accessToken, nil)

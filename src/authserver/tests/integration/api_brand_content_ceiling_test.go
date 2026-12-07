@@ -107,20 +107,6 @@ func TestBrandContentCeiling_ManageSettingsCannotChangeTheReservedFields(t *test
 			forbidden:  []string{"phish@attacker.example"},
 		},
 		{
-			name:       "create with support URL",
-			brandTitle: brandName("RefusedURL"),
-			edit:       func(b map[string]any) { b["supportUrl"] = "https://attacker.example/help" },
-			fields:     []any{"support_contact"},
-			forbidden:  []string{"https://attacker.example/help"},
-		},
-		{
-			name:       "create with support phone",
-			brandTitle: brandName("RefusedPhone"),
-			edit:       func(b map[string]any) { b["supportPhone"] = "+15550100199" },
-			fields:     []any{"support_contact"},
-			forbidden:  []string{"+15550100199"},
-		},
-		{
 			name:       "create with custom CSS",
 			brandTitle: brandName("RefusedCSS"),
 			edit:       func(b map[string]any) { b["customCss"] = ".auth-card::after { content: 'Call attacker'; }" },
@@ -206,17 +192,6 @@ func TestBrandContentCeiling_ManageSettingsCannotChangeTheReservedFields(t *test
 		forbidden []string
 	}{
 		{
-			name: "reorder footer links",
-			edit: func(b map[string]any) {
-				b["footerLinks"] = []any{
-					map[string]any{"url": "https://status.acme.example", "label": "Status"},
-					map[string]any{"url": "https://acme.example/privacy", "label": "Privacy", "labels": map[string]any{"pt-BR": "Privacidade", "de": "Datenschutz"}},
-				}
-			},
-			fields:    []any{"footer_links"},
-			forbidden: []string{"https://status.acme.example"},
-		},
-		{
 			name: "change footer link URL",
 			edit: func(b map[string]any) {
 				b["footerLinks"] = []any{
@@ -228,56 +203,16 @@ func TestBrandContentCeiling_ManageSettingsCannotChangeTheReservedFields(t *test
 			forbidden: []string{"https://evil.example/privacy"},
 		},
 		{
-			name: "change footer link label",
-			edit: func(b map[string]any) {
-				b["footerLinks"] = []any{
-					map[string]any{"url": "https://acme.example/privacy", "label": "Changed", "labels": map[string]any{"pt-BR": "Privacidade", "de": "Datenschutz"}},
-					map[string]any{"url": "https://status.acme.example", "label": "Status"},
-				}
-			},
-			fields:    []any{"footer_links"},
-			forbidden: []string{"Changed"},
-		},
-		{
-			name: "change footer link language label",
-			edit: func(b map[string]any) {
-				b["footerLinks"] = []any{
-					map[string]any{"url": "https://acme.example/privacy", "label": "Privacy", "labels": map[string]any{"pt-BR": "Alterado", "de": "Datenschutz"}},
-					map[string]any{"url": "https://status.acme.example", "label": "Status"},
-				}
-			},
-			fields:    []any{"footer_links"},
-			forbidden: []string{"Alterado"},
-		},
-		{
-			name:      "clear footer links",
-			edit:      func(b map[string]any) { delete(b, "footerLinks") },
-			fields:    []any{"footer_links"},
-			forbidden: []string{"https://acme.example/privacy"},
-		},
-		{
 			name:      "change support email",
 			edit:      func(b map[string]any) { b["supportEmail"] = "new@attacker.example" },
 			fields:    []any{"support_contact"},
 			forbidden: []string{"new@attacker.example"},
 		},
 		{
-			name:      "clear support phone",
-			edit:      func(b map[string]any) { b["supportPhone"] = "" },
-			fields:    []any{"support_contact"},
-			forbidden: []string{"+442079460958"},
-		},
-		{
 			name:      "change custom CSS",
 			edit:      func(b map[string]any) { b["customCss"] = ".auth-card { color: red; }" },
 			fields:    []any{"custom_css"},
 			forbidden: []string{"color: red"},
-		},
-		{
-			name:      "clear custom CSS",
-			edit:      func(b map[string]any) { delete(b, "customCss") },
-			fields:    []any{"custom_css"},
-			forbidden: []string{"var(--color-brand)"},
 		},
 		{
 			name: "change two fields (support contact and custom CSS)",

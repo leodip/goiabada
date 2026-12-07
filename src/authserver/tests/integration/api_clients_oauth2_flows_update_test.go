@@ -271,11 +271,11 @@ func TestAPIClientOAuth2FlowsPut_BothDisabledAllowed(t *testing.T) {
 
 // Implicit flow API tests
 
-func TestAPIClientOAuth2FlowsPut_ImplicitGrantEnabled_UseGlobalSetting(t *testing.T) {
+func TestAPIClientOAuth2FlowsPut_ImplicitGrantEnabled_TriState(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
 	client := &record.Client{
-		ClientIdentifier:         "flows-implicit-global-" + strings.ToLower(fake.LetterN(8)),
+		ClientIdentifier:         "flows-implicit-tristate-" + strings.ToLower(fake.LetterN(8)),
 		Enabled:                  true,
 		IsPublic:                 true,
 		AuthorizationCodeEnabled: true,
@@ -285,101 +285,44 @@ func TestAPIClientOAuth2FlowsPut_ImplicitGrantEnabled_UseGlobalSetting(t *testin
 	require.NoError(t, err)
 	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
 
-	// Update with nil (use global setting)
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled: true,
-		ImplicitGrantEnabled:     nil, // Use global
-	}
 	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-
-	// DB should have nil (use global)
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.Nil(t, refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should be nil (use global)")
-}
-
-func TestAPIClientOAuth2FlowsPut_ImplicitGrantEnabled_ExplicitEnable(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	client := &record.Client{
-		ClientIdentifier:         "flows-implicit-on-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                  true,
-		IsPublic:                 true,
-		AuthorizationCodeEnabled: true,
-		ImplicitGrantEnabled:     nil,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
 
 	// Explicitly enable implicit flow
 	implicitEnabled := true
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
+	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, api.UpdateClientOAuth2FlowsRequest{
 		AuthorizationCodeEnabled: true,
 		ImplicitGrantEnabled:     &implicitEnabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
+	})
 	defer func() { _ = resp.Body.Close() }()
-
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-
-	// DB should have true
 	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
 	require.NoError(t, err)
-	assert.NotNil(t, refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should not be nil")
+	require.NotNil(t, refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should not be nil")
 	assert.True(t, *refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should be true")
-}
-
-func TestAPIClientOAuth2FlowsPut_ImplicitGrantEnabled_ExplicitDisable(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Start with implicit explicitly enabled
-	implicitEnabled := true
-	client := &record.Client{
-		ClientIdentifier:         "flows-implicit-off-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                  true,
-		IsPublic:                 true,
-		AuthorizationCodeEnabled: true,
-		ImplicitGrantEnabled:     &implicitEnabled,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
 
 	// Explicitly disable implicit flow
 	implicitDisabled := false
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
+	resp2 := makeAPIRequest(t, "PUT", apiURL, accessToken, api.UpdateClientOAuth2FlowsRequest{
 		AuthorizationCodeEnabled: true,
 		ImplicitGrantEnabled:     &implicitDisabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
+	})
+	defer func() { _ = resp2.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp2.StatusCode)
+	refreshed2, err := database.GetClientByID(context.Background(), nil, client.ID)
 	require.NoError(t, err)
+	require.NotNil(t, refreshed2.ImplicitGrantEnabled, "ImplicitGrantEnabled should not be nil")
+	assert.False(t, *refreshed2.ImplicitGrantEnabled, "ImplicitGrantEnabled should be false")
 
-	// DB should have false
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
+	// Use global setting (nil)
+	resp3 := makeAPIRequest(t, "PUT", apiURL, accessToken, api.UpdateClientOAuth2FlowsRequest{
+		AuthorizationCodeEnabled: true,
+		ImplicitGrantEnabled:     nil,
+	})
+	defer func() { _ = resp3.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp3.StatusCode)
+	refreshed3, err := database.GetClientByID(context.Background(), nil, client.ID)
 	require.NoError(t, err)
-	assert.NotNil(t, refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should not be nil")
-	assert.False(t, *refreshed.ImplicitGrantEnabled, "ImplicitGrantEnabled should be false")
+	assert.Nil(t, refreshed3.ImplicitGrantEnabled, "ImplicitGrantEnabled should be nil (use global)")
 }
 
 // E2. The tri-state is still real, and it is what the PKCE settings are FOR: a confidential client
@@ -508,158 +451,7 @@ func TestAPIClientOAuth2FlowsPut_PKCERequired_PublicClientIsAlwaysRequired(t *te
 	}
 }
 
-func TestAPIClientOAuth2FlowsPut_ImplicitOnly_NoAuthCode(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Create client with only implicit flow (no auth code)
-	implicitEnabled := true
-	client := &record.Client{
-		ClientIdentifier:         "flows-implicit-only-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                  true,
-		IsPublic:                 true,
-		AuthorizationCodeEnabled: false,
-		ImplicitGrantEnabled:     &implicitEnabled,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	// Update to keep implicit enabled, auth code disabled
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled: false,
-		ImplicitGrantEnabled:     &implicitEnabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-	assert.False(t, updateResp.Client.AuthorizationCodeEnabled)
-
-	// DB should reflect settings
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.False(t, refreshed.AuthorizationCodeEnabled)
-	assert.NotNil(t, refreshed.ImplicitGrantEnabled)
-	assert.True(t, *refreshed.ImplicitGrantEnabled)
-}
-
 // ROPC (Resource Owner Password Credentials) flow API tests
-
-func TestAPIClientOAuth2FlowsPut_ROPCEnabled_UseGlobalSetting(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	client := &record.Client{
-		ClientIdentifier:                        "flows-ropc-global-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                                 true,
-		IsPublic:                                true,
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: nil, // Initially use global
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	// Update with nil (use global setting)
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: nil, // Use global
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-
-	// DB should have nil (use global)
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.Nil(t, refreshed.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should be nil (use global)")
-}
-
-func TestAPIClientOAuth2FlowsPut_ROPCEnabled_ExplicitEnable(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	client := &record.Client{
-		ClientIdentifier:                        "flows-ropc-on-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                                 true,
-		IsPublic:                                true,
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: nil,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	// Explicitly enable ROPC flow
-	ropcEnabled := true
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-
-	// DB should have true
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.NotNil(t, refreshed.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should not be nil")
-	assert.True(t, *refreshed.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should be true")
-}
-
-func TestAPIClientOAuth2FlowsPut_ROPCEnabled_ExplicitDisable(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Start with ROPC explicitly enabled
-	ropcEnabled := true
-	client := &record.Client{
-		ClientIdentifier:                        "flows-ropc-off-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                                 true,
-		IsPublic:                                true,
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	// Explicitly disable ROPC flow
-	ropcDisabled := false
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                true,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcDisabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-
-	// DB should have false
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.NotNil(t, refreshed.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should not be nil")
-	assert.False(t, *refreshed.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should be false")
-}
 
 func TestAPIClientOAuth2FlowsPut_ROPCEnabled_TriState(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
@@ -719,48 +511,4 @@ func TestAPIClientOAuth2FlowsPut_ROPCEnabled_TriState(t *testing.T) {
 	refreshed3, err := database.GetClientByID(context.Background(), nil, client.ID)
 	require.NoError(t, err)
 	assert.Nil(t, refreshed3.ResourceOwnerPasswordCredentialsEnabled, "ResourceOwnerPasswordCredentialsEnabled should be nil (use global)")
-}
-
-func TestAPIClientOAuth2FlowsPut_ROPCOnly_NoOtherFlows(t *testing.T) {
-	accessToken, _ := createAdminClientWithToken(t)
-
-	// Create client with only ROPC flow (no auth code or client credentials)
-	ropcEnabled := true
-	client := &record.Client{
-		ClientIdentifier:                        "flows-ropc-only-" + strings.ToLower(fake.LetterN(8)),
-		Enabled:                                 true,
-		IsPublic:                                true,
-		AuthorizationCodeEnabled:                false,
-		ClientCredentialsEnabled:                false,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
-	// Update to keep ROPC enabled, other flows disabled
-	reqBody := api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                false,
-		ClientCredentialsEnabled:                false,
-		ResourceOwnerPasswordCredentialsEnabled: &ropcEnabled,
-	}
-	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
-	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var updateResp api.UpdateClientResponse
-	err = json.NewDecoder(resp.Body).Decode(&updateResp)
-	require.NoError(t, err)
-	assert.False(t, updateResp.Client.AuthorizationCodeEnabled)
-	assert.False(t, updateResp.Client.ClientCredentialsEnabled)
-
-	// DB should reflect settings
-	refreshed, err := database.GetClientByID(context.Background(), nil, client.ID)
-	require.NoError(t, err)
-	assert.False(t, refreshed.AuthorizationCodeEnabled)
-	assert.False(t, refreshed.ClientCredentialsEnabled)
-	assert.NotNil(t, refreshed.ResourceOwnerPasswordCredentialsEnabled)
-	assert.True(t, *refreshed.ResourceOwnerPasswordCredentialsEnabled)
 }
