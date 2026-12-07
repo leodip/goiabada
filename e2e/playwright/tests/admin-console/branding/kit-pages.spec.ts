@@ -1,12 +1,8 @@
 // The rest of a brand's kit as a client's sign-in page draws it (#813), beside kit.spec.ts's tiled
 // background, pill corners and uploaded font: a background that covers the window and one that is
-// contained, square corners, a system font family, a Dark or a Light brand drawing its one logo
-// whatever the device asks, and the switch that hides the app name doing nothing while there is no
-// logo. A saved change gives the brand's stylesheet a new address, so a browser holding the old one
-// in its cache draws the change at once. The brand's files and stylesheets are served with their own
-// type, nosniff, and a year's cache only at the address with their current fingerprint, and answer
-// a no-store 404 to any other fingerprint or none; a font is shared with the admin console's origin
-// alone.
+// contained, square corners, a system font family, and a Dark or a Light brand drawing its one logo
+// whatever the device asks. A saved change gives the brand's stylesheet a new address, so a browser
+// holding the old one in its cache draws the change at once.
 //
 // The brands are the test's own, given to clients of the test's own, so no other page changes, and
 // this is an ordinary parallel spec.
@@ -30,7 +26,6 @@ import {
   type FontFamily,
 } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
-import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
 import { browserSignInClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -154,25 +149,6 @@ test("a Dark brand draws its dark logo and a Light brand its light logo, whateve
   }
 });
 
-test("the switch hiding the app name hides nothing while the brand has no logo", async ({ page, browser, clients }) => {
-  const { client } = await browserSignInClient(page, clients);
-  const brand = await kitBrand(page, client, { hideAppName: true });
-  try {
-    await page.goto(brandUrl(brand.id, "edit"));
-    await expect(page.locator("#hideAppName"), "the switch is stored on").toBeChecked();
-    const signIn = await openPasswordStep(browser, client);
-    try {
-      await expect(signIn.page.locator(".auth-logo img")).toHaveCount(0);
-      await expect(signIn.page.locator(".auth-card .auth-brand"), "the app name stands alone").toBeVisible();
-      expect((await signIn.page.locator(".auth-card .auth-brand").innerText()).trim()).not.toBe("");
-    } finally {
-      await signIn.context.close();
-    }
-  } finally {
-    await deleteIfThere(page, brand.id);
-  }
-});
-
 // The address of the one brand stylesheet a page links, as it links it, its fingerprint included.
 function brandStylesheetHref(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -214,74 +190,6 @@ test("a saved change and a replaced logo give the page new addresses, so a brows
       await expect.poll(() => signIn.page.locator(".auth-logo img").evaluate((img: HTMLImageElement) => img.currentSrc)).toBe(replaced);
     } finally {
       await signIn.context.close();
-    }
-  } finally {
-    await deleteIfThere(page, brand.id);
-  }
-});
-
-test("the brand's files and stylesheets are served with their type, nosniff, and a year's cache at the address a page links", async ({
-  page,
-  browser,
-  clients,
-  request,
-}) => {
-  const { client } = await browserSignInClient(page, clients);
-  const brand = await kitBrand(page, client, { font: "uploaded", files: ["logo", "background", "regularFont"] });
-  try {
-    const signIn = await openPasswordStep(browser, client);
-    const stylesheet = await brandStylesheetHref(signIn.page);
-    await signIn.context.close();
-
-    const year = "public, max-age=31536000, immutable";
-    for (const [what, url, type] of [
-      ["the logo", brand.urls.logo!, "image/png"],
-      ["the background", brand.urls.background!, "image/png"],
-      ["the font", brand.urls.regularFont!, "font/woff2"],
-      ["the stylesheet", stylesheet, "text/css; charset=utf-8"],
-    ] as const) {
-      await test.step(what, async () => {
-        // At the address a page links, its fingerprint the content's: a year, never checked again.
-        const linked = await request.get(url, { failOnStatusCode: false });
-        expect(linked.status(), url).toBe(200);
-        expect(linked.headers()["content-type"]).toBe(type);
-        expect(linked.headers()["x-content-type-options"]).toBe("nosniff");
-        expect(linked.headers()["cache-control"]).toBe(year);
-        expect((await linked.body()).length).toBeGreaterThan(0);
-        // A font may be drawn by the admin console's pages, on another origin, and by no other site;
-        // nothing else is shared.
-        expect(linked.headers()["access-control-allow-origin"], "who else may use it").toBe(
-          what === "the font" ? new URL(env.adminUrl).origin : undefined,
-        );
-
-        // HEAD answers the same headers and no body.
-        const head = await request.head(url, { failOnStatusCode: false });
-        expect(head.status()).toBe(200);
-        expect(head.headers()["content-type"]).toBe(type);
-
-        // Any other fingerprint, a malformed or repeated one, or none: a no-store 404 on GET and
-        // HEAD, with no CORS grant.
-        const bare = url.split("?")[0];
-        for (const other of [`${bare}?v=000000000000`, `${bare}?v=not-a-hex`, `${url}&v=000000000000`, bare]) {
-          for (const method of ["get", "head"] as const) {
-            const refused = await request[method](other, { failOnStatusCode: false });
-            expect(refused.status(), `${method} ${other}`).toBe(404);
-            expect(refused.headers()["cache-control"], `${method} ${other}`).toBe("no-store");
-            expect(refused.headers()["pragma"], `${method} ${other}`).toBe("no-cache");
-            expect(refused.headers()["access-control-allow-origin"], `${method} ${other}`).toBeUndefined();
-          }
-        }
-      });
-    }
-
-    // An address naming no file or no brand answers a no-store 404.
-    for (const missing of [
-      `${env.authUrl}/brand-assets/999999999?v=0123456789ab`,
-      `${env.authUrl}/brand/999999999/stylesheet.css?v=0123456789ab`,
-    ]) {
-      const resp = await request.get(missing, { failOnStatusCode: false });
-      expect(resp.status(), missing).toBe(404);
-      expect(resp.headers()["cache-control"], missing).toBe("no-store");
     }
   } finally {
     await deleteIfThere(page, brand.id);

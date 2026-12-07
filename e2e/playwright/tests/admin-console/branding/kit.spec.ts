@@ -11,7 +11,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { expectGroupRefusal, setClientBrand, signInAsAdmin } from "../../../lib/admin-console";
 import {
-  animatedWebpFile,
   brandFaviconIcons,
   brandIdFromList,
   brandUrl,
@@ -29,13 +28,11 @@ import {
   slotHolds,
   uploadKit,
   uploadSays,
-  webpFile,
-  woff2File,
 } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
-import { animatedPng, damagedPng, jpegStart, noisePng } from "../../../lib/images";
+import { noisePng } from "../../../lib/images";
 import { browserSignInClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
 
@@ -140,51 +137,12 @@ test("each field of the kit set in the editor is drawn on a sign-in page, light 
   }
 });
 
-// Each refusal names what was wrong and the limit it broke, at the field, and the slot keeps what it
-// held (#813 decision 3). A file over the kind's byte limit is refused before it is sent. A logo or a
-// dark logo is a PNG or a JPEG, which emails draw too, so a WebP is refused there (#817 decision 5).
-test("a file the kit's rules refuse is said at its field, and the slot keeps what it held", async ({ page }) => {
-  await page.goto(newBrandUrl);
-
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() === "POST") sent.push(new URL(request.url()).pathname);
-  });
-  const tooLarge = { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(1024 * 1024 + 1) };
-  expect(await pickInEditor(page, "logo", tooLarge)).toBe("The image can be at most 1048576 bytes.");
-  expect(sent, "a file over the limit is not sent").toEqual([]);
-
-  const pngOrJpeg = "The image type is not supported. Allowed types are PNG and JPEG.";
-  expect(await pickInEditor(page, "logo", webpFile("logo.webp", 240, 80))).toBe(pngOrJpeg);
-  expect(await pickInEditor(page, "darkLogo", webpFile("dark-logo.webp", 240, 80))).toBe(pngOrJpeg);
-
-  expect(await pickInEditor(page, "favicon", pngFile("wide.png", 96, 64, [10, 20, 30]))).toBe(
-    "The image must be square. This one is 96x64 pixels.",
-  );
-  expect(await pickInEditor(page, "background", woff2File("not-an-image.woff2"))).toBe(
-    "The image type is not supported. Allowed types are PNG, JPEG and WebP.",
-  );
-  expect(await pickInEditor(page, "regularFont", pngFile("not-a-font.png", 20, 20, [0, 0, 0]))).toBe(
-    "The font type is not supported. The only allowed type is WOFF2.",
-  );
-  for (const slot of ["logo", "darkLogo", "favicon", "background", "regularFont"] as const) {
-    expect(await slotHolds(page, slot), `the ${slot} is still empty`).toEqual({ id: "", url: "" });
-    await expect(page.locator(`#${slot}Remove`)).toBeHidden();
-  }
-
-  // A refusal leaves an uploaded file where it was.
-  await uploadKit(page, ["logo"]);
-  const held = await slotHolds(page, "logo");
-  expect(await pickInEditor(page, "logo", pngFile("tiny.png", 5, 5, [0, 0, 0]))).toBe("The image must be at least 10x10 pixels.");
-  expect(await slotHolds(page, "logo"), "the uploaded logo is kept").toEqual(held);
-});
-
-// The rest of each kind's rules, each said at its field with the slot left as it was: a logo larger
-// than 512 pixels a side, a favicon smaller than 48 or not a PNG, a background larger than 3840, an
-// animated image and a damaged one, an empty file, and a font over its byte limit, refused before
-// it is sent. Each kind has its own byte limit: a background of 1.4 MB is taken where a logo of the
-// same file is refused (#813 decision 3).
-test("each kind's own limits, an animated or damaged image and an empty file are said at the field, and a background takes a file a logo refuses", async ({
+// Client-side byte limits refuse a logo (>1 MiB) and a font (>2 MiB) before sending any POST, while
+// a background of >1 MiB passes through nginx (client_max_body_size 4m) and uploads; a server
+// refusal is shown at the field and leaves an already-uploaded file in place. Per-kind server image
+// and font validation rules are held by imageupload/brand_kinds_test.go, brandasset_test.go, and
+// api_brand_assets_test.go.
+test("client-side byte limits block oversized files, a background takes a >1 MiB file through nginx, and a server refusal keeps what the slot held", async ({
   page,
 }) => {
   await page.goto(newBrandUrl);
@@ -192,61 +150,32 @@ test("each kind's own limits, an animated or damaged image and an empty file are
   page.on("request", (request) => {
     if (request.method() === "POST") sent.push(new URL(request.url()).pathname);
   });
-  const file = (name: string, mimeType: string, buffer: Buffer) => ({ name, mimeType, buffer });
 
-  const large = file("large.png", "image/png", noisePng(700, 700));
+  const large = { name: "large.png", mimeType: "image/png", buffer: noisePng(700, 700) };
   expect(large.buffer.length, "a file over a logo's limit and under a background's").toBeGreaterThan(1024 * 1024);
   expect(await pickInEditor(page, "logo", large)).toBe("The image can be at most 1048576 bytes.");
   expect(sent, "a file over the limit is not sent").toEqual([]);
+  expect(await slotHolds(page, "logo")).toEqual({ id: "", url: "" });
+  await expect(page.locator("#logoRemove")).toBeHidden();
+
+  // The same >1 MiB file succeeds as a background upload across nginx.
   expect(await pickInEditor(page, "background", large)).toBe(uploadSays.uploaded);
 
-  for (const [slot, picked, says] of [
-    ["logo", pngFile("wide.png", 600, 100, [1, 2, 3]), "The image can be at most 512x512 pixels."],
-    ["darkLogo", file("animated.png", "image/png", animatedPng(64, 64)), "Animated images are not allowed. Upload a still image."],
-    ["favicon", pngFile("small.png", 32, 32, [1, 2, 3]), "The image must be at least 48x48 pixels."],
-    ["favicon", file("favicon.jpg", "image/jpeg", jpegStart()), "The image type is not supported. The only allowed type is PNG."],
-    ["logo", file("damaged.png", "image/png", damagedPng()), "The image could not be read. The file may be damaged."],
-    ["logo", file("empty.png", "image/png", Buffer.alloc(0)), "The image file is empty."],
-  ] as const) {
-    expect(await pickInEditor(page, slot, picked), `${slot}: ${picked.name}`).toBe(says);
-    expect(await slotHolds(page, slot), `the ${slot} is still empty`).toEqual({ id: "", url: "" });
-  }
-
-  // The background keeps the file it took through each of its own refusals.
-  const held = await slotHolds(page, "background");
-  expect(await pickInEditor(page, "background", pngFile("long.png", 4000, 10, [1, 2, 3]))).toBe("The image can be at most 3840x3840 pixels.");
-  expect(await pickInEditor(page, "background", animatedWebpFile("animated.webp", 64, 64))).toBe(
-    "Animated images are not allowed. Upload a still image.",
-  );
-  expect(await slotHolds(page, "background")).toEqual(held);
-
-  const before = sent.length;
+  const beforeFont = sent.length;
   const hugeFont = { name: "huge.woff2", mimeType: "font/woff2", buffer: Buffer.concat([Buffer.from("wOF2", "ascii"), Buffer.alloc(2 * 1024 * 1024)]) };
   expect(await pickInEditor(page, "regularFont", hugeFont)).toBe("The font can be at most 2097152 bytes.");
-  expect(sent.length, "a font over the limit is not sent").toBe(before);
-});
+  expect(sent.length, "a font over the limit is not sent").toBe(beforeFont);
 
-// A bold font file without a regular one is refused when the brand is saved, at the regular font's
-// field, whose Upload takes the focus, while the family is a system one: the uploaded font itself
-// would be refused first for its missing regular file.
-test("a bold font without a regular one is refused at the regular font's field, and the form keeps the bold file", async ({ page }) => {
-  const name = uniqueIdentifier("brand");
-  await page.goto(newBrandUrl);
-  await fillBrandForm(page, { name, font: "serif" });
-  const urls = await uploadKit(page, ["boldFont"]);
-  await page.locator("#btnCreate").click();
-
-  await expect(page).toHaveURL(newBrandUrl);
-  await expectGroupRefusal(page, "regularFont-error", "regularFontUpload", "Upload a regular font file to use a bold one.", { invalid: false });
-  expect((await slotHolds(page, "boldFont")).url).toBe(urls.boldFont);
-  await expect(page.locator("#font")).toHaveValue("serif");
-
-  await page.goto(brandingUrl);
-  await expect(page.locator("#brandsTable").getByText(name, { exact: true })).toHaveCount(0);
+  // A server refusal is said at the field and leaves an uploaded file where it was.
+  await uploadKit(page, ["logo"]);
+  const held = await slotHolds(page, "logo");
+  expect(await pickInEditor(page, "logo", pngFile("tiny.png", 5, 5, [0, 0, 0]))).toBe("The image must be at least 10x10 pixels.");
+  expect(await slotHolds(page, "logo"), "the uploaded logo is kept").toEqual(held);
 });
 
 // A dark logo without a logo is refused when the brand is saved, at the logo's field, whose Upload
-// takes the focus, and the form keeps the dark logo uploaded.
+// takes the focus, and the form keeps the dark logo uploaded. (Bold without regular is held by
+// TestAPIBrands_SlotRefusals and adminsettingshandlers unit tests.)
 test("a dark logo without a logo is refused at the logo's field, and the form keeps its files", async ({ page }) => {
   const name = uniqueIdentifier("brand");
   await page.goto(newBrandUrl);

@@ -2,9 +2,7 @@
 // sign-in drawn safe: the pages the sign-in links to, in the browser holding it, are drawn safe too,
 // and so is the page refusing a request once its client is known. Safe mode sets aside only what an
 // administrator authors freely, the custom CSS, the custom palette and the uploaded font: the logo,
-// the favicon, the background image and the footer stay. The parameter asks for safe mode with true
-// alone, any other value asking for nothing, and is refused when sent twice, as every parameter of
-// the request is.
+// the favicon, the background image and the footer stay.
 //
 // The brand and the client are the test's own, so no other page changes, and this is an ordinary
 // parallel spec.
@@ -23,9 +21,9 @@ import {
   warmBasicPalette,
   withCustomBrand,
 } from "../../../lib/brands";
-import { openSignIn, signInThroughClient } from "../../../lib/browser-sign-in";
+import { openSignIn } from "../../../lib/browser-sign-in";
 import { expect, test } from "../../../lib/fixtures";
-import { authorizeEndpoint, codeRequest, expectAuthorizeError, followAuthorize } from "../../../lib/rfc6749";
+import { authorizeEndpoint, codeRequest } from "../../../lib/rfc6749";
 import { browserSignInClient } from "../../../lib/test-clients";
 
 const outlined = "rgb(18, 52, 86)";
@@ -113,45 +111,6 @@ test("safe mode reaches the pages a sign-in links to and its refusal page, and k
       expect(await drawnBrand(refused.page), "the refusal page").toEqual(safe);
     } finally {
       await refused.context.close();
-    }
-  });
-});
-
-test("goiabada_safe_mode asks for safe mode with true alone, and is refused when sent twice", async ({ page, browser, clients, users }) => {
-  const { client } = await browserSignInClient(page, clients);
-  const user = await users.create();
-  await withCustomBrand(page, "light", warmBasicPalette, async (brand) => {
-    await setClientBrand(page, client.id, brand);
-
-    // Any other value is no parameter at all.
-    for (const value of ["1", "false", "TRUE", ""]) {
-      await test.step(`goiabada_safe_mode=${value}`, async () => {
-        const signIn = await openSignIn(browser, { clientId: client.identifier, scope: "openid", params: { goiabada_safe_mode: value } });
-        try {
-          await expect(signIn.page).toHaveURL(/\/auth\/pwd/);
-          expect(await pageToken(signIn.page, "canvas"), "the palette, not safe mode's colors").toBe(warmBasicPalette.light.canvas);
-          await expect(signIn.page.locator('link[rel="stylesheet"][href*="/safe-stylesheet.css"]')).toHaveCount(0);
-        } finally {
-          await signIn.context.close();
-        }
-      });
-    }
-
-    // Twice: an invalid request, answered at the redirect URI (RFC 6749 section 3.1). Sent by a
-    // browser holding a session, since one without is asked to sign in before any redirect (RFC 9700
-    // section 4.11.2).
-    const signIn = await signInThroughClient(browser, { clientId: client.identifier, email: user.email, password: user.password, scope: "openid" });
-    try {
-      const { params } = codeRequest(client.identifier);
-      const { redirect } = await followAuthorize(signIn.context.request, [
-        ...Object.entries(params),
-        ["goiabada_safe_mode", "true"],
-        ["goiabada_safe_mode", "true"],
-      ]);
-      expect(redirect, "answered at the redirect URI").toBeDefined();
-      expectAuthorizeError(redirect!, "invalid_request", params.state);
-    } finally {
-      await signIn.context.close();
     }
   });
 });

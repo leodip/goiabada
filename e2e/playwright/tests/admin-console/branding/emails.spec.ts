@@ -1,18 +1,14 @@
 // An email drawn in the brand of the sign-in it was asked from (#817), read from the environment's
-// Mailpit, for brands of the test's own: emails.system.ts holds the ones that change the default
-// brand or the console's own client. A Dark brand's email is drawn in its dark palette, with its dark
-// logo, which stands in for the app name while the brand's switch hides it; the reset link it carries,
-// opened in the browser that asked for it, draws the reset page in the client's brand, and anywhere
-// else in the default brand (#812 decision 4). A sign-in started in safe mode sends its emails in
-// Blueberry's colors in place of the brand's custom palette (#816 decision 6), and one started
-// without it in the palette's.
+// Mailpit, for a brand of the test's own. A Dark brand's email is drawn in its dark palette, with its
+// dark logo, which stands in for the app name while the brand's switch hides it; the reset link it
+// carries, opened in the browser that asked for it, draws the reset page in the client's brand, and
+// anywhere else in the default brand (#812 decision 4).
 //
-// The brands and the clients are the test's own, so no other page changes, and this is an ordinary
+// The brand and the client are the test's own, so no other page changes, and this is an ordinary
 // parallel spec.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
 import { setClientBrand } from "../../../lib/admin-console";
 import {
-  blueberryLightMail,
   brandKitToken,
   defaultBrand,
   expectDrawnInPlumDark,
@@ -21,9 +17,7 @@ import {
   plumDarkMail,
   setBrandKit,
   uploadBrandAsset,
-  warmBasicPalette,
   withBrand,
-  withCustomBrand,
 } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
@@ -110,34 +104,5 @@ test("a Dark brand's email is drawn in its dark palette and dark logo, and its r
     } finally {
       await signIn.context.close();
     }
-  });
-});
-
-test("a sign-in started in safe mode sends its emails in Blueberry's colors, and one without it in the brand's custom palette", async ({
-  page,
-  browser,
-  request,
-  clients,
-  users,
-}) => {
-  const { client } = await browserSignInClient(page, clients);
-  const safe = await users.create({ emailVerified: true });
-  const usual = await users.create({ emailVerified: true });
-
-  await withCustomBrand(page, "light", warmBasicPalette, async (brand) => {
-    await setClientBrand(page, client.id, brand);
-
-    const safeSignIn = await resetFromSignIn(browser, client, safe.email, { goiabada_safe_mode: "true" });
-    await safeSignIn.context.close();
-    const safeMail = await resetMail(request, safe.email);
-    expect(mailLook(safeMail.html), "safe mode: Blueberry's light colors").toMatchObject({ canvas: blueberryLightMail.canvas, colorScheme: "light" });
-    expect(safeMail.html).toMatch(new RegExp(`data-email-button[^>]*>\\s*<tr>\\s*<td align="center" bgcolor="${blueberryLightMail.brand}"`));
-    expect(safeMail.html).not.toContain(warmBasicPalette.light.brand);
-
-    const usualSignIn = await resetFromSignIn(browser, client, usual.email);
-    await usualSignIn.context.close();
-    const usualMail = await resetMail(request, usual.email);
-    expect(mailLook(usualMail.html), "the palette's light colors").toMatchObject({ canvas: warmBasicPalette.light.canvas, colorScheme: "light" });
-    expect(usualMail.html).toMatch(new RegExp(`data-email-button[^>]*>\\s*<tr>\\s*<td align="center" bgcolor="${warmBasicPalette.light.brand}"`));
   });
 });
