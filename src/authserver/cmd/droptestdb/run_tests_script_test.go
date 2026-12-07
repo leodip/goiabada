@@ -3242,16 +3242,18 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 
 		env := withoutEnv(withEnv(scriptEnv(bin, lockDir, stackVariables...), "TEST_LOG_DIR="+logDir), "GOMAXPROCS")
 
+		cpu := firstAllowedCPU(t, tasksetPath)
+
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, tasksetPath, "-c", "0", "bash",
+		cmd := exec.CommandContext(ctx, tasksetPath, "-c", cpu, "bash",
 			filepath.Join(authserverDir(t), "run-tests.sh"),
 			"--type", "data", "--db", "mssql", "--no-build",
 		)
 		cmd.Dir = authserverDir(t)
 		cmd.Env = env
 		out, runErr := cmd.CombinedOutput()
-		require.NoError(t, runErr, "run-tests.sh under taskset -c 0 failed: %s", string(out))
+		require.NoError(t, runErr, "run-tests.sh under taskset -c %s failed: %s", cpu, string(out))
 
 		got, found := goTestParallelFlag(t, readGoArgs(t, markers))
 		require.True(t, found, "data tier on mssql restricted to 1 CPU via affinity must pass -parallel")
@@ -3340,4 +3342,43 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 			assert.False(t, found, "integration tier on %s must not pass -parallel (got %d)", db, got)
 		})
 	}
+}
+
+// firstAllowedCPU returns one CPU ID permitted to the current process so taskset does not fail
+// with EINVAL on runners whose cpuset omits CPU 0.
+func firstAllowedCPU(t *testing.T, tasksetPath string) string {
+	t.Helper()
+	if data, err := os.ReadFile("/proc/self/status"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			rest, ok := strings.CutPrefix(line, "Cpus_allowed_list:")
+			if !ok {
+				continue
+			}
+			if cpu := firstCPUFromList(strings.TrimSpace(rest)); cpu != "" {
+				return cpu
+			}
+		}
+	}
+	out, err := exec.Command(tasksetPath, "-pc", strconv.Itoa(os.Getpid())).CombinedOutput()
+	require.NoError(t, err, "query allowed CPUs via taskset -pc: %s", string(out))
+	if idx := strings.LastIndex(string(out), ":"); idx >= 0 {
+		if cpu := firstCPUFromList(strings.TrimSpace(string(out[idx+1:]))); cpu != "" {
+			return cpu
+		}
+	}
+	t.Fatalf("could not determine an allowed CPU from taskset output %q", string(out))
+	return ""
+}
+
+func firstCPUFromList(list string) string {
+	if list == "" {
+		return ""
+	}
+	firstToken := strings.SplitN(list, ",", 2)[0]
+	firstCPU := strings.SplitN(firstToken, "-", 2)[0]
+	firstCPU = strings.TrimSpace(firstCPU)
+	if _, err := strconv.Atoi(firstCPU); err != nil {
+		return ""
+	}
+	return firstCPU
 }

@@ -215,7 +215,11 @@ func TestIsEmpty_RefusesAnAlreadyCancelledContext(t *testing.T) {
 // added to satisfy a guard and then not used is exactly the shape that guard cannot see. This
 // is what says the seven calls it threads a context through actually issue with it.
 func TestSchemadumpTables_RefusesAnAlreadyCancelledContext(t *testing.T) {
-	names, err := schemadump.Tables(cancelled(), rawHandle(), dbType())
+	t.Parallel()
+
+	h := newIsolatedDB(t)
+
+	names, err := schemadump.Tables(cancelled(), h.SQL, dbType())
 
 	require.Error(t, err, "a catalog read must not be issued on behalf of a caller that is already gone")
 	require.ErrorIs(t, err, context.Canceled, "and the reason must be matchable, not a sentence")

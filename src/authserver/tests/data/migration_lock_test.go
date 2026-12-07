@@ -794,7 +794,31 @@ func holdMigrationLockWithWaiters(t *testing.T, h *isolatedDB, eng migrator.Engi
 	// it works, so database/sql cannot hand the same session to both.
 	conn, err := h.SQL.Conn(ctx)
 	require.NoErrorf(t, err, "pin a second session to hold the migration lock on %s", dbType())
+	connClosed := false
+	closeConn := func() {
+		if connClosed {
+			return
+		}
+		connClosed = true
+		require.NoErrorf(t, conn.Close(), "give the holding session back on %s", dbType())
+	}
+	t.Cleanup(closeConn)
+
 	require.NoErrorf(t, eng.Lock(ctx, conn), "take the migration lock the runner serialises on, on %s", dbType())
+
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		released = true
+		// The unlock error is asserted rather than discarded: an unlock that did not happen
+		// leaves the operation under test blocked, and the failure would otherwise surface as a
+		// timeout naming the runner instead of this fixture.
+		require.NoErrorf(t, eng.Unlock(ctx, conn), "release the migration lock on %s", dbType())
+		closeConn()
+	}
+	t.Cleanup(release)
 
 	var waiters func() int
 	switch dbType() {
@@ -814,19 +838,6 @@ func holdMigrationLockWithWaiters(t *testing.T, h *isolatedDB, eng migrator.Engi
 		waiters = func() int { return queuedForTheLock(t, h) }
 	}
 
-	released := false
-	release := func() {
-		if released {
-			return
-		}
-		released = true
-		// The unlock error is asserted rather than discarded: an unlock that did not happen
-		// leaves the operation under test blocked, and the failure would otherwise surface as a
-		// timeout naming the runner instead of this fixture.
-		require.NoErrorf(t, eng.Unlock(ctx, conn), "release the migration lock on %s", dbType())
-		require.NoErrorf(t, conn.Close(), "give the holding session back on %s", dbType())
-	}
-	t.Cleanup(release)
 	return release, waiters
 }
 

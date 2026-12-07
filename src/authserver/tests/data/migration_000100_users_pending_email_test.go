@@ -20,9 +20,9 @@ import (
 //     users.email column (TEXT on SQLite, 254 characters on the other three, case-sensitive), and
 //     carries no index and no unique constraint (two accounts may have the same address pending);
 //   - a users row that predates it reads NULL in pending_email and keeps its email unchanged;
-//   - rolling back 000100 leaves the existing email untouched (decision 13). That the down drops
-//     pending_email and 000100 applies again is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
+//   - rolling back 000100 leaves the existing email untouched (decision 13), and re-applying 000100
+//     leaves the populated pending_email cleared back to NULL. That the down drops pending_email
+//     and 000100 applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -44,7 +44,7 @@ func TestMigration000100_UsersPendingEmail(t *testing.T) {
 	assertPendingEmailShape000100(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "pending_email"), usersColumns000100(t, h),
 		"000100 must add the one column and no other")
-	assertPendingEmailNullAndEmailIntact000100(t, h, userID, existingEmail)
+	assertPendingEmailNullAndEmailIntact000100(t, h, userID, existingEmail, "after apply")
 
 	// Two rows may hold the same pending address (decision 3: not unique, no index).
 	secondID := seedUser(t, h, userSeed{Enabled: true, Email: "second100@example.com"})
@@ -60,6 +60,9 @@ func TestMigration000100_UsersPendingEmail(t *testing.T) {
 	var emailAfterDown string
 	require.NoError(t, h.SQL.QueryRowContext(ctx, fmt.Sprintf("SELECT email FROM users WHERE id = %d", userID)).Scan(&emailAfterDown))
 	assert.Equal(t, existingEmail, emailAfterDown, "rolling back 000100 must leave existing email untouched")
+
+	require.NoError(t, h.Migrator.Migrate(ctx, 100), "re-apply 000100")
+	assertPendingEmailNullAndEmailIntact000100(t, h, userID, existingEmail, "after down then up")
 }
 
 func usersColumns000100(t *testing.T, h *isolatedDB) []string {
@@ -72,14 +75,14 @@ func usersColumns000100(t *testing.T, h *isolatedDB) []string {
 	return names
 }
 
-func assertPendingEmailNullAndEmailIntact000100(t *testing.T, h *isolatedDB, userID int64, wantEmail string) {
+func assertPendingEmailNullAndEmailIntact000100(t *testing.T, h *isolatedDB, userID int64, wantEmail string, when string) {
 	t.Helper()
 	var email string
 	var pending sql.NullString
 	q := fmt.Sprintf("SELECT email, pending_email FROM users WHERE id = %d", userID)
-	require.NoError(t, h.SQL.QueryRow(q).Scan(&email, &pending), "read email and pending_email")
-	assert.Equal(t, wantEmail, email, "existing email must be unchanged")
-	assert.False(t, pending.Valid, "a users row that predates pending_email must read NULL")
+	require.NoErrorf(t, h.SQL.QueryRow(q).Scan(&email, &pending), "read email and pending_email %s", when)
+	assert.Equalf(t, wantEmail, email, "existing email must be unchanged %s", when)
+	assert.Falsef(t, pending.Valid, "a users row that predates pending_email must read NULL %s", when)
 }
 
 func assertPendingEmailShape000100(t *testing.T, h *isolatedDB) {

@@ -32,6 +32,8 @@ const (
 //     drawn in the default.
 //  3. A save the previous release makes during a rolling upgrade, naming no brand_id, leaves it.
 //  4. The foreign key refuses deleting a brand a client names, and a brand_id naming no brand.
+//  5. Rolling back 000090 -> 000089 and re-applying 000090 keeps a client with an assigned brand
+//     and leaves it with NULL brand_id.
 //
 // That the down migration restores clients to the shape 000089 built and 000090 applies again is
 // held by TestMigrationChain_EveryDownRestoresTheCatalog.
@@ -80,6 +82,13 @@ func TestMigration000090_ClientBrand(t *testing.T) {
 	require.Errorf(t, err, "4. the foreign key refuses deleting a brand a client names on %s", dbType())
 	_, err = h.SQL.Exec(fmt.Sprintf("UPDATE clients SET brand_id = %d WHERE id = %d", otherID+1_000, assignedID))
 	require.Errorf(t, err, "4. the foreign key refuses a brand_id naming no brand on %s", dbType())
+
+	// 5. Roll back 000090 -> 000089 and re-apply 000090 before walking to head: the client with an
+	// assigned brand survives rollback and has NULL brand_id after re-applying.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientBrand000090), "roll back 000090 on %s", dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientBrand000090), "re-apply 000090 on %s", dbType())
+	assert.Equalf(t, sql.NullInt64{}, clientBrandIDOf(t, h, assignedID),
+		"5. a round trip keeps the client with no brand of its own on %s", dbType())
 
 	// 2. Walk to head once: the data layer's client and brand reads name the columns of later
 	// migrations.

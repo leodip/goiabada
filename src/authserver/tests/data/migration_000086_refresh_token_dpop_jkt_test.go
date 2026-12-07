@@ -28,7 +28,8 @@ const (
 //   - the column is absent at 000085, so what is found afterwards is what 000086 added;
 //   - it is a 64-wide string, pinned case-sensitive, NULLABLE with no default: NULL is an unbound
 //     family, which every existing row is;
-//   - a refresh token written before the migration reads NULL, so no existing token is bound;
+//   - a refresh token written before the migration reads NULL, so no existing token is bound, and
+//     survives a down-then-up round trip (86 -> 85 -> 86) still reading NULL;
 //   - nothing else in refresh_tokens changes. That the down migration drops the column and 000086
 //     applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
@@ -49,7 +50,11 @@ func TestMigration000086_RefreshTokenDPoPJkt(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(ctx, refreshTokenDPoPJkt000086), "apply 000086")
 	assertDPoPJktShape000086(t, h, before)
-	assertSeededTokenUnbound000086(t, h, jti)
+	assertSeededTokenUnbound000086(t, h, jti, "after apply")
+
+	require.NoError(t, h.Migrator.Migrate(ctx, beforeRefreshTokenDPoPJkt000086), "roll back to 85")
+	require.NoError(t, h.Migrator.Migrate(ctx, refreshTokenDPoPJkt000086), "apply 000086 again")
+	assertSeededTokenUnbound000086(t, h, jti, "after down then up")
 }
 
 func assertDPoPJktShape000086(t *testing.T, h *isolatedDB, before tableShape) {
@@ -109,14 +114,14 @@ func seedPreMigration000086RefreshToken(t *testing.T, h *isolatedDB) string {
 // assertSeededTokenUnbound000086 reads the seeded row back in SQL, so NULL is shown to arrive as an
 // unbound family. Not through the data layer, whose statements follow the head schema and would
 // name any column a later migration adds.
-func assertSeededTokenUnbound000086(t *testing.T, h *isolatedDB, jti string) {
+func assertSeededTokenUnbound000086(t *testing.T, h *isolatedDB, jti string, when string) {
 	t.Helper()
 	var binding sql.NullString
 	var tokenType string
 	err := h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
 		"SELECT dpop_jkt, refresh_token_type FROM refresh_tokens WHERE refresh_token_jti = '%s'", jti)).
 		Scan(&binding, &tokenType)
-	require.NoError(t, err, "read the seeded refresh token")
-	assert.Falsef(t, binding.Valid, "a refresh token from before 000086 is unbound, read %v", binding)
-	assert.Equal(t, "Offline", tokenType, "the rest of the row survives")
+	require.NoErrorf(t, err, "read the seeded refresh token %s", when)
+	assert.Falsef(t, binding.Valid, "a refresh token from before 000086 is unbound %s, read %v", when, binding)
+	assert.Equalf(t, "Offline", tokenType, "the rest of the row survives %s", when)
 }
