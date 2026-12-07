@@ -341,6 +341,7 @@ func TestBackchannelLogout_AnotherUserSigningInOnTheBrowserTellsThePreviousUsers
 // TestBackchannelLogout_AnExpiredSessionEndedByAHandoverTellsNobody: a session past its idle
 // timeout or maximum lifetime sends nothing when another user's sign-in ends it (#784 decision 1).
 func TestBackchannelLogout_AnExpiredSessionEndedByAHandoverTellsNobody(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	for _, dead := range deadSessionCases(t) {
 		t.Run(dead.name, func(t *testing.T) {

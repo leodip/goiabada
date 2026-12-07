@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // =============================================================================
@@ -490,8 +491,12 @@ func TestPromptNone_AuthTimePreservedInToken(t *testing.T) {
 	claims1 := decodeJWTPayload(t, idToken1)
 	authTime1 := claims1["auth_time"].(float64)
 
-	// Wait to ensure different timestamp
-	time.Sleep(200 * time.Millisecond)
+	// Wait until the wall clock advances past authTime1's whole Unix second so silent issuance
+	// mistakenly stamping now produces an observably different auth_time claim.
+	for time.Now().Unix() <= int64(authTime1) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	require.Greater(t, time.Now().Unix(), int64(authTime1))
 
 	codeVerifier2 := testCodeVerifier + "-two"
 	codeChallenge2 := oauth.GeneratePKCECodeChallenge(codeVerifier2)

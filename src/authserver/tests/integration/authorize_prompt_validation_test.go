@@ -53,17 +53,16 @@ func TestPromptNone_NoSession_ReturnsLoginRequired(t *testing.T) {
 func TestPromptNone_ValidSession_SilentCodeIssuance(t *testing.T) {
 	httpClient, client, redirectURI, user := createSessionWithACRLevel1(t)
 
-	// Get the session to check auth_time later
+	// Backdate the session's auth_time to a known earlier whole second so silent issuance
+	// mistakenly stamping now would produce an observably different Unix second.
 	userSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assert.Len(t, userSessions, 1)
+	require.NoError(t, err)
+	require.Len(t, userSessions, 1)
 	originalSession := userSessions[0]
-	originalAuthTime := originalSession.AuthTime
-
-	// Wait a bit to ensure different timestamps if auth_time was recalculated
-	time.Sleep(100 * time.Millisecond)
+	originalAuthTime := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Minute)
+	originalSession.Started = originalAuthTime
+	originalSession.AuthTime = originalAuthTime
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &originalSession))
 
 	requestState := fake.LetterN(8)
 	requestNonce := fake.LetterN(8)

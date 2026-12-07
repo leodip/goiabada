@@ -113,6 +113,7 @@ func TestBackchannelLogout_AHintlessSignOutTellsEveryAppOnTheSession(t *testing.
 // A sign-out with no id_token_hint of a session already past its idle timeout or maximum lifetime
 // still removes it, and tells nobody (#784 decision 1).
 func TestBackchannelLogout_AHintlessSignOutOfAnExpiredSessionTellsNobody(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	for _, dead := range deadSessionCases(t) {
 		t.Run(dead.name, func(t *testing.T) {
@@ -171,6 +172,7 @@ func TestBackchannelLogout_ASignInOnTheSameDeviceTellsTheEarlierSessionsApps(t *
 // its parallel subtests finish.
 func TestBackchannelLogout_ASignInOverTheCap(t *testing.T) {
 	settings := withSessionCap(t, 2)
+	holdOffCleanupSweep(t)
 
 	// A sign-in over the per-user cap ends the least recently used session, still valid, and its
 	// app is told (#784 decision 1, session_cap).
@@ -195,7 +197,6 @@ func TestBackchannelLogout_ASignInOverTheCap(t *testing.T) {
 	// A sign-in over the cap that ends an expired session tells nobody (#784 decision 1).
 	t.Run("ending_an_expired_session_tells_nobody", func(t *testing.T) {
 		waitInParallel(t)
-		holdOffCleanupSweep(t)
 		f := newDeviceFixture(t)
 		rc := tellFixtureClient(t, f)
 

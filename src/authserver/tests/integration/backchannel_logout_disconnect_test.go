@@ -142,6 +142,7 @@ func TestBackchannelLogout_AUserWithdrawingTheirConsentTellsTheClient(t *testing
 // requires sid is sent a token for each still-valid session of the user it is on: the valid one, not
 // the expired one, and not the valid one it is not on.
 func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOfEachValidSession(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	d := newDisconnectedUser(t, nil)
 	require.NoError(t, database.SetClientBackchannelLogout(context.Background(), nil, d.client.ID, d.told.uri(), true))
@@ -177,6 +178,7 @@ func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOfEachVali
 // that requires sid and is on no valid session of the user is told nothing, though its grant is
 // still revoked.
 func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOnNoValidSessionNothing(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	d := newDisconnectedUser(t, nil)
 	require.NoError(t, database.SetClientBackchannelLogout(context.Background(), nil, d.client.ID, d.told.uri(), true))

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -115,22 +116,36 @@ var (
 // hours. If the worker already won the claim before this test ran, this waits until that single
 // sweep completes and increments goiabada_cleanup_runs_total, after which no further session sweep
 // can run for 12 hours.
+//
+// Parallel waiting tests must call holdOffCleanupSweep in serial setup (before waitInParallel, or
+// in a serial parent before parallel subtests) so TryClaimCleanupRun never writes the shared
+// settings row during the parallel phase (#1056).
 func holdOffCleanupSweep(t *testing.T) {
+	t.Helper()
+	require.NoError(t, tryHoldOffCleanupSweep(t))
+}
+
+func tryHoldOffCleanupSweep(t *testing.T) error {
 	t.Helper()
 
 	cleanupHoldMu.Lock()
 	defer cleanupHoldMu.Unlock()
 
 	if cleanupClaimedByTests {
-		return
+		return nil
+	}
+	if parallelWaitingActive.Load() > 0 {
+		return errors.New("holdOffCleanupSweep must be called in serial setup before waitInParallel so parallel tests never update the settings row")
 	}
 
 	now := time.Now().UTC()
 	claimed, err := database.TryClaimCleanupRun(context.Background(), nil, now, now.Add(-12*time.Hour))
-	require.NoError(t, err)
+	if err != nil {
+		return err
+	}
 	if claimed {
 		cleanupClaimedByTests = true
-		return
+		return nil
 	}
 
 	// The running server's cleanup worker already claimed this 12-hour interval. Wait until its
@@ -143,10 +158,10 @@ func holdOffCleanupSweep(t *testing.T) {
 			sampleValue(t, exposition, `goiabada_cleanup_runs_total{outcome="interrupted"}`)
 		if runs >= 1 {
 			cleanupClaimedByTests = true
-			return
+			return nil
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("background cleanup run was claimed but did not finish within 30s")
+			return errors.New("background cleanup run was claimed but did not finish within 30s")
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

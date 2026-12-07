@@ -154,6 +154,7 @@ func (a *userWideApps) assertToldEverywhere(t *testing.T, requestID string) {
 
 // TestBackchannelLogout_DisablingAUserTellsEveryAppThatKnewThem: an administrator disables the user.
 func TestBackchannelLogout_DisablingAUserTellsEveryAppThatKnewThem(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	a := newUserWideApps(t, nil)
 
@@ -168,6 +169,7 @@ func TestBackchannelLogout_DisablingAUserTellsEveryAppThatKnewThem(t *testing.T)
 // TestBackchannelLogout_DisablingADisabledUserTellsNobody: a second disable ends nothing, so it
 // tells nobody.
 func TestBackchannelLogout_DisablingADisabledUserTellsNobody(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	a := newUserWideApps(t, nil)
 	require.NoError(t, database.UpdateUser(context.Background(), nil, func() *record.User {
@@ -192,6 +194,7 @@ func TestBackchannelLogout_DisablingADisabledUserTellsNobody(t *testing.T) {
 // whose deletion takes the sessions and the grants with it; they are read inside the deletion's
 // transaction, before it.
 func TestBackchannelLogout_DeletingAUserTellsEveryAppThatKnewThem(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	a := newUserWideApps(t, nil)
 
@@ -208,6 +211,7 @@ func TestBackchannelLogout_DeletingAUserTellsEveryAppThatKnewThem(t *testing.T) 
 // account from the admin console, which tells the same apps as an administrator's deletion. The
 // console's own session tells nothing: its client has no back-channel logout URI.
 func TestBackchannelLogout_DeletingTheirOwnAccountTellsEveryAppThatKnewThem(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	user := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
@@ -223,6 +227,7 @@ func TestBackchannelLogout_DeletingTheirOwnAccountTellsEveryAppThatKnewThem(t *t
 // TestBackchannelLogout_AnAdministratorSettingThePasswordTellsEveryAppThatKnewTheUser: an
 // administrator sets the user's password.
 func TestBackchannelLogout_AnAdministratorSettingThePasswordTellsEveryAppThatKnewTheUser(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	a := newUserWideApps(t, nil)
 
@@ -238,6 +243,7 @@ func TestBackchannelLogout_AnAdministratorSettingThePasswordTellsEveryAppThatKne
 // TestBackchannelLogout_APasswordResetTellsEveryAppThatKnewTheUser: the user resets a forgotten
 // password through the emailed link.
 func TestBackchannelLogout_APasswordResetTellsEveryAppThatKnewTheUser(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	user := &record.User{Subject: fake.UUID(), Enabled: true, EmailVerified: true,
 		Email: uniqueEmail("bcl@reset.test")}
@@ -256,6 +262,7 @@ func TestBackchannelLogout_APasswordResetTellsEveryAppThatKnewTheUser(t *testing
 // for it, whether or not it requires sid; the expired session's apps, the kept session's apps and an
 // app holding only a grant are told nothing.
 func TestBackchannelLogout_TheUsersOwnPasswordChangeTellsTheOtherSessionsApps(t *testing.T) {
+	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	accessToken, user := getUserAccessTokenWithAccountScope(t)
 	current := "Curr3ntP4ss!"

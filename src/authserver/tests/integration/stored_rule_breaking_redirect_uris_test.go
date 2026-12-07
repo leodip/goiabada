@@ -190,21 +190,19 @@ func TestStoredRuleBreakingPostLogoutRedirectURIs_CompleteSignOut(t *testing.T) 
 // Stored HTTP(S) URIs whose authority carries a port and no hostname (RFC 9110 sections 4.2.1-4.2.2)
 // fail the existing host requirement at sign-out (sign-in and list-save refusals are held at the
 // unit tier and by TestAuthorize_ValidateClientAndRedirectURI_RedirectURIIsNotAbsolute).
-func TestStoredPortOnlyHTTPURIs_RefusedAtSignInSignOutAndSaveUntilRemoved(t *testing.T) {
+func TestStoredPortOnlyHTTPURIs_RefusedAtSignOut(t *testing.T) {
 	const portOnlyURI = "https://:443/return"
 
-	t.Run("sign-out refuses a stored port-only post_logout_redirect_uri", func(t *testing.T) {
-		grant := createOfflineGrant(t)
-		storeSignOutRedirectURI(t, grant.client.ID, portOnlyURI)
-		idToken, _ := sessionBoundGrantOnSameSession(t, grant)
+	grant := createOfflineGrant(t)
+	storeSignOutRedirectURI(t, grant.client.ID, portOnlyURI)
+	idToken, _ := sessionBoundGrantOnSameSession(t, grant)
 
-		resp, err := grant.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(idToken) +
-			"&post_logout_redirect_uri=" + url.QueryEscape(portOnlyURI) + "&state=bye-state")
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+	resp, err := grant.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(idToken) +
+		"&post_logout_redirect_uri=" + url.QueryEscape(portOnlyURI) + "&state=bye-state")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
 
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Empty(t, resp.Header.Get("Location"), "sign-out must not redirect to a port-only URI")
-		assertSessionGone(t, grant.sessionIdentifier)
-	})
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Empty(t, resp.Header.Get("Location"), "sign-out must not redirect to a port-only URI")
+	assertSessionGone(t, grant.sessionIdentifier)
 }

@@ -139,28 +139,24 @@ func TestImplicitFlow_ResponseModeFormPost_PostsTheTokens(t *testing.T) {
 
 // The fragment stays the answer for a request that names it explicitly (absent response_mode is
 // covered by TestImplicitFlow_TokenResponseType): the keep case of decision 15.
-func TestImplicitFlow_ResponseModeFragmentAndAbsent_AreStillDeliveredInTheFragment(t *testing.T) {
+func TestImplicitFlow_ResponseModeFragment_IsDeliveredInTheFragment(t *testing.T) {
 	enableImplicitFlowGlobally(t)
 
-	for _, mode := range []string{"fragment"} {
-		t.Run("response_mode="+mode, func(t *testing.T) {
-			client, redirectURI := createImplicitFlowClient(t, nil)
-			user, password := createTestUserForImplicit(t)
+	client, redirectURI := createImplicitFlowClient(t, nil)
+	user, password := createTestUserForImplicit(t)
 
-			requestState := fake.LetterN(16)
-			resp := signInToIssue(t, createHTTPClient(t),
-				implicitModeAuthorizeURL(client, redirectURI.URI, "token", mode, requestState, ""),
-				user, password)
-			defer func() { _ = resp.Body.Close() }()
+	requestState := fake.LetterN(16)
+	resp := signInToIssue(t, createHTTPClient(t),
+		implicitModeAuthorizeURL(client, redirectURI.URI, "token", "fragment", requestState, ""),
+		user, password)
+	defer func() { _ = resp.Body.Close() }()
 
-			require.Equal(t, http.StatusFound, resp.StatusCode)
-			assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI+"#"),
-				"the tokens are in the fragment")
-			tokens := getTokensFromFragment(t, resp)
-			assert.NotEmpty(t, tokens["access_token"])
-			assert.Equal(t, requestState, tokens["state"])
-		})
-	}
+	require.Equal(t, http.StatusFound, resp.StatusCode)
+	assert.True(t, strings.HasPrefix(resp.Header.Get("Location"), redirectURI.URI+"#"),
+		"the tokens are in the fragment")
+	tokens := getTokensFromFragment(t, resp)
+	assert.NotEmpty(t, tokens["access_token"])
+	assert.Equal(t, requestState, tokens["state"])
 }
 
 // An explicit query is the one mode a request for tokens may not name, and its refusal is delivered

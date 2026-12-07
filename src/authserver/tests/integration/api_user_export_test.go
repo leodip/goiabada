@@ -54,7 +54,12 @@ func getUserExport(t *testing.T, accessToken string, id any, acceptEncoding stri
 // getExportAt is getUserExport for the export at path, the administrator's or the account's own.
 func getExportAt(t *testing.T, accessToken, path, acceptEncoding string) exportAnswer {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, appConfig.AuthServer.BaseURL+path, nil)
+	return getExportURL(t, accessToken, appConfig.AuthServer.BaseURL+path, acceptEncoding)
+}
+
+func getExportURL(t *testing.T, accessToken, targetURL, acceptEncoding string) exportAnswer {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, targetURL, nil)
 	require.NoError(t, err)
 	if accessToken != "" {
 		req.Header.Set("Authorization", "Bearer "+accessToken)
@@ -62,10 +67,10 @@ func getExportAt(t *testing.T, accessToken, path, acceptEncoding string) exportA
 	if acceptEncoding != "" {
 		req.Header.Set("Accept-Encoding", acceptEncoding)
 	}
-	client := &http.Client{Transport: &http.Transport{
+	client := &http.Client{Transport: wrapTransportForIntegrationGate(&http.Transport{
 		TLSClientConfig:    &tls.Config{InsecureSkipVerify: true},
 		DisableCompression: true,
-	}}
+	})}
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()

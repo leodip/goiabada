@@ -601,6 +601,55 @@ func httpsRedirectURIOfBytes(t *testing.T, host string, n int) string {
 	return uri
 }
 
+// The registration refusals #428 adds, over HTTP: each answers its RFC 7591 section 3.2.2 code and
+// leaves the client list as it was.
+func TestDCR_RefusalsForBoundsAndInconsistentGrantsCreateNothing(t *testing.T) {
+	enableDCR(t)
+
+	tooMany := make([]string, record.RedirectURIsMaxPerClient+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("https://dcr-bounds.example.com/callback/%d", i)
+	}
+
+	testCases := []struct {
+		name    string
+		request oidc.DynamicClientRegistrationRequest
+		code    string
+	}{
+		{"a public client asking for client_credentials", oidc.DynamicClientRegistrationRequest{
+			RedirectURIs:            []string{"http://localhost:3000/callback"},
+			TokenEndpointAuthMethod: "none",
+			GrantTypes:              []string{"authorization_code", "client_credentials"},
+		}, oidc.DCRErrorInvalidClientMetadata},
+		{"61 redirect URIs", oidc.DynamicClientRegistrationRequest{
+			RedirectURIs: tooMany,
+		}, oidc.DCRErrorInvalidRedirectURI},
+		{"a redirect URI of 2049 bytes", oidc.DynamicClientRegistrationRequest{
+			RedirectURIs: []string{httpsRedirectURIOfBytes(t, "dcr-bounds.example.com", record.RedirectURIMaxBytes+1)},
+		}, oidc.DCRErrorInvalidRedirectURI},
+		{"a redirect URI listed twice", oidc.DynamicClientRegistrationRequest{
+			RedirectURIs: []string{"https://dcr-bounds.example.com/cb", "https://dcr-bounds.example.com/cb"},
+		}, oidc.DCRErrorInvalidRedirectURI},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			before := countClients(t)
+
+			tc.request.ClientName = "Refused Registration"
+			resp := makeDCRRequest(t, tc.request)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			var errorResp oidc.DynamicClientRegistrationError
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&errorResp))
+			assert.Equal(t, tc.code, errorResp.Error)
+
+			assert.Equal(t, before, countClients(t), "a refused registration creates no client")
+		})
+	}
+}
+
 // Both bounds met at once: 60 redirect URIs, one of them exactly 2048 bytes, are registered and read
 // back whole through the admin API.
 func TestDCR_ARegistrationAtTheBoundsIsStoredWhole(t *testing.T) {
